@@ -32,6 +32,13 @@ enum ReceiptReviewGate {
         features?.receiptDeviceTransactionSearch == true && allowsMatching(token, capabilities: capabilities)
     }
 
+    static func allowsTransactionPickerV2(
+        _ token: StoredReceiptDeviceToken?, features: ServerFeatures?, capabilities: Capabilities?
+    ) -> Bool {
+        features?.receiptDeviceTransactionPickerV2 == true
+            && allowsTransactionSearch(token, features: features, capabilities: capabilities)
+    }
+
     static func allowsEvidence(
         _ token: StoredReceiptDeviceToken?, features: ServerFeatures?, capabilities: Capabilities?
     ) -> Bool {
@@ -54,6 +61,7 @@ enum ReceiptReviewGate {
 
 enum ReceiptTransactionSearchContract {
     static let version = "0.71.0"
+    static let pickerV2Version = "0.76.0"
 }
 
 enum ReceiptDeviceEvidenceContract {

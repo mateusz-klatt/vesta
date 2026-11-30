@@ -60,6 +60,7 @@ struct BearerAuthMiddleware: ClientMiddleware {
     ]
     private static let contractHeader = HTTPField.Name("X-Hestia-Contract-Version")!
     private static let browserTransactionSearchPath = "/api/budget/receipts/transaction-search"
+    private static let deviceTransactionSearchPath = "/api/budget/receipts/device-token/transaction-search"
     private static let attachEvidencePath = "/api/budget/receipts/attach-evidence"
     private static let receiptDetailPath = "/api/budget/receipts/detail"
     private static let receiptLinkContractVersion = "0.60.0"
@@ -95,6 +96,13 @@ struct BearerAuthMiddleware: ClientMiddleware {
         }
         let requiresDevice = Self.receiptOperations.contains(operationID)
         let isTransactionSearch = operationID == Operations.SearchBudgetReceiptDeviceTransactions.id
+        let usesPickerV2 = isTransactionSearch
+            && request.headerFields[Self.contractHeader] == ReceiptTransactionSearchContract.pickerV2Version
+        if isTransactionSearch {
+            guard request.path == Self.deviceTransactionSearchPath,
+                  usesPickerV2 || request.headerFields[Self.contractHeader] == ReceiptTransactionSearchContract.version
+            else { throw ReceiptError.forbidden }
+        }
         let reviewOperation = Self.receiptReviewOperations.contains(operationID)
             || (reviewScoped && operationID == Operations.ConfirmBudgetReceipt.id)
         if reviewOperation {
@@ -179,7 +187,8 @@ struct BearerAuthMiddleware: ClientMiddleware {
                 if reviewOperation {
                     device = await receiptPairing?.receiptReviewCredential(
                         for: baseURL, session: session, enabled: receiptReviewEnabled(), requiresMatch: reviewRequiresMatch,
-                        requiresTransactionSearch: reviewTransactionPicker, requiresEvidence: usesEvidence
+                        requiresTransactionSearch: reviewTransactionPicker, requiresTransactionPickerV2: usesPickerV2,
+                        requiresEvidence: usesEvidence
                     )
                     guard receiptReviewEnabled(), device != nil else { throw CancellationError() }
                 } else {

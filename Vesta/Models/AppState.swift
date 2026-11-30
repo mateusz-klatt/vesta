@@ -348,6 +348,9 @@ final class AppState {
         }, allowsTransactionSearch: { [weak self] in
             guard let self, isCurrentReceiptReviewAPI(session: session, token: token, generation: generation) else { return false }
             return ReceiptReviewGate.allowsTransactionSearch(token, features: serverFeatures, capabilities: capabilities)
+        }, allowsTransactionPickerV2: { [weak self] in
+            guard let self, isCurrentReceiptReviewAPI(session: session, token: token, generation: generation) else { return false }
+            return ReceiptReviewGate.allowsTransactionPickerV2(token, features: serverFeatures, capabilities: capabilities)
         }, allowsEvidence: { [weak self] in
             guard let self, isCurrentReceiptReviewAPI(session: session, token: token, generation: generation) else { return false }
             return ReceiptReviewGate.allowsEvidence(token, features: serverFeatures, capabilities: capabilities)
@@ -921,11 +924,14 @@ final class AppState {
             updateReceiptPairing(features: features, capabilities: nil)
         } else if var published = serverFeatures,
                   (published.receiptDeviceTransactionSearch && !features.receiptDeviceTransactionSearch)
-                    || (published.receiptDeviceEvidence && !features.receiptDeviceEvidence) {
+                    || (published.receiptDeviceEvidence && !features.receiptDeviceEvidence)
+                    || (published.receiptDeviceTransactionPickerV2 && !features.receiptDeviceTransactionPickerV2) {
             // Withdrawn receipt features stop sending before the permission refresh finishes.
             published.receiptDeviceTransactionSearch = published.receiptDeviceTransactionSearch
                 && features.receiptDeviceTransactionSearch
             published.receiptDeviceEvidence = published.receiptDeviceEvidence && features.receiptDeviceEvidence
+            published.receiptDeviceTransactionPickerV2 = published.receiptDeviceTransactionPickerV2
+                && features.receiptDeviceTransactionPickerV2
             let grants = capabilities
             authorization = (published, grants)
             updateReceiptPairing(features: published, capabilities: grants)
@@ -969,11 +975,13 @@ final class AppState {
             qrOrigin: features.contains(.qrLogin) && published.qrOrigin == probed.qrOrigin ? published.qrOrigin : nil,
             isLegacy: published.isLegacy || probed.isLegacy,
             receiptDeviceTransactionSearch: published.receiptDeviceTransactionSearch && probed.receiptDeviceTransactionSearch,
-            receiptDeviceEvidence: published.receiptDeviceEvidence && probed.receiptDeviceEvidence
+            receiptDeviceEvidence: published.receiptDeviceEvidence && probed.receiptDeviceEvidence,
+            receiptDeviceTransactionPickerV2: published.receiptDeviceTransactionPickerV2 && probed.receiptDeviceTransactionPickerV2
         )
         authorization = (narrowed, capabilities)
         if calendarAPI == nil { closeAgenda() }
         if budgetAPI == nil { closeBudget() }
+        activeReceiptReviewStore?.updateMatchAccess()
     }
 
     private func publishAuthorization(features: ServerFeatures?, capabilities published: Capabilities?) {

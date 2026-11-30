@@ -239,6 +239,13 @@ actor MockHestiaAPI: HestiaAPI, ReceiptsAPI, ReceiptReviewAPI {
         return try await receiptReviewStub.attachReceiptEvidence(request, scope: scope)
     }
 
+    func searchReceiptTransactions(
+        _ request: Components.Schemas.BudgetReceiptTransactionSearchRequest, scope: ReceiptSessionScope
+    ) async throws -> Components.Schemas.BudgetReceiptTransactionSearchResult {
+        guard let receiptReviewStub else { throw ReceiptError.forbidden }
+        return try await receiptReviewStub.searchReceiptTransactions(request, scope: scope)
+    }
+
     func confirmImportedReceipt(
         _ request: ReceiptConfirmRequest, scope: ReceiptSessionScope, contract: ReceiptReviewContract
     ) async throws -> ReceiptDetail {

@@ -9,6 +9,7 @@ private let probeOrigin = URL(string: "https://hestia.example")!
 private let featuresPath = "/api/auth/features"
 private let capabilitiesPath = "/api/me/capabilities"
 private let whoamiPath = "/api/whoami"
+private let contractHeader = HTTPField.Name("X-Hestia-Contract-Version")!
 
 private actor AuthContractTransport: ClientTransport {
     struct Reply: Sendable {
@@ -28,15 +29,23 @@ private actor AuthContractTransport: ClientTransport {
     }
 
     private let replies: [String: Reply]
+    private let featureReplies: [String: Reply]
     private(set) var calls: [Call] = []
+    private(set) var probedVersions: [String?] = []
 
-    init(_ replies: [String: Reply]) { self.replies = replies }
+    init(_ replies: [String: Reply], featureReplies: [String: Reply] = [:]) {
+        self.replies = replies
+        self.featureReplies = featureReplies
+    }
 
     func send(_ request: HTTPRequest, body: HTTPBody?, baseURL: URL,
               operationID: String) async throws -> (HTTPResponse, HTTPBody?) {
         calls.append(.init(path: request.path, origin: baseURL,
                            authorization: request.headerFields[.authorization]))
-        let reply = request.path.flatMap { replies[$0] } ?? Reply(404)
+        let version = request.headerFields[contractHeader]
+        if request.path == featuresPath { probedVersions.append(version) }
+        let versionedReply = request.path == featuresPath ? version.flatMap { featureReplies[$0] } : nil
+        let reply = versionedReply ?? request.path.flatMap { replies[$0] } ?? Reply(404)
         var response = HTTPResponse(status: .init(code: reply.status))
         guard let json = reply.body else { return (response, nil) }
         response.headerFields[.contentType] = "application/json"
@@ -70,6 +79,31 @@ private final class LegacyFeaturesURLProtocol: URLProtocol, @unchecked Sendable 
 }
 
 final class FeaturesProbeTests: XCTestCase {
+    func testReceiptPickerNegotiatesNewestSupportedVersionOnlyWhenFlagsAreOmitted() async throws {
+        let unadvertised = AuthContractTransport.Reply(
+            200, #"{"auth_contract":2,"features":["capabilities","device_exchange"],"qr_origin":null}"#
+        )
+        for version in ["0.76.0", "0.74.0", "0.71.0"] {
+            for enabled in [true, false] {
+                let evidence = version == "0.71.0" ? "" : #","receipt_device_evidence":\#(enabled)"#
+                let transport = AuthContractTransport([featuresPath: unadvertised], featureReplies: [
+                    version: .init(200, """
+                    {"auth_contract":2,"features":["capabilities","device_exchange"],"qr_origin":null,
+                     "receipt_device_transaction_search":\(enabled)\(evidence)}
+                    """),
+                ])
+                let features = try await APIClient(transport: transport).probeFeatures(on: probeOrigin)
+                XCTAssertEqual(features.receiptDeviceTransactionSearch, enabled)
+                XCTAssertEqual(features.receiptDeviceEvidence, enabled && version != "0.71.0")
+                XCTAssertEqual(features.receiptDeviceTransactionPickerV2, enabled && version == "0.76.0")
+                let requested = await transport.probedVersions
+                let orderedVersions = ["0.76.0", "0.74.0", "0.71.0"]
+                let lastIndex = try XCTUnwrap(orderedVersions.firstIndex(of: version))
+                XCTAssertEqual(requested, orderedVersions[...lastIndex].map(Optional.some))
+            }
+        }
+    }
+
     func testFeaturesProbeUnauthenticatedOnLegacy0460Middleware() async throws {
         let configuration = HTTPSession.featuresProbeConfiguration
         configuration.protocolClasses = [LegacyFeaturesURLProtocol.self]

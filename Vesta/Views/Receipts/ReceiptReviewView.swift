@@ -415,7 +415,14 @@ private struct ReceiptReviewDetailView: View {
 private struct ReceiptTransactionPickerView: View {
     private struct SearchInput: Equatable {
         var query = ""
+        var sort: ReceiptTransactionSort = .date
+        var includeLinked = false
         var retryCount = 0
+    }
+
+    private struct SearchTaskID: Equatable {
+        let input: SearchInput
+        let usesV2: Bool
     }
 
     @Environment(\.dismiss) private var dismiss
@@ -423,25 +430,33 @@ private struct ReceiptTransactionPickerView: View {
     let store: ReceiptReviewStore
     @State private var input = SearchInput()
 
-    private var query: Binding<String> {
-        Binding(get: { input.query }, set: { value in
-            guard value != input.query else { return }
+    private func binding<Value: Equatable>(for keyPath: WritableKeyPath<SearchInput, Value>) -> Binding<Value> {
+        Binding(get: { input[keyPath: keyPath] }, set: { value in
+            guard value != input[keyPath: keyPath] else { return }
             store.cancelTransactionSearch()
-            input.query = value
+            input[keyPath: keyPath] = value
         })
     }
 
     var body: some View {
+        let usesV2 = store.canUseTransactionPickerV2
         NavigationStack {
             List {
                 if store.canPickTransaction {
                     Section {
-                        TextField("Search by amount or text", text: query)
+                        TextField("Search by amount or text", text: binding(for: \.query))
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
                             .submitLabel(.search)
-                            .disabled(store.isBusy)
+                        if usesV2 {
+                            Picker("Sort", selection: binding(for: \.sort)) {
+                                Text("Closest date").tag(ReceiptTransactionSort.date)
+                                Text("Closest amount").tag(ReceiptTransactionSort.amount)
+                            }
+                            Toggle("Show linked", isOn: binding(for: \.includeLinked))
+                        }
                     }
+                    .disabled(store.isBusy)
                     if store.isBusy {
                         ProgressView("Linking transaction…")
                     }
@@ -466,8 +481,8 @@ private struct ReceiptTransactionPickerView: View {
         }
         .privacySensitive()
         .interactiveDismissDisabled(store.isBusy)
-        .task(id: input) { [input] in
-            await store.searchTransactions(input.query)
+        .task(id: SearchTaskID(input: input, usesV2: usesV2)) { [input] in
+            await store.searchTransactions(input.query, sort: input.sort, includeLinked: input.includeLinked)
         }
         .onDisappear { store.cancelTransactionSearch() }
     }
@@ -485,13 +500,17 @@ private struct ReceiptTransactionPickerView: View {
                         .listRowBackground(Color.clear)
                 }
                 ForEach(transactions) { transaction in
-                    Button {
-                        Task { await store.confirmTransaction(transaction) }
-                    } label: {
+                    if transaction.linkedTo != nil {
                         transactionRow(transaction)
+                    } else {
+                        Button {
+                            Task { await store.confirmTransaction(transaction) }
+                        } label: {
+                            transactionRow(transaction)
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(!store.canConfirmTransaction(transaction))
                     }
-                    .buttonStyle(.plain)
-                    .disabled(!store.canConfirmTransaction(transaction))
                 }
                 if let error = store.transactionPaginationError {
                     searchError(error)
@@ -508,7 +527,7 @@ private struct ReceiptTransactionPickerView: View {
                     }
                 }
             } footer: {
-                if !transactions.isEmpty {
+                if transactions.contains(where: { $0.linkedTo == nil }) {
                     Text("Tap a transaction to link it and save the receipt.")
                 }
             }
@@ -540,10 +559,17 @@ private struct ReceiptTransactionPickerView: View {
             }
             HStack {
                 Text(verbatim: transaction.date ?? "—")
+                if let delta = transaction.localizedPickerDateDelta(locale: locale) {
+                    Text(delta).monospacedDigit()
+                }
                 Text(verbatim: transaction.accountLabel)
             }
             .font(.caption)
             .foregroundStyle(Theme.textSecondary)
+            if let link = transaction.linkedTo {
+                Label(linkLabel(for: link), systemImage: "link")
+                    .font(.caption).foregroundStyle(Theme.textSecondary)
+            }
             if !store.transactionCurrencyMatches(transaction) {
                 Text("Currency differs from the receipt")
                     .font(.caption)
@@ -551,6 +577,15 @@ private struct ReceiptTransactionPickerView: View {
             }
         }
         .accessibilityElement(children: .combine)
+    }
+
+    private func linkLabel(for link: ReceiptTransactionLink) -> LocalizedStringKey {
+        switch link.kind {
+        case .receipt: "Linked to a receipt"
+        case .group: "Reserved for a receipt group"
+        case .transfer: "Part of a transfer"
+        case .unknown: "Linked transaction"
+        }
     }
 
     private func amountText(_ transaction: BudgetReceiptTransactionSearchItemWire) -> String {
@@ -572,6 +607,14 @@ private struct ReceiptTransactionPickerView: View {
             }
             Text(verbatim: error.reviewCode).font(.caption).foregroundStyle(Theme.textSecondary)
         }
+    }
+}
+
+extension BudgetReceiptTransactionSearchItemWire {
+    func localizedPickerDateDelta(locale: Locale) -> LocalizedStringResource? {
+        guard let dateDeltaDays else { return nil }
+        let days = dateDeltaDays.formatted(.number.sign(strategy: .always(includingZero: false)).locale(locale))
+        return LocalizedStringResource("\(days) d", locale: locale)
     }
 }
 

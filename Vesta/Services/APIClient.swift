@@ -183,12 +183,14 @@ actor APIClient: HestiaAPI {
     }
 
     func currentReceiptReviewScope(
-        requiresMatch: Bool = false, transactionPicker: Bool = false, requiresEvidence: Bool = false
+        requiresMatch: Bool = false, transactionPicker: Bool = false,
+        transactionPickerV2: Bool = false, requiresEvidence: Bool = false
     ) async -> ReceiptSessionScope? {
         guard receiptReviewEnabled(), let session = sessionStore?.currentSnapshot(),
               let device = await receiptPairing?.receiptReviewCredential(
                 for: session.origin, session: session, enabled: true, requiresMatch: requiresMatch,
-                requiresTransactionSearch: transactionPicker, requiresEvidence: requiresEvidence
+                requiresTransactionSearch: transactionPicker, requiresTransactionPickerV2: transactionPickerV2,
+                requiresEvidence: requiresEvidence
               ) else { return nil }
         return ReceiptSessionScope(
             origin: session.origin, actor: session.actor, ownerKey: device.ownerKey, credential: device.credential
@@ -211,14 +213,18 @@ actor APIClient: HestiaAPI {
     func probeFeatures(on origin: URL) async throws -> ServerFeatures {
         try Task.checkCancellation()
         guard origin.user == nil, origin.password == nil else { throw URLError(.badURL) }
-        let current = try await probeFeatures(on: origin, version: ReceiptDeviceEvidenceContract.version)
-        // Older Hestia releases omit both flags for an unsupported header, even
-        // when they support the picker. Preserve its deployed negotiation.
-        if current.features.supports(.deviceExchange), !current.hasReceiptAdvertisement {
-            let deployed = try await probeFeatures(on: origin, version: ReceiptTransactionSearchContract.version)
-            if !deployed.features.isLegacy { return deployed.features }
+        let versions = [ReceiptTransactionSearchContract.pickerV2Version, ReceiptDeviceEvidenceContract.version,
+                        ReceiptTransactionSearchContract.version]
+        var features = ServerFeatures.legacy
+        // Hestia omits both receipt flags when a newer contract header is unsupported.
+        // A false advertisement is definitive, just like a true advertisement.
+        for version in versions {
+            let probe = try await probeFeatures(on: origin, version: version)
+            guard !probe.features.isLegacy else { break }
+            features = probe.features
+            if probe.hasReceiptAdvertisement || !features.supports(.deviceExchange) { break }
         }
-        return current.features
+        return features
     }
 
     private func probeFeatures(on origin: URL, version: String) async throws
@@ -230,9 +236,8 @@ actor APIClient: HestiaAPI {
         do {
             guard case .ok(let ok) = try await probe.authFeatures(.init(headers: headers)) else { return (.legacy, false) }
             let payload = try ok.body.json
-            let evidence = version == ReceiptDeviceEvidenceContract.version ? payload.receiptDeviceEvidence : nil
-            let features = payload.serverFeatures(qrOrigin: await qrOrigin.origin, receiptDeviceEvidence: evidence == true)
-            return (features, evidence != nil || payload.receiptDeviceTransactionSearch != nil)
+            let features = payload.serverFeatures(qrOrigin: await qrOrigin.origin, contractVersion: version)
+            return (features, payload.receiptDeviceEvidence != nil || payload.receiptDeviceTransactionSearch != nil)
         } catch {
             let underlying = (error as? ClientError)?.underlyingError ?? error
             if let urlError = underlying as? URLError { throw urlError }

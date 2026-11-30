@@ -15,6 +15,7 @@ struct ServerFeatures: Equatable, Sendable {
     let isLegacy: Bool
     var receiptDeviceTransactionSearch: Bool = false
     var receiptDeviceEvidence: Bool = false
+    var receiptDeviceTransactionPickerV2: Bool = false
 
     static let legacy = ServerFeatures(authContract: 0, features: [], qrOrigin: nil, isLegacy: true)
 
