@@ -2,7 +2,7 @@
 
 ## Scope and default
 
-V6 adds a phone flow for receipts that need action. It is on in Debug and in Release. It pages through the results and groups rows by merchant. Unlinked imports can be confirmed individually with a bank candidate, a booked bank transaction found by searching, or without linking. Eligible merchant groups can bulk-confirm unlinked imports with `link: null`.
+V6 adds a phone flow for receipts that need action. It is on in Debug and in Release. It pages through the results and groups rows by merchant. Unlinked imports can be confirmed individually with a bank candidate, a booked bank transaction found by searching, or without linking. Eligible merchant groups can bulk-confirm unlinked imports with `link: null`. When Hestia suggests a related confirmed receipt, the app can attach the import to that receipt as payment evidence.
 
 The scan → parse → confirm flow retains its existing request format. Gmail import controls, receipt images, and editing imported receipt fields are out of scope.
 
@@ -22,11 +22,15 @@ List, detail, and review-confirm requests authenticate with the exchanged device
 
 Detail, candidate confirmation, and unlinked confirmation request `0.70.0` for FX support. HTTP 400 with `budget_receipt_contract_version_invalid` downgrades detail and ordinary confirmation to `0.60.0`. A selected FX token requires `0.70.0`, so that choice must be refreshed after a downgrade. The list and FX negotiations are independent and persist until the store is cleared. The add-receipt scan path leaves the header unset for compatibility with older Hestia servers.
 
-The manual picker requires Hestia 0.71.0 or newer and `budget.receipts.match` for the ledger and on the issued token. The public `GET /api/auth/features` probe sends `X-Hestia-Contract-Version: 0.71.0` and looks for the top-level `receipt_device_transaction_search: true` advertisement. Older servers can omit the field and the rest of the feature response still applies. If the field is absent or false, the picker stays hidden and sends no search or manual confirmation requests. The `receipt_transaction_search` flag on budget connections describes browser-owner search.
+The manual picker requires Hestia 0.71.0 or newer and `budget.receipts.match` for the ledger and on the issued token. It looks for the top-level `receipt_device_transaction_search: true` advertisement from the public `GET /api/auth/features` probe. If the field is absent or false, the picker stays hidden and sends no search or manual confirmation requests. The `receipt_transaction_search` flag on budget connections describes browser-owner search.
 
 The generated client sends `POST /api/budget/receipts/device-token/transaction-search` and confirms with `POST /api/budget/receipts/confirm` and `link.transaction_id`. Both send `X-Hestia-Contract-Version: 0.71.0` with the exchanged device bearer. The browser search route never receives that bearer.
 
-A session access denial, flag change, required capability or token withdrawal, account switch, origin switch, or sign-out clears cached receipt/detail data and terminates the store. A picker operation error can be shown in the picker while the device session is still valid. Session-bound APIs revalidate after every awaited operation, so late responses and late denials cannot republish into a newer session. V4 rotation and its journal remain unchanged.
+Evidence attachment requires the provisional Hestia 0.75.0 contract from PR #359 at `e2b40c7`. The public features probe requests `X-Hestia-Contract-Version: 0.75.0`. If native exchange is advertised and both receipt advertisements are omitted, it probes at `0.71.0` to preserve picker discovery on older installations. Evidence requires `receipt_device_evidence: true` and an owner-scoped review token with `budget.receipts.match` and `budget.receipts.edit` in both current grants and `issued_permissions`. Missing or false evidence advertisements leave ordinary review and picker discovery available under their existing gates.
+
+With evidence enabled, `GET /api/budget/receipts/detail` requests `0.75.0` so Hestia can return `evidence_target`. `POST /api/budget/receipts/attach-evidence` requires the same version and sends `receipt_id`, `expected_version`, `target_receipt_id`, and `target_expected_version`. Hestia returns `ok` and the updated `receipt`. An unsupported evidence contract falls back to ordinary detail negotiation for that review session.
+
+Turning off V6, losing access to receipt review, changing account or origin, or signing out clears cached receipt and detail data and terminates the store. Withdrawing a picker or evidence advertisement disables that action as soon as the probe returns. A picker or evidence operation error can be shown while the device session is still valid. Session-bound APIs revalidate after every awaited operation, so late responses and late denials cannot republish into a newer session.
 
 ## Review rules
 
@@ -40,6 +44,8 @@ A session access denial, flag change, required capability or token withdrawal, a
 - FX confirmation sends the same signed `link.candidate_token` format. A stale-source conflict prompts the user to reload candidates and choose again. On success, the review list displays the server-confirmed `receipt.fx_link` breakdown. Saved detail also shows the breakdown when the device retains match access.
 - “Find another transaction…” opens a search of stored booked outflows for eligible purchase receipts. Search starts after a short delay as the user enters an amount or text. Empty input clears the results. Pages follow the server's order, and a response for an old query or receipt is discarded. A result in a different currency cannot be selected. Search failures display a localized receipt error message.
 - Tapping a result confirms the receipt with its current `expected_version`. The review list shows the linked transaction in the saved outcome. If the server reports that the transaction is already linked, the user can choose a different result.
+- When an import has an evidence target and no ordinary candidate, the suggestion shows the confirmed receipt's date and merchant from `evidence_target`. Vesta reads that receipt's total through the existing device detail route and includes it when the version still matches. The provisional contract exposes receipt metadata. Transaction booking date, bank counterparty and booked amount are unavailable to this flow.
+- “Attach as evidence” opens a confirmation prompt. Once confirmed, Vesta sends one write using the source and target versions from the suggestion. It shows the attachment outcome and refreshes the review list. HTTP 400, 403, 404 and 409 show review-specific messages for invalid requests, permission denials, missing receipts and stale or already-attached receipts. Stale matches require refreshed details before another attachment.
 - Bulk confirm fetches each receipt's current detail and checks that its version still matches the listed summary. Changed receipts report a conflict. Every confirm uses that receipt's own `version` as `expected_version` and always sends `link: null`.
 - Confirmation preserves existing shop, NIP and lines by omitting those fields. An imported invoice with no stored lines gets one summary line for the invoice total.
 - Non-auth failures do not stop the rest of a merchant batch. Outcomes remain visible per receipt with codes such as `budget_receipt_conflict` and `already_submitted`. Confirmed and already-submitted rows leave the pending list; failed rows remain.
@@ -68,6 +74,8 @@ The manual picker reuses the transaction-search schemas and confirm link's `tran
 
 From Hestia's deployed 0.72.0 spec at `4c48100`, Vesta pins the 0.70.0 FX additions for `BudgetReceiptCandidate.fx`, `BudgetReceiptDetail.fx_link`, and their schema dependencies. The pre-existing signed candidate link request works for FX. The wire decoder maps unknown FX sources, candidate rules and strengths to `unknown`. The review filters out non-FX candidates with a `match_rule`, including round-ups that Hestia can supply at this header version.
 
+The provisional 0.75.0 evidence capability, detail field, and attachment operation use the handwritten transport and Codable types in `Vesta/Receipts/ReceiptDeviceEvidence.swift`. Re-pin these shapes after Hestia deploys PR #359 and replace the provisional transport with the generated client.
+
 ## UAT checklist
 
 - [ ] In a Release build, with no launch argument, use an exchanged token with view/edit. Home shows receipt review. Verify that all list pages load and that drafts and needs-review receipts open read-only.
@@ -82,6 +90,9 @@ From Hestia's deployed 0.72.0 spec at `4c48100`, Vesta pins the 0.70.0 FX additi
 - [ ] Return HTTP 429 from device search and verify the picker shows the localized rate-limit message.
 - [ ] Cancel a search in flight, change its query, and switch receipts during a held response. Verify old results never appear. Verify a double tap sends a single confirm and a currency mismatch or an already-linked transaction leaves the receipt unconfirmed.
 - [ ] Remove match from either capabilities or the issued token. Verify candidates disappear and only no-link confirmation is possible.
+- [ ] Omit `receipt_device_evidence`, set it false, or remove either owner grant from the live grants or issued permissions. Verify evidence stays hidden and sends no evidence requests. Verify ordinary FX and picker flows under their existing gates.
+- [ ] With evidence advertised and the owner grants present, open an eligible import, verify the target receipt details, and cancel the prompt. Open it again and confirm. Verify a double tap sends one attach request with both versions and the pending list refreshes.
+- [ ] Change the target or attach the source elsewhere before confirming. Verify the localized stale message appears and any new suggestion uses refreshed versions.
 - [ ] Bulk-confirm a merchant. Verify requests are sequential, every receipt uses its own current version, and no bank link is applied.
 - [ ] Mix success, `budget_receipt_conflict`, and `already_submitted` in one batch. Verify all items are attempted, each outcome is shown, and only failures remain pending.
 - [ ] Verify present `gateway_status`/`payee_host`/`has_document` hints, including the no-document download hint, and their absence on older payloads.

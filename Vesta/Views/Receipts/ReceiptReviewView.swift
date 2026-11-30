@@ -51,6 +51,9 @@ struct ReceiptReviewView: View {
 
     private var list: some View {
         List {
+            if store.evidenceState == .attached {
+                Section { Label("Payment evidence attached", systemImage: "checkmark.circle") }
+            }
             if let failure = store.failure {
                 Section {
                     ReceiptReviewErrorView(error: failure) { Task { await store.load() } }
@@ -209,6 +212,14 @@ private struct ReceiptReviewDetailView: View {
     let store: ReceiptReviewStore
     let summary: ReceiptReviewSummary
     @State private var showsTransactionPicker = false
+    @State private var evidenceToConfirm: ReceiptEvidenceSuggestion?
+
+    private var showsEvidenceConfirmation: Binding<Bool> {
+        Binding(
+            get: { evidenceToConfirm != nil },
+            set: { if !$0 { evidenceToConfirm = nil } }
+        )
+    }
 
     private var currentDetail: ReceiptDetail? {
         guard let detail = store.detail, detail.summary.receiptId == summary.receiptId else { return nil }
@@ -243,6 +254,7 @@ private struct ReceiptReviewDetailView: View {
             } else if store.isBusy {
                 ProgressView().frame(maxWidth: .infinity)
             }
+            evidenceStatus
             if let failure = store.failure {
                 Section {
                     Text(failure.reviewMessage).foregroundStyle(Theme.textSecondary)
@@ -257,6 +269,14 @@ private struct ReceiptReviewDetailView: View {
         .navigationTitle((currentDetail?.summary ?? summary).shopNameForDisplay.map { Text(verbatim: $0) } ?? Text("Receipt"))
         .navigationBarTitleDisplayMode(.inline)
         .privacySensitive()
+        .alert("Attach this receipt as payment evidence?", isPresented: showsEvidenceConfirmation,
+               presenting: evidenceToConfirm) { suggestion in
+            Button("Attach as evidence") { Task { await store.attachEvidence(suggestion) } }
+            Button("Cancel", role: .cancel) { }
+        }
+        .onChange(of: store.evidenceSuggestion) { _, suggestion in
+            if evidenceToConfirm != suggestion { evidenceToConfirm = nil }
+        }
         .sheet(isPresented: $showsTransactionPicker, onDismiss: dismissIfConfirmed) {
             ReceiptTransactionPickerView(store: store)
         }
@@ -328,6 +348,9 @@ private struct ReceiptReviewDetailView: View {
                 .disabled(store.isBusy)
             }
         }
+        if let suggestion = store.evidenceSuggestion {
+            evidenceSection(suggestion)
+        }
         Section {
             if store.hasUnknownSelectedReceiptKind {
                 LabeledContent("Type") { Text("Unknown") }
@@ -347,6 +370,44 @@ private struct ReceiptReviewDetailView: View {
                 .buttonStyle(.borderedProminent)
                 .disabled(!store.canConfirmSelected)
                 .frame(maxWidth: .infinity)
+        }
+    }
+
+    private func evidenceSection(_ suggestion: ReceiptEvidenceSuggestion) -> some View {
+        Section("Suggested receipt") {
+            if let merchant = suggestion.target.rawShopName?.trimmingCharacters(in: .whitespacesAndNewlines),
+               !merchant.isEmpty {
+                Text(verbatim: merchant)
+            } else {
+                Text("Unknown merchant")
+            }
+            LabeledContent("Date", value: suggestion.target.receiptDate)
+            if let amount = suggestion.receiptAmount {
+                LabeledContent("Total", value: [amount, suggestion.receiptCurrency].compactMap { $0 }.joined(separator: " "))
+            }
+            Button("Attach as evidence") { evidenceToConfirm = suggestion }
+                .disabled(!store.canAttachEvidence)
+        }
+    }
+
+    @ViewBuilder private var evidenceStatus: some View {
+        switch store.evidenceState {
+        case .idle:
+            EmptyView()
+        case .attaching:
+            Section { ProgressView("Attaching evidence…") }
+        case .attached:
+            Section { Label("Payment evidence attached", systemImage: "checkmark.circle") }
+        case .failed(let error):
+            Section {
+                Label(error.evidenceReviewMessage, systemImage: "exclamationmark.triangle")
+                Text(verbatim: error.reviewCode).font(.caption).foregroundStyle(Theme.textSecondary)
+                if [.staleCandidate, .versionConflict, .notFound, .alreadySubmitted].contains(error),
+                   let receipt = store.receipts.first(where: { $0.receiptId == summary.receiptId }) {
+                    Button("Try again") { Task { await store.select(receipt) } }
+                        .disabled(store.isBusy)
+                }
+            }
         }
     }
 }
