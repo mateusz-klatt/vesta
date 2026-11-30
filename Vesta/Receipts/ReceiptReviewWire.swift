@@ -246,7 +246,10 @@ struct ReceiptCandidateWire: Codable, Hashable, Sendable {
         case DBIT, CRDT, unknown
     }
     enum MatchStrengthPayload: String, Codable, Hashable, Sendable, APIResponseStringEnum {
-        case id, nip, distinctive, generic, none, unknown
+        case id, nip, distinctive, generic, none, medium, strong, weak, ambiguous, unknown
+    }
+    enum MatchRule: String, Codable, Hashable, Sendable, APIResponseStringEnum {
+        case roundedUp = "rounded_up", unknown
     }
 
     var accountId: String
@@ -257,6 +260,8 @@ struct ReceiptCandidateWire: Codable, Hashable, Sendable {
     var currency: String
     var dateDistance: Int
     var entryReference: String
+    var fx: Components.Schemas.BudgetReceiptFx?
+    var matchRule: MatchRule?
     var matchStrength: MatchStrengthPayload
     var merchantTokenHit: Bool
     var transactionDate: String?
@@ -270,7 +275,8 @@ struct ReceiptCandidateWire: Codable, Hashable, Sendable {
     init(accountId: String, entryReference: String, amount: String = "12.34", currency: String = "PLN",
          creditDebitIndicator: CreditDebitIndicatorPayload = .DBIT, transactionDate: String? = "2026-11-22",
          bookingDate: String? = "2026-11-22", valueDate: String? = nil, merchantTokenHit: Bool = true,
-         matchStrength: MatchStrengthPayload = .none, dateDistance: Int = 0, candidateToken: String = "candidate-token") {
+         matchStrength: MatchStrengthPayload = .none, dateDistance: Int = 0, candidateToken: String = "candidate-token",
+         fx: Components.Schemas.BudgetReceiptFx? = nil, matchRule: MatchRule? = nil) {
         self.accountId = accountId
         self.amount = amount
         self.bookingDate = bookingDate
@@ -279,6 +285,8 @@ struct ReceiptCandidateWire: Codable, Hashable, Sendable {
         self.currency = currency
         self.dateDistance = dateDistance
         self.entryReference = entryReference
+        self.fx = fx
+        self.matchRule = matchRule
         self.matchStrength = matchStrength
         self.merchantTokenHit = merchantTokenHit
         self.transactionDate = transactionDate
@@ -287,8 +295,8 @@ struct ReceiptCandidateWire: Codable, Hashable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case accountId = "account_id", amount, bookingDate = "booking_date", candidateToken = "candidate_token"
-        case creditDebitIndicator = "credit_debit_indicator", currency, dateDistance = "date_distance"
-        case entryReference = "entry_reference", matchStrength = "match_strength"
+        case creditDebitIndicator = "credit_debit_indicator", currency, dateDistance = "date_distance", fx
+        case entryReference = "entry_reference", matchRule = "match_rule", matchStrength = "match_strength"
         case merchantTokenHit = "merchant_token_hit", transactionDate = "transaction_date", valueDate = "value_date"
     }
 
@@ -302,10 +310,71 @@ struct ReceiptCandidateWire: Codable, Hashable, Sendable {
         currency = try values.decode(String.self, forKey: .currency)
         dateDistance = try values.decode(Int.self, forKey: .dateDistance)
         entryReference = try values.decode(String.self, forKey: .entryReference)
+        fx = try values.decodeIfPresent(Components.Schemas.BudgetReceiptFx.self, forKey: .fx)
+        matchRule = try values.decodeIfPresent(MatchRule.self, forKey: .matchRule)
         matchStrength = try values.decodeIfPresent(MatchStrengthPayload.self, forKey: .matchStrength) ?? .none
         merchantTokenHit = try values.decode(Bool.self, forKey: .merchantTokenHit)
         transactionDate = try values.decodeIfPresent(String.self, forKey: .transactionDate)
         valueDate = try values.decodeIfPresent(String.self, forKey: .valueDate)
+    }
+}
+
+struct ReceiptFXWire: Codable, Hashable, Sendable {
+    enum Source: String, Codable, Hashable, Sendable, APIResponseStringEnum {
+        case bankOriginal = "bank_original", bankRemittance = "bank_remittance"
+        case receiptCharged = "receipt_charged", nbp, unknown
+    }
+
+    struct Quote: Codable, Hashable, Sendable {
+        let rate: String
+        let unitCurrency: String
+        let publicationDate: String
+        let tableNumber: String
+        let estimatedAmount: String
+        let difference: String
+
+        private enum CodingKeys: String, CodingKey {
+            case rate, unitCurrency = "unit_currency", publicationDate = "publication_date"
+            case tableNumber = "table_number", estimatedAmount = "estimated_amount", difference
+        }
+    }
+
+    struct StatedRate: Codable, Hashable, Sendable {
+        enum Source: String, Codable, Hashable, Sendable, APIResponseStringEnum {
+            case bankOriginal = "bank_original", bankRemittance = "bank_remittance"
+            case receiptCharged = "receipt_charged", unknown
+        }
+
+        let source: Source
+        let rate: String
+        let unitCurrency: String
+        let counterCurrency: String
+
+        private enum CodingKeys: String, CodingKey {
+            case source, rate, unitCurrency = "unit_currency", counterCurrency = "counter_currency"
+        }
+    }
+
+    struct Fee: Codable, Hashable, Sendable {
+        let amount: String
+        let currency: String
+    }
+
+    let source: Source
+    let receiptAmount: String
+    let receiptCurrency: String
+    let bookedAmount: String
+    let bookedCurrency: String
+    let impliedRate: String
+    let quote: Quote?
+    let statedRate: StatedRate?
+    let explicitFee: Fee?
+    let conflicting: Bool
+
+    private enum CodingKeys: String, CodingKey {
+        case source, receiptAmount = "receipt_amount", receiptCurrency = "receipt_currency"
+        case bookedAmount = "booked_amount", bookedCurrency = "booked_currency", impliedRate = "implied_rate"
+        case quote, statedRate = "stated_rate", explicitFee = "explicit_fee", conflicting
     }
 }
 
@@ -631,19 +700,22 @@ struct ReceiptDetailWire: Codable, Hashable, Sendable {
     var summary: BudgetReceiptSummaryWire
     var lines: [Components.Schemas.BudgetReceiptLine]
     var paymentEvidence: [Components.Schemas.BudgetReceiptPaymentEvidence]
+    var fxLink: Components.Schemas.BudgetReceiptFx?
     var hasUnknownReviewMetadata: Bool {
         summary.hasUnknownReviewMetadata || paymentEvidence.contains { $0.gatewayStatus == .unknown }
     }
 
     init(summary: BudgetReceiptSummaryWire, lines: [Components.Schemas.BudgetReceiptLine],
-         paymentEvidence: [Components.Schemas.BudgetReceiptPaymentEvidence] = []) {
+         paymentEvidence: [Components.Schemas.BudgetReceiptPaymentEvidence] = [],
+         fxLink: Components.Schemas.BudgetReceiptFx? = nil) {
         self.summary = summary
         self.lines = lines
         self.paymentEvidence = paymentEvidence
+        self.fxLink = fxLink
     }
 
     private enum CodingKeys: String, CodingKey {
-        case lines, paymentEvidence = "payment_evidence"
+        case lines, paymentEvidence = "payment_evidence", fxLink = "fx_link"
     }
 
     init(from decoder: any Decoder) throws {
@@ -654,6 +726,7 @@ struct ReceiptDetailWire: Codable, Hashable, Sendable {
         paymentEvidence = try values.decodeIfPresent(
             [Components.Schemas.BudgetReceiptPaymentEvidence].self, forKey: .paymentEvidence
         ) ?? []
+        fxLink = try values.decodeIfPresent(Components.Schemas.BudgetReceiptFx.self, forKey: .fxLink)
     }
 
     func encode(to encoder: any Encoder) throws {
@@ -661,6 +734,7 @@ struct ReceiptDetailWire: Codable, Hashable, Sendable {
         var values = encoder.container(keyedBy: CodingKeys.self)
         try values.encode(lines, forKey: .lines)
         try values.encode(paymentEvidence, forKey: .paymentEvidence)
+        try values.encodeIfPresent(fxLink, forKey: .fxLink)
     }
 }
 

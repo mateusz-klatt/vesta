@@ -223,7 +223,17 @@ final class ReceiptContract060Tests: XCTestCase {
         var candidatePayload = candidateObject()
         candidatePayload["amount"] = "-12.34"
         candidatePayload["match_strength"] = "future-strength"
+        candidatePayload["match_rule"] = "future-match-kind"
         candidatePayload["credit_debit_indicator"] = "future-indicator"
+        let fx: [String: Any] = [
+            "source": "future-fx-kind", "receipt_amount": "12.34", "receipt_currency": "EUR",
+            "booked_amount": "53.68", "booked_currency": "PLN", "implied_rate": "4.35", "quote": NSNull(),
+            "stated_rate": [
+                "source": "future-rate-source", "rate": "4.35", "unit_currency": "EUR", "counter_currency": "PLN",
+            ],
+            "explicit_fee": NSNull(), "conflicting": false,
+        ]
+        candidatePayload["fx"] = fx
         let data = try JSONSerialization.data(withJSONObject: ["receipt": receipt, "candidates": [candidatePayload]])
         let result = try JSONDecoder().decode(ReceiptDetailResult.self, from: data)
         XCTAssertEqual(result.receipt.summary, summary)
@@ -233,8 +243,12 @@ final class ReceiptContract060Tests: XCTestCase {
         XCTAssertEqual(result.receipt.paymentEvidence.first?.gatewayStatus, .unknown)
         let candidate = try XCTUnwrap(result.candidates?.first)
         XCTAssertEqual(candidate.matchStrength, .unknown)
+        XCTAssertEqual(candidate.matchRule, .unknown)
         XCTAssertEqual(candidate.creditDebitIndicator, .unknown)
         XCTAssertEqual(candidate.displayAmount, "12.34")
+        XCTAssertEqual(candidate.fx?.source, .unknown)
+        XCTAssertEqual(candidate.fx?.statedRate?.source, .unknown)
+        XCTAssertEqual(candidate.fx?.bookedAmount, "53.68")
 
         let form = ReceiptForm(draft: result.receipt, candidates: [candidate])
         XCTAssertNil(form.candidate)
@@ -249,12 +263,14 @@ final class ReceiptContract060Tests: XCTestCase {
         var manuallyLinkedReceipt = receipt
         manuallyLinkedReceipt["linked"] = true
         manuallyLinkedReceipt["linked_transaction"] = linkedObject()
+        manuallyLinkedReceipt["fx_link"] = fx
         let confirmData = try JSONSerialization.data(withJSONObject: ["ok": true, "receipt": manuallyLinkedReceipt])
         let confirm = try JSONDecoder().decode(Components.Schemas.BudgetReceiptConfirmResult.self, from: confirmData)
         XCTAssertEqual(confirm.receipt.summary.status, .unknown)
         XCTAssertEqual(confirm.receipt.summary.receiptKind, .unknown)
         XCTAssertEqual(confirm.receipt.lines.first?.lineKind, .unknown)
         XCTAssertEqual(confirm.receipt.summary.linkedTransaction?.accountLabel, "Test account")
+        XCTAssertEqual(confirm.receipt.fxLink, candidate.fx)
 
         let transactionsData = try BudgetMappingTests.transactionsData(rows: [
             ["entry_reference": "unknown-status", "status": "future-booking-status", "currency": "USD",

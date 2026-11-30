@@ -20,8 +20,10 @@ extension APIClient: ReceiptReviewAPI {
         }
     }
 
-    func receiptDetail(id: String, scope: ReceiptSessionScope) async throws -> ReceiptDetailResult {
-        try await review(scope, listFilter: nil) { client in
+    func receiptDetail(
+        id: String, scope: ReceiptSessionScope, contract: ReceiptReviewContract
+    ) async throws -> ReceiptDetailResult {
+        try await review(scope, contract: contract) { client in
             let input = Operations.GetBudgetReceiptDetail.Input(query: .init(receiptId: id))
             return try await client.getBudgetReceiptDetail(input).ok.body.json
         }
@@ -30,7 +32,7 @@ extension APIClient: ReceiptReviewAPI {
     func searchReceiptTransactions(
         _ request: Components.Schemas.BudgetReceiptTransactionSearchRequest, scope: ReceiptSessionScope
     ) async throws -> Components.Schemas.BudgetReceiptTransactionSearchResult {
-        try await review(scope, transactionPicker: true, listFilter: nil) { client in
+        try await review(scope, transactionPicker: true) { client in
             let headers = Operations.SearchBudgetReceiptDeviceTransactions.Input.Headers(
                 xHestiaContractVersion: ReceiptTransactionSearchContract.version
             )
@@ -38,9 +40,11 @@ extension APIClient: ReceiptReviewAPI {
         }
     }
 
-    func confirmImportedReceipt(_ request: ReceiptConfirmRequest, scope: ReceiptSessionScope) async throws -> ReceiptDetail {
+    func confirmImportedReceipt(
+        _ request: ReceiptConfirmRequest, scope: ReceiptSessionScope, contract: ReceiptReviewContract
+    ) async throws -> ReceiptDetail {
         try await review(scope, requiresMatch: request.link != nil,
-                         transactionPicker: request.link?.transactionId != nil, listFilter: nil) { client in
+                         transactionPicker: request.link?.transactionId != nil, contract: contract) { client in
             try await client.confirmBudgetReceipt(.init(body: .json(request))).ok.body.json.receipt
         }
     }
@@ -49,12 +53,14 @@ extension APIClient: ReceiptReviewAPI {
         _ scope: ReceiptSessionScope,
         requiresMatch: Bool = false,
         transactionPicker: Bool = false,
-        listFilter: ReceiptReviewListFilter?,
+        listFilter: ReceiptReviewListFilter? = nil,
+        contract: ReceiptReviewContract = .legacy,
         _ operation: (Client) async throws -> Value
     ) async throws -> Value {
         guard receiptReviewEnabled() else { throw ReceiptError.forbidden }
         let client = requestReceiptReviewClient(scope: scope, requiresMatch: requiresMatch,
-                                                transactionPicker: transactionPicker, listFilter: listFilter)
+                                                transactionPicker: transactionPicker, listFilter: listFilter,
+                                                contract: contract)
         do {
             try Task.checkCancellation()
             guard await currentReceiptReviewScope(requiresMatch: requiresMatch, transactionPicker: transactionPicker) == scope

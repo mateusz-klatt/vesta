@@ -165,7 +165,8 @@ actor APIClient: HestiaAPI {
     }
 
     func requestReceiptReviewClient(
-        scope: ReceiptSessionScope, requiresMatch: Bool, transactionPicker: Bool, listFilter: ReceiptReviewListFilter?
+        scope: ReceiptSessionScope, requiresMatch: Bool, transactionPicker: Bool,
+        listFilter: ReceiptReviewListFilter?, contract: ReceiptReviewContract
     ) -> Client {
         Client(
             serverURL: scope.origin,
@@ -176,7 +177,7 @@ actor APIClient: HestiaAPI {
                                      receiptScope: scope, budgetEnabled: budgetEnabled,
                                      receiptReviewEnabled: receiptReviewEnabled, reviewScoped: true,
                                      reviewRequiresMatch: requiresMatch, reviewTransactionPicker: transactionPicker,
-                                     reviewListFilter: listFilter),
+                                     reviewListFilter: listFilter, reviewContract: contract),
             ]
         )
     }

@@ -408,7 +408,7 @@ final class ReceiptReviewStore {
               candidate.creditDebitIndicator != .unknown else { return nil }
         switch candidate.matchStrength {
         case .id, .nip, .distinctive: return candidate
-        case .generic, .none, .unknown: return nil
+        case .generic, .none, .medium, .strong, .weak, .ambiguous, .unknown: return nil
         }
     }
 

@@ -46,6 +46,11 @@ enum ReceiptTransactionSearchContract {
     static let version = "0.71.0"
 }
 
+enum ReceiptReviewContract: String, Sendable {
+    case legacy = "0.60.0"
+    case fx = "0.70.0"
+}
+
 typealias ReceiptListPage = Components.Schemas.BudgetReceiptListResult
 typealias ReceiptDetailResult = Components.Schemas.BudgetReceiptDetailResult
 
@@ -68,14 +73,24 @@ protocol ReceiptReviewAPI: Sendable {
     func listReviewReceipts(
         cursor: ReceiptReviewCursor?, firstPageFilter: ReceiptReviewListFilter, scope: ReceiptSessionScope
     ) async throws -> ReceiptReviewPage
-    func receiptDetail(id: String, scope: ReceiptSessionScope) async throws -> ReceiptDetailResult
+    func receiptDetail(id: String, scope: ReceiptSessionScope, contract: ReceiptReviewContract) async throws -> ReceiptDetailResult
     func searchReceiptTransactions(
         _ request: Components.Schemas.BudgetReceiptTransactionSearchRequest, scope: ReceiptSessionScope
     ) async throws -> Components.Schemas.BudgetReceiptTransactionSearchResult
-    func confirmImportedReceipt(_ request: ReceiptConfirmRequest, scope: ReceiptSessionScope) async throws -> ReceiptDetail
+    func confirmImportedReceipt(
+        _ request: ReceiptConfirmRequest, scope: ReceiptSessionScope, contract: ReceiptReviewContract
+    ) async throws -> ReceiptDetail
 }
 
 extension ReceiptReviewAPI {
+    func receiptDetail(id: String, scope: ReceiptSessionScope) async throws -> ReceiptDetailResult {
+        try await receiptDetail(id: id, scope: scope, contract: .legacy)
+    }
+
+    func confirmImportedReceipt(_ request: ReceiptConfirmRequest, scope: ReceiptSessionScope) async throws -> ReceiptDetail {
+        try await confirmImportedReceipt(request, scope: scope, contract: .legacy)
+    }
+
     func searchReceiptTransactions(
         _ request: Components.Schemas.BudgetReceiptTransactionSearchRequest, scope: ReceiptSessionScope
     ) async throws -> Components.Schemas.BudgetReceiptTransactionSearchResult {
@@ -97,8 +112,10 @@ struct SessionBoundReceiptReviewAPI: ReceiptReviewAPI {
         }
     }
 
-    func receiptDetail(id: String, scope requested: ReceiptSessionScope) async throws -> ReceiptDetailResult {
-        try await run(requested) { try await api.receiptDetail(id: id, scope: scope) }
+    func receiptDetail(
+        id: String, scope requested: ReceiptSessionScope, contract: ReceiptReviewContract
+    ) async throws -> ReceiptDetailResult {
+        try await run(requested) { try await api.receiptDetail(id: id, scope: scope, contract: contract) }
     }
 
     func searchReceiptTransactions(
@@ -109,9 +126,11 @@ struct SessionBoundReceiptReviewAPI: ReceiptReviewAPI {
         }
     }
 
-    func confirmImportedReceipt(_ request: ReceiptConfirmRequest, scope requested: ReceiptSessionScope) async throws -> ReceiptDetail {
+    func confirmImportedReceipt(
+        _ request: ReceiptConfirmRequest, scope requested: ReceiptSessionScope, contract: ReceiptReviewContract
+    ) async throws -> ReceiptDetail {
         try await run(requested, transactionPicker: request.link?.transactionId != nil) {
-            try await api.confirmImportedReceipt(request, scope: scope)
+            try await api.confirmImportedReceipt(request, scope: scope, contract: contract)
         }
     }
 
