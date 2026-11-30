@@ -21,7 +21,7 @@ final class ReceiptTransactionPickerClientTests: XCTestCase {
               receiptKind: .purchase, totalAmount: "12.34")
     }
 
-    private func client(_ transport: CapturingTransport, advertised: Bool? = true,
+    private func client(_ transport: CapturingTransport, version: String = "0.71.0", advertised: Bool? = true,
                         matching: Bool = true, tokenMatching: Bool = true) async throws -> APIClient {
         let session = try testCredentialSessionStore(origin: origin, token: "fixture-session")
         var permissions = ReceiptReviewGate.requiredPermissions
@@ -41,7 +41,9 @@ final class ReceiptTransactionPickerClientTests: XCTestCase {
         ]
         let unnegotiatedFeaturesData = try JSONSerialization.data(withJSONObject: featureFields)
         featureFields["receipt_device_transaction_search"] = advertised
+        if version != "0.71.0" { featureFields["receipt_device_evidence"] = advertised }
         let featuresData = try JSONSerialization.data(withJSONObject: featureFields)
+        let unsupportedVersions = Set(["0.76.0", "0.74.0", "0.71.0"].prefix { $0 != version })
         let capabilitiesData = try JSONSerialization.data(withJSONObject: [
             "user": "u", "actor_tag": NSNull(), "installation_permissions": [], "household_available": false,
             "delegated_receipts": NSNull(), "own_budget": [
@@ -54,9 +56,11 @@ final class ReceiptTransactionPickerClientTests: XCTestCase {
             switch request.path {
             case "/api/auth/features":
                 XCTAssertNil(request.headerFields[.authorization])
-                // A deployed 0.72.0 server omits the picker flag at 0.74.0.
-                if request.headerFields[Self.contractHeader] == "0.74.0" { return (200, unnegotiatedFeaturesData) }
-                XCTAssertEqual(request.headerFields[Self.contractHeader], "0.71.0")
+                let requestedVersion = try XCTUnwrap(request.headerFields[Self.contractHeader])
+                if advertised == nil || unsupportedVersions.contains(requestedVersion) {
+                    return (200, unnegotiatedFeaturesData)
+                }
+                XCTAssertEqual(requestedVersion, version)
                 return (200, featuresData)
             case "/api/me/capabilities":
                 XCTAssertNil(request.headerFields[Self.contractHeader])
@@ -79,22 +83,25 @@ final class ReceiptTransactionPickerClientTests: XCTestCase {
         let cases: [(advertised: Bool?, matching: Bool, tokenMatching: Bool)] = [
             (nil, true, true), (false, true, true), (true, false, true), (true, true, false),
         ]
-        for (advertised, matching, tokenMatching) in cases {
-            let transport = CapturingTransport(status: 200, body: #"{"items":[],"next_cursor":null}"#)
-            let api = try await client(transport, advertised: advertised, matching: matching, tokenMatching: tokenMatching)
-            do {
-                _ = try await api.searchReceiptTransactions(.init(receiptId: receiptID), scope: scope)
-                XCTFail("Expected search to be blocked")
-            } catch is CancellationError {}
-            do {
-                _ = try await api.confirmImportedReceipt(confirmation, scope: scope, contract: .fx)
-                XCTFail("Expected manual confirm to be blocked")
-            } catch is CancellationError {}
-            XCTAssertNil(transport.last)
+        for version in ["0.71.0", "0.76.0"] {
+            for (advertised, matching, tokenMatching) in cases {
+                let transport = CapturingTransport(status: 200, body: #"{"items":[],"next_cursor":null}"#)
+                let api = try await client(transport, version: version, advertised: advertised,
+                                           matching: matching, tokenMatching: tokenMatching)
+                do {
+                    _ = try await api.searchReceiptTransactions(.init(receiptId: receiptID, sort: .date), scope: scope)
+                    XCTFail("Expected search to be blocked")
+                } catch is CancellationError {}
+                do {
+                    _ = try await api.confirmImportedReceipt(confirmation, scope: scope, contract: .fx)
+                    XCTFail("Expected manual confirm to be blocked")
+                } catch is CancellationError {}
+                XCTAssertNil(transport.last)
+            }
         }
     }
 
-    func testAdvertisedSearchUsesDeviceBearerAndPreservesServerOrder() async throws {
+    func testOlderServersUseLegacyRequestAndPreserveServerOrder() async throws {
         let body = """
             {"items":[
               {"id":"second","date":null,"amount":"12.35","amount_delta":"0.01","includes_fee":false,
@@ -103,28 +110,99 @@ final class ReceiptTransactionPickerClientTests: XCTestCase {
                "currency":"PLN","account_label":"Household","counterparty":"Shop","title":null}
             ],"next_cursor":"next"}
             """
-        let transport = CapturingTransport(status: 200, body: body)
-        let api = try await client(transport)
+        for version in ["0.71.0", "0.74.0"] {
+            let transport = CapturingTransport(status: 200, body: body)
+            let api = try await client(transport, version: version)
+            let result = try await api.searchReceiptTransactions(
+                .init(receiptId: receiptID, amountMin: "0", currency: "PLN", includeLinked: true,
+                      query: "shop", sort: .date, wide: true), scope: scope
+            )
+            XCTAssertEqual(result.items.map(\.id), ["second", "first"])
+            XCTAssertEqual(result.items.last?.date, "2026-11-22")
+            XCTAssertNil(result.items.last?.dateDeltaDays)
+            XCTAssertNil(result.items.last?.linkedTo)
+            XCTAssertEqual(result.nextCursor, "next")
+            let sent = try XCTUnwrap(transport.last)
+            assertPickerRequest(sent.request, path: "/api/budget/receipts/device-token/transaction-search")
+            let object = try XCTUnwrap(JSONSerialization.jsonObject(with: sent.body) as? NSDictionary)
+            XCTAssertEqual(object, ["receipt_id": receiptID, "amount_min": "0", "currency": "PLN",
+                                    "query": "shop", "wide": true] as NSDictionary)
+        }
+    }
+
+    func testPickerV2SendsSortAndLinkedOptionsWithItsCursor() async throws {
+        let transport = CapturingTransport(status: 200, body: #"{"items":[],"next_cursor":"page-two"}"#)
+        let api = try await client(transport, version: "0.76.0")
+        for (sort, includeLinked) in [(ReceiptTransactionSort.date, false), (.amount, true)] {
+            var request = Components.Schemas.BudgetReceiptTransactionSearchRequest(
+                receiptId: receiptID, includeLinked: includeLinked, sort: sort
+            )
+            let firstPage = try await api.searchReceiptTransactions(request, scope: scope)
+            let first = try XCTUnwrap(transport.last)
+            assertPickerRequest(first.request, path: "/api/budget/receipts/device-token/transaction-search", version: "0.76.0")
+            let firstBody = try XCTUnwrap(JSONSerialization.jsonObject(with: first.body) as? NSDictionary)
+            XCTAssertEqual(firstBody, ["receipt_id": receiptID, "include_linked": includeLinked, "sort": sort.rawValue] as NSDictionary)
+
+            request.cursor = try XCTUnwrap(firstPage.nextCursor)
+            _ = try await api.searchReceiptTransactions(request, scope: scope)
+            let next = try XCTUnwrap(transport.last)
+            assertPickerRequest(next.request, path: "/api/budget/receipts/device-token/transaction-search", version: "0.76.0")
+            let nextBody = try XCTUnwrap(JSONSerialization.jsonObject(with: next.body) as? NSDictionary)
+            XCTAssertEqual(nextBody, ["receipt_id": receiptID, "include_linked": includeLinked, "sort": sort.rawValue,
+                                      "cursor": "page-two"] as NSDictionary)
+        }
+    }
+
+    func testPickerV2DecodesSignedDeltasAndOccupiedRowsIncludingUnknownKinds() async throws {
+        let metadata: [(String, [String: Any])] = [
+            ("receipt", ["kind": "receipt", "raw_shop_name": "Shop", "receipt_date": NSNull(), "evidence": [
+                "target_receipt_id": receiptID, "target_expected_version": 2,
+            ]]),
+            ("transfer", ["kind": "transfer"]),
+            ("group", ["kind": "group"]),
+            ("future", ["kind": "future"]),
+            ("available", [:]),
+        ]
+        let items: [[String: Any]] = metadata.enumerated().map { index, row in
+            let (id, link) = row
+            return [
+                "id": id, "date": "2026-11-22", "amount": "12.34", "amount_delta": "0.00", "includes_fee": false,
+                "currency": "PLN", "account_label": "Household", "counterparty": NSNull(), "title": NSNull(),
+                "date_delta_days": index - 2, "linked_to": link.isEmpty ? NSNull() as Any : link,
+            ]
+        }
+        let data = try JSONSerialization.data(withJSONObject: ["items": items, "next_cursor": NSNull()])
+        let transport = CapturingTransport(status: 200, body: String(decoding: data, as: UTF8.self))
+        let api = try await client(transport, version: "0.76.0")
         let result = try await api.searchReceiptTransactions(
-            .init(receiptId: receiptID, amountMin: "0", currency: "PLN", query: "shop", wide: true), scope: scope
+            .init(receiptId: receiptID, includeLinked: true, sort: .amount), scope: scope
         )
-        XCTAssertEqual(result.items.map(\.id), ["second", "first"])
-        XCTAssertEqual(result.items.last?.date, "2026-11-22")
-        XCTAssertEqual(result.nextCursor, "next")
-        let sent = try XCTUnwrap(transport.last)
-        assertPickerRequest(sent.request, path: "/api/budget/receipts/device-token/transaction-search")
-        let object = try XCTUnwrap(JSONSerialization.jsonObject(with: sent.body) as? NSDictionary)
-        XCTAssertEqual(object, ["receipt_id": receiptID, "amount_min": "0", "currency": "PLN",
-                                "query": "shop", "wide": true] as NSDictionary)
+        XCTAssertEqual(result.items.map(\.id), metadata.map { $0.0 })
+        XCTAssertEqual(result.items.map(\.dateDeltaDays), [-2, -1, 0, 1, 2])
+        XCTAssertEqual(result.items.map { $0.linkedTo?.kind }, [.receipt, .transfer, .group, .unknown, nil])
+        XCTAssertEqual(result.items.first?.linkedTo?.rawShopName, "Shop")
+        XCTAssertEqual(result.items.first?.linkedTo?.evidence?.targetReceiptId, receiptID)
+    }
+
+    func testOlderServerDoesNotReceiveCursorWithPickerV2Options() async throws {
+        let transport = CapturingTransport(status: 200, body: #"{"items":[],"next_cursor":null}"#)
+        let api = try await client(transport, version: "0.74.0")
+        do {
+            _ = try await api.searchReceiptTransactions(
+                .init(receiptId: receiptID, cursor: "page-two", includeLinked: true, sort: .amount), scope: scope
+            )
+            XCTFail("Expected the newer contract's cursor to be blocked")
+        } catch is CancellationError {}
+        XCTAssertNil(transport.last)
     }
 
     func testGeneratedBrowserSearchCannotSendDeviceBearer() async throws {
         let transport = CapturingTransport(status: 200, body: #"{"items":[],"next_cursor":null}"#)
-        let api = try await client(transport)
+        let api = try await client(transport, version: "0.76.0")
         let browser = await api.requestClient(on: origin)
         do {
             _ = try await browser.searchBudgetReceiptTransactions(.init(
-                headers: .init(xHestiaContractVersion: "0.71.0"), body: .json(.init(receiptId: receiptID))
+                headers: .init(xHestiaContractVersion: "0.76.0"), body: .json(.init(receiptId: receiptID))
             ))
             XCTFail("Expected browser search to be blocked")
         } catch {
@@ -138,7 +216,7 @@ final class ReceiptTransactionPickerClientTests: XCTestCase {
         receipt.summary.linked = true
         let data = try JSONEncoder().encode(Components.Schemas.BudgetReceiptConfirmResult(ok: true, receipt: receipt))
         let transport = CapturingTransport(status: 200, body: String(decoding: data, as: UTF8.self))
-        let api = try await client(transport)
+        let api = try await client(transport, version: "0.76.0")
         let saved = try await api.confirmImportedReceipt(confirmation, scope: scope, contract: .fx)
         XCTAssertTrue(saved.summary.linked)
         let sent = try XCTUnwrap(transport.last)
@@ -169,11 +247,14 @@ final class ReceiptTransactionPickerClientTests: XCTestCase {
         await assertReceiptError(try await api.confirmImportedReceipt(confirmation, scope: scope, contract: .fx), .alreadyLinked)
     }
 
-    private func assertPickerRequest(_ request: HTTPRequest, path: String, file: StaticString = #filePath, line: UInt = #line) {
+    private func assertPickerRequest(
+        _ request: HTTPRequest, path: String, version: String = "0.71.0",
+        file: StaticString = #filePath, line: UInt = #line
+    ) {
         XCTAssertEqual(request.method, .post, file: file, line: line)
         XCTAssertEqual(request.path, path, file: file, line: line)
         XCTAssertEqual(request.headerFields[.authorization], "Bearer \(fakeDeviceToken.token)", file: file, line: line)
         XCTAssertNil(request.headerFields[.cookie], file: file, line: line)
-        XCTAssertEqual(request.headerFields[Self.contractHeader], "0.71.0", file: file, line: line)
+        XCTAssertEqual(request.headerFields[Self.contractHeader], version, file: file, line: line)
     }
 }

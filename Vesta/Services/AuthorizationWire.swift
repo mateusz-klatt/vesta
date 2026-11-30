@@ -31,7 +31,7 @@ actor AuthFeaturesQROrigin: ClientMiddleware {
 }
 
 extension Components.Schemas.AuthFeatures {
-    func serverFeatures(qrOrigin: URL?, receiptDeviceEvidence: Bool) -> ServerFeatures {
+    func serverFeatures(qrOrigin: URL?, contractVersion: String) -> ServerFeatures {
         guard authContract >= 2 else { return .legacy }
         return ServerFeatures(
             authContract: authContract,
@@ -39,7 +39,9 @@ extension Components.Schemas.AuthFeatures {
             qrOrigin: qrOrigin,
             isLegacy: false,
             receiptDeviceTransactionSearch: receiptDeviceTransactionSearch == true,
-            receiptDeviceEvidence: receiptDeviceEvidence
+            receiptDeviceEvidence: contractVersion != ReceiptTransactionSearchContract.version && receiptDeviceEvidence == true,
+            receiptDeviceTransactionPickerV2: contractVersion == ReceiptTransactionSearchContract.pickerV2Version
+                && receiptDeviceTransactionSearch == true
         )
     }
 }

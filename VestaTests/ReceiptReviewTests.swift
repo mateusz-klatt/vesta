@@ -998,6 +998,72 @@ final class ReceiptTransactionPickerStoreTests: XCTestCase {
         ])
     }
 
+    func testPickerV2UsesServerSortAndStartsAtTheFirstPageWhenSortChanges() async {
+        let (store, api) = await makeStore(allowsPickerV2: { true })
+        let closestDate = BudgetReceiptTransactionSearchItemWire(
+            id: "closest-date", date: "2026-11-22", amount: "12.30", currency: "PLN",
+            accountLabel: "Test account", dateDeltaDays: 0
+        )
+        await api.setTransactionPage(.success(.init(items: [closestDate], nextCursor: "date-next")))
+        await api.setTransactionPage(.success(.init(items: [transaction], nextCursor: "date-last")), cursor: "date-next")
+
+        XCTAssertTrue(store.canUseTransactionPickerV2)
+        await store.searchTransactions("Shop")
+        await store.loadMoreTransactions()
+        XCTAssertEqual(store.transactionSearchState, .results([closestDate, transaction]))
+        XCTAssertTrue(store.canLoadMoreTransactions)
+
+        await api.setTransactionPage(.success(.init(items: [transaction, closestDate])))
+        await store.searchTransactions("Shop", sort: .amount)
+        XCTAssertEqual(store.transactionSearchState, .results([transaction, closestDate]))
+        XCTAssertFalse(store.canLoadMoreTransactions)
+
+        let searches = await api.transactionSearches
+        XCTAssertEqual(searches.map(\.sort), [.date, .date, .amount])
+        XCTAssertEqual(searches.map(\.cursor), [nil, "date-next", nil])
+    }
+
+    func testPickerV2ShowsOccupiedRowsOnlyWhenToggledAndCannotConfirmThem() async {
+        let (store, api) = await makeStore(allowsPickerV2: { true })
+        let occupied = [ReceiptTransactionLink.Kind.receipt, .group, .transfer, .unknown].map { kind in
+            BudgetReceiptTransactionSearchItemWire(
+                id: kind.rawValue, amount: "12.34", currency: "PLN", accountLabel: "Test account",
+                linkedTo: .init(kind: kind)
+            )
+        }
+        await api.setTransactionPage(.success(.init(items: occupied + [transaction], nextCursor: "next")))
+
+        await store.searchTransactions("Shop")
+        XCTAssertEqual(store.transactionSearchState, .results([transaction]))
+        await store.searchTransactions("Shop", includeLinked: true)
+        XCTAssertEqual(store.transactionSearchState, .results(occupied + [transaction]))
+        XCTAssertTrue(store.canConfirmTransaction(transaction))
+        for item in occupied {
+            XCTAssertFalse(store.canConfirmTransaction(item))
+            await store.confirmTransaction(item)
+        }
+        await store.searchTransactions("Shop", includeLinked: false)
+        XCTAssertEqual(store.transactionSearchState, .results([transaction]))
+
+        let searches = await api.transactionSearches
+        let confirms = await api.confirms
+        XCTAssertEqual(searches.map(\.includeLinked), [false, true, false])
+        XCTAssertEqual(searches.map(\.cursor), [nil, nil, nil])
+        XCTAssertTrue(confirms.isEmpty)
+    }
+
+    func testPickerDayDeltaDisplayUsesTheSignedServerValue() {
+        let locale = Locale(identifier: "en_US")
+        let labels = [-3, 0, 4].map { days in
+            BudgetReceiptTransactionSearchItemWire(
+                id: "receipt-scoped", amount: "12.34", currency: "PLN", accountLabel: "Test account",
+                dateDeltaDays: days
+            ).localizedPickerDateDelta(locale: locale).map { String(localized: $0) }
+        }
+        XCTAssertEqual(labels, ["-3 d", "0 d", "+4 d"])
+        XCTAssertNil(transaction.localizedPickerDateDelta(locale: locale))
+    }
+
     func testEmptyQueryAndCancellationDuringDebounceSendNothing() async {
         let (store, api) = await makeStore(debounce: .seconds(60))
         let pending = Task { await store.searchTransactions("Shop") }
@@ -1097,7 +1163,7 @@ final class ReceiptTransactionPickerStoreTests: XCTestCase {
     }
 
     func testTappingTwiceSendsOnlyTheManualLinkAndShowsLinkedOutcome() async throws {
-        let (store, api) = await makeStore()
+        let (store, api) = await makeStore(allowsPickerV2: { true })
         let gate = ReviewResponseGate()
         await api.holdConfirm(ReviewFixtures.ids[0], gate: gate)
         await api.setTransactionPage(.success(.init(items: [transaction])))
@@ -1180,6 +1246,7 @@ final class ReceiptTransactionPickerStoreTests: XCTestCase {
         status: ReceiptReviewSummary.StatusPayload = .imported,
         debounce: Duration = .zero,
         allowsSearch: @escaping @MainActor () -> Bool = { true },
+        allowsPickerV2: @escaping @MainActor () -> Bool = { false },
         allowsMatching: @escaping @MainActor () -> Bool = { true }
     ) async -> (ReceiptReviewStore, MockReceiptReviewAPI) {
         let api = MockReceiptReviewAPI()
@@ -1189,7 +1256,8 @@ final class ReceiptTransactionPickerStoreTests: XCTestCase {
         await api.setDetail(receipt)
         let store = ReceiptReviewStore(
             api: api, scope: ReviewFixtures.scope, allowsMatching: allowsMatching,
-            allowsTransactionSearch: allowsSearch, transactionSearchDebounce: debounce
+            allowsTransactionSearch: allowsSearch, allowsTransactionPickerV2: allowsPickerV2,
+            transactionSearchDebounce: debounce
         )
         await store.load()
         await store.select(receipt.summary)
@@ -1314,6 +1382,56 @@ final class ReceiptReviewGateTests: XCTestCase {
         XCTAssertFalse(store.canPickTransaction)
         XCTAssertTrue(store.canMatchReceipts)
         XCTAssertFalse(store.isCleared)
+    }
+
+    func testPickerDowngradeDiscardsV2CursorsBeforePermissionRefreshFinishes() async throws {
+        let fixture = try ReviewAppFixture()
+        var features = ReviewFixtures.features
+        features.receiptDeviceTransactionSearch = true
+        features.receiptDeviceTransactionPickerV2 = true
+        await fixture.connect(features: features)
+        let session = try XCTUnwrap(fixture.session.currentSnapshot())
+        let store = try XCTUnwrap(fixture.app.makeReceiptReviewStore())
+        let transaction = BudgetReceiptTransactionSearchItemWire(
+            id: "receipt-scoped", amount: "12.34", currency: "PLN", accountLabel: "Test account"
+        )
+        await fixture.review.setTransactionPage(.success(.init(items: [transaction], nextCursor: "v2-next")))
+        await store.load()
+        await store.select(ReviewFixtures.summary())
+        await store.searchTransactions("Shop", sort: .amount, includeLinked: true)
+        XCTAssertTrue(store.canUseTransactionPickerV2)
+        XCTAssertTrue(store.canLoadMoreTransactions)
+
+        features.receiptDeviceTransactionPickerV2 = false
+        await fixture.mock.setFeatures(features)
+        await fixture.mock.setCapabilitiesError(.timedOut)
+        await fixture.mock.setHoldCapabilities()
+        defer { Task { await fixture.mock.releaseCapabilities() } }
+        let refresh = Task { await fixture.app.refresh() }
+        try await waitUntil("the held permission request") { await fixture.mock.isCapabilitiesHeld }
+
+        XCTAssertTrue(store.canPickTransaction)
+        XCTAssertFalse(store.canUseTransactionPickerV2)
+        XCTAssertFalse(store.canLoadMoreTransactions)
+        XCTAssertEqual(store.transactionSearchState, .idle)
+        XCTAssertNil(fixture.pairing.receiptReviewCredential(
+            for: ReviewFixtures.origin, session: session, enabled: true, requiresTransactionPickerV2: true
+        ))
+        await store.loadMoreTransactions()
+        await fixture.review.setTransactionPage(.success(.init(items: [transaction])))
+        await store.searchTransactions("Shop", sort: .amount, includeLinked: true)
+        XCTAssertEqual(store.transactionSearchState, .results([transaction]))
+        XCTAssertTrue(store.canConfirmTransaction(transaction))
+
+        let searches = await fixture.review.transactionSearches
+        XCTAssertEqual(searches.map(\.sort), [.amount, nil])
+        XCTAssertEqual(searches.map(\.includeLinked), [true, nil])
+        XCTAssertEqual(searches.map(\.cursor), [nil, nil])
+
+        await fixture.mock.releaseCapabilities()
+        await refresh.value
+        XCTAssertTrue(store.canPickTransaction)
+        XCTAssertFalse(store.canUseTransactionPickerV2)
     }
 
     func testWithdrawnDeviceEvidenceStopsAttachWhilePermissionRefreshIsPending() async throws {

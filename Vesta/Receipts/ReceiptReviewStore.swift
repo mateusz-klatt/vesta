@@ -123,6 +123,7 @@ final class ReceiptReviewStore {
     private let scope: ReceiptSessionScope
     private let allowsMatching: @MainActor () -> Bool
     private let allowsTransactionSearch: @MainActor () -> Bool
+    private let allowsTransactionPickerV2: @MainActor () -> Bool
     private let allowsEvidence: @MainActor () -> Bool
     private let isCurrent: @MainActor () -> Bool
     private let transactionSearchDebounce: Duration
@@ -175,7 +176,10 @@ final class ReceiptReviewStore {
         let payment = detail.summary.paymentMethod
         return payment != "cash" && payment != "mixed"
     }
-    var canLoadMoreTransactions: Bool { canPickTransaction && transactionNextCursor != nil }
+    var canUseTransactionPickerV2: Bool { canPickTransaction && allowsTransactionPickerV2() }
+    var canLoadMoreTransactions: Bool {
+        canPickTransaction && transactionSearchUsesCurrentContract && transactionNextCursor != nil
+    }
     var evidenceSuggestion: ReceiptEvidenceSuggestion? {
         canUseEvidence && canEditSelectedReceipt && candidates.isEmpty ? offeredEvidence : nil
     }
@@ -197,6 +201,11 @@ final class ReceiptReviewStore {
 
     private var canUseEvidence: Bool { evidenceContractSupported && canMatchReceipts && allowsEvidence() }
 
+    private var transactionSearchUsesCurrentContract: Bool {
+        guard let transactionSearchRequest else { return false }
+        return (transactionSearchRequest.sort != nil) == allowsTransactionPickerV2()
+    }
+
     private var selectedLinePlan: Result<ReceiptConfirmLinePlan, ReceiptError>? {
         guard canEditSelectedReceipt, let detail else { return nil }
         guard !hasUnknownSelectedReceiptKind else { return .failure(.rejected("incomplete_receipt")) }
@@ -211,6 +220,7 @@ final class ReceiptReviewStore {
     init(api: any ReceiptReviewAPI, scope: ReceiptSessionScope,
          allowsMatching: @escaping @MainActor () -> Bool = { true },
          allowsTransactionSearch: @escaping @MainActor () -> Bool = { false },
+         allowsTransactionPickerV2: @escaping @MainActor () -> Bool = { false },
          allowsEvidence: @escaping @MainActor () -> Bool = { false },
          isCurrent: @escaping @MainActor () -> Bool = { true },
          transactionSearchDebounce: Duration = .milliseconds(350)) {
@@ -218,6 +228,7 @@ final class ReceiptReviewStore {
         self.scope = scope
         self.allowsMatching = allowsMatching
         self.allowsTransactionSearch = allowsTransactionSearch
+        self.allowsTransactionPickerV2 = allowsTransactionPickerV2
         self.allowsEvidence = allowsEvidence
         self.isCurrent = isCurrent
         self.transactionSearchDebounce = transactionSearchDebounce
@@ -285,13 +296,15 @@ final class ReceiptReviewStore {
     }
 
     func updateMatchAccess() {
-        if !canPickTransaction { cancelTransactionSearch() }
+        if !canPickTransaction || (transactionSearchRequest != nil && !transactionSearchUsesCurrentContract) {
+            cancelTransactionSearch()
+        }
         if !canUseEvidence { clearEvidence() }
         guard !canMatchReceipts else { return }
         clearLinkChoices()
     }
 
-    func searchTransactions(_ rawQuery: String) async {
+    func searchTransactions(_ rawQuery: String, sort: ReceiptTransactionSort = .date, includeLinked: Bool = false) async {
         guard !Task.isCancelled, !isBusy else { return }
         cancelTransactionSearch()
         guard canPickTransaction, let detailID else { return }
@@ -307,6 +320,10 @@ final class ReceiptReviewStore {
             // A custom amount bound replaces the receipt-relative range so text can find other totals.
             request.amountMin = "0"
             request.query = String(query.unicodeScalars.prefix(128))
+        }
+        if allowsTransactionPickerV2() {
+            request.sort = sort
+            request.includeLinked = includeLinked
         }
         transactionSearchRequest = request
         transactionSearchState = .loading
@@ -343,7 +360,8 @@ final class ReceiptReviewStore {
     }
 
     func canConfirmTransaction(_ transaction: BudgetReceiptTransactionSearchItemWire) -> Bool {
-        guard !isBusy, !isLoadingMoreTransactions, canPickTransaction,
+        guard !isBusy, !isLoadingMoreTransactions, canPickTransaction, transactionSearchUsesCurrentContract,
+              transaction.linkedTo == nil,
               transactionCurrencyMatches(transaction), case .results(let items) = transactionSearchState else {
             return false
         }
@@ -585,7 +603,10 @@ final class ReceiptReviewStore {
             }
             let previous = items ?? []
             var seen = Set(previous.map(\.id))
-            transactionSearchState = .results(previous + page.items.filter { seen.insert($0.id).inserted })
+            let visible = page.items.filter { item in
+                (request.includeLinked == true || item.linkedTo == nil) && seen.insert(item.id).inserted
+            }
+            transactionSearchState = .results(previous + visible)
         } catch {
             guard isCurrentSearch(reviewGeneration, searchGeneration), !APIError.isCancellation(error) else { return }
             let wrapped = ReceiptError.wrap(error)
@@ -597,6 +618,7 @@ final class ReceiptReviewStore {
 
     private func isCurrentSearch(_ reviewGeneration: Int, _ searchGeneration: Int) -> Bool {
         searchGeneration == transactionSearchGeneration && isCurrent(reviewGeneration) && canPickTransaction
+            && transactionSearchUsesCurrentContract
     }
 
     private func performLoad(_ request: Int) async {

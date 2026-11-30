@@ -163,14 +163,18 @@ final class ReceiptDeviceEvidenceClientTests: XCTestCase {
             "auth_contract": 2, "features": ["capabilities", "device_exchange"], "qr_origin": NSNull(),
             "receipt_device_transaction_search": true,
         ]
+        let unsupportedFeaturesData = try JSONSerialization.data(withJSONObject: [
+            "auth_contract": 2, "features": ["capabilities", "device_exchange"], "qr_origin": NSNull(),
+        ])
         fields["receipt_device_evidence"] = advertised
         let featuresData = try JSONSerialization.data(withJSONObject: fields)
         let probe = APIClient(transport: StubTransport { request in
             XCTAssertEqual(request.path, "/api/auth/features")
             XCTAssertEqual(request.method, .get)
-            XCTAssertEqual(request.headerFields[Self.contractHeader], "0.74.0")
             XCTAssertNil(request.headerFields[.authorization])
             XCTAssertNil(request.headerFields[.cookie])
+            if request.headerFields[Self.contractHeader] == "0.76.0" { return (200, unsupportedFeaturesData) }
+            XCTAssertEqual(request.headerFields[Self.contractHeader], "0.74.0")
             return (200, featuresData)
         }, sessionStore: session)
         let features = try await probe.probeFeatures(on: origin)

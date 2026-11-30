@@ -175,6 +175,7 @@ final class ReceiptPairing {
     func receiptReviewCredential(for origin: URL, session: BoundSession?, enabled: Bool,
                                  requiresMatch: Bool = false,
                                  requiresTransactionSearch: Bool = false,
+                                 requiresTransactionPickerV2: Bool = false,
                                  requiresEvidence: Bool = false) -> StoredReceiptDeviceToken? {
         guard let session, supportsExchange(in: session),
               ReceiptReviewGate.isEligible(enabled: enabled, capabilities: publishedCapabilities),
@@ -183,6 +184,9 @@ final class ReceiptPairing {
                                              capabilities: publishedCapabilities),
               !requiresMatch || ReceiptReviewGate.allowsMatching(token, capabilities: publishedCapabilities),
               !requiresTransactionSearch || ReceiptReviewGate.allowsTransactionSearch(
+                token, features: publishedFeatures, capabilities: publishedCapabilities
+              ),
+              !requiresTransactionPickerV2 || ReceiptReviewGate.allowsTransactionPickerV2(
                 token, features: publishedFeatures, capabilities: publishedCapabilities
               ),
               !requiresEvidence || ReceiptReviewGate.allowsEvidence(

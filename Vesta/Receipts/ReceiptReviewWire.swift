@@ -76,6 +76,10 @@ struct ReceiptConfirmRequestWire: Codable, Hashable, Sendable {
     }
 }
 
+enum ReceiptTransactionSort: String, Codable, Hashable, Sendable {
+    case date, amount
+}
+
 struct BudgetReceiptTransactionSearchRequestWire: Codable, Hashable, Sendable {
     var receiptId: String
     var accountId: String? = nil
@@ -85,16 +89,18 @@ struct BudgetReceiptTransactionSearchRequestWire: Codable, Hashable, Sendable {
     var cursor: String? = nil
     var dateFrom: String? = nil
     var dateTo: String? = nil
+    var includeLinked: Bool? = nil
     var limit: Int? = nil
     var query: String? = nil
     var receiptDate: String? = nil
+    var sort: ReceiptTransactionSort? = nil
     var totalAmount: String? = nil
     var wide: Bool? = nil
 
     private enum CodingKeys: String, CodingKey {
         case receiptId = "receipt_id", accountId = "account_id", amountMin = "amount_min", amountMax = "amount_max"
-        case currency, cursor, dateFrom = "date_from", dateTo = "date_to", limit, query
-        case receiptDate = "receipt_date", totalAmount = "total_amount", wide
+        case currency, cursor, dateFrom = "date_from", dateTo = "date_to", includeLinked = "include_linked", limit, query
+        case receiptDate = "receipt_date", sort, totalAmount = "total_amount", wide
     }
 }
 
@@ -122,6 +128,21 @@ struct BudgetReceiptTransactionSearchResultWire: Codable, Hashable, Sendable {
     }
 }
 
+struct ReceiptTransactionLink: Codable, Hashable, Sendable {
+    enum Kind: String, Codable, Hashable, Sendable, APIResponseStringEnum {
+        case receipt, group, transfer, unknown
+    }
+
+    let kind: Kind
+    var rawShopName: String? = nil
+    var receiptDate: String? = nil
+    var evidence: Components.Schemas.BudgetReceiptTransactionEvidenceAction? = nil
+
+    private enum CodingKeys: String, CodingKey {
+        case kind, rawShopName = "raw_shop_name", receiptDate = "receipt_date", evidence
+    }
+}
+
 struct BudgetReceiptTransactionSearchItemWire: Codable, Hashable, Sendable, Identifiable {
     let id: String
     let date: String?
@@ -132,9 +153,12 @@ struct BudgetReceiptTransactionSearchItemWire: Codable, Hashable, Sendable, Iden
     let accountLabel: String
     let counterparty: String?
     let title: String?
+    let dateDeltaDays: Int?
+    let linkedTo: ReceiptTransactionLink?
 
     init(id: String, date: String? = nil, amount: String, amountDelta: String? = nil, includesFee: Bool = false,
-         currency: String, accountLabel: String, counterparty: String? = nil, title: String? = nil) {
+         currency: String, accountLabel: String, counterparty: String? = nil, title: String? = nil,
+         dateDeltaDays: Int? = nil, linkedTo: ReceiptTransactionLink? = nil) {
         self.id = id
         self.date = date
         self.amount = amount
@@ -144,11 +168,14 @@ struct BudgetReceiptTransactionSearchItemWire: Codable, Hashable, Sendable, Iden
         self.accountLabel = accountLabel
         self.counterparty = counterparty
         self.title = title
+        self.dateDeltaDays = dateDeltaDays
+        self.linkedTo = linkedTo
     }
 
     private enum CodingKeys: String, CodingKey {
         case id, date, amount, amountDelta = "amount_delta", includesFee = "includes_fee", currency
         case accountLabel = "account_label", counterparty, title
+        case dateDeltaDays = "date_delta_days", linkedTo = "linked_to"
     }
 
     init(from decoder: any Decoder) throws {
@@ -162,6 +189,8 @@ struct BudgetReceiptTransactionSearchItemWire: Codable, Hashable, Sendable, Iden
         accountLabel = try values.decode(String.self, forKey: .accountLabel)
         counterparty = try values.decode(String?.self, forKey: .counterparty)
         title = try values.decode(String?.self, forKey: .title)
+        dateDeltaDays = try values.decodeIfPresent(Int.self, forKey: .dateDeltaDays)
+        linkedTo = try values.decodeIfPresent(ReceiptTransactionLink.self, forKey: .linkedTo)
     }
 
     func encode(to encoder: any Encoder) throws {
@@ -175,6 +204,8 @@ struct BudgetReceiptTransactionSearchItemWire: Codable, Hashable, Sendable, Iden
         try values.encode(accountLabel, forKey: .accountLabel)
         try values.encode(counterparty, forKey: .counterparty)
         try values.encode(title, forKey: .title)
+        try values.encodeIfPresent(dateDeltaDays, forKey: .dateDeltaDays)
+        try values.encodeIfPresent(linkedTo, forKey: .linkedTo)
     }
 }
 
