@@ -342,6 +342,9 @@ final class AppState {
             guard let self, isCurrentReceiptReviewAPI(session: session, token: token, generation: generation),
                   let capabilities else { return false }
             return ReceiptReviewGate.allowsMatching(token, capabilities: capabilities)
+        }, allowsTransactionSearch: { [weak self] in
+            guard let self, isCurrentReceiptReviewAPI(session: session, token: token, generation: generation) else { return false }
+            return ReceiptReviewGate.allowsTransactionSearch(token, capabilities: capabilities)
         }, isCurrent: { [weak self] in
             self?.isCurrentReceiptReviewAPI(session: session, token: token, generation: generation) == true
         })

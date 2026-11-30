@@ -77,18 +77,22 @@ struct ReceiptConfirmationOutcome: Equatable, Identifiable {
     let code: String
     let error: ReceiptError?
     let adjustment: ReceiptTotalAdjustment?
+    let linkOutcomeMessage: LocalizedStringResource?
 
     var id: String { receipt.receiptId }
 
     static func success(
-        _ receipt: ReceiptReviewSummary, alreadySubmitted: Bool = false, adjustment: ReceiptTotalAdjustment? = nil
+        _ receipt: ReceiptReviewSummary, alreadySubmitted: Bool = false, adjustment: ReceiptTotalAdjustment? = nil,
+        linkOutcomeMessage: LocalizedStringResource? = nil
     ) -> Self {
         .init(receipt: receipt, status: alreadySubmitted ? .alreadySubmitted : .confirmed,
-              code: alreadySubmitted ? "already_submitted" : "confirmed", error: nil, adjustment: adjustment)
+              code: alreadySubmitted ? "already_submitted" : "confirmed", error: nil, adjustment: adjustment,
+              linkOutcomeMessage: linkOutcomeMessage)
     }
 
     static func failure(_ receipt: ReceiptReviewSummary, error: ReceiptError) -> Self {
-        .init(receipt: receipt, status: .failed, code: error.reviewCode, error: error, adjustment: nil)
+        .init(receipt: receipt, status: .failed, code: error.reviewCode, error: error, adjustment: nil,
+              linkOutcomeMessage: nil)
     }
 }
 
@@ -96,14 +100,24 @@ struct ReceiptConfirmationOutcome: Equatable, Identifiable {
 @Observable
 final class ReceiptReviewStore {
     enum State: Equatable { case loading, loaded, unauthorized, forbidden, failed }
+    enum TransactionSearchState: Equatable {
+        case idle, loading, results([BudgetReceiptTransactionSearchItemWire]), failed(ReceiptError)
+    }
 
     private let api: any ReceiptReviewAPI
     private let scope: ReceiptSessionScope
     private let allowsMatching: @MainActor () -> Bool
+    private let allowsTransactionSearch: @MainActor () -> Bool
     private let isCurrent: @MainActor () -> Bool
+    private let transactionSearchDebounce: Duration
     private var generation = 0
     private var activeTask: Task<Void, Never>?
     private var listFilter: ReceiptReviewListFilter = .needsAction
+    private var transactionSearchGeneration = 0
+    private var transactionSearchTask: Task<Components.Schemas.BudgetReceiptTransactionSearchResult, any Error>?
+    private var transactionSearchRequest: Components.Schemas.BudgetReceiptTransactionSearchRequest?
+    private var transactionNextCursor: String?
+    private var transactionUsedCursors: Set<String> = []
 
     private(set) var receipts: [ReceiptReviewSummary] = []
     private(set) var state: State = .loading
@@ -116,6 +130,10 @@ final class ReceiptReviewStore {
     private(set) var selectedCandidate: ReceiptForm.CandidateID?
     private(set) var confirmedReceiptID: String?
     private(set) var outcomes: [ReceiptConfirmationOutcome] = []
+    private(set) var transactionSearchState: TransactionSearchState = .idle
+    private(set) var transactionConfirmError: ReceiptError?
+    private(set) var transactionPaginationError: ReceiptError?
+    private(set) var isLoadingMoreTransactions = false
 
     var groups: [ReceiptMerchantGroup] { ReceiptMerchantGroup.group(receipts) }
     var isDenied: Bool { state == .unauthorized || state == .forbidden }
@@ -129,6 +147,13 @@ final class ReceiptReviewStore {
     var canConfirmSelected: Bool {
         !isBusy && canEditSelectedReceipt && (candidates.isEmpty || hasLinkChoice) && confirmLineError == nil
     }
+    var canPickTransaction: Bool {
+        guard canMatchReceipts, allowsTransactionSearch(), canEditSelectedReceipt, let detail,
+              detail.summary.receiptKind == .purchase, confirmLineError == nil else { return false }
+        let payment = detail.summary.paymentMethod
+        return payment != "cash" && payment != "mixed"
+    }
+    var canLoadMoreTransactions: Bool { canPickTransaction && transactionNextCursor != nil }
     var totalAdjustment: ReceiptTotalAdjustment? {
         guard case .success(let plan) = selectedLinePlan else { return nil }
         return plan.adjustment
@@ -156,11 +181,15 @@ final class ReceiptReviewStore {
 
     init(api: any ReceiptReviewAPI, scope: ReceiptSessionScope,
          allowsMatching: @escaping @MainActor () -> Bool = { true },
-         isCurrent: @escaping @MainActor () -> Bool = { true }) {
+         allowsTransactionSearch: @escaping @MainActor () -> Bool = { false },
+         isCurrent: @escaping @MainActor () -> Bool = { true },
+         transactionSearchDebounce: Duration = .milliseconds(350)) {
         self.api = api
         self.scope = scope
         self.allowsMatching = allowsMatching
+        self.allowsTransactionSearch = allowsTransactionSearch
         self.isCurrent = isCurrent
+        self.transactionSearchDebounce = transactionSearchDebounce
     }
 
     func load() async {
@@ -227,10 +256,86 @@ final class ReceiptReviewStore {
     }
 
     func updateMatchAccess() {
+        if !canPickTransaction { cancelTransactionSearch() }
         guard !canMatchReceipts else { return }
         candidates = []
         selectedCandidate = nil
         hasLinkChoice = false
+    }
+
+    func searchTransactions(_ rawQuery: String) async {
+        guard !Task.isCancelled, !isBusy else { return }
+        cancelTransactionSearch()
+        guard canPickTransaction, let detailID else { return }
+        let query = rawQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return }
+
+        var request = Components.Schemas.BudgetReceiptTransactionSearchRequest(receiptId: detailID, wide: true)
+        if query.utf8.count <= 80, query.wholeMatch(of: /[0-9]+(?:[.,][0-9]+)?/) != nil {
+            let amount = query.replacingOccurrences(of: ",", with: ".")
+            request.amountMin = amount
+            request.amountMax = amount
+        } else {
+            // A custom amount bound replaces the receipt-relative range so text can find other totals.
+            request.amountMin = "0"
+            request.query = String(query.unicodeScalars.prefix(128))
+        }
+        transactionSearchRequest = request
+        transactionSearchState = .loading
+        await runTransactionSearch(request, appendingTo: nil, reviewGeneration: generation,
+                                   searchGeneration: transactionSearchGeneration)
+    }
+
+    func loadMoreTransactions() async {
+        guard !Task.isCancelled, !isBusy, !isLoadingMoreTransactions, canLoadMoreTransactions,
+              let cursor = transactionNextCursor, var request = transactionSearchRequest,
+              case .results(let items) = transactionSearchState else { return }
+        request.cursor = cursor
+        isLoadingMoreTransactions = true
+        transactionPaginationError = nil
+        await runTransactionSearch(request, appendingTo: items, reviewGeneration: generation,
+                                   searchGeneration: transactionSearchGeneration)
+    }
+
+    func cancelTransactionSearch() {
+        transactionSearchGeneration += 1
+        transactionSearchTask?.cancel()
+        transactionSearchTask = nil
+        transactionSearchRequest = nil
+        transactionNextCursor = nil
+        transactionUsedCursors = []
+        transactionSearchState = .idle
+        transactionConfirmError = nil
+        transactionPaginationError = nil
+        isLoadingMoreTransactions = false
+    }
+
+    func transactionCurrencyMatches(_ transaction: BudgetReceiptTransactionSearchItemWire) -> Bool {
+        transaction.currency == detail?.summary.currency
+    }
+
+    func canConfirmTransaction(_ transaction: BudgetReceiptTransactionSearchItemWire) -> Bool {
+        guard !isBusy, !isLoadingMoreTransactions, canPickTransaction,
+              transactionCurrencyMatches(transaction), case .results(let items) = transactionSearchState else {
+            return false
+        }
+        return items.contains(transaction)
+    }
+
+    func confirmTransaction(_ transaction: BudgetReceiptTransactionSearchItemWire) async {
+        guard !Task.isCancelled, canConfirmTransaction(transaction), let detail, let summary = selectedReceipt else { return }
+        do {
+            let confirmation = try Self.confirmation(for: detail, link: .transaction(.init(transactionId: transaction.id)))
+            guard let request = reserve(keepingTransactionResults: true) else { return }
+            transactionConfirmError = nil
+            await run(request) {
+                guard self.canPickTransaction else { return }
+                await self.performConfirm(confirmation, summary: summary, request: request, clearDetail: true,
+                                          transaction: transaction)
+            }
+        } catch {
+            transactionConfirmError = error
+        }
     }
 
     func confirmSelected() async {
@@ -243,7 +348,11 @@ final class ReceiptReviewStore {
             guard candidate != nil else { return }
         }
         do {
-            let confirmation = try Self.confirmation(for: detail, candidate: candidate)
+            let link = candidate.map {
+                ReceiptConfirmRequest.Link.candidate(.init(accountId: $0.accountId, candidateToken: $0.candidateToken,
+                                                           entryReference: $0.entryReference))
+            }
+            let confirmation = try Self.confirmation(for: detail, link: link)
             guard let operation = reserve() else { return }
             await run(operation) {
                 await self.performConfirm(confirmation, summary: summary, request: operation, clearDetail: true)
@@ -268,7 +377,7 @@ final class ReceiptReviewStore {
                     guard result.receipt.summary.version == summary.version else { throw ReceiptError.versionConflict }
                     let confirmation: Confirmation
                     do throws(ReceiptError) {
-                        confirmation = try Self.confirmation(for: result.receipt, candidate: nil)
+                        confirmation = try Self.confirmation(for: result.receipt, link: nil)
                     } catch {
                         self.record(.failure(summary, error: error))
                         continue
@@ -335,7 +444,7 @@ final class ReceiptReviewStore {
     }
 
     private static func confirmation(
-        for detail: ReceiptDetail, candidate: ReceiptCandidate?
+        for detail: ReceiptDetail, link: ReceiptConfirmRequest.Link?
     ) throws(ReceiptError) -> Confirmation {
         let summary = detail.summary
         let time = summary.receiptTime == "" ? nil : summary.receiptTime
@@ -346,7 +455,7 @@ final class ReceiptReviewStore {
               time.map(ReceiptForm.validTime) != false else { throw incomplete }
         guard let total = summary.totalAmount.flatMap(ReceiptConfirmLines.normalizeConfirmTotal) else { throw .invalidTotal }
         let payment = summary.paymentMethod.flatMap(ReceiptConfirmRequest.PaymentMethodPayload.init(rawValue:)) ?? .unknown
-        guard candidate == nil || (payment != .cash && payment != .mixed) else { throw incomplete }
+        guard link == nil || (payment != .cash && payment != .mixed) else { throw incomplete }
 
         let plan: ReceiptConfirmLinePlan
         switch linePlan(for: detail, total: total) {
@@ -359,9 +468,7 @@ final class ReceiptReviewStore {
             storedShopName: summary.rawShopName, total: total
         )
         let request = ReceiptConfirmRequest(
-            currency: currency, expectedVersion: summary.version, lines: lines,
-            link: candidate.map { .init(accountId: $0.accountId, candidateToken: $0.candidateToken,
-                                        entryReference: $0.entryReference) },
+            currency: currency, expectedVersion: summary.version, lines: lines, link: link,
             paymentMethod: payment, receiptDate: day.iso, receiptId: summary.receiptId,
             receiptKind: receiptKind,
             receiptTime: time, totalAmount: total
@@ -369,8 +476,9 @@ final class ReceiptReviewStore {
         return Confirmation(request: request, adjustment: plan.adjustment)
     }
 
-    private func reserve() -> Int? {
+    private func reserve(keepingTransactionResults: Bool = false) -> Int? {
         guard !isBusy, !isCleared, !isDenied, isCurrent() else { return nil }
+        if !keepingTransactionResults { cancelTransactionSearch() }
         activeTask?.cancel()
         generation += 1
         isBusy = true
@@ -378,18 +486,72 @@ final class ReceiptReviewStore {
     }
 
     private func run(_ request: Int, _ work: @escaping @MainActor () async -> Void) async {
+        defer {
+            if generation == request {
+                activeTask = nil
+                isBusy = false
+            }
+        }
         guard isCurrent(request) else { return }
-        let task = Task { @MainActor in await work() }
+        let task = Task { @MainActor in
+            guard isCurrent(request) else { return }
+            await work()
+        }
         activeTask = task
         await withTaskCancellationHandler {
             await task.value
         } onCancel: {
             task.cancel()
         }
-        if generation == request {
-            activeTask = nil
-            isBusy = false
+    }
+
+    private func runTransactionSearch(
+        _ request: Components.Schemas.BudgetReceiptTransactionSearchRequest,
+        appendingTo items: [BudgetReceiptTransactionSearchItemWire]?, reviewGeneration: Int, searchGeneration: Int
+    ) async {
+        defer {
+            if searchGeneration == transactionSearchGeneration {
+                if !isCurrentSearch(reviewGeneration, searchGeneration) {
+                    cancelTransactionSearch()
+                } else {
+                    transactionSearchTask = nil
+                    isLoadingMoreTransactions = false
+                    if transactionSearchState == .loading { transactionSearchState = .idle }
+                }
+            }
         }
+        guard isCurrentSearch(reviewGeneration, searchGeneration) else { return }
+        let task = Task { @MainActor in
+            if items == nil { try await Task.sleep(for: transactionSearchDebounce) }
+            guard isCurrentSearch(reviewGeneration, searchGeneration) else { throw CancellationError() }
+            return try await api.searchReceiptTransactions(request, scope: scope)
+        }
+        transactionSearchTask = task
+        do {
+            let page = try await withTaskCancellationHandler {
+                try await task.value
+            } onCancel: {
+                task.cancel()
+            }
+            guard isCurrentSearch(reviewGeneration, searchGeneration) else { return }
+            if let cursor = request.cursor { transactionUsedCursors.insert(cursor) }
+            transactionNextCursor = page.nextCursor.flatMap { cursor in
+                cursor.isEmpty || transactionUsedCursors.contains(cursor) ? nil : cursor
+            }
+            let previous = items ?? []
+            var seen = Set(previous.map(\.id))
+            transactionSearchState = .results(previous + page.items.filter { seen.insert($0.id).inserted })
+        } catch {
+            guard isCurrentSearch(reviewGeneration, searchGeneration), !APIError.isCancellation(error) else { return }
+            let wrapped = ReceiptError.wrap(error)
+            if wrapped.isAccessDenial && wrapped != .forbidden { publish(wrapped, request: reviewGeneration) }
+            else if items == nil { transactionSearchState = .failed(wrapped) }
+            else { transactionPaginationError = wrapped }
+        }
+    }
+
+    private func isCurrentSearch(_ reviewGeneration: Int, _ searchGeneration: Int) -> Bool {
+        searchGeneration == transactionSearchGeneration && isCurrent(reviewGeneration) && canPickTransaction
     }
 
     private func performLoad(_ request: Int) async {
@@ -423,27 +585,51 @@ final class ReceiptReviewStore {
     }
 
     private func performConfirm(
-        _ confirmation: Confirmation, summary: ReceiptReviewSummary, request: Int, clearDetail: Bool
+        _ confirmation: Confirmation, summary: ReceiptReviewSummary, request: Int, clearDetail: Bool,
+        transaction: BudgetReceiptTransactionSearchItemWire? = nil
     ) async {
         do {
-            _ = try await api.confirmImportedReceipt(confirmation.request, scope: scope)
+            let confirmed = try await api.confirmImportedReceipt(confirmation.request, scope: scope)
             guard isCurrent(request) else { return }
-            finishConfirmation(summary, clearDetail: clearDetail, adjustment: confirmation.adjustment)
+            let outcome = transaction.flatMap {
+                canPickTransaction ? Self.transactionOutcome(receipt: confirmed.summary, transaction: $0) : nil
+            }
+            finishConfirmation(summary, clearDetail: clearDetail, adjustment: confirmation.adjustment,
+                               linkOutcomeMessage: outcome)
         } catch ReceiptError.alreadySubmitted {
             guard isCurrent(request) else { return }
             finishConfirmation(summary, alreadySubmitted: true, clearDetail: clearDetail)
         } catch {
-            recordFailure(error, summary: summary, request: request)
+            if transaction == nil {
+                recordFailure(error, summary: summary, request: request)
+            } else if isCurrent(request), !APIError.isCancellation(error) {
+                let wrapped = ReceiptError.wrap(error)
+                if wrapped.isAccessDenial && wrapped != .forbidden { publish(wrapped, request: request) }
+                else if canPickTransaction { transactionConfirmError = wrapped }
+            }
         }
+    }
+
+    private static func transactionOutcome(
+        receipt: ReceiptReviewSummary, transaction: BudgetReceiptTransactionSearchItemWire
+    ) -> LocalizedStringResource {
+        guard receipt.hasBankLink else { return "Waiting for the bank transaction" }
+        let date = receipt.linkedTransaction?.bookingDate ?? transaction.date ?? "—"
+        let amount = receipt.linkedTransaction?.amount ?? transaction.amount
+        let currency = receipt.linkedTransaction?.currency ?? transaction.currency
+        let display = "\(amount) \(currency)"
+        return "Linked to transaction: \(date) \(display)"
     }
 
     private func finishConfirmation(
         _ summary: ReceiptReviewSummary, alreadySubmitted: Bool = false, clearDetail: Bool,
-        adjustment: ReceiptTotalAdjustment? = nil
+        adjustment: ReceiptTotalAdjustment? = nil, linkOutcomeMessage: LocalizedStringResource? = nil
     ) {
-        record(.success(summary, alreadySubmitted: alreadySubmitted, adjustment: adjustment))
+        record(.success(summary, alreadySubmitted: alreadySubmitted, adjustment: adjustment,
+                        linkOutcomeMessage: linkOutcomeMessage))
         receipts.removeAll { $0.receiptId == summary.receiptId }
         if clearDetail {
+            cancelTransactionSearch()
             detail = nil
             detailID = nil
             candidates = []
@@ -492,6 +678,7 @@ final class ReceiptReviewStore {
     }
 
     private func wipe() {
+        cancelTransactionSearch()
         listFilter = .needsAction
         receipts = []
         detail = nil
