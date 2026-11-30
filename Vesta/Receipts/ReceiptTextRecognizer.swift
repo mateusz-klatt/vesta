@@ -233,7 +233,8 @@ enum ReceiptLineOrdering {
         let taxedAmount = #/[0-9][.,][0-9]{2}(?:\s*P[L1IŁ]N)?\s*[A-G]$/#.ignoresCase()
         let lineTotal = #/^[0-9]{1,9}[.,][0-9]{2}(?:\s*P[L1IŁ]N)?(?:\s*[A-G])?$/#.ignoresCase()
         let boxes = fragments.map(\.box)
-        let ordered = boxes.indices.sorted { boxes[$0].midY > boxes[$1].midY }
+        let active = Set(bands.flatMap { $0 })
+        let ordered = boxes.indices.filter { active.contains($0) }.sorted { boxes[$0].midY > boxes[$1].midY }
         let quantities = Set(ordered.filter {
             boxes[$0].minX >= 0.45 && text[$0].wholeMatch(of: quantityOnly) != nil
         })
@@ -243,6 +244,94 @@ enum ReceiptLineOrdering {
         let labels = ordered.filter { boxes[$0].minX < 0.45 && text[$0].contains(where: \.isLetter) }
         let columnAmountSet = Set(columnAmounts)
         let labelSet = Set(labels)
+
+        guard !columnAmounts.isEmpty || !quantities.isEmpty else { return (bands, false) }
+
+        let roles = labelRoles(labels.map { text[$0] })
+        let depositLabels = labels.indices.filter { roles[$0] == .deposit }
+        let labelIndexByFragment = Dictionary(uniqueKeysWithValues: labels.enumerated().map { ($0.element, $0.offset) })
+        let slopeWindow = 0.14 * verticalScale
+        func insideColumnWindow(rise: CGFloat, run: CGFloat, labelRight: CGFloat, priceLeft: CGFloat) -> Bool {
+            run > 0 && labelRight <= priceLeft && abs(rise) <= slopeWindow * run
+        }
+        func plausible(_ price: Int, for label: Int) -> Bool {
+            let name = boxes[label], amount = boxes[price]
+            return insideColumnWindow(rise: amount.midY - name.midY, run: amount.midX - name.midX,
+                                      labelRight: name.maxX, priceLeft: amount.minX)
+        }
+
+        let hasDetachedAmount = bands.contains { row in
+            let prices = row.filter { columnAmountSet.contains($0) }
+            guard !prices.isEmpty else { return false }
+            let names = row.filter { labelSet.contains($0) }
+            guard prices.count == 1, names.count == 1 else { return true }
+            return abs(centers[prices[0]] - centers[names[0]]) > tolerance
+                && abs(boxes[prices[0]].midY - boxes[names[0]].midY) > tolerance
+        }
+        var vatByAmount: [Int: Int] = [:]
+        if !depositLabels.isEmpty || (hasDetachedAmount && quantities.isEmpty) {
+            for row in bands {
+                let letters = row.filter { boxes[$0].minX >= 0.45 && text[$0].wholeMatch(of: vatLetter) != nil }
+                guard letters.count == 1 else { continue }
+                let vat = letters[0]
+                let prices = row.filter {
+                    columnAmountSet.contains($0) && text[$0].firstMatch(of: taxedAmount) == nil
+                        && boxes[$0].maxX <= boxes[vat].minX
+                        && boxes[vat].minX - boxes[$0].maxX <= 0.07
+                        && abs(centers[vat] - centers[$0]) <= tolerance
+                }
+                if prices.count == 1 { vatByAmount[prices[0]] = vat }
+            }
+        }
+
+        let bareAmount = Self.bareAmount
+        let depositCalculation = Self.depositCalculation
+        let bareNeighbours: [(price: Int, deposits: [Int])] = depositLabels.isEmpty ? [] : columnAmounts.compactMap { price in
+            guard vatByAmount[price] == nil, text[price].wholeMatch(of: bareAmount) != nil else { return nil }
+            let nearby = depositLabels.filter { plausible(price, for: labels[$0]) }
+            return nearby.isEmpty ? nil : (price, nearby)
+        }
+
+        func depositNeedsReview(in rows: [[Int]]) -> Bool {
+            guard !depositLabels.isEmpty else { return false }
+            var resolvedDeposits: Set<Int> = []
+            var depositValues: [Decimal] = []
+            var subtotals: [Decimal] = []
+            var itemPrices: Set<Int> = []
+            var resolvedDepositPrices: Set<Int> = []
+            for row in rows {
+                let names = row.compactMap { labelIndexByFragment[$0] }
+                let prices = row.filter { columnAmountSet.contains($0) }
+                if names.contains(where: { roles[$0] == .item }) {
+                    itemPrices.formUnion(prices)
+                }
+                guard names.count == 1, prices.count == 1, let name = names.first,
+                      let price = prices.first, vatByAmount[price] == nil else { continue }
+                switch roles[name] {
+                case .deposit:
+                    let bare = text[price].wholeMatch(of: bareAmount)?.1
+                    if let value = depositDecimal(bare ?? text[price].wholeMatch(of: depositCalculation)?.1) {
+                        resolvedDeposits.insert(name)
+                        resolvedDepositPrices.insert(price)
+                        depositValues.append(value)
+                    }
+                case .depositTotal:
+                    if let value = depositDecimal(text[price].wholeMatch(of: bareAmount)?.1) { subtotals.append(value) }
+                default:
+                    break
+                }
+            }
+            if let subtotal = subtotals.first, subtotals.count == 1,
+               resolvedDeposits.count == depositLabels.count, depositValues.reduce(0, +) != subtotal {
+                return true
+            }
+            return bareNeighbours.contains { price, deposits in
+                if resolvedDepositPrices.contains(price) { return false }
+                if itemPrices.contains(price) { return true }
+                return deposits.contains(where: { !resolvedDeposits.contains($0) })
+                    && labels.indices.contains { roles[$0] == .item && plausible(price, for: labels[$0]) }
+            }
+        }
 
         if !quantities.isEmpty {
             // Split calculations stay in their band. A missed label or an
@@ -264,9 +353,14 @@ enum ReceiptLineOrdering {
             }
             let pricedNames = labels.indices.filter { paired[labels[$0]] != nil }
             guard let first = pricedNames.first, let last = pricedNames.last else { return (bands, true) }
-            let roles = labelRoles(labels.map { text[$0] })
             guard (first...last).allSatisfy({ roles[$0] != .item || paired[labels[$0]] != nil }) else {
                 return (bands, true)
+            }
+            for (edge, neighbour) in [(first, first - 1), (last, last + 1)] {
+                if labels.indices.contains(neighbour), roles[neighbour] == .item,
+                   let price = paired[labels[edge]], plausible(price, for: labels[neighbour]) {
+                    return (bands, true)
+                }
             }
             let slopes = paired.compactMap { label, price -> CGFloat? in
                 let run = boxes[price].midX - boxes[label].midX
@@ -279,32 +373,10 @@ enum ReceiptLineOrdering {
                 let run = boxes[price].midX - boxes[label].midX
                 return abs(centers[price] - centers[label] - slope * run) <= tolerance
             }
-            return (bands, !consistent)
+            return (bands, !consistent || depositNeedsReview(in: bands))
         }
 
-        let hasDetachedAmount = bands.contains { row in
-            let prices = row.filter { columnAmountSet.contains($0) }
-            guard !prices.isEmpty else { return false }
-            let names = row.filter { labelSet.contains($0) }
-            guard prices.count == 1, names.count == 1 else { return true }
-            return abs(centers[prices[0]] - centers[names[0]]) > tolerance
-                && abs(boxes[prices[0]].midY - boxes[names[0]].midY) > tolerance
-        }
-        guard hasDetachedAmount else { return (bands, false) }
-
-        var vatByAmount: [Int: Int] = [:]
-        for row in bands {
-            let letters = row.filter { boxes[$0].minX >= 0.45 && text[$0].wholeMatch(of: vatLetter) != nil }
-            guard letters.count == 1 else { continue }
-            let vat = letters[0]
-            let prices = row.filter {
-                columnAmountSet.contains($0) && text[$0].firstMatch(of: taxedAmount) == nil
-                    && boxes[$0].maxX <= boxes[vat].minX
-                    && boxes[vat].minX - boxes[$0].maxX <= 0.07
-                    && abs(centers[vat] - centers[$0]) <= tolerance
-            }
-            if prices.count == 1 { vatByAmount[prices[0]] = vat }
-        }
+        guard hasDetachedAmount else { return (bands, depositNeedsReview(in: bands)) }
 
         // A price with no name inside the slope window cannot take part in the
         // fit. Leaving it out keeps the line visible and stops it blocking the
@@ -313,7 +385,6 @@ enum ReceiptLineOrdering {
             let box = boxes[index]
             return (x: box.midX, y: box.midY, right: box.maxX)
         }
-        let slopeWindow = 0.14 * verticalScale
         let furthestPrice = columnAmounts.map { boxes[$0].midX }.max() ?? 0
         let leftmostLabel = labelGeometry.map(\.x).min() ?? 0
         let maxRise = slopeWindow * max(0, furthestPrice - leftmostLabel)
@@ -331,7 +402,8 @@ enum ReceiptLineOrdering {
                 let label = labelGeometry[index]
                 let run = x - label.x
                 let rise = y - label.y
-                guard run > 0, label.right <= left, abs(rise) <= slopeWindow * run else { return nil }
+                guard insideColumnWindow(rise: rise, run: run, labelRight: label.right, priceLeft: left)
+                else { return nil }
                 return PriceCandidate(label: index, rise: rise, run: run)
             }
             return candidates.isEmpty ? nil : (amount, candidates)
@@ -341,12 +413,30 @@ enum ReceiptLineOrdering {
         // Smaller sets do not constrain a fit well enough to revise a band.
         guard amounts.count >= 4, labels.count >= amounts.count else { return (bands, true) }
         let amountSet = Set(amounts)
-        let roles = labelRoles(labels.map { text[$0] })
         let priceTexts = amounts.map { amount in
             vatByAmount[amount].map { text[amount] + " " + text[$0] } ?? text[amount]
         }
-        guard let candidates = compatibleCandidates(eligible.map(\.1), prices: priceTexts, roles: roles),
-              candidates.allSatisfy({ !$0.isEmpty }) else { return (bands, true) }
+        guard let candidates = compatibleCandidates(eligible.map(\.1), prices: priceTexts, roles: roles) else {
+            // Keep the whole deposit section in its original bands. The
+            // remaining rows can be repaired only across a clean boundary.
+            let isDepositLabel: (Int) -> Bool = { roles[$0] == .deposit || roles[$0] == .depositTotal }
+            let depositFragments = Set(labels.indices.filter(isDepositLabel).map { labels[$0] })
+            let depositAmounts = eligible.compactMap { price, choices in
+                choices.contains { isDepositLabel($0.label) } ? price : nil
+            }
+            let held = depositFragments.union(depositAmounts)
+            guard let split = bands.firstIndex(where: { $0.contains(where: held.contains) }),
+                  split > 0 else { return (bands, true) }
+            let prefix = Array(bands[..<split])
+            let prefixFragments = Set(prefix.flatMap { $0 })
+            guard eligible.allSatisfy({ price, choices in
+                choices.allSatisfy { prefixFragments.contains(price) == prefixFragments.contains(labels[$0.label]) }
+            }) else { return (bands, true) }
+            let repaired = curvedRows(in: fragments, text: text, bands: prefix, centers: centers,
+                                      tolerance: tolerance, verticalScale: verticalScale)
+            return (repaired.rows + bands[split...], true)
+        }
+        guard candidates.allSatisfy({ !$0.isEmpty }) else { return (bands, true) }
         func error(_ amountIndex: Int, _ labelIndex: Int, slope: CGFloat) -> CGFloat {
             let label = boxes[labels[labelIndex]]
             let amount = boxes[amounts[amountIndex]]
@@ -461,7 +551,6 @@ enum ReceiptLineOrdering {
                     observedSlopes.sorted()[observedSlopes.count / 2])
         }
 
-        let labelIndexByFragment = Dictionary(uniqueKeysWithValues: labels.enumerated().map { ($0.element, $0.offset) })
         let amountIndexByFragment = Dictionary(uniqueKeysWithValues: amounts.enumerated().map { ($0.element, $0.offset) })
         var bandLabels = Array<Int?>(repeating: nil, count: amounts.count)
         var detached: [Int] = []
@@ -610,7 +699,9 @@ enum ReceiptLineOrdering {
                     row.filter { priceColumn.contains($0) }.sorted { boxes[$0].minX < boxes[$1].minX }
                 }
             }
-            return priceOrder(in: bands) == priceOrder(in: repaired) ? repaired : nil
+            guard priceOrder(in: bands) == priceOrder(in: repaired), !depositNeedsReview(in: repaired)
+            else { return nil }
+            return repaired
         }
 
         if let repaired = repairedRows(from: constantAssignments, requiresProgression: false) {
@@ -645,6 +736,7 @@ enum ReceiptLineOrdering {
         let deposit = #/\b(?:DR[S5]|KAUCJA)\b/#.ignoresCase()
         let depositTotal = #/^[O0]PAK[O0]WAN[I1L]A\s+ZWR[O0]TNE\s+[S5]UMA$/#.ignoresCase()
         let returnHeading = #/^[O0]PAK[O0]WAN[I1L]A\s+ZWR[O0]TNE\b/#.ignoresCase()
+        let footer = #/^(?:DZI[ĘE]KUJEMY|ZAPRASZAMY|DO\s+ZOBACZENIA)\b/#.ignoresCase()
         let total = #/^(?:[S5]UMA\s+P[L1IŁ]N|D[O0]\s+ZAP[L1IŁ]ATY)$/#.ignoresCase()
         let amountTail = Self.amountTail
         let discount = Self.discountName
@@ -671,10 +763,24 @@ enum ReceiptLineOrdering {
             if name.wholeMatch(of: depositTotal) != nil { return .depositTotal }
             if name.firstMatch(of: deposit) != nil { return .deposit }
             if name.wholeMatch(of: total) != nil { return .total }
-            if name.firstMatch(of: returnHeading) != nil || name.uppercased() == "PARAGON FISKALNY" { return .other }
+            if name.firstMatch(of: returnHeading) != nil || name.firstMatch(of: footer) != nil
+                || name.uppercased() == "PARAGON FISKALNY" { return .other }
             item = index
             return .item
         }
+    }
+
+    private static var bareAmount: Regex<(Substring, Substring)> {
+        #/^\+?([0-9]{1,9}[.,][0-9]{2})(?:\s*P[L1IŁ]N)?$/#.ignoresCase()
+    }
+
+    private static var depositCalculation: Regex<(Substring, Substring)> {
+        #/^[0-9]{1,6}(?:[.,][0-9]{1,4})?\s*[*×X=]\s*[0-9]{1,9}[.,][0-9]{2}\s+([0-9]{1,9}[.,][0-9]{2})(?:\s*P[L1IŁ]N)?$/#.ignoresCase()
+    }
+
+    private static func depositDecimal(_ text: Substring?) -> Decimal? {
+        text.flatMap { Decimal(string: $0.replacingOccurrences(of: ",", with: "."),
+                               locale: Locale(identifier: "en_US_POSIX")) }
     }
 
     /// A printed deposit subtotal pins a unique, ordered run of deposit
@@ -682,30 +788,26 @@ enum ReceiptLineOrdering {
     private static func compatibleCandidates(
         _ candidates: [[PriceCandidate]], prices: [String], roles: [LabelRole]
     ) -> [[PriceCandidate]]? {
-        let barePrice = #/^\+?([0-9]{1,9}[.,][0-9]{2})(?:\s*P[L1IŁ]N)?$/#.ignoresCase()
-        let calculation = #/^[0-9]{1,6}(?:[.,][0-9]{1,4})?\s*[*×X=]\s*[0-9]{1,9}[.,][0-9]{2}\s+([0-9]{1,9}[.,][0-9]{2})(?:\s*P[L1IŁ]N)?$/#.ignoresCase()
+        let barePrice = Self.bareAmount
+        let calculation = Self.depositCalculation
         let depositLabels = roles.indices.filter { roles[$0] == .deposit }
         let subtotalLabels = roles.indices.filter { roles[$0] == .depositTotal }
-        let hasUntaxedRoles = !depositLabels.isEmpty || roles.contains(.total)
+        let hasUntaxedRoles = !depositLabels.isEmpty || !subtotalLabels.isEmpty || roles.contains(.total)
         let bare = hasUntaxedRoles ? prices.map { $0.wholeMatch(of: barePrice)?.1 } : []
         var pinned: [Int: Int] = [:]
-        let seesSubtotal = !subtotalLabels.isEmpty && candidates.contains { row in
-            row.contains { roles[$0.label] == .depositTotal }
+        let seesSubtotal = !subtotalLabels.isEmpty && candidates.indices.contains { index in
+            bare[index] != nil && candidates[index].contains { roles[$0.label] == .depositTotal }
         }
         if seesSubtotal {
             guard subtotalLabels.count == 1, let subtotal = subtotalLabels.first,
                   let firstDeposit = depositLabels.first, firstDeposit < subtotal,
                   depositLabels.elementsEqual(firstDeposit..<subtotal) else { return nil }
-            let locale = Locale(identifier: "en_US_POSIX")
-            func decimal(_ text: Substring?) -> Decimal? {
-                text.flatMap { Decimal(string: $0.replacingOccurrences(of: ",", with: "."), locale: locale) }
-            }
             let values = prices.indices.map { index in
-                decimal(bare[index] ?? prices[index].wholeMatch(of: calculation)?.1)
+                depositDecimal(bare[index] ?? prices[index].wholeMatch(of: calculation)?.1)
             }
             var foundSubtotal: Int?
             for index in candidates.indices.dropFirst(depositLabels.count) {
-                guard let subtotalValue = decimal(bare[index]),
+                guard let subtotalValue = depositDecimal(bare[index]),
                       candidates[index].contains(where: { $0.label == subtotal }) else { continue }
                 let depositPrices = (index - depositLabels.count)..<index
                 let parts = depositPrices.compactMap { values[$0] }

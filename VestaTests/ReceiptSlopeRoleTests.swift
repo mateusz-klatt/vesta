@@ -37,6 +37,32 @@ final class ReceiptSlopeRoleTests: XCTestCase {
         assertPaired(slip, splitVATAt: 2)
     }
 
+    func testUnbalancedIsolatedDepositKeepsItsBandsWhilePurchasesAreRepaired() {
+        let purchases: [(String, CGFloat)] = [
+            ("MLEKO", 0.91), ("SER", 0.85), ("CHLEB", 0.755), ("SOK", 0.684), ("WODA", 0.59), ("MASŁO", 0.525),
+        ]
+        let deposits: [(String, String, CGFloat)] = [
+            ("DRS KAUCJA", "0,50", 0.30),
+            ("OPAKOWANIA ZWROTNE SUMA", "1,00", 0.24),
+            ("DO ZAPŁATY", "82,00", 0.18),
+        ]
+        func fragments(_ name: String, _ price: String, _ y: CGFloat, rise: CGFloat) -> [TextFragment] {
+            [
+                TextFragment(text: name, box: CGRect(x: 0.08, y: y, width: 0.30, height: 0.02)),
+                TextFragment(text: price, box: CGRect(x: 0.70, y: y + rise, width: 0.12, height: 0.02)),
+            ]
+        }
+        let purchasePrices = purchases.indices.map { "\(11 + $0),00 A" }
+        let purchaseFragments = zip(purchases, purchasePrices).flatMap { purchase, price in
+            fragments(purchase.0, price, purchase.1, rise: 0.026)
+        }
+        let depositFragments = deposits.flatMap { name, price, y in fragments(name, price, y, rise: 0) }
+        let result = ReceiptLineOrdering.ordering(from: purchaseFragments + depositFragments)
+        XCTAssertEqual(result.lines.map(\.text), zip(purchases, purchasePrices).map { "\($0.0.0) \($0.1)" }
+                       + deposits.map { "\($0.0) \($0.1)" })
+        XCTAssertTrue(result.needsReview)
+    }
+
     private typealias Row = (label: String, amount: String?)
 
     private let slip: [Row] = [

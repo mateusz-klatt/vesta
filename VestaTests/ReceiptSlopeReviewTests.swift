@@ -16,8 +16,8 @@ final class ReceiptSlopeReviewTests: XCTestCase {
             "OPAKOWANIA ZWROTNE SUMA",
         ])
         XCTAssertFalse(purchase.needsReview)
-        let discount = ReceiptLineOrdering.lines(from: splitColumn(discount: true))
-        XCTAssertEqual(discount, [
+        let discount = ReceiptLineOrdering.ordering(from: splitColumn(discount: true))
+        XCTAssertEqual(discount.lines.map(\.text), [
             "MLEKO 2 × 3,00 6,00 A",
             "SER 12,00 A",
             "OPUST CHLEB -18,00 A",
@@ -25,6 +25,18 @@ final class ReceiptSlopeReviewTests: XCTestCase {
             "DRS KAUCJA PUSZKA",
             "OPAKOWANIA ZWROTNE SUMA",
         ])
+        XCTAssertFalse(discount.needsReview)
+    }
+
+    func testSplitCalculationIgnoresRecognizedFooterBesideTheLastPrice() {
+        let footer = TextFragment(text: "DZIĘKUJEMY ZA ZAKUPY",
+                                  box: CGRect(x: 0.08, y: 0.801, width: 0.26, height: 0.01))
+        let purchase = ReceiptLineOrdering.ordering(from: splitColumn() + [footer])
+        XCTAssertEqual(purchase.lines.map(\.text), [
+            "MLEKO 2 × 3,00 6,00 A", "SER 12,00 A", "CHLEB 18,00 A", "SOK 24,00 A",
+            "DZIĘKUJEMY ZA ZAKUPY", "DRS KAUCJA PUSZKA", "OPAKOWANIA ZWROTNE SUMA",
+        ])
+        XCTAssertFalse(purchase.needsReview)
     }
 
     func testSteadyTiltKeepsSignedSubtotalOffTheDepositLabel() {
@@ -96,6 +108,48 @@ final class ReceiptSlopeReviewTests: XCTestCase {
         XCTAssertEqual(ordering.lines.map(\.text), [
             "MLEKO 2 × 3,00 6,00 A", "SER", "CHLEB 12,00 A", "SOK 24,00 A",
             "DRS KAUCJA PUSZKA", "OPAKOWANIA ZWROTNE SUMA",
+        ])
+        XCTAssertTrue(ordering.needsReview)
+    }
+
+    func testSplitCalculationDoesNotHideUnpricedTrailingPurchase() {
+        let fragments = splitColumn().filter { $0.text != "18,00 A" }.map { fragment in
+            guard fragment.text == "24,00 A" else { return fragment }
+            let box = fragment.box.offsetBy(dx: 0, dy: 0.832 - fragment.box.minY)
+            return TextFragment(text: fragment.text, box: box)
+        }
+        let ordering = ReceiptLineOrdering.ordering(from: fragments)
+        XCTAssertEqual(ordering.lines.map(\.text), [
+            "MLEKO 2 × 3,00 6,00 A", "SER 12,00 A", "CHLEB 24,00 A", "SOK",
+            "DRS KAUCJA PUSZKA", "OPAKOWANIA ZWROTNE SUMA",
+        ])
+        XCTAssertTrue(ordering.needsReview)
+    }
+
+    func testSplitCalculationDoesNotHideUnpricedLeadingPurchase() {
+        let first = TextFragment(text: "MASŁO", box: CGRect(x: 0.08, y: 0.881, width: 0.26, height: 0.01))
+        let ordering = ReceiptLineOrdering.ordering(from: [first] + splitColumn())
+        XCTAssertEqual(ordering.lines.map(\.text), [
+            "MASŁO", "MLEKO 2 × 3,00 6,00 A", "SER 12,00 A", "CHLEB 18,00 A",
+            "SOK 24,00 A", "DRS KAUCJA PUSZKA", "OPAKOWANIA ZWROTNE SUMA",
+        ])
+        XCTAssertTrue(ordering.needsReview)
+    }
+
+    func testSteadyFitRefusesToLeaveRequiredDepositUnpriced() {
+        let ordering = ReceiptLineOrdering.ordering(from: depositBesidePurchase(tilt: 0.03))
+        XCTAssertEqual(ordering.lines.map(\.text), [
+            "11,00 A", "MLEKO", "12,00 A", "SER", "18,00 A", "CHLEB",
+            "WODA 0,50", "DRS KAUCJA", "24,00 A", "SOK", "42,00 A", "MASŁO",
+        ])
+        XCTAssertTrue(ordering.needsReview)
+    }
+
+    func testBandedPricesRequestReviewWhenRequiredDepositIsUnpriced() {
+        let ordering = ReceiptLineOrdering.ordering(from: depositBesidePurchase(tilt: 0))
+        XCTAssertEqual(ordering.lines.map(\.text), [
+            "MLEKO 11,00 A", "SER 12,00 A", "CHLEB 18,00 A",
+            "WODA 0,50", "DRS KAUCJA", "SOK 24,00 A", "MASŁO 42,00 A",
         ])
         XCTAssertTrue(ordering.needsReview)
     }
@@ -267,6 +321,22 @@ final class ReceiptSlopeReviewTests: XCTestCase {
             let box = CGRect(x: isQuantity ? 0.51 : 0.745, y: y - 0.01, width: isQuantity ? 0.086 : 0.07, height: 0.02)
             return TextFragment(text: text, box: box)
         }
+    }
+
+    private func depositBesidePurchase(tilt: CGFloat) -> [TextFragment] {
+        // The five taxed amounts share the same run. Only the bare amount
+        // lands beside WODA, close enough to be accepted as its price.
+        let rise = tilt * 0.57
+        return steadyTiltFragments(
+            names: [
+                ("MLEKO", 0.945), ("SER", 0.870), ("CHLEB", 0.795), ("WODA", 0.700),
+                ("DRS KAUCJA", 0.660), ("SOK", 0.600), ("MASŁO", 0.530),
+            ],
+            prices: [
+                ("11,00 A", 0.945 + rise), ("12,00 A", 0.870 + rise), ("18,00 A", 0.795 + rise),
+                ("0,50", 0.708), ("24,00 A", 0.600 + rise), ("42,00 A", 0.530 + rise),
+            ]
+        )
     }
 }
 
