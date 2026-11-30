@@ -124,6 +124,8 @@ private actor MockReceiptReviewAPI: ReceiptReviewAPI {
         case list(String?)
         case detail(String)
         case confirm(String, Int, String?)
+        case evidenceDetail(String)
+        case attachEvidence
     }
 
     private(set) var calls: [Call] = []
@@ -131,6 +133,7 @@ private actor MockReceiptReviewAPI: ReceiptReviewAPI {
     private(set) var transactionSearches: [Components.Schemas.BudgetReceiptTransactionSearchRequest] = []
     private var pages: [String: ReceiptReviewPage] = [:]
     private var details: [String: Result<ReceiptDetailResult, ReceiptError>] = [:]
+    private var evidenceDetail: ReceiptDetailResult?
     private var transactionPages: [String: Result<Components.Schemas.BudgetReceiptTransactionSearchResult, ReceiptError>] = [:]
     private var confirmErrors: [String: ReceiptError] = [:]
     private var detailGates: [String: ReviewResponseGate] = [:]
@@ -148,6 +151,8 @@ private actor MockReceiptReviewAPI: ReceiptReviewAPI {
     func setDetail(_ receipt: ReceiptDetail, candidates: [ReceiptCandidate]? = nil) {
         details[receipt.summary.receiptId] = .success(.init(receipt: receipt, candidates: candidates))
     }
+
+    func setEvidenceDetail(_ detail: ReceiptDetailResult) { evidenceDetail = detail }
 
     func setTransactionPage(
         _ result: Result<Components.Schemas.BudgetReceiptTransactionSearchResult, ReceiptError>, cursor: String? = nil
@@ -181,6 +186,19 @@ private actor MockReceiptReviewAPI: ReceiptReviewAPI {
         let components = id.split(separator: "-")
         let index = components.last.flatMap { Int($0) }.map { max(0, $0 - 1) } ?? 0
         return .init(receipt: ReviewFixtures.detail(index), candidates: nil)
+    }
+
+    func receiptDetailForEvidence(id: String, scope: ReceiptSessionScope) async throws -> ReceiptDetailResult {
+        calls.append(.evidenceDetail(id))
+        guard let evidenceDetail else { throw ReceiptError.notFound }
+        return evidenceDetail
+    }
+
+    func attachReceiptEvidence(
+        _ request: ReceiptEvidenceRequest, scope: ReceiptSessionScope
+    ) async throws -> ReceiptDetail {
+        calls.append(.attachEvidence)
+        throw ReceiptError.forbidden
     }
 
     func searchReceiptTransactions(
@@ -1295,6 +1313,66 @@ final class ReceiptReviewGateTests: XCTestCase {
         await refresh.value
         XCTAssertFalse(store.canPickTransaction)
         XCTAssertTrue(store.canMatchReceipts)
+        XCTAssertFalse(store.isCleared)
+    }
+
+    func testWithdrawnDeviceEvidenceStopsAttachWhilePermissionRefreshIsPending() async throws {
+        let fixture = try ReviewAppFixture()
+        var features = ReviewFixtures.features
+        features.receiptDeviceTransactionSearch = true
+        features.receiptDeviceEvidence = true
+        await fixture.connect(features: features)
+        let session = try XCTUnwrap(fixture.session.currentSnapshot())
+        let store = try XCTUnwrap(fixture.app.makeReceiptReviewStore())
+        let api = try XCTUnwrap(fixture.app.receiptReviewAPI)
+        let source = ReviewFixtures.detail()
+        var target = ReviewFixtures.detail(1)
+        target.summary.status = .confirmed
+        target.summary.linked = true
+        await fixture.review.setDetail(target)
+        await fixture.review.setEvidenceDetail(.init(receipt: source, evidenceTarget: .init(
+            receiptId: target.summary.receiptId, version: target.summary.version,
+            rawShopName: "Suggested shop", receiptDate: "2026-11-22"
+        )))
+        await store.load()
+        await store.select(source.summary)
+        let suggestion = try XCTUnwrap(store.evidenceSuggestion)
+        XCTAssertTrue(store.canAttachEvidence)
+        XCTAssertTrue(store.canPickTransaction)
+        XCTAssertNotNil(fixture.pairing.receiptReviewCredential(
+            for: ReviewFixtures.origin, session: session, enabled: true, requiresEvidence: true
+        ))
+        let previewCalls = await fixture.review.calls
+        XCTAssertEqual(previewCalls, [.list(nil), .evidenceDetail(source.summary.receiptId), .detail(target.summary.receiptId)])
+
+        features.receiptDeviceEvidence = false
+        await fixture.mock.setFeatures(features)
+        await fixture.mock.setCapabilitiesError(.timedOut)
+        await fixture.mock.setHoldCapabilities()
+        defer { Task { await fixture.mock.releaseCapabilities() } }
+        let refresh = Task { await fixture.app.refresh() }
+        try await waitUntil("the held permission request") { await fixture.mock.isCapabilitiesHeld }
+
+        XCTAssertNil(store.evidenceSuggestion)
+        XCTAssertFalse(store.canAttachEvidence)
+        XCTAssertTrue(store.canPickTransaction)
+        XCTAssertNil(fixture.pairing.receiptReviewCredential(
+            for: ReviewFixtures.origin, session: session, enabled: true, requiresEvidence: true
+        ))
+        await store.attachEvidence(suggestion)
+        do {
+            _ = try await api.attachReceiptEvidence(suggestion.request, scope: ReviewFixtures.scope)
+            XCTFail("Expected withdrawn evidence access to cancel the request")
+        } catch is CancellationError {
+            // An existing API reference cannot send after the capability is withdrawn.
+        }
+        let callsWhilePending = await fixture.review.calls
+        XCTAssertEqual(callsWhilePending, previewCalls)
+
+        await fixture.mock.releaseCapabilities()
+        await refresh.value
+        XCTAssertFalse(store.canAttachEvidence)
+        XCTAssertTrue(store.canPickTransaction)
         XCTAssertFalse(store.isCleared)
     }
 

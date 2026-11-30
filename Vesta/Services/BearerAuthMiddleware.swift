@@ -16,6 +16,7 @@ struct BearerAuthMiddleware: ClientMiddleware {
     private let reviewScoped: Bool
     private let reviewRequiresMatch: Bool
     private let reviewTransactionPicker: Bool
+    private let reviewEvidence: Bool
     private let reviewListFilter: ReceiptReviewListFilter?
     private let reviewContract: ReceiptReviewContract
 
@@ -28,6 +29,7 @@ struct BearerAuthMiddleware: ClientMiddleware {
          reviewScoped: Bool = false,
          reviewRequiresMatch: Bool = false,
          reviewTransactionPicker: Bool = false,
+         reviewEvidence: Bool = false,
          reviewListFilter: ReceiptReviewListFilter? = nil,
          reviewContract: ReceiptReviewContract = .legacy) {
         self.session = session
@@ -39,6 +41,7 @@ struct BearerAuthMiddleware: ClientMiddleware {
         self.reviewScoped = reviewScoped
         self.reviewRequiresMatch = reviewRequiresMatch
         self.reviewTransactionPicker = reviewTransactionPicker
+        self.reviewEvidence = reviewEvidence
         self.reviewListFilter = reviewListFilter
         self.reviewContract = reviewContract
     }
@@ -47,16 +50,18 @@ struct BearerAuthMiddleware: ClientMiddleware {
         Operations.ParseBudgetReceiptText.id, Operations.ConfirmBudgetReceipt.id,
         Operations.DeleteBudgetReceipt.id, Operations.RevokeBudgetReceiptDevice.id,
         Operations.ListBudgetReceipts.id, Operations.GetBudgetReceiptDetail.id,
-        Operations.SearchBudgetReceiptDeviceTransactions.id,
+        Operations.SearchBudgetReceiptDeviceTransactions.id, Operations.AttachBudgetReceiptEvidence.id,
         // The phone does not pin the OpenAPI paths for these read operations.
         "searchBudgetReceipts", "getBudgetReceiptImage",
     ]
     private static let receiptReviewOperations: Set<String> = [
         Operations.ListBudgetReceipts.id, Operations.GetBudgetReceiptDetail.id,
-        Operations.SearchBudgetReceiptDeviceTransactions.id,
+        Operations.SearchBudgetReceiptDeviceTransactions.id, Operations.AttachBudgetReceiptEvidence.id,
     ]
     private static let contractHeader = HTTPField.Name("X-Hestia-Contract-Version")!
     private static let browserTransactionSearchPath = "/api/budget/receipts/transaction-search"
+    private static let attachEvidencePath = "/api/budget/receipts/attach-evidence"
+    private static let receiptDetailPath = "/api/budget/receipts/detail"
     private static let receiptLinkContractVersion = "0.60.0"
     private static let receiptMultiStatusContractVersion = "0.65.0"
     private static let budgetReadPaths = [
@@ -76,8 +81,17 @@ struct BearerAuthMiddleware: ClientMiddleware {
         next: @Sendable (HTTPRequest, HTTPBody?, URL) async throws -> (HTTPResponse, HTTPBody?)
     ) async throws -> (HTTPResponse, HTTPBody?) {
         var request = request
-        guard request.path?.split(separator: "?", maxSplits: 1).first.map(String.init) != Self.browserTransactionSearchPath else {
-            throw ReceiptError.forbidden
+        let path = request.path?.split(separator: "?", maxSplits: 1).first
+        guard path != Self.browserTransactionSearchPath[...] else { throw ReceiptError.forbidden }
+        let attachesEvidence = operationID == Operations.AttachBudgetReceiptEvidence.id
+        let previewsEvidence = reviewEvidence && operationID == Operations.GetBudgetReceiptDetail.id
+        let usesEvidence = attachesEvidence || previewsEvidence
+        if usesEvidence || path == Self.attachEvidencePath[...] {
+            let validRoute = attachesEvidence
+                ? (request.method == .post && request.path == Self.attachEvidencePath)
+                : (previewsEvidence && request.method == .get && path == Self.receiptDetailPath[...])
+            guard reviewEvidence, validRoute, request.headerFields[Self.contractHeader] == ReceiptDeviceEvidenceContract.version
+            else { throw ReceiptError.forbidden }
         }
         let requiresDevice = Self.receiptOperations.contains(operationID)
         let isTransactionSearch = operationID == Operations.SearchBudgetReceiptDeviceTransactions.id
@@ -91,7 +105,7 @@ struct BearerAuthMiddleware: ClientMiddleware {
                 if !isTransactionSearch {
                     request.headerFields[Self.contractHeader] = ReceiptTransactionSearchContract.version
                 }
-            } else {
+            } else if !usesEvidence {
                 let usesMultiStatus = operationID == Operations.ListBudgetReceipts.id && reviewListFilter == .needsAction
                 request.headerFields[Self.contractHeader] = usesMultiStatus
                     ? Self.receiptMultiStatusContractVersion : reviewContract.rawValue
@@ -165,7 +179,7 @@ struct BearerAuthMiddleware: ClientMiddleware {
                 if reviewOperation {
                     device = await receiptPairing?.receiptReviewCredential(
                         for: baseURL, session: session, enabled: receiptReviewEnabled(), requiresMatch: reviewRequiresMatch,
-                        requiresTransactionSearch: reviewTransactionPicker
+                        requiresTransactionSearch: reviewTransactionPicker, requiresEvidence: usesEvidence
                     )
                     guard receiptReviewEnabled(), device != nil else { throw CancellationError() }
                 } else {
@@ -194,6 +208,10 @@ struct BearerAuthMiddleware: ClientMiddleware {
             throw DeviceRevocationError.http(status: status, code: code)
         }
         let error = ReceiptError.from(status: status, code: code)
+        // Keep an unrecognized attachment conflict distinct from a rejected (400) request.
+        if attachesEvidence, status == 409, !error.requiresEvidenceConflictRefresh {
+            throw ReceiptError.api(.http(status))
+        }
         if receiptScope == nil, error == .expiredDeviceToken || error == .revokedDeviceToken, let pairedDevice {
             await receiptPairing?.invalidate(pairedDevice)
         }

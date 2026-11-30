@@ -226,18 +226,52 @@ struct BudgetReceiptListResultWire: Codable, Hashable, Sendable {
 struct BudgetReceiptDetailResultWire: Codable, Hashable, Sendable {
     var receipt: Components.Schemas.BudgetReceiptDetail
     var candidates: [Components.Schemas.BudgetReceiptCandidate]?
+    var evidenceTarget: Components.Schemas.BudgetReceiptEvidenceTarget?
 
-    init(receipt: Components.Schemas.BudgetReceiptDetail, candidates: [Components.Schemas.BudgetReceiptCandidate]? = nil) {
+    init(
+        receipt: Components.Schemas.BudgetReceiptDetail,
+        candidates: [Components.Schemas.BudgetReceiptCandidate]? = nil,
+        evidenceTarget: Components.Schemas.BudgetReceiptEvidenceTarget? = nil
+    ) {
         self.receipt = receipt
         self.candidates = candidates
+        self.evidenceTarget = evidenceTarget
     }
 
-    private enum CodingKeys: String, CodingKey { case receipt, candidates }
+    private enum CodingKeys: String, CodingKey { case receipt, candidates, evidenceTarget = "evidence_target" }
 
     init(from decoder: any Decoder) throws {
-        var values = try decoder.container(keyedBy: CodingKeys.self)
+        let values = try decoder.container(keyedBy: CodingKeys.self)
         receipt = try values.decode(Components.Schemas.BudgetReceiptDetail.self, forKey: .receipt)
         candidates = try values.decodeIfPresent([Components.Schemas.BudgetReceiptCandidate].self, forKey: .candidates)
+        evidenceTarget = try values.decodeIfPresent(Components.Schemas.BudgetReceiptEvidenceTarget.self, forKey: .evidenceTarget)
+    }
+}
+
+// Preserve the nullable merchant name that the generator drops from the verbatim schema.
+struct BudgetReceiptEvidenceTargetWire: Codable, Hashable, Sendable {
+    let receiptId: String
+    let version: Int
+    let rawShopName: String?
+    let receiptDate: String
+
+    init(receiptId: String, version: Int, rawShopName: String?, receiptDate: String) {
+        self.receiptId = receiptId
+        self.version = version
+        self.rawShopName = rawShopName
+        self.receiptDate = receiptDate
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case receiptId = "receipt_id", version, rawShopName = "raw_shop_name", receiptDate = "receipt_date"
+    }
+
+    func encode(to encoder: any Encoder) throws {
+        var values = encoder.container(keyedBy: CodingKeys.self)
+        try values.encode(receiptId, forKey: .receiptId)
+        try values.encode(version, forKey: .version)
+        try values.encode(rawShopName, forKey: .rawShopName)
+        try values.encode(receiptDate, forKey: .receiptDate)
     }
 }
 

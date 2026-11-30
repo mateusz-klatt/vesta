@@ -313,6 +313,9 @@ final class AppState {
                 break
             }
             return true
+        }, allowsEvidence: { [weak self] in
+            guard let self, isCurrentReceiptReviewAPI(session: session, token: token, generation: generation) else { return false }
+            return ReceiptReviewGate.allowsEvidence(token, features: serverFeatures, capabilities: capabilities)
         })
     }
 
@@ -345,6 +348,9 @@ final class AppState {
         }, allowsTransactionSearch: { [weak self] in
             guard let self, isCurrentReceiptReviewAPI(session: session, token: token, generation: generation) else { return false }
             return ReceiptReviewGate.allowsTransactionSearch(token, features: serverFeatures, capabilities: capabilities)
+        }, allowsEvidence: { [weak self] in
+            guard let self, isCurrentReceiptReviewAPI(session: session, token: token, generation: generation) else { return false }
+            return ReceiptReviewGate.allowsEvidence(token, features: serverFeatures, capabilities: capabilities)
         }, isCurrent: { [weak self] in
             self?.isCurrentReceiptReviewAPI(session: session, token: token, generation: generation) == true
         })
@@ -913,10 +919,13 @@ final class AppState {
         // even if the capability request fails or stays in flight.
         if !features.supports(.deviceExchange) {
             updateReceiptPairing(features: features, capabilities: nil)
-        } else if var published = serverFeatures, published.receiptDeviceTransactionSearch,
-                  !features.receiptDeviceTransactionSearch {
-            // A withdrawn picker feature must stop sending before the permission refresh finishes.
-            published.receiptDeviceTransactionSearch = false
+        } else if var published = serverFeatures,
+                  (published.receiptDeviceTransactionSearch && !features.receiptDeviceTransactionSearch)
+                    || (published.receiptDeviceEvidence && !features.receiptDeviceEvidence) {
+            // Withdrawn receipt features stop sending before the permission refresh finishes.
+            published.receiptDeviceTransactionSearch = published.receiptDeviceTransactionSearch
+                && features.receiptDeviceTransactionSearch
+            published.receiptDeviceEvidence = published.receiptDeviceEvidence && features.receiptDeviceEvidence
             let grants = capabilities
             authorization = (published, grants)
             updateReceiptPairing(features: published, capabilities: grants)
@@ -959,7 +968,8 @@ final class AppState {
             features: features,
             qrOrigin: features.contains(.qrLogin) && published.qrOrigin == probed.qrOrigin ? published.qrOrigin : nil,
             isLegacy: published.isLegacy || probed.isLegacy,
-            receiptDeviceTransactionSearch: published.receiptDeviceTransactionSearch && probed.receiptDeviceTransactionSearch
+            receiptDeviceTransactionSearch: published.receiptDeviceTransactionSearch && probed.receiptDeviceTransactionSearch,
+            receiptDeviceEvidence: published.receiptDeviceEvidence && probed.receiptDeviceEvidence
         )
         authorization = (narrowed, capabilities)
         if calendarAPI == nil { closeAgenda() }

@@ -165,7 +165,7 @@ actor APIClient: HestiaAPI {
     }
 
     func requestReceiptReviewClient(
-        scope: ReceiptSessionScope, requiresMatch: Bool, transactionPicker: Bool,
+        scope: ReceiptSessionScope, requiresMatch: Bool, transactionPicker: Bool, requiresEvidence: Bool,
         listFilter: ReceiptReviewListFilter?, contract: ReceiptReviewContract
     ) -> Client {
         Client(
@@ -177,16 +177,18 @@ actor APIClient: HestiaAPI {
                                      receiptScope: scope, budgetEnabled: budgetEnabled,
                                      receiptReviewEnabled: receiptReviewEnabled, reviewScoped: true,
                                      reviewRequiresMatch: requiresMatch, reviewTransactionPicker: transactionPicker,
-                                     reviewListFilter: listFilter, reviewContract: contract),
+                                     reviewEvidence: requiresEvidence, reviewListFilter: listFilter, reviewContract: contract),
             ]
         )
     }
 
-    func currentReceiptReviewScope(requiresMatch: Bool = false, transactionPicker: Bool = false) async -> ReceiptSessionScope? {
+    func currentReceiptReviewScope(
+        requiresMatch: Bool = false, transactionPicker: Bool = false, requiresEvidence: Bool = false
+    ) async -> ReceiptSessionScope? {
         guard receiptReviewEnabled(), let session = sessionStore?.currentSnapshot(),
               let device = await receiptPairing?.receiptReviewCredential(
                 for: session.origin, session: session, enabled: true, requiresMatch: requiresMatch,
-                requiresTransactionSearch: transactionPicker
+                requiresTransactionSearch: transactionPicker, requiresEvidence: requiresEvidence
               ) else { return nil }
         return ReceiptSessionScope(
             origin: session.origin, actor: session.actor, ownerKey: device.ownerKey, credential: device.credential
@@ -209,17 +211,33 @@ actor APIClient: HestiaAPI {
     func probeFeatures(on origin: URL) async throws -> ServerFeatures {
         try Task.checkCancellation()
         guard origin.user == nil, origin.password == nil else { throw URLError(.badURL) }
+        let current = try await probeFeatures(on: origin, version: ReceiptDeviceEvidenceContract.version)
+        // Older Hestia releases omit both flags for an unsupported header, even
+        // when they support the picker. Preserve its deployed negotiation.
+        if current.features.supports(.deviceExchange), !current.hasReceiptAdvertisement {
+            let deployed = try await probeFeatures(on: origin, version: ReceiptTransactionSearchContract.version)
+            if !deployed.features.isLegacy { return deployed.features }
+        }
+        return current.features
+    }
+
+    private func probeFeatures(on origin: URL, version: String) async throws
+        -> (features: ServerFeatures, hasReceiptAdvertisement: Bool) {
+        try Task.checkCancellation()
         let qrOrigin = AuthFeaturesQROrigin()
         let probe = Client(serverURL: origin, transport: probeTransport, middlewares: [qrOrigin])
-        let headers = Operations.AuthFeatures.Input.Headers(xHestiaContractVersion: ReceiptTransactionSearchContract.version)
+        let headers = Operations.AuthFeatures.Input.Headers(xHestiaContractVersion: version)
         do {
-            guard case .ok(let ok) = try await probe.authFeatures(.init(headers: headers)) else { return .legacy }
-            return try ok.body.json.serverFeatures(qrOrigin: await qrOrigin.origin)
+            guard case .ok(let ok) = try await probe.authFeatures(.init(headers: headers)) else { return (.legacy, false) }
+            let payload = try ok.body.json
+            let evidence = version == ReceiptDeviceEvidenceContract.version ? payload.receiptDeviceEvidence : nil
+            let features = payload.serverFeatures(qrOrigin: await qrOrigin.origin, receiptDeviceEvidence: evidence == true)
+            return (features, evidence != nil || payload.receiptDeviceTransactionSearch != nil)
         } catch {
             let underlying = (error as? ClientError)?.underlyingError ?? error
             if let urlError = underlying as? URLError { throw urlError }
             if underlying is CancellationError { throw CancellationError() }
-            return .legacy
+            return (.legacy, false)
         }
     }
 

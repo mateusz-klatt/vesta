@@ -2,7 +2,7 @@ import Foundation
 import HTTPTypes
 import OpenAPIRuntime
 
-/// Preserve the required nullable `qr_origin` that the generator drops from the verbatim `anyOf` schema.
+/// Preserve the required nullable `qr_origin` that the generator drops from the verbatim schema.
 actor AuthFeaturesQROrigin: ClientMiddleware {
     private(set) var origin: URL?
 
@@ -31,14 +31,15 @@ actor AuthFeaturesQROrigin: ClientMiddleware {
 }
 
 extension Components.Schemas.AuthFeatures {
-    func serverFeatures(qrOrigin: URL?) -> ServerFeatures {
+    func serverFeatures(qrOrigin: URL?, receiptDeviceEvidence: Bool) -> ServerFeatures {
         guard authContract >= 2 else { return .legacy }
         return ServerFeatures(
             authContract: authContract,
             features: Set(features.compactMap(ServerFeature.init(rawValue:))),
             qrOrigin: qrOrigin,
             isLegacy: false,
-            receiptDeviceTransactionSearch: receiptDeviceTransactionSearch == true
+            receiptDeviceTransactionSearch: receiptDeviceTransactionSearch == true,
+            receiptDeviceEvidence: receiptDeviceEvidence
         )
     }
 }
