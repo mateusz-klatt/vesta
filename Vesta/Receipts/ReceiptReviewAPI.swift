@@ -83,14 +83,6 @@ protocol ReceiptReviewAPI: Sendable {
 }
 
 extension ReceiptReviewAPI {
-    func receiptDetail(id: String, scope: ReceiptSessionScope) async throws -> ReceiptDetailResult {
-        try await receiptDetail(id: id, scope: scope, contract: .legacy)
-    }
-
-    func confirmImportedReceipt(_ request: ReceiptConfirmRequest, scope: ReceiptSessionScope) async throws -> ReceiptDetail {
-        try await confirmImportedReceipt(request, scope: scope, contract: .legacy)
-    }
-
     func searchReceiptTransactions(
         _ request: Components.Schemas.BudgetReceiptTransactionSearchRequest, scope: ReceiptSessionScope
     ) async throws -> Components.Schemas.BudgetReceiptTransactionSearchResult {

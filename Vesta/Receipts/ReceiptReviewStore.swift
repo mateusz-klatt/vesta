@@ -78,21 +78,22 @@ struct ReceiptConfirmationOutcome: Equatable, Identifiable {
     let error: ReceiptError?
     let adjustment: ReceiptTotalAdjustment?
     let linkOutcomeMessage: LocalizedStringResource?
+    let fxLink: ReceiptFXWire?
 
     var id: String { receipt.receiptId }
 
     static func success(
         _ receipt: ReceiptReviewSummary, alreadySubmitted: Bool = false, adjustment: ReceiptTotalAdjustment? = nil,
-        linkOutcomeMessage: LocalizedStringResource? = nil
+        linkOutcomeMessage: LocalizedStringResource? = nil, fxLink: ReceiptFXWire? = nil
     ) -> Self {
         .init(receipt: receipt, status: alreadySubmitted ? .alreadySubmitted : .confirmed,
               code: alreadySubmitted ? "already_submitted" : "confirmed", error: nil, adjustment: adjustment,
-              linkOutcomeMessage: linkOutcomeMessage)
+              linkOutcomeMessage: linkOutcomeMessage, fxLink: fxLink)
     }
 
     static func failure(_ receipt: ReceiptReviewSummary, error: ReceiptError) -> Self {
         .init(receipt: receipt, status: .failed, code: error.reviewCode, error: error, adjustment: nil,
-              linkOutcomeMessage: nil)
+              linkOutcomeMessage: nil, fxLink: nil)
     }
 }
 
@@ -113,6 +114,8 @@ final class ReceiptReviewStore {
     private var generation = 0
     private var activeTask: Task<Void, Never>?
     private var listFilter: ReceiptReviewListFilter = .needsAction
+    private var receiptContract: ReceiptReviewContract = .fx
+    private var staleCandidates: Set<ReceiptForm.CandidateID> = []
     private var transactionSearchGeneration = 0
     private var transactionSearchTask: Task<Components.Schemas.BudgetReceiptTransactionSearchResult, any Error>?
     private var transactionSearchRequest: Components.Schemas.BudgetReceiptTransactionSearchRequest?
@@ -197,9 +200,7 @@ final class ReceiptReviewStore {
         receipts = []
         detail = nil
         detailID = nil
-        candidates = []
-        selectedCandidate = nil
-        hasLinkChoice = false
+        clearLinkChoices()
         confirmedReceiptID = nil
         outcomes = []
         failure = nil
@@ -211,14 +212,12 @@ final class ReceiptReviewStore {
         guard let request = reserve() else { return }
         detail = nil
         detailID = receipt.receiptId
-        candidates = []
-        selectedCandidate = nil
-        hasLinkChoice = false
+        clearLinkChoices()
         confirmedReceiptID = nil
         failure = nil
         await run(request) {
             do {
-                let result = try await self.api.receiptDetail(id: receipt.receiptId, scope: self.scope)
+                let result = try await self.loadReceiptDetail(id: receipt.receiptId, request: request)
                 guard self.isCurrent(request) else { return }
                 var detail = result.receipt
                 guard try self.canReview(detail.summary, for: receipt, selectingDetail: true) else { return }
@@ -231,7 +230,15 @@ final class ReceiptReviewStore {
                 self.detail = detail
                 guard self.canEditSelectedReceipt else { return }
                 let payment = detail.summary.paymentMethod
-                let offered = self.canMatchReceipts && payment != "cash" && payment != "mixed" ? result.candidates ?? [] : []
+                let offered: [ReceiptCandidate]
+                if self.canMatchReceipts && payment != "cash" && payment != "mixed" {
+                    // The FX header also exposes match rules this review screen does not present.
+                    offered = (result.candidates ?? []).filter {
+                        $0.fx != nil ? self.receiptContract == .fx : $0.matchRule == nil
+                    }
+                } else {
+                    offered = []
+                }
                 self.candidates = offered
                 if !receipt.hasUnknownReviewMetadata && !detail.hasUnknownReviewMetadata &&
                     !self.hasUnknownSelectedReceiptKind {
@@ -244,10 +251,17 @@ final class ReceiptReviewStore {
         }
     }
 
+    func canSelectCandidate(_ candidate: ReceiptCandidate) -> Bool {
+        guard !isBusy, canEditSelectedReceipt, canMatchReceipts, candidates.contains(candidate),
+              !staleCandidates.contains(ReceiptForm.CandidateID(candidate)) else { return false }
+        guard let fx = candidate.fx else { return true }
+        return receiptContract == .fx && !fx.conflicting
+    }
+
     func selectCandidate(_ candidate: ReceiptCandidate?) {
         guard !isBusy, !isCleared, canEditSelectedReceipt else { return }
         if let candidate {
-            guard canMatchReceipts, candidates.contains(candidate) else { return }
+            guard canSelectCandidate(candidate) else { return }
             selectedCandidate = ReceiptForm.CandidateID(candidate)
         } else {
             selectedCandidate = nil
@@ -258,9 +272,7 @@ final class ReceiptReviewStore {
     func updateMatchAccess() {
         if !canPickTransaction { cancelTransactionSearch() }
         guard !canMatchReceipts else { return }
-        candidates = []
-        selectedCandidate = nil
-        hasLinkChoice = false
+        clearLinkChoices()
     }
 
     func searchTransactions(_ rawQuery: String) async {
@@ -341,11 +353,13 @@ final class ReceiptReviewStore {
     func confirmSelected() async {
         guard canConfirmSelected, let detail, let summary = selectedReceipt,
               summary.canConfirmInReview else { return }
-        var candidate: ReceiptCandidate?
+        let candidate: ReceiptCandidate?
         if let selectedCandidate {
-            guard canMatchReceipts else { return }
-            candidate = candidates.first { ReceiptForm.CandidateID($0) == selectedCandidate }
-            guard candidate != nil else { return }
+            guard let chosen = candidates.first(where: { ReceiptForm.CandidateID($0) == selectedCandidate }),
+                  canSelectCandidate(chosen) else { return }
+            candidate = chosen
+        } else {
+            candidate = nil
         }
         do {
             let link = candidate.map {
@@ -355,7 +369,8 @@ final class ReceiptReviewStore {
             let confirmation = try Self.confirmation(for: detail, link: link)
             guard let operation = reserve() else { return }
             await run(operation) {
-                await self.performConfirm(confirmation, summary: summary, request: operation, clearDetail: true)
+                await self.performConfirm(confirmation, summary: summary, request: operation, clearDetail: true,
+                                          candidate: candidate)
             }
         } catch {
             failure = error
@@ -371,7 +386,7 @@ final class ReceiptReviewStore {
             for summary in group.receipts where summary.canConfirmInReview && currentReceipts.contains(summary) {
                 guard self.isCurrent(operation) else { return }
                 do {
-                    let result = try await self.api.receiptDetail(id: summary.receiptId, scope: self.scope)
+                    let result = try await self.loadReceiptDetail(id: summary.receiptId, request: operation)
                     guard self.isCurrent(operation) else { return }
                     guard try self.canReview(result.receipt.summary, for: summary, selectingDetail: false) else { continue }
                     guard result.receipt.summary.version == summary.version else { throw ReceiptError.versionConflict }
@@ -405,10 +420,12 @@ final class ReceiptReviewStore {
 
     nonisolated static func preselectedCandidate(from candidates: [ReceiptCandidate]) -> ReceiptCandidate? {
         guard candidates.count == 1, let candidate = candidates.first,
-              candidate.creditDebitIndicator != .unknown else { return nil }
+              candidate.creditDebitIndicator != .unknown, candidate.fx?.conflicting != true,
+              candidate.fx?.source != .unknown else { return nil }
         switch candidate.matchStrength {
         case .id, .nip, .distinctive: return candidate
-        case .generic, .none, .medium, .strong, .weak, .ambiguous, .unknown: return nil
+        case .strong: return candidate.fx == nil ? nil : candidate
+        case .generic, .none, .medium, .weak, .ambiguous, .unknown: return nil
         }
     }
 
@@ -584,23 +601,57 @@ final class ReceiptReviewStore {
         }
     }
 
+    private func loadReceiptDetail(id: String, request: Int) async throws -> ReceiptDetailResult {
+        try await withReceiptContract(request: request) { contract in
+            try await api.receiptDetail(id: id, scope: scope, contract: contract)
+        }
+    }
+
+    private func withReceiptContract<Value>(
+        request: Int, requiresFX: Bool = false, _ operation: @MainActor (ReceiptReviewContract) async throws -> Value
+    ) async throws -> Value {
+        if requiresFX && receiptContract == .legacy { throw ReceiptError.staleCandidate }
+        do {
+            return try await operation(receiptContract)
+        } catch ReceiptError.unsupportedContractVersion where receiptContract == .fx {
+            guard isCurrent(request) else { throw CancellationError() }
+            receiptContract = .legacy
+            // A legacy confirm cannot consume a token issued for an FX candidate.
+            if requiresFX { throw ReceiptError.staleCandidate }
+            return try await operation(.legacy)
+        }
+    }
+
     private func performConfirm(
         _ confirmation: Confirmation, summary: ReceiptReviewSummary, request: Int, clearDetail: Bool,
+        candidate: ReceiptCandidate? = nil,
         transaction: BudgetReceiptTransactionSearchItemWire? = nil
     ) async {
         do {
-            let confirmed = try await api.confirmImportedReceipt(confirmation.request, scope: scope)
+            let confirmed: ReceiptDetail
+            if transaction != nil {
+                confirmed = try await api.confirmImportedReceipt(confirmation.request, scope: scope, contract: receiptContract)
+            } else {
+                confirmed = try await withReceiptContract(request: request, requiresFX: candidate?.fx != nil) { contract in
+                    try await api.confirmImportedReceipt(confirmation.request, scope: scope, contract: contract)
+                }
+            }
             guard isCurrent(request) else { return }
             let outcome = transaction.flatMap {
                 canPickTransaction ? Self.transactionOutcome(receipt: confirmed.summary, transaction: $0) : nil
             }
             finishConfirmation(summary, clearDetail: clearDetail, adjustment: confirmation.adjustment,
-                               linkOutcomeMessage: outcome)
+                               linkOutcomeMessage: outcome, fxLink: canMatchReceipts ? confirmed.fxLink : nil)
         } catch ReceiptError.alreadySubmitted {
             guard isCurrent(request) else { return }
             finishConfirmation(summary, alreadySubmitted: true, clearDetail: clearDetail)
         } catch {
             if transaction == nil {
+                if isCurrent(request), let candidate, candidate.fx != nil, ReceiptError.wrap(error) == .staleCandidate {
+                    staleCandidates.insert(ReceiptForm.CandidateID(candidate))
+                    selectedCandidate = nil
+                    hasLinkChoice = false
+                }
                 recordFailure(error, summary: summary, request: request)
             } else if isCurrent(request), !APIError.isCancellation(error) {
                 let wrapped = ReceiptError.wrap(error)
@@ -623,19 +674,20 @@ final class ReceiptReviewStore {
 
     private func finishConfirmation(
         _ summary: ReceiptReviewSummary, alreadySubmitted: Bool = false, clearDetail: Bool,
-        adjustment: ReceiptTotalAdjustment? = nil, linkOutcomeMessage: LocalizedStringResource? = nil
+        adjustment: ReceiptTotalAdjustment? = nil, linkOutcomeMessage: LocalizedStringResource? = nil,
+        fxLink: ReceiptFXWire? = nil
     ) {
         record(.success(summary, alreadySubmitted: alreadySubmitted, adjustment: adjustment,
-                        linkOutcomeMessage: linkOutcomeMessage))
+                        linkOutcomeMessage: linkOutcomeMessage, fxLink: fxLink))
         receipts.removeAll { $0.receiptId == summary.receiptId }
         if clearDetail {
             cancelTransactionSearch()
             detail = nil
             detailID = nil
-            candidates = []
-            selectedCandidate = nil
-            hasLinkChoice = false
+            clearLinkChoices()
             confirmedReceiptID = summary.receiptId
+            failure = nil
+            state = .loaded
         }
     }
 
@@ -680,12 +732,18 @@ final class ReceiptReviewStore {
     private func wipe() {
         cancelTransactionSearch()
         listFilter = .needsAction
+        receiptContract = .fx
         receipts = []
         detail = nil
         detailID = nil
+        clearLinkChoices()
+        confirmedReceiptID = nil
+    }
+
+    private func clearLinkChoices() {
         candidates = []
         selectedCandidate = nil
         hasLinkChoice = false
-        confirmedReceiptID = nil
+        staleCandidates = []
     }
 }

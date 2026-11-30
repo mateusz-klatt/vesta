@@ -1439,14 +1439,14 @@ final class ReceiptReviewClientTests: XCTestCase {
             "receipt": ReviewFixtures.detailObject(), "candidates": [ReviewFixtures.candidateObject(strength: "id")],
         ]), as: UTF8.self))
         let detailAPI = try client(detailTransport)
-        let detail = try await detailAPI.receiptDetail(id: ReviewFixtures.ids[0], scope: ReviewFixtures.scope)
+        let detail = try await detailAPI.receiptDetail(id: ReviewFixtures.ids[0], scope: ReviewFixtures.scope, contract: .fx)
         XCTAssertEqual(detail.candidates?.first?.matchStrength, .id)
         sent = try XCTUnwrap(detailTransport.last)
         XCTAssertEqual(sent.request.method, .get)
         XCTAssertEqual(sent.request.path, "/api/budget/receipts/detail?receipt_id=\(ReviewFixtures.ids[0])")
         XCTAssertEqual(sent.request.headerFields[.authorization], "Bearer \(fakeDeviceToken.token)")
         XCTAssertNil(sent.request.headerFields[.cookie])
-        XCTAssertEqual(sent.request.headerFields[HTTPField.Name("X-Hestia-Contract-Version")!], "0.60.0")
+        XCTAssertEqual(sent.request.headerFields[HTTPField.Name("X-Hestia-Contract-Version")!], "0.70.0")
     }
 
     func testFXDetailAndConfirmUseTheCandidateTokenAndDecodeTheAcceptedLink() async throws {
@@ -1617,7 +1617,7 @@ final class ReceiptReviewClientTests: XCTestCase {
         ])
     }
 
-    func testDetailAndConfirmSendExactly060WithEitherListFilter() async throws {
+    func testOldServerDowngradesDetailAndConfirmIndependentlyOfList() async throws {
         let list = try ReviewFixtures.data(["receipts": [ReviewFixtures.summaryObject()], "next_cursor": NSNull()])
         let detail = try ReviewFixtures.data(["receipt": ReviewFixtures.detailObject()])
         var confirmedReceipt = ReviewFixtures.detailObject()
@@ -1626,7 +1626,10 @@ final class ReceiptReviewClientTests: XCTestCase {
         let versionError = try ReviewFixtures.data(["error": "budget_receipt_contract_version_invalid"])
         for olderServer in [false, true] {
             var responses: [(Int, Data)] = [(200, list), (200, detail), (200, confirmed)]
-            if olderServer { responses.insert((400, versionError), at: 0) }
+            if olderServer {
+                responses.insert((400, versionError), at: 0)
+                responses.insert((400, versionError), at: 2)
+            }
             let transport = ReviewTransport(responses)
             let store = ReceiptReviewStore(api: try client(transport), scope: ReviewFixtures.scope)
             await store.load()
@@ -1637,8 +1640,9 @@ final class ReceiptReviewClientTests: XCTestCase {
 
             let requests = await transport.requests
             let contractHeader = HTTPField.Name("X-Hestia-Contract-Version")!
-            XCTAssertEqual(requests.map { $0.request.headerFields[contractHeader] },
-                           olderServer ? ["0.65.0", "0.60.0", "0.60.0", "0.60.0"] : ["0.65.0", "0.60.0", "0.60.0"])
+            XCTAssertEqual(requests.map { $0.request.headerFields[contractHeader] }, olderServer
+                ? ["0.65.0", "0.60.0", "0.70.0", "0.60.0", "0.60.0"]
+                : ["0.65.0", "0.70.0", "0.70.0"])
             XCTAssertEqual(requests.suffix(2).map { $0.request.path }, [
                 "/api/budget/receipts/detail?receipt_id=\(ReviewFixtures.ids[0])", "/api/budget/receipts/confirm",
             ])
@@ -1663,13 +1667,13 @@ final class ReceiptReviewClientTests: XCTestCase {
             ))
             request.rawShopName = nil
 
-            _ = try await api.confirmImportedReceipt(request, scope: ReviewFixtures.scope)
+            _ = try await api.confirmImportedReceipt(request, scope: ReviewFixtures.scope, contract: .fx)
 
             let sent = try XCTUnwrap(transport.last)
             XCTAssertEqual(sent.request.path, "/api/budget/receipts/confirm")
             XCTAssertEqual(sent.request.headerFields[.authorization], "Bearer \(fakeDeviceToken.token)")
             XCTAssertNil(sent.request.headerFields[.cookie])
-            XCTAssertEqual(sent.request.headerFields[HTTPField.Name("X-Hestia-Contract-Version")!], "0.60.0")
+            XCTAssertEqual(sent.request.headerFields[HTTPField.Name("X-Hestia-Contract-Version")!], "0.70.0")
             let object = try XCTUnwrap(JSONSerialization.jsonObject(with: sent.body) as? NSDictionary)
             var expected: [String: Any] = [
                 "receipt_id": ReviewFixtures.ids[0], "expected_version": 4, "receipt_kind": "purchase",
@@ -1708,7 +1712,7 @@ final class ReceiptReviewClientTests: XCTestCase {
             receiptID: detail.summary.receiptId, version: 1, candidates: [candidate]
         ))
         do {
-            _ = try await api.confirmImportedReceipt(request, scope: ReviewFixtures.scope)
+            _ = try await api.confirmImportedReceipt(request, scope: ReviewFixtures.scope, contract: .fx)
             XCTFail("Expected matching denial")
         } catch is CancellationError {}
         XCTAssertNil(transport.last)
@@ -1724,8 +1728,8 @@ final class ReceiptReviewClientTests: XCTestCase {
             let api = try client(transport, enabled: { enabled }, provenance: provenance)
             for call in [
                 { _ = try await api.listReviewReceipts(cursor: nil, firstPageFilter: .needsAction, scope: ReviewFixtures.scope) },
-                { _ = try await api.receiptDetail(id: detail.summary.receiptId, scope: ReviewFixtures.scope) },
-                { _ = try await api.confirmImportedReceipt(request, scope: ReviewFixtures.scope) },
+                { _ = try await api.receiptDetail(id: detail.summary.receiptId, scope: ReviewFixtures.scope, contract: .fx) },
+                { _ = try await api.confirmImportedReceipt(request, scope: ReviewFixtures.scope, contract: .fx) },
             ] {
                 do { try await call(); XCTFail("Expected the request to be blocked") } catch {}
             }
