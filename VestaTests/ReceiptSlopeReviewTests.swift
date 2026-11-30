@@ -6,8 +6,8 @@ import XCTest
 /// wrong item corrupts the budget, so an uncertain fit must keep the raw bands.
 final class ReceiptSlopeReviewTests: XCTestCase {
     func testFlatUnevenReceiptDoesNotSplitACalculationOrMoveADiscount() {
-        let purchase = ReceiptLineOrdering.lines(from: splitColumn())
-        XCTAssertEqual(purchase, [
+        let purchase = ReceiptLineOrdering.ordering(from: splitColumn())
+        XCTAssertEqual(purchase.lines.map(\.text), [
             "MLEKO 2 × 3,00 6,00 A",
             "SER 12,00 A",
             "CHLEB 18,00 A",
@@ -15,6 +15,7 @@ final class ReceiptSlopeReviewTests: XCTestCase {
             "DRS KAUCJA PUSZKA",
             "OPAKOWANIA ZWROTNE SUMA",
         ])
+        XCTAssertFalse(purchase.needsReview)
         let discount = ReceiptLineOrdering.lines(from: splitColumn(discount: true))
         XCTAssertEqual(discount, [
             "MLEKO 2 × 3,00 6,00 A",
@@ -24,6 +25,79 @@ final class ReceiptSlopeReviewTests: XCTestCase {
             "DRS KAUCJA PUSZKA",
             "OPAKOWANIA ZWROTNE SUMA",
         ])
+    }
+
+    func testSteadyTiltKeepsSignedSubtotalOffTheDepositLabel() {
+        let fragments = steadyTiltFragments(
+            names: [
+                ("MLEKO", 0.945), ("SER", 0.870), ("CHLEB", 0.788),
+                ("SUMA OPUSTÓW", 0.700), ("DRS KAUCJA", 0.684),
+                ("OPAKOWANIA ZWROTNE SUMA", 0.627), ("DO ZAPŁATY", 0.547),
+            ],
+            prices: [
+                ("11,00 A", 0.963), ("12,00 A", 0.888), ("18,00 A", 0.806),
+                ("-3,00", 0.696), ("1,00", 0.645), ("39,00", 0.565),
+            ]
+        )
+        // The signed amount is in the discount subtotal's raw band. It is
+        // closer to the deposit label after projection along the steady tilt.
+        let ordering = ReceiptLineOrdering.ordering(from: fragments)
+        XCTAssertEqual(ordering.lines.map(\.text), [
+            "11,00 A", "MLEKO", "12,00 A", "SER", "18,00 A", "CHLEB",
+            "SUMA OPUSTÓW -3,00", "DRS KAUCJA", "1,00", "OPAKOWANIA ZWROTNE SUMA", "39,00", "DO ZAPŁATY",
+        ])
+        XCTAssertTrue(ordering.needsReview)
+    }
+
+    func testSteadyTiltKeepsSplitCalculationTogether() {
+        let fragments = steadyTiltFragments(
+            names: [("MLEKO", 0.905), ("SER", 0.890), ("CHLEB", 0.799), ("SOK", 0.709), ("WODA", 0.650), ("MASŁO", 0.553)],
+            prices: [("2 × 3,00", 0.913), ("6,00 A", 0.910), ("18,00 A", 0.817), ("24,00 A", 0.727),
+                     ("30,00 A", 0.668), ("42,00 A", 0.571)]
+        )
+        let ordering = ReceiptLineOrdering.ordering(from: fragments)
+        XCTAssertEqual(ordering.lines.map(\.text), [
+            "MLEKO 2 × 3,00 6,00 A", "SER", "18,00 A", "CHLEB", "24,00 A", "SOK",
+            "30,00 A", "WODA", "42,00 A", "MASŁO",
+        ])
+        XCTAssertTrue(ordering.needsReview)
+    }
+
+    func testSteadyTiltRefusesNearTieWithAnotherPurchaseLabel() {
+        // At the fitted slope of 0.07, the different x positions leave only
+        // 0.0016 between the projected first two labels, below the 0.0025 margin.
+        let fragments = steadyTiltFragments(
+            names: [("CHLEB", 0.799), ("SOK", 0.709), ("WODA", 0.650), ("MASŁO", 0.553)],
+            prices: [
+                ("11,00 A", 0.9322), ("12,00 A", 0.9306), ("18,00 A", 0.8389),
+                ("24,00 A", 0.7489), ("30,00 A", 0.6899), ("42,00 A", 0.5929),
+            ]
+        ) + [
+            TextFragment(text: "MLEKO", box: CGRect(x: 0.24, y: 0.890, width: 0.16, height: 0.02)),
+            TextFragment(text: "SER", box: CGRect(x: 0.02, y: 0.873, width: 0.16, height: 0.02)),
+        ]
+        let ordering = ReceiptLineOrdering.ordering(from: fragments)
+        XCTAssertEqual(ordering.lines.map(\.text), [
+            "11,00 A 12,00 A", "MLEKO", "SER", "18,00 A", "CHLEB", "24,00 A", "SOK",
+            "30,00 A", "WODA", "42,00 A", "MASŁO",
+        ])
+        XCTAssertTrue(ordering.needsReview)
+    }
+
+    func testSplitCalculationDoesNotHideAmountBandedWithNeighbour() {
+        // CHLEB's amount is absent from the observations. SER's shifted price
+        // is the only amount in CHLEB's band, giving it the shape of a purchase.
+        let fragments = splitColumn().filter { $0.text != "18,00 A" }.map { fragment in
+            guard fragment.text == "12,00 A" else { return fragment }
+            let box = fragment.box.offsetBy(dx: 0, dy: 0.833 - fragment.box.minY)
+            return TextFragment(text: fragment.text, box: box)
+        }
+        let ordering = ReceiptLineOrdering.ordering(from: fragments)
+        XCTAssertEqual(ordering.lines.map(\.text), [
+            "MLEKO 2 × 3,00 6,00 A", "SER", "CHLEB 12,00 A", "SOK 24,00 A",
+            "DRS KAUCJA PUSZKA", "OPAKOWANIA ZWROTNE SUMA",
+        ])
+        XCTAssertTrue(ordering.needsReview)
     }
 
     func testCompetingMonotoneAssignmentInsideTheMarginRefusesTheFit() {
@@ -181,6 +255,18 @@ final class ReceiptSlopeReviewTests: XCTestCase {
             TextFragment(text: text, box: CGRect(x: 0.70, y: y - height / 2, width: 0.12, height: height))
         }
         return Array(right.reversed()) + left
+    }
+
+    private func steadyTiltFragments(
+        names: [(String, CGFloat)], prices: [(String, CGFloat)]
+    ) -> [TextFragment] {
+        names.map { text, y in
+            TextFragment(text: text, box: CGRect(x: 0.08, y: y - 0.01, width: 0.26, height: 0.02))
+        } + prices.map { text, y in
+            let isQuantity = text == "2 × 3,00"
+            let box = CGRect(x: isQuantity ? 0.51 : 0.745, y: y - 0.01, width: isQuantity ? 0.086 : 0.07, height: 0.02)
+            return TextFragment(text: text, box: box)
+        }
     }
 }
 

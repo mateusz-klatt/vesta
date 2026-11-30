@@ -112,9 +112,8 @@ final class ReceiptSlopeObservationTests: XCTestCase {
         XCTAssertEqual(result.text.split(whereSeparator: \.isWhitespace).map(String.init).sorted(),
                        observations.map(\.text).sorted(), "Every name and price must appear once")
         let expected = purchases.map { "\($0.name.text) \($0.amount.text)" }.joined(separator: "\n")
-        if result.text != expected {
-            XCTAssertNotNil(result.overlapReview, "Unresolved pairing must reach receipt review")
-        }
+        XCTAssertEqual(result.text, expected)
+        XCTAssertNil(result.overlapReview)
     }
 
     private struct Observation: Sendable {
