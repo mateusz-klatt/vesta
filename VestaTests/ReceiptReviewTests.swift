@@ -1196,8 +1196,8 @@ private final class ReviewAppFixture {
         app.receiptReviewEnabled = enabled
     }
 
-    func connect() async {
-        await mock.setFeatures(ReviewFixtures.features)
+    func connect(features: ServerFeatures = ReviewFixtures.features) async {
+        await mock.setFeatures(features)
         await mock.setCapabilities(ReviewFixtures.capabilities())
         await mock.setReceiptReviewStub(review)
         await review.setPage(cursor: nil, receipts: [ReviewFixtures.summary()], next: nil)
@@ -1251,6 +1251,41 @@ final class ReceiptReviewGateTests: XCTestCase {
         let store = try XCTUnwrap(noMatch.app.makeReceiptReviewStore())
         XCTAssertNotNil(noMatch.app.receiptReviewAPI)
         XCTAssertFalse(store.canMatchReceipts)
+    }
+
+    func testWithdrawnDeviceSearchClosesPickerWhilePermissionRefreshIsPending() async throws {
+        let fixture = try ReviewAppFixture()
+        await fixture.connect(features: .init(
+            authContract: 2, features: [.capabilities, .deviceExchange], qrOrigin: nil, isLegacy: false,
+            receiptDeviceTransactionSearch: true
+        ))
+        let session = try XCTUnwrap(fixture.session.currentSnapshot())
+        let store = try XCTUnwrap(fixture.app.makeReceiptReviewStore())
+        await store.load()
+        await store.select(ReviewFixtures.summary())
+        XCTAssertTrue(store.canPickTransaction)
+        XCTAssertNotNil(fixture.pairing.receiptReviewCredential(
+            for: ReviewFixtures.origin, session: session, enabled: true, requiresTransactionSearch: true
+        ))
+
+        await fixture.mock.setFeatures(ReviewFixtures.features)
+        await fixture.mock.setCapabilitiesError(.timedOut)
+        await fixture.mock.setHoldCapabilities()
+        defer { Task { await fixture.mock.releaseCapabilities() } }
+        let refresh = Task { await fixture.app.refresh() }
+        try await waitUntil("the held permission request") { await fixture.mock.isCapabilitiesHeld }
+        XCTAssertFalse(store.canPickTransaction)
+        XCTAssertNil(fixture.pairing.receiptReviewCredential(
+            for: ReviewFixtures.origin, session: session, enabled: true, requiresTransactionSearch: true
+        ))
+        XCTAssertTrue(store.canMatchReceipts)
+        XCTAssertNotNil(fixture.app.receiptReviewAPI)
+
+        await fixture.mock.releaseCapabilities()
+        await refresh.value
+        XCTAssertFalse(store.canPickTransaction)
+        XCTAssertTrue(store.canMatchReceipts)
+        XCTAssertFalse(store.isCleared)
     }
 
     func testCurrentGrantsMustBelongToTheTokenLedger() {

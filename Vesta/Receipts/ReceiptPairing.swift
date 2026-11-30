@@ -181,7 +181,9 @@ final class ReceiptPairing {
               ReceiptReviewGate.allowsDevice(token, origin: origin, actor: session.actor,
                                              capabilities: publishedCapabilities),
               !requiresMatch || ReceiptReviewGate.allowsMatching(token, capabilities: publishedCapabilities),
-              !requiresTransactionSearch || ReceiptReviewGate.allowsTransactionSearch(token, capabilities: publishedCapabilities)
+              !requiresTransactionSearch || ReceiptReviewGate.allowsTransactionSearch(
+                token, features: publishedFeatures, capabilities: publishedCapabilities
+              )
         else { return nil }
         return token
     }

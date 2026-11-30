@@ -1,5 +1,6 @@
 import Foundation
 import HTTPTypes
+import OpenAPIRuntime
 
 enum ReceiptReviewGate {
     static let requiredPermissions: Set<Permission> = [.budgetReceiptsAdd, .budgetReceiptsView, .budgetReceiptsEdit]
@@ -27,8 +28,10 @@ enum ReceiptReviewGate {
             && token.issuedPermissions?.contains(Permission.budgetReceiptsMatch.rawValue) == true
     }
 
-    static func allowsTransactionSearch(_ token: StoredReceiptDeviceToken?, capabilities: Capabilities?) -> Bool {
-        capabilities?.canSearchReceiptTransactions == true && allowsMatching(token, capabilities: capabilities)
+    static func allowsTransactionSearch(
+        _ token: StoredReceiptDeviceToken?, features: ServerFeatures?, capabilities: Capabilities?
+    ) -> Bool {
+        features?.receiptDeviceTransactionSearch == true && allowsMatching(token, capabilities: capabilities)
     }
 
     private static func permissions(_ capabilities: Capabilities, delegated: Bool) -> Set<Permission> {
@@ -41,67 +44,27 @@ enum ReceiptReviewGate {
     }
 }
 
-struct ReceiptTransactionSearchContract {
-    // Align this native advertisement and route/header with the 0.71 server release.
-    static let device = Self(path: "/api/budget/receipts/transaction-search", header: "X-Hestia-Contract-Version", version: "0.71.0",
-                             versionKey: "contract_version", budgetKey: "capabilities",
-                             capabilityKey: "receipt_transaction_search")
+struct ReceiptTransactionSearchContract: ClientMiddleware {
+    // The generated operation uses the deployed 0.69 schema. Hestia #352 gives devices a separate route.
+    static let device = Self(path: "/api/budget/receipts/device-token/transaction-search", version: "0.71.0")
+    static let header = HTTPField.Name("X-Hestia-Contract-Version")!
 
     private let path: String
-    private let header: String
     let version: String
-    private let versionKey: String
-    private let budgetKey: String
-    private let capabilityKey: String
 
-    struct Advertisement: Hashable, Sendable {
-        let version: String
-        let enabled: Bool
-    }
-
-    func apply(to request: inout HTTPRequest, search: Bool, pinnedHeader: HTTPField.Name) {
+    func apply(to request: inout HTTPRequest, search: Bool) {
         if search { request.path = path }
-        request.headerFields[pinnedHeader] = nil
-        request.headerFields[HTTPField.Name(header)!] = version
+        request.headerFields[Self.header] = version
     }
 
-    private struct Key: CodingKey {
-        let stringValue: String
-        var intValue: Int? { nil }
-        init(stringValue: String) { self.stringValue = stringValue }
-        init?(intValue: Int) { return nil }
-    }
-
-    func decodeAdvertisement(from decoder: any Decoder) -> Advertisement? {
-        guard let fields = try? decoder.container(keyedBy: Key.self),
-              let advertisedVersion = try? fields.decode(String.self, forKey: .init(stringValue: versionKey)),
-              let budget = try? fields.nestedContainer(keyedBy: Key.self, forKey: .init(stringValue: budgetKey)),
-              let enabled = try? budget.decode(Bool.self, forKey: .init(stringValue: capabilityKey))
-        else { return nil }
-        return Advertisement(version: advertisedVersion, enabled: enabled)
-    }
-
-    func encodeAdvertisement(_ advertisement: Advertisement, to encoder: any Encoder) throws {
-        var fields = encoder.container(keyedBy: Key.self)
-        try fields.encode(advertisement.version, forKey: .init(stringValue: versionKey))
-        var budget = fields.nestedContainer(keyedBy: Key.self, forKey: .init(stringValue: budgetKey))
-        try budget.encode(advertisement.enabled, forKey: .init(stringValue: capabilityKey))
-    }
-
-    func permitsSearch(_ advertisement: Advertisement?) -> Bool {
-        guard let advertisement, advertisement.enabled,
-              let server = Self.versionParts(advertisement.version), let minimum = Self.versionParts(version)
-        else { return false }
-        return !server.lexicographicallyPrecedes(minimum)
-    }
-
-    private static func versionParts(_ value: String) -> [Int]? {
-        let parts = value.split(separator: ".", omittingEmptySubsequences: false)
-        let numbers = parts.compactMap { part -> Int? in
-            guard let number = Int(part), number >= 0, String(number) == part else { return nil }
-            return number
-        }
-        return parts.count == 3 && numbers.count == 3 ? numbers : nil
+    // Installed on the unauthenticated features probe. Older servers ignore this header.
+    func intercept(
+        _ request: HTTPRequest, body: HTTPBody?, baseURL: URL, operationID: String,
+        next: @Sendable (HTTPRequest, HTTPBody?, URL) async throws -> (HTTPResponse, HTTPBody?)
+    ) async throws -> (HTTPResponse, HTTPBody?) {
+        var request = request
+        if operationID == Operations.AuthFeatures.id { apply(to: &request, search: false) }
+        return try await next(request, body, baseURL)
     }
 }
 

@@ -40,11 +40,10 @@ struct Capabilities: Equatable, Sendable {
     let householdAvailable: Bool
     let isAuthOff: Bool
     let legacyRole: String?
-    let canSearchReceiptTransactions: Bool
 
     init(user: String? = nil, installation: Set<Permission> = [], ownBudget: OwnBudget? = nil,
          delegatedReceipts: DelegatedReceipts? = nil, householdAvailable: Bool = false,
-         isAuthOff: Bool = false, legacyRole: String? = nil, canSearchReceiptTransactions: Bool = false) {
+         isAuthOff: Bool = false, legacyRole: String? = nil) {
         self.user = user
         self.installation = installation
         self.ownBudget = ownBudget
@@ -52,7 +51,6 @@ struct Capabilities: Equatable, Sendable {
         self.householdAvailable = householdAvailable
         self.isAuthOff = isAuthOff
         self.legacyRole = legacyRole
-        self.canSearchReceiptTransactions = canSearchReceiptTransactions
     }
 
     private var rawReceiptPermissions: Set<Permission> {

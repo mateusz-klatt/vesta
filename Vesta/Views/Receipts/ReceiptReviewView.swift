@@ -425,7 +425,7 @@ private struct ReceiptTransactionPickerView: View {
 
     @ViewBuilder private func searchError(_ error: ReceiptError) -> some View {
         Label("Couldn’t search transactions", systemImage: "exclamationmark.triangle")
-        Text(verbatim: error.reviewCode).font(.caption).foregroundStyle(Theme.textSecondary)
+        Text(error.message).font(.caption).foregroundStyle(Theme.textSecondary)
     }
 
     private func transactionRow(_ transaction: BudgetReceiptTransactionSearchItemWire) -> some View {

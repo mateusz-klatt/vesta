@@ -5,11 +5,13 @@ struct AuthFeaturesWire: Codable, Hashable, Sendable {
     private let authContract: Int
     private let features: [String]
     private let qrOrigin: String?
+    private let receiptDeviceTransactionSearch: Bool?
 
     private enum CodingKeys: String, CodingKey {
         case authContract = "auth_contract"
         case features
         case qrOrigin = "qr_origin"
+        case receiptDeviceTransactionSearch = "receipt_device_transaction_search"
     }
 
     init(from decoder: any Decoder) throws {
@@ -17,6 +19,7 @@ struct AuthFeaturesWire: Codable, Hashable, Sendable {
         authContract = try values.decode(Int.self, forKey: .authContract)
         features = try values.decode([String].self, forKey: .features)
         qrOrigin = try values.decode(String?.self, forKey: .qrOrigin)
+        receiptDeviceTransactionSearch = try? values.decode(Bool.self, forKey: .receiptDeviceTransactionSearch)
     }
 
     func encode(to encoder: any Encoder) throws {
@@ -24,6 +27,7 @@ struct AuthFeaturesWire: Codable, Hashable, Sendable {
         try values.encode(authContract, forKey: .authContract)
         try values.encode(features, forKey: .features)
         try values.encode(qrOrigin, forKey: .qrOrigin)
+        try values.encodeIfPresent(receiptDeviceTransactionSearch, forKey: .receiptDeviceTransactionSearch)
     }
 
     var serverFeatures: ServerFeatures {
@@ -32,7 +36,8 @@ struct AuthFeaturesWire: Codable, Hashable, Sendable {
             authContract: authContract,
             features: Set(features.compactMap(ServerFeature.init(rawValue:))),
             qrOrigin: qrOrigin.flatMap { QRLoginPayload.canonicalOrigin($0[...]) },
-            isLegacy: false
+            isLegacy: false,
+            receiptDeviceTransactionSearch: receiptDeviceTransactionSearch == true
         )
     }
 }
@@ -44,7 +49,6 @@ struct MeCapabilitiesWire: Codable, Hashable, Sendable {
     private let ownBudget: Components.Schemas.OwnBudgetCapabilities?
     private let delegatedReceipts: Components.Schemas.DelegatedReceiptCapabilities?
     private let householdAvailable: Bool
-    private let transactionSearchAdvertisement: ReceiptTransactionSearchContract.Advertisement?
 
     private enum CodingKeys: String, CodingKey {
         case user
@@ -63,7 +67,6 @@ struct MeCapabilitiesWire: Codable, Hashable, Sendable {
         ownBudget = try values.decode(Components.Schemas.OwnBudgetCapabilities?.self, forKey: .ownBudget)
         delegatedReceipts = try values.decode(Components.Schemas.DelegatedReceiptCapabilities?.self, forKey: .delegatedReceipts)
         householdAvailable = try values.decode(Bool.self, forKey: .householdAvailable)
-        transactionSearchAdvertisement = ReceiptTransactionSearchContract.device.decodeAdvertisement(from: decoder)
     }
 
     func encode(to encoder: any Encoder) throws {
@@ -74,9 +77,6 @@ struct MeCapabilitiesWire: Codable, Hashable, Sendable {
         try values.encode(ownBudget, forKey: .ownBudget)
         try values.encode(delegatedReceipts, forKey: .delegatedReceipts)
         try values.encode(householdAvailable, forKey: .householdAvailable)
-        if let transactionSearchAdvertisement {
-            try ReceiptTransactionSearchContract.device.encodeAdvertisement(transactionSearchAdvertisement, to: encoder)
-        }
     }
 
     var capabilities: Capabilities {
@@ -95,8 +95,7 @@ struct MeCapabilitiesWire: Codable, Hashable, Sendable {
                 Capabilities.DelegatedReceipts(permissions: Self.knownPermissions($0.permissions), canUse: $0.canUse)
             },
             householdAvailable: householdAvailable,
-            isAuthOff: user == nil,
-            canSearchReceiptTransactions: ReceiptTransactionSearchContract.device.permitsSearch(transactionSearchAdvertisement)
+            isAuthOff: user == nil
         )
     }
 

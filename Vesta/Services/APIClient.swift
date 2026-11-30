@@ -208,7 +208,7 @@ actor APIClient: HestiaAPI {
     func probeFeatures(on origin: URL) async throws -> ServerFeatures {
         try Task.checkCancellation()
         guard origin.user == nil, origin.password == nil else { throw URLError(.badURL) }
-        let probe = Client(serverURL: origin, transport: probeTransport)
+        let probe = Client(serverURL: origin, transport: probeTransport, middlewares: [ReceiptTransactionSearchContract.device])
         do {
             guard case .ok(let ok) = try await probe.authFeatures(.init()) else { return .legacy }
             return try ok.body.json.serverFeatures
