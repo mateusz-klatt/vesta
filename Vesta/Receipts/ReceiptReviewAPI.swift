@@ -32,6 +32,16 @@ enum ReceiptReviewGate {
         features?.receiptDeviceTransactionSearch == true && allowsMatching(token, capabilities: capabilities)
     }
 
+    static func allowsEvidence(
+        _ token: StoredReceiptDeviceToken?, features: ServerFeatures?, capabilities: Capabilities?
+    ) -> Bool {
+        guard features?.receiptDeviceEvidence == true, let token, let actor = token.actor, token.owner == actor,
+              let capabilities else { return false }
+        return allowsMatching(token, capabilities: capabilities)
+            && permissions(capabilities, delegated: false).contains(.budgetReceiptsEdit)
+            && token.issuedPermissions?.contains(Permission.budgetReceiptsEdit.rawValue) == true
+    }
+
     private static func permissions(_ capabilities: Capabilities, delegated: Bool) -> Set<Permission> {
         if delegated {
             guard let receipts = capabilities.delegatedReceipts, receipts.canUse else { return [] }
@@ -74,6 +84,8 @@ protocol ReceiptReviewAPI: Sendable {
         cursor: ReceiptReviewCursor?, firstPageFilter: ReceiptReviewListFilter, scope: ReceiptSessionScope
     ) async throws -> ReceiptReviewPage
     func receiptDetail(id: String, scope: ReceiptSessionScope, contract: ReceiptReviewContract) async throws -> ReceiptDetailResult
+    func receiptDetailForEvidence(id: String, scope: ReceiptSessionScope) async throws -> ReceiptEvidenceDetail
+    func attachReceiptEvidence(_ request: ReceiptEvidenceRequest, scope: ReceiptSessionScope) async throws -> ReceiptEvidenceResult
     func searchReceiptTransactions(
         _ request: Components.Schemas.BudgetReceiptTransactionSearchRequest, scope: ReceiptSessionScope
     ) async throws -> Components.Schemas.BudgetReceiptTransactionSearchResult
@@ -83,6 +95,14 @@ protocol ReceiptReviewAPI: Sendable {
 }
 
 extension ReceiptReviewAPI {
+    func receiptDetailForEvidence(id: String, scope: ReceiptSessionScope) async throws -> ReceiptEvidenceDetail {
+        throw ReceiptError.forbidden
+    }
+
+    func attachReceiptEvidence(_ request: ReceiptEvidenceRequest, scope: ReceiptSessionScope) async throws -> ReceiptEvidenceResult {
+        throw ReceiptError.forbidden
+    }
+
     func searchReceiptTransactions(
         _ request: Components.Schemas.BudgetReceiptTransactionSearchRequest, scope: ReceiptSessionScope
     ) async throws -> Components.Schemas.BudgetReceiptTransactionSearchResult {
@@ -95,6 +115,7 @@ struct SessionBoundReceiptReviewAPI: ReceiptReviewAPI {
     let scope: ReceiptSessionScope
     let isCurrent: @MainActor @Sendable () -> Bool
     let onDenial: @MainActor @Sendable (ReceiptError) -> Bool
+    var allowsEvidence: @MainActor @Sendable () -> Bool = { false }
 
     func listReviewReceipts(
         cursor: ReceiptReviewCursor?, firstPageFilter: ReceiptReviewListFilter, scope requested: ReceiptSessionScope
@@ -110,10 +131,24 @@ struct SessionBoundReceiptReviewAPI: ReceiptReviewAPI {
         try await run(requested) { try await api.receiptDetail(id: id, scope: scope, contract: contract) }
     }
 
+    func receiptDetailForEvidence(id: String, scope requested: ReceiptSessionScope) async throws -> ReceiptEvidenceDetail {
+        try await run(requested, localForbidden: true, evidence: true) {
+            try await api.receiptDetailForEvidence(id: id, scope: scope)
+        }
+    }
+
+    func attachReceiptEvidence(
+        _ request: ReceiptEvidenceRequest, scope requested: ReceiptSessionScope
+    ) async throws -> ReceiptEvidenceResult {
+        try await run(requested, localForbidden: true, evidence: true) {
+            try await api.attachReceiptEvidence(request, scope: scope)
+        }
+    }
+
     func searchReceiptTransactions(
         _ request: Components.Schemas.BudgetReceiptTransactionSearchRequest, scope requested: ReceiptSessionScope
     ) async throws -> Components.Schemas.BudgetReceiptTransactionSearchResult {
-        try await run(requested, transactionPicker: true) {
+        try await run(requested, localForbidden: true) {
             try await api.searchReceiptTransactions(request, scope: scope)
         }
     }
@@ -121,29 +156,33 @@ struct SessionBoundReceiptReviewAPI: ReceiptReviewAPI {
     func confirmImportedReceipt(
         _ request: ReceiptConfirmRequest, scope requested: ReceiptSessionScope, contract: ReceiptReviewContract
     ) async throws -> ReceiptDetail {
-        try await run(requested, transactionPicker: request.link?.transactionId != nil) {
+        try await run(requested, localForbidden: request.link?.transactionId != nil) {
             try await api.confirmImportedReceipt(request, scope: scope, contract: contract)
         }
     }
 
     private func run<Value: Sendable>(
         _ requested: ReceiptSessionScope,
-        transactionPicker: Bool = false,
+        localForbidden: Bool = false,
+        evidence: Bool = false,
         _ operation: () async throws -> Value
     ) async throws -> Value {
         guard requested == scope, await isCurrent() else { throw CancellationError() }
+        if evidence, await !allowsEvidence() { throw CancellationError() }
         try Task.checkCancellation()
         do {
             let value = try await operation()
             try Task.checkCancellation()
             guard await isCurrent(), !Task.isCancelled else { throw CancellationError() }
+            if evidence, await !allowsEvidence() { throw CancellationError() }
             return value
         } catch {
             if APIError.isCancellation(error) { throw CancellationError() }
             guard await isCurrent(), !Task.isCancelled else { throw CancellationError() }
+            if evidence, await !allowsEvidence() { throw CancellationError() }
             let error = ReceiptError.wrap(error)
-            // A picker-specific 403 leaves the receipt open for other confirmation choices.
-            if error.isAccessDenial, !(transactionPicker && error == .forbidden) {
+            // A 403 from an optional review action leaves other confirmation choices open.
+            if error.isAccessDenial, !(localForbidden && error == .forbidden) {
                 guard await onDenial(error) else { throw CancellationError() }
             }
             throw error
@@ -154,6 +193,21 @@ struct SessionBoundReceiptReviewAPI: ReceiptReviewAPI {
 extension ReceiptError {
     var reviewMessage: LocalizedStringResource {
         self == .staleCandidate ? "This match changed. Open the receipt again to choose a transaction." : message
+    }
+
+    var evidenceReviewMessage: LocalizedStringResource {
+        switch self {
+        case .forbidden:
+            "You don’t have permission to attach payment evidence."
+        case .notFound, .disabled:
+            "This receipt or suggested target is no longer available."
+        case .versionConflict, .staleCandidate, .alreadyLinked, .alreadySubmitted:
+            "This evidence suggestion changed or the receipt was already attached."
+        case .rejected, .ambiguousAuth, .unsupportedContractVersion:
+            "This receipt could not be attached as payment evidence."
+        default:
+            reviewMessage
+        }
     }
 
     var isAccessDenial: Bool {

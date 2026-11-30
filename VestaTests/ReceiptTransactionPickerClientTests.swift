@@ -39,6 +39,7 @@ final class ReceiptTransactionPickerClientTests: XCTestCase {
         var featureFields: [String: Any] = [
             "auth_contract": 2, "features": ["capabilities", "device_exchange"], "qr_origin": NSNull(),
         ]
+        let unnegotiatedFeaturesData = try JSONSerialization.data(withJSONObject: featureFields)
         featureFields["receipt_device_transaction_search"] = advertised
         let featuresData = try JSONSerialization.data(withJSONObject: featureFields)
         let capabilitiesData = try JSONSerialization.data(withJSONObject: [
@@ -52,8 +53,10 @@ final class ReceiptTransactionPickerClientTests: XCTestCase {
             XCTAssertNil(request.headerFields[.cookie])
             switch request.path {
             case "/api/auth/features":
-                XCTAssertEqual(request.headerFields[Self.contractHeader], "0.71.0")
                 XCTAssertNil(request.headerFields[.authorization])
+                // A deployed 0.72.0 server omits the picker flag at 0.75.0.
+                if request.headerFields[Self.contractHeader] == "0.75.0" { return (200, unnegotiatedFeaturesData) }
+                XCTAssertEqual(request.headerFields[Self.contractHeader], "0.71.0")
                 return (200, featuresData)
             case "/api/me/capabilities":
                 XCTAssertNil(request.headerFields[Self.contractHeader])

@@ -2,9 +2,10 @@ import Foundation
 import HTTPTypes
 import OpenAPIRuntime
 
-/// Preserve the required nullable `qr_origin` that the generator drops from the verbatim `anyOf` schema.
-actor AuthFeaturesQROrigin: ClientMiddleware {
+/// Read probe fields that the generated client cannot decode from the deployed pin.
+actor AuthFeaturesProbeFields: ClientMiddleware {
     private(set) var origin: URL?
+    private(set) var evidence: Bool?
 
     private struct Payload: Decodable {
         let qrOrigin: String?
@@ -26,19 +27,21 @@ actor AuthFeaturesQROrigin: ClientMiddleware {
         let data = try await Data(collecting: body, upTo: .max)
         let payload = try JSONDecoder().decode(Payload.self, from: data)
         origin = payload.qrOrigin.flatMap { QRLoginPayload.canonicalOrigin($0[...]) }
+        evidence = (try? JSONDecoder().decode(ReceiptDeviceEvidenceContract.Advertisement.self, from: data))?.enabled
         return (response, HTTPBody(data))
     }
 }
 
 extension Components.Schemas.AuthFeatures {
-    func serverFeatures(qrOrigin: URL?) -> ServerFeatures {
+    func serverFeatures(qrOrigin: URL?, receiptDeviceEvidence: Bool) -> ServerFeatures {
         guard authContract >= 2 else { return .legacy }
         return ServerFeatures(
             authContract: authContract,
             features: Set(features.compactMap(ServerFeature.init(rawValue:))),
             qrOrigin: qrOrigin,
             isLegacy: false,
-            receiptDeviceTransactionSearch: receiptDeviceTransactionSearch == true
+            receiptDeviceTransactionSearch: receiptDeviceTransactionSearch == true,
+            receiptDeviceEvidence: receiptDeviceEvidence
         )
     }
 }

@@ -272,6 +272,27 @@ final class ReceiptContract060Tests: XCTestCase {
         XCTAssertEqual(confirm.receipt.summary.linkedTransaction?.accountLabel, "Test account")
         XCTAssertEqual(confirm.receipt.fxLink, candidate.fx)
 
+        let targetID = "00000000-0000-0000-0000-000000000006"
+        let evidenceDetailData = try JSONSerialization.data(withJSONObject: [
+            "receipt": receipt, "candidates": [candidatePayload],
+            "evidence_target": [
+                "receipt_id": targetID, "version": 2, "raw_shop_name": NSNull(), "receipt_date": "2026-11-24",
+            ] as [String: Any],
+        ])
+        let evidenceDetail = try JSONDecoder().decode(ReceiptEvidenceDetail.self, from: evidenceDetailData)
+        XCTAssertEqual(evidenceDetail.evidenceTarget?.receiptID, targetID)
+        XCTAssertEqual(evidenceDetail.detail.receipt.summary.status, .unknown)
+        XCTAssertEqual(evidenceDetail.detail.candidates?.first?.fx?.source, .unknown)
+
+        receipt["evidence_for_receipt_id"] = targetID
+        let attachedData = try JSONSerialization.data(withJSONObject: ["ok": true, "receipt": receipt])
+        let attached = try JSONDecoder().decode(ReceiptEvidenceResult.self, from: attachedData)
+        XCTAssertEqual(attached.evidenceForReceiptID, targetID)
+        XCTAssertEqual(attached.receipt.summary.sourceKind, .unknown)
+        XCTAssertEqual(attached.receipt.summary.documentKind, .unknown)
+        XCTAssertEqual(attached.receipt.lines.first?.lineKind, .unknown)
+        XCTAssertEqual(attached.receipt.paymentEvidence.first?.gatewayStatus, .unknown)
+
         let transactionsData = try BudgetMappingTests.transactionsData(rows: [
             ["entry_reference": "unknown-status", "status": "future-booking-status", "currency": "USD",
              "receipt": BudgetMappingTests.transactionReceiptObject(status: "future-status")],

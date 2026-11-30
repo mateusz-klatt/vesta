@@ -1,3 +1,4 @@
+import Foundation
 import OpenAPIRuntime
 
 extension APIClient: ReceiptReviewAPI {
@@ -26,6 +27,26 @@ extension APIClient: ReceiptReviewAPI {
         try await review(scope, contract: contract) { client in
             let input = Operations.GetBudgetReceiptDetail.Input(query: .init(receiptId: id))
             return try await client.getBudgetReceiptDetail(input).ok.body.json
+        }
+    }
+
+    func receiptDetailForEvidence(id: String, scope: ReceiptSessionScope) async throws -> ReceiptEvidenceDetail {
+        try await reviewEvidence(scope) {
+            let request = ReceiptDeviceEvidenceContract.detailRequest(id: id)
+            let body = try await sendReceiptEvidence(request, body: nil, scope: scope, operation: .detail)
+            return try await ReceiptDeviceEvidenceContract.decode(ReceiptEvidenceDetail.self, body: body)
+        }
+    }
+
+    func attachReceiptEvidence(
+        _ request: ReceiptEvidenceRequest, scope: ReceiptSessionScope
+    ) async throws -> ReceiptEvidenceResult {
+        try await reviewEvidence(scope) {
+            let body = HTTPBody(try JSONEncoder().encode(request))
+            let response = try await sendReceiptEvidence(
+                ReceiptDeviceEvidenceContract.attachRequest, body: body, scope: scope, operation: .attach
+            )
+            return try await ReceiptDeviceEvidenceContract.decode(ReceiptEvidenceResult.self, body: response)
         }
     }
 
@@ -74,6 +95,25 @@ extension APIClient: ReceiptReviewAPI {
             if APIError.isCancellation(error) { throw CancellationError() }
             guard await currentReceiptReviewScope(requiresMatch: requiresMatch, transactionPicker: transactionPicker) == scope,
                   !Task.isCancelled
+            else { throw CancellationError() }
+            throw ReceiptError.wrap(error)
+        }
+    }
+
+    private func reviewEvidence<Value: Sendable>(
+        _ scope: ReceiptSessionScope, _ operation: () async throws -> Value
+    ) async throws -> Value {
+        guard receiptReviewEnabled() else { throw ReceiptError.forbidden }
+        do {
+            try Task.checkCancellation()
+            guard await currentReceiptReviewScope(requiresEvidence: true) == scope else { throw CancellationError() }
+            let value = try await operation()
+            guard await currentReceiptReviewScope(requiresEvidence: true) == scope, !Task.isCancelled
+            else { throw CancellationError() }
+            return value
+        } catch {
+            if APIError.isCancellation(error) { throw CancellationError() }
+            guard await currentReceiptReviewScope(requiresEvidence: true) == scope, !Task.isCancelled
             else { throw CancellationError() }
             throw ReceiptError.wrap(error)
         }
