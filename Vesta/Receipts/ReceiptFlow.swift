@@ -319,7 +319,11 @@ final class ReceiptFlow {
             "Some photos may overlap. Check the receipt lines before confirming."
         case .unresolvedPrices:
             "Some prices could not be matched. Check the receipt lines before confirming."
-        case nil:
+        case [.textAlignment, .unresolvedPrices]:
+            "Photo overlap was estimated. Some prices could not be matched. Check the receipt lines before confirming."
+        case [.uncertain, .unresolvedPrices]:
+            "Some photos may overlap, and some prices could not be matched. Check the receipt lines before confirming."
+        default:
             nil
         }
     }

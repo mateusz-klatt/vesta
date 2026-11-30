@@ -3,10 +3,13 @@ import Foundation
 import Vision
 
 enum ReceiptPhotoRecognition {
-    enum OverlapReview: Equatable, Sendable {
-        case textAlignment
-        case uncertain
-        case unresolvedPrices
+    /// A photo seam and an unresolved price can both require review.
+    struct OverlapReview: OptionSet, Sendable {
+        let rawValue: UInt8
+
+        static let textAlignment = Self(rawValue: 1 << 0)
+        static let uncertain = Self(rawValue: 1 << 1)
+        static let unresolvedPrices = Self(rawValue: 1 << 2)
     }
 
     struct Result {
@@ -58,8 +61,11 @@ enum ReceiptPhotoRecognition {
         }
 
         try Task.checkCancellation()
+        if needsPriceReview {
+            review = (review ?? []).union(.unresolvedPrices)
+        }
         return Result(text: (completed + pending.map { previous.lines[$0].text }).joined(separator: "\n"),
-                      overlapReview: review ?? (needsPriceReview ? .unresolvedPrices : nil))
+                      overlapReview: review)
     }
 
     private struct Page {
