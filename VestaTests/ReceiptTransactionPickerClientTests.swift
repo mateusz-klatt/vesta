@@ -125,13 +125,13 @@ final class ReceiptTransactionPickerClientTests: XCTestCase {
         ] {
             let transport = CapturingTransport(status: status, body: #"{"error":{"code":"\#(code)"}}"#)
             let api = try await client(transport)
-            await XCTAssertThrowsErrorEqual(
+            await assertReceiptError(
                 try await api.searchReceiptTransactions(.init(receiptId: receiptID), scope: scope), expected
             )
         }
         let transport = CapturingTransport(status: 409, body: #"{"error":"budget_receipt_tx_already_linked"}"#)
         let api = try await client(transport)
-        await XCTAssertThrowsErrorEqual(try await api.confirmImportedReceipt(confirmation, scope: scope), ReceiptError.alreadyLinked)
+        await assertReceiptError(try await api.confirmImportedReceipt(confirmation, scope: scope), .alreadyLinked)
     }
 
     private func assertPickerRequest(_ request: HTTPRequest, path: String, file: StaticString = #filePath, line: UInt = #line) {
