@@ -30,8 +30,8 @@ final class ReceiptSlopeReviewTests: XCTestCase {
         // The accepted seed is not unique: moving the top prices onto the
         // neighbouring names stays inside the acceptance margin, and that
         // assignment is not one of the uniform shifts the seeds generate.
-        let ordering = ReceiptLineOrdering.lines(from: ambiguousColumn())
-        XCTAssertEqual(ordering, [
+        let ordering = ReceiptLineOrdering.ordering(from: ambiguousColumn())
+        XCTAssertEqual(ordering.lines.map(\.text), [
             "MLEKO",
             "DODATEK",
             "SER",
@@ -42,6 +42,44 @@ final class ReceiptSlopeReviewTests: XCTestCase {
             "SOK",
             "MASŁO",
         ])
+        XCTAssertTrue(ordering.needsReview)
+    }
+
+    @MainActor
+    func testSingleRowAlternativeKeepsBandsAndSurfacesAReviewNote() async throws {
+        // Moving 11,00 A from SER to CHLEB alone adds 0.000631 to its
+        // residual under the accepted fit, inside the 0.00125 margin.
+        let fragments = fixedWidthFragments([
+            ("MLEKO", 0.9051),
+            ("SER", 0.8688),
+            ("CHLEB", 0.8636),
+            ("BUŁKA", 0.8556),
+            ("SOK", 0.8367),
+            ("WODA", 0.814),
+            ("MASŁO", 0.808),
+            ("11,00 A", 0.892),
+            ("12,00 A", 0.8755),
+            ("13,00 A", 0.8163),
+            ("14,00 A", 0.8063),
+        ])
+        let expected = [
+            "MLEKO", "11,00 A", "12,00 A", "SER", "CHLEB",
+            "BUŁKA", "SOK", "WODA 13,00 A", "MASŁO 14,00 A",
+        ]
+        let ordering = ReceiptLineOrdering.ordering(from: fragments)
+        XCTAssertEqual(ordering.lines.map(\.text), expected)
+        XCTAssertTrue(ordering.needsReview)
+
+        let context = try XCTUnwrap(CGContext(
+            data: nil, width: 64, height: 64, bitsPerComponent: 8, bytesPerRow: 64,
+            space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue
+        ))
+        let image = try XCTUnwrap(context.makeImage())
+        let photo = try await ReceiptPhotoRecognition.read(
+            pageCount: 1, loadPage: { _ in image }, recognizer: SlopeFixtureRecognizer(fragments: fragments)
+        )
+        XCTAssertEqual(photo.text, expected.joined(separator: "\n"))
+        XCTAssertEqual(photo.overlapReview, .unresolvedPrices)
     }
 
     func testOrphanPriceDoesNotUnpairEligibleRows() {
@@ -108,7 +146,7 @@ final class ReceiptSlopeReviewTests: XCTestCase {
     /// Moving the first two prices to MLEKO and DODATEK is monotone and has
     /// a mean residual of 0.003288 vs. 0.002586, inside the 0.00125 margin.
     private func ambiguousColumn() -> [TextFragment] {
-        let rows: [(String, CGFloat)] = [
+        fixedWidthFragments([
             ("MLEKO", 0.9),
             ("11,00 A", 0.8681),
             ("DODATEK", 0.8893),
@@ -120,8 +158,11 @@ final class ReceiptSlopeReviewTests: XCTestCase {
             ("SOK", 0.8165),
             ("14,00 A", 0.828),
             ("MASŁO", 0.7967),
-        ]
-        return rows.map { text, y in
+        ])
+    }
+
+    private func fixedWidthFragments(_ rows: [(String, CGFloat)]) -> [TextFragment] {
+        rows.map { text, y in
             let price = text.contains(",")
             return TextFragment(
                 text: text,
@@ -141,4 +182,10 @@ final class ReceiptSlopeReviewTests: XCTestCase {
         }
         return Array(right.reversed()) + left
     }
+}
+
+private struct SlopeFixtureRecognizer: ReceiptTextRecognizing {
+    let fragments: [TextFragment]
+
+    func recognize(_: CGImage) async throws -> [TextFragment] { fragments }
 }
