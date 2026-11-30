@@ -208,10 +208,12 @@ actor APIClient: HestiaAPI {
     func probeFeatures(on origin: URL) async throws -> ServerFeatures {
         try Task.checkCancellation()
         guard origin.user == nil, origin.password == nil else { throw URLError(.badURL) }
-        let probe = Client(serverURL: origin, transport: probeTransport, middlewares: [ReceiptTransactionSearchContract.device])
+        let qrOrigin = AuthFeaturesQROrigin()
+        let probe = Client(serverURL: origin, transport: probeTransport, middlewares: [qrOrigin])
+        let headers = Operations.AuthFeatures.Input.Headers(xHestiaContractVersion: ReceiptTransactionSearchContract.version)
         do {
-            guard case .ok(let ok) = try await probe.authFeatures(.init()) else { return .legacy }
-            return try ok.body.json.serverFeatures
+            guard case .ok(let ok) = try await probe.authFeatures(.init(headers: headers)) else { return .legacy }
+            return try ok.body.json.serverFeatures(qrOrigin: await qrOrigin.origin)
         } catch {
             let underlying = (error as? ClientError)?.underlyingError ?? error
             if let urlError = underlying as? URLError { throw urlError }

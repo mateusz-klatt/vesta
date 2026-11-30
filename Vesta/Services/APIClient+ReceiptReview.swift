@@ -31,10 +31,10 @@ extension APIClient: ReceiptReviewAPI {
         _ request: Components.Schemas.BudgetReceiptTransactionSearchRequest, scope: ReceiptSessionScope
     ) async throws -> Components.Schemas.BudgetReceiptTransactionSearchResult {
         try await review(scope, transactionPicker: true, listFilter: nil) { client in
-            let headers = Operations.SearchBudgetReceiptTransactions.Input.Headers(
-                xHestiaContractVersion: ReceiptTransactionSearchContract.device.version
+            let headers = Operations.SearchBudgetReceiptDeviceTransactions.Input.Headers(
+                xHestiaContractVersion: ReceiptTransactionSearchContract.version
             )
-            return try await client.searchBudgetReceiptTransactions(.init(headers: headers, body: .json(request))).ok.body.json
+            return try await client.searchBudgetReceiptDeviceTransactions(.init(headers: headers, body: .json(request))).ok.body.json
         }
     }
 

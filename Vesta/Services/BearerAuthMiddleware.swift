@@ -44,13 +44,13 @@ struct BearerAuthMiddleware: ClientMiddleware {
         Operations.ParseBudgetReceiptText.id, Operations.ConfirmBudgetReceipt.id,
         Operations.DeleteBudgetReceipt.id, Operations.RevokeBudgetReceiptDevice.id,
         Operations.ListBudgetReceipts.id, Operations.GetBudgetReceiptDetail.id,
-        Operations.SearchBudgetReceiptTransactions.id,
+        Operations.SearchBudgetReceiptDeviceTransactions.id,
         // The phone does not pin the OpenAPI paths for these read operations.
         "searchBudgetReceipts", "getBudgetReceiptImage",
     ]
     private static let receiptReviewOperations: Set<String> = [
         Operations.ListBudgetReceipts.id, Operations.GetBudgetReceiptDetail.id,
-        Operations.SearchBudgetReceiptTransactions.id,
+        Operations.SearchBudgetReceiptDeviceTransactions.id,
     ]
     private static let contractHeader = HTTPField.Name("X-Hestia-Contract-Version")!
     private static let browserTransactionSearchPath = "/api/budget/receipts/transaction-search"
@@ -73,8 +73,11 @@ struct BearerAuthMiddleware: ClientMiddleware {
         next: @Sendable (HTTPRequest, HTTPBody?, URL) async throws -> (HTTPResponse, HTTPBody?)
     ) async throws -> (HTTPResponse, HTTPBody?) {
         var request = request
+        guard request.path?.split(separator: "?", maxSplits: 1).first.map(String.init) != Self.browserTransactionSearchPath else {
+            throw ReceiptError.forbidden
+        }
         let requiresDevice = Self.receiptOperations.contains(operationID)
-        let isTransactionSearch = operationID == Operations.SearchBudgetReceiptTransactions.id
+        let isTransactionSearch = operationID == Operations.SearchBudgetReceiptDeviceTransactions.id
         let reviewOperation = Self.receiptReviewOperations.contains(operationID)
             || (reviewScoped && operationID == Operations.ConfirmBudgetReceipt.id)
         if reviewOperation {
@@ -82,7 +85,9 @@ struct BearerAuthMiddleware: ClientMiddleware {
             if isTransactionSearch || reviewTransactionPicker {
                 guard reviewTransactionPicker, request.method == .post,
                       isTransactionSearch || operationID == Operations.ConfirmBudgetReceipt.id else { throw ReceiptError.forbidden }
-                ReceiptTransactionSearchContract.device.apply(to: &request, search: isTransactionSearch)
+                if !isTransactionSearch {
+                    request.headerFields[Self.contractHeader] = ReceiptTransactionSearchContract.version
+                }
             } else {
                 let usesMultiStatus = operationID == Operations.ListBudgetReceipts.id && reviewListFilter == .needsAction
                 request.headerFields[Self.contractHeader] = usesMultiStatus
@@ -149,9 +154,6 @@ struct BearerAuthMiddleware: ClientMiddleware {
         request.headerFields[.authorization] = nil
         var pairedDevice: StoredReceiptDeviceToken?
         if requiresDevice {
-            guard request.path?.split(separator: "?", maxSplits: 1).first.map(String.init) != Self.browserTransactionSearchPath else {
-                throw ReceiptError.forbidden
-            }
             if operationID == Operations.RevokeBudgetReceiptDevice.id, let revoking {
                 guard OriginMatcher.matches(baseURL, revoking.origin) else { throw ReceiptError.pairAgain }
                 request.headerFields[.authorization] = "Bearer \(revoking.credential.token)"

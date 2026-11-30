@@ -20,9 +20,9 @@ A 403 refreshes capabilities and may rotate only the denied token. That upgrade 
 
 List, detail, and review-confirm requests authenticate with the exchanged device bearer. The list negotiates `X-Hestia-Contract-Version: 0.65.0` with `statuses`. If the first page returns HTTP 400 with `budget_receipt_contract_version_invalid`, the store retries once at `0.60.0` with `status: imported`. Refreshes reuse the downgrade for the lifetime of the store. Clearing the store resets the negotiation. Detail, candidate confirmation, and unlinked confirmation use `0.60.0`. The add-receipt scan path leaves the header unset for compatibility with older Hestia servers.
 
-The manual picker also requires `budget.receipts.match` for the ledger and on the issued token. The public `GET /api/auth/features` probe sends `X-Hestia-Contract-Version: 0.71.0` and looks for the top-level `receipt_device_transaction_search: true` advertisement. Older servers can omit the field and the rest of the feature response still applies. If the field is absent or false, the picker stays hidden and sends no search or manual confirmation requests. The `receipt_transaction_search` flag on budget connections describes browser-owner search.
+The manual picker requires Hestia 0.71.0 or newer and `budget.receipts.match` for the ledger and on the issued token. Hestia 0.71.0 is deployed. The public `GET /api/auth/features` probe sends `X-Hestia-Contract-Version: 0.71.0` and looks for the top-level `receipt_device_transaction_search: true` advertisement. Older servers can omit the field and the rest of the feature response still applies. If the field is absent or false, the picker stays hidden and sends no search or manual confirmation requests. The `receipt_transaction_search` flag on budget connections describes browser-owner search.
 
-`ReceiptTransactionSearchContract.device` in `ReceiptReviewAPI.swift` supplies the device path and contract version. The picker sends `POST /api/budget/receipts/device-token/transaction-search` and confirms with `POST /api/budget/receipts/confirm` and `link.transaction_id`. Both send `X-Hestia-Contract-Version: 0.71.0` with the exchanged device bearer. The browser search route never receives that bearer.
+The generated client sends `POST /api/budget/receipts/device-token/transaction-search` and confirms with `POST /api/budget/receipts/confirm` and `link.transaction_id`. Both send `X-Hestia-Contract-Version: 0.71.0` with the exchanged device bearer. The browser search route never receives that bearer.
 
 A session access denial, flag change, required capability or token withdrawal, account switch, origin switch, or sign-out clears cached receipt/detail data and terminates the store. A picker operation error can be shown in the picker while the device session is still valid. Session-bound APIs revalidate after every awaited operation, so late responses and late denials cannot republish into a newer session. V4 rotation and its journal remain unchanged.
 
@@ -60,7 +60,7 @@ The receipt schema additions from Hestia 0.60.0 at `ca152ff` include ID-match ca
 
 The additions from Hestia 0.65.0 at `335711a` are `BudgetReceiptListRequest.statuses` and the optional `display_shop_name` field on receipt summary and detail.
 
-The manual picker reuses the transaction-search schemas and confirm link's `transaction_id` field from Hestia 0.69.0 at `0e4f925`. The device search path from Hestia PR #352 stays outside the OpenAPI pin until deployed.
+The manual picker reuses the transaction-search schemas and confirm link's `transaction_id` field from Hestia 0.69.0 at `0e4f925`. The deployed 0.71.0 spec at `6871ce3` supplies the device search operation, the feature probe's contract header parameter, and `receipt_device_transaction_search`. The probe uses the generated `AuthFeatures` type and reads the required nullable `qr_origin` separately because the generator omits it.
 
 ## UAT checklist
 

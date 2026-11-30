@@ -1,6 +1,4 @@
 import Foundation
-import HTTPTypes
-import OpenAPIRuntime
 
 enum ReceiptReviewGate {
     static let requiredPermissions: Set<Permission> = [.budgetReceiptsAdd, .budgetReceiptsView, .budgetReceiptsEdit]
@@ -44,28 +42,8 @@ enum ReceiptReviewGate {
     }
 }
 
-struct ReceiptTransactionSearchContract: ClientMiddleware {
-    // The generated operation uses the deployed 0.69 schema. Hestia #352 gives devices a separate route.
-    static let device = Self(path: "/api/budget/receipts/device-token/transaction-search", version: "0.71.0")
-    static let header = HTTPField.Name("X-Hestia-Contract-Version")!
-
-    private let path: String
-    let version: String
-
-    func apply(to request: inout HTTPRequest, search: Bool) {
-        if search { request.path = path }
-        request.headerFields[Self.header] = version
-    }
-
-    // Installed on the unauthenticated features probe. Older servers ignore this header.
-    func intercept(
-        _ request: HTTPRequest, body: HTTPBody?, baseURL: URL, operationID: String,
-        next: @Sendable (HTTPRequest, HTTPBody?, URL) async throws -> (HTTPResponse, HTTPBody?)
-    ) async throws -> (HTTPResponse, HTTPBody?) {
-        var request = request
-        if operationID == Operations.AuthFeatures.id { apply(to: &request, search: false) }
-        return try await next(request, body, baseURL)
-    }
+enum ReceiptTransactionSearchContract {
+    static let version = "0.71.0"
 }
 
 typealias ReceiptListPage = Components.Schemas.BudgetReceiptListResult
