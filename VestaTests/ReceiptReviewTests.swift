@@ -128,11 +128,14 @@ private actor MockReceiptReviewAPI: ReceiptReviewAPI {
 
     private(set) var calls: [Call] = []
     private(set) var confirms: [ReceiptConfirmRequest] = []
+    private(set) var transactionSearches: [Components.Schemas.BudgetReceiptTransactionSearchRequest] = []
     private var pages: [String: ReceiptReviewPage] = [:]
     private var details: [String: Result<ReceiptDetailResult, ReceiptError>] = [:]
+    private var transactionPages: [String: Result<Components.Schemas.BudgetReceiptTransactionSearchResult, ReceiptError>] = [:]
     private var confirmErrors: [String: ReceiptError] = [:]
     private var detailGates: [String: ReviewResponseGate] = [:]
     private var confirmGates: [String: ReviewResponseGate] = [:]
+    private var transactionSearchGates: [String: ReviewResponseGate] = [:]
     private var supportsMultiStatus = true
     private(set) var listFilters: [ReceiptReviewListFilter] = []
 
@@ -146,10 +149,17 @@ private actor MockReceiptReviewAPI: ReceiptReviewAPI {
         details[receipt.summary.receiptId] = .success(.init(receipt: receipt, candidates: candidates))
     }
 
+    func setTransactionPage(
+        _ result: Result<Components.Schemas.BudgetReceiptTransactionSearchResult, ReceiptError>, cursor: String? = nil
+    ) {
+        transactionPages[cursor ?? "first"] = result
+    }
+
     func setDetailError(_ id: String, _ error: ReceiptError) { details[id] = .failure(error) }
     func setConfirmError(_ id: String, _ error: ReceiptError?) { confirmErrors[id] = error }
     func holdDetail(_ id: String, gate: ReviewResponseGate) { detailGates[id] = gate }
     func holdConfirm(_ id: String, gate: ReviewResponseGate) { confirmGates[id] = gate }
+    func holdTransactionSearch(_ id: String, gate: ReviewResponseGate) { transactionSearchGates[id] = gate }
     func rejectMultiStatusLists() { supportsMultiStatus = false }
 
     func listReviewReceipts(
@@ -171,6 +181,14 @@ private actor MockReceiptReviewAPI: ReceiptReviewAPI {
         return .init(receipt: ReviewFixtures.detail(index), candidates: nil)
     }
 
+    func searchReceiptTransactions(
+        _ request: Components.Schemas.BudgetReceiptTransactionSearchRequest, scope: ReceiptSessionScope
+    ) async throws -> Components.Schemas.BudgetReceiptTransactionSearchResult {
+        transactionSearches.append(request)
+        if let gate = transactionSearchGates[request.receiptId] { await gate.wait() }
+        return try transactionPages[request.cursor ?? "first", default: .success(.init(items: []))].get()
+    }
+
     func confirmImportedReceipt(_ request: ReceiptConfirmRequest, scope: ReceiptSessionScope) async throws -> ReceiptDetail {
         calls.append(.confirm(request.receiptId, request.expectedVersion, request.link?.entryReference))
         confirms.append(request)
@@ -179,6 +197,7 @@ private actor MockReceiptReviewAPI: ReceiptReviewAPI {
         let index = ReviewFixtures.ids.firstIndex(of: request.receiptId) ?? 0
         var detail = ReviewFixtures.detail(index, version: request.expectedVersion + 1)
         detail.summary.status = .confirmed
+        if request.link?.transactionId != nil { detail.summary.linked = true }
         return detail
     }
 }
@@ -901,6 +920,264 @@ final class ReceiptReviewStoreTests: XCTestCase {
 }
 
 @MainActor
+final class ReceiptTransactionPickerStoreTests: XCTestCase {
+    private let transaction = BudgetReceiptTransactionSearchItemWire(
+        id: "receipt-scoped-first", date: "2026-11-25", amount: "12.34", currency: "PLN",
+        accountLabel: "Test account", counterparty: "Shop"
+    )
+
+    func testPickerRequiresSearchAndMatchAccessAndAnEditableReceipt() async {
+        for (status, search, matching) in [
+            (ReceiptReviewSummary.StatusPayload.imported, false, true), (.imported, true, false),
+            (.draft, true, true), (.needsReview, true, true),
+        ] {
+            let (store, api) = await makeStore(status: status, allowsSearch: { search }, allowsMatching: { matching })
+            XCTAssertFalse(store.canPickTransaction)
+            await store.searchTransactions("Shop")
+            await store.confirmTransaction(transaction)
+            XCTAssertEqual(store.transactionSearchState, .idle)
+            let searches = await api.transactionSearches
+            let confirms = await api.confirms
+            XCTAssertTrue(searches.isEmpty)
+            XCTAssertTrue(confirms.isEmpty)
+        }
+    }
+
+    func testTextAndAmountFiltersPreserveServerOrderAcrossPages() async {
+        let (store, api) = await makeStore()
+        let second = BudgetReceiptTransactionSearchItemWire(
+            id: "receipt-scoped-second", date: "2026-11-26", amount: "3", currency: "PLN", accountLabel: "Other account"
+        )
+        await api.setTransactionPage(.success(.init(items: [transaction], nextCursor: "next")))
+        await api.setTransactionPage(.success(.init(items: [transaction, second], nextCursor: "next")), cursor: "next")
+
+        XCTAssertTrue(store.canPickTransaction)
+        await store.searchTransactions("  Shop ")
+        XCTAssertEqual(store.transactionSearchState, .results([transaction]))
+        XCTAssertTrue(store.canLoadMoreTransactions)
+        await store.loadMoreTransactions()
+        XCTAssertEqual(store.transactionSearchState, .results([transaction, second]))
+        XCTAssertFalse(store.canLoadMoreTransactions)
+
+        await api.setTransactionPage(.success(.init(items: [])))
+        await store.searchTransactions("12,34")
+        XCTAssertEqual(store.transactionSearchState, .results([]))
+        let searches = await api.transactionSearches
+        XCTAssertEqual(searches, [
+            .init(receiptId: ReviewFixtures.ids[0], amountMin: "0", query: "Shop", wide: true),
+            .init(receiptId: ReviewFixtures.ids[0], amountMin: "0", cursor: "next", query: "Shop", wide: true),
+            .init(receiptId: ReviewFixtures.ids[0], amountMin: "12.34", amountMax: "12.34", wide: true),
+        ])
+    }
+
+    func testEmptyQueryAndCancellationDuringDebounceSendNothing() async {
+        let (store, api) = await makeStore(debounce: .seconds(60))
+        let pending = Task { await store.searchTransactions("Shop") }
+        for _ in 0..<1000 where store.transactionSearchState != .loading { await Task.yield() }
+        XCTAssertEqual(store.transactionSearchState, .loading)
+        await store.searchTransactions(" \n\t ")
+        await pending.value
+        XCTAssertEqual(store.transactionSearchState, .idle)
+        let searches = await api.transactionSearches
+        XCTAssertTrue(searches.isEmpty)
+    }
+
+    func testCancellingAnInFlightSearchDropsLateResults() async {
+        let (store, api) = await makeStore()
+        let gate = ReviewResponseGate()
+        await api.holdTransactionSearch(ReviewFixtures.ids[0], gate: gate)
+        await api.setTransactionPage(.success(.init(items: [transaction])))
+        let pending = Task { await store.searchTransactions("Shop") }
+        await waitForRequest(gate)
+
+        store.cancelTransactionSearch()
+        XCTAssertEqual(store.transactionSearchState, .idle)
+        await gate.release()
+        await pending.value
+        XCTAssertEqual(store.transactionSearchState, .idle)
+        XCTAssertFalse(store.canConfirmTransaction(transaction))
+    }
+
+    func testCancellingTheCallingTaskDropsAnInFlightResponse() async {
+        let (store, api) = await makeStore()
+        let gate = ReviewResponseGate()
+        await api.holdTransactionSearch(ReviewFixtures.ids[0], gate: gate)
+        await api.setTransactionPage(.success(.init(items: [transaction])))
+        let pending = Task { await store.searchTransactions("Shop") }
+        await waitForRequest(gate)
+
+        pending.cancel()
+        await gate.release()
+        await pending.value
+        XCTAssertEqual(store.transactionSearchState, .idle)
+        XCTAssertFalse(store.canConfirmTransaction(transaction))
+    }
+
+    func testChangingReceiptsDropsAnOldSearchAndPreventsConfirmation() async {
+        let (store, api) = await makeStore()
+        let gate = ReviewResponseGate()
+        await api.holdTransactionSearch(ReviewFixtures.ids[0], gate: gate)
+        await api.setTransactionPage(.success(.init(items: [transaction])))
+        let pending = Task { await store.searchTransactions("Shop") }
+        await waitForRequest(gate)
+
+        await store.select(ReviewFixtures.summary(1))
+        await gate.release()
+        await pending.value
+        XCTAssertEqual(store.detailID, ReviewFixtures.ids[1])
+        XCTAssertEqual(store.transactionSearchState, .idle)
+        await store.confirmTransaction(transaction)
+        let confirms = await api.confirms
+        XCTAssertTrue(confirms.isEmpty)
+    }
+
+    func testRevokingSearchAccessDiscardsAnInFlightResponseAndBlocksNewCalls() async {
+        let access = SearchAccess()
+        let (store, api) = await makeStore(allowsSearch: { access.isAllowed })
+        let gate = ReviewResponseGate()
+        await api.holdTransactionSearch(ReviewFixtures.ids[0], gate: gate)
+        await api.setTransactionPage(.success(.init(items: [transaction])))
+        let pending = Task { await store.searchTransactions("Shop") }
+        await waitForRequest(gate)
+
+        access.isAllowed = false
+        store.updateMatchAccess()
+        await gate.release()
+        await pending.value
+        await store.searchTransactions("Other")
+        XCTAssertFalse(store.canPickTransaction)
+        XCTAssertEqual(store.transactionSearchState, .idle)
+        let searches = await api.transactionSearches
+        XCTAssertEqual(searches.count, 1)
+    }
+
+    func testCurrencyMismatchCannotConfirm() async {
+        let (store, api) = await makeStore()
+        let mismatch = BudgetReceiptTransactionSearchItemWire(
+            id: transaction.id, date: transaction.date, amount: transaction.amount,
+            currency: "EUR", accountLabel: transaction.accountLabel
+        )
+        await api.setTransactionPage(.success(.init(items: [mismatch])))
+        await store.searchTransactions("Shop")
+
+        XCTAssertEqual(store.transactionSearchState, .results([mismatch]))
+        XCTAssertFalse(store.transactionCurrencyMatches(mismatch))
+        XCTAssertFalse(store.canConfirmTransaction(mismatch))
+        await store.confirmTransaction(mismatch)
+        let confirms = await api.confirms
+        XCTAssertTrue(confirms.isEmpty)
+    }
+
+    func testTappingTwiceSendsOnlyTheManualLinkAndShowsLinkedOutcome() async throws {
+        let (store, api) = await makeStore()
+        let gate = ReviewResponseGate()
+        await api.holdConfirm(ReviewFixtures.ids[0], gate: gate)
+        await api.setTransactionPage(.success(.init(items: [transaction])))
+        await store.searchTransactions("Shop")
+        let pending = Task { await store.confirmTransaction(transaction) }
+        await waitForRequest(gate)
+        XCTAssertTrue(store.isBusy)
+        await store.confirmTransaction(transaction)
+        await gate.release()
+        await pending.value
+
+        let confirms = await api.confirms
+        XCTAssertEqual(confirms.count, 1)
+        let request = try XCTUnwrap(confirms.first)
+        XCTAssertEqual(request.receiptId, ReviewFixtures.ids[0])
+        XCTAssertEqual(request.expectedVersion, 1)
+        XCTAssertEqual(request.link?.transactionId, transaction.id)
+        XCTAssertNil(request.link?.entryReference)
+        XCTAssertEqual(store.confirmedReceiptID, ReviewFixtures.ids[0])
+        XCTAssertEqual(store.transactionSearchState, .idle)
+        let message = try XCTUnwrap(store.outcomes.first?.linkOutcomeMessage)
+        XCTAssertEqual(message.key, "Linked to transaction: %@ %@")
+        let display = String(localized: message)
+        XCTAssertTrue(display.contains("2026-11-25"))
+        XCTAssertTrue(display.contains("12.34 PLN"))
+    }
+
+    func testSearchErrorsKeepTheReceiptOpen() async {
+        let (store, api) = await makeStore()
+        let errors: [ReceiptError] = [
+            .from(status: 400, code: "invalid_request"), .from(status: 403, code: nil),
+            .from(status: 404, code: nil), .from(status: 409, code: "budget_requires_sqlite_users"),
+        ]
+        for error in errors {
+            await api.setTransactionPage(.failure(error))
+            await store.searchTransactions("Shop")
+            XCTAssertEqual(store.transactionSearchState, .failed(error))
+            XCTAssertTrue(store.canPickTransaction)
+            XCTAssertEqual(store.detailID, ReviewFixtures.ids[0])
+            XCTAssertNil(store.failure)
+        }
+    }
+
+    func testConfirmErrorsKeepResultsAvailableToChooseAnotherTransaction() async {
+        let (store, api) = await makeStore()
+        await api.setTransactionPage(.success(.init(items: [transaction])))
+        await store.searchTransactions("Shop")
+        let errors: [ReceiptError] = [
+            .from(status: 400, code: "invalid_request"), .from(status: 403, code: nil), .from(status: 404, code: nil),
+            .from(status: 409, code: "budget_receipt_conflict"), .from(status: 409, code: "budget_receipt_tx_already_linked"),
+        ]
+        for error in errors {
+            await api.setConfirmError(ReviewFixtures.ids[0], error)
+            await store.confirmTransaction(transaction)
+            XCTAssertEqual(store.transactionConfirmError, error)
+            XCTAssertEqual(store.transactionSearchState, .results([transaction]))
+            XCTAssertNil(store.confirmedReceiptID)
+            XCTAssertNil(store.failure)
+        }
+        XCTAssertEqual(store.transactionConfirmError, .alreadyLinked)
+    }
+
+    func testAlreadySubmittedDoesNotClaimTheChosenTransactionWasLinked() async {
+        let (store, api) = await makeStore()
+        await api.setTransactionPage(.success(.init(items: [transaction])))
+        await api.setConfirmError(ReviewFixtures.ids[0], .alreadySubmitted)
+        await store.searchTransactions("Shop")
+        await store.confirmTransaction(transaction)
+
+        XCTAssertEqual(store.confirmedReceiptID, ReviewFixtures.ids[0])
+        XCTAssertEqual(store.outcomes.first?.status, .alreadySubmitted)
+        XCTAssertNil(store.outcomes.first?.linkOutcomeMessage)
+    }
+
+    @MainActor private final class SearchAccess {
+        var isAllowed = true
+    }
+
+    private func makeStore(
+        status: ReceiptReviewSummary.StatusPayload = .imported,
+        debounce: Duration = .zero,
+        allowsSearch: @escaping @MainActor () -> Bool = { true },
+        allowsMatching: @escaping @MainActor () -> Bool = { true }
+    ) async -> (ReceiptReviewStore, MockReceiptReviewAPI) {
+        let api = MockReceiptReviewAPI()
+        var receipt = ReviewFixtures.detail()
+        receipt.summary.status = status
+        await api.setPage(cursor: nil, receipts: [receipt.summary, ReviewFixtures.summary(1)], next: nil)
+        await api.setDetail(receipt)
+        let store = ReceiptReviewStore(
+            api: api, scope: ReviewFixtures.scope, allowsMatching: allowsMatching,
+            allowsTransactionSearch: allowsSearch, transactionSearchDebounce: debounce
+        )
+        await store.load()
+        await store.select(receipt.summary)
+        return (store, api)
+    }
+
+    private func waitForRequest(_ gate: ReviewResponseGate) async {
+        for _ in 0..<1000 {
+            if await gate.isWaiting { return }
+            await Task.yield()
+        }
+        XCTFail("Expected the request to reach the API")
+    }
+}
+
+@MainActor
 private final class ReviewAppFixture {
     let mock = MockHestiaAPI()
     let review = MockReceiptReviewAPI()
@@ -919,8 +1196,8 @@ private final class ReviewAppFixture {
         app.receiptReviewEnabled = enabled
     }
 
-    func connect() async {
-        await mock.setFeatures(ReviewFixtures.features)
+    func connect(features: ServerFeatures = ReviewFixtures.features) async {
+        await mock.setFeatures(features)
         await mock.setCapabilities(ReviewFixtures.capabilities())
         await mock.setReceiptReviewStub(review)
         await review.setPage(cursor: nil, receipts: [ReviewFixtures.summary()], next: nil)
@@ -974,6 +1251,41 @@ final class ReceiptReviewGateTests: XCTestCase {
         let store = try XCTUnwrap(noMatch.app.makeReceiptReviewStore())
         XCTAssertNotNil(noMatch.app.receiptReviewAPI)
         XCTAssertFalse(store.canMatchReceipts)
+    }
+
+    func testWithdrawnDeviceSearchClosesPickerWhilePermissionRefreshIsPending() async throws {
+        let fixture = try ReviewAppFixture()
+        await fixture.connect(features: .init(
+            authContract: 2, features: [.capabilities, .deviceExchange], qrOrigin: nil, isLegacy: false,
+            receiptDeviceTransactionSearch: true
+        ))
+        let session = try XCTUnwrap(fixture.session.currentSnapshot())
+        let store = try XCTUnwrap(fixture.app.makeReceiptReviewStore())
+        await store.load()
+        await store.select(ReviewFixtures.summary())
+        XCTAssertTrue(store.canPickTransaction)
+        XCTAssertNotNil(fixture.pairing.receiptReviewCredential(
+            for: ReviewFixtures.origin, session: session, enabled: true, requiresTransactionSearch: true
+        ))
+
+        await fixture.mock.setFeatures(ReviewFixtures.features)
+        await fixture.mock.setCapabilitiesError(.timedOut)
+        await fixture.mock.setHoldCapabilities()
+        defer { Task { await fixture.mock.releaseCapabilities() } }
+        let refresh = Task { await fixture.app.refresh() }
+        try await waitUntil("the held permission request") { await fixture.mock.isCapabilitiesHeld }
+        XCTAssertFalse(store.canPickTransaction)
+        XCTAssertNil(fixture.pairing.receiptReviewCredential(
+            for: ReviewFixtures.origin, session: session, enabled: true, requiresTransactionSearch: true
+        ))
+        XCTAssertTrue(store.canMatchReceipts)
+        XCTAssertNotNil(fixture.app.receiptReviewAPI)
+
+        await fixture.mock.releaseCapabilities()
+        await refresh.value
+        XCTAssertFalse(store.canPickTransaction)
+        XCTAssertTrue(store.canMatchReceipts)
+        XCTAssertFalse(store.isCleared)
     }
 
     func testCurrentGrantsMustBelongToTheTokenLedger() {

@@ -27,8 +27,20 @@ extension APIClient: ReceiptReviewAPI {
         }
     }
 
+    func searchReceiptTransactions(
+        _ request: Components.Schemas.BudgetReceiptTransactionSearchRequest, scope: ReceiptSessionScope
+    ) async throws -> Components.Schemas.BudgetReceiptTransactionSearchResult {
+        try await review(scope, transactionPicker: true, listFilter: nil) { client in
+            let headers = Operations.SearchBudgetReceiptDeviceTransactions.Input.Headers(
+                xHestiaContractVersion: ReceiptTransactionSearchContract.version
+            )
+            return try await client.searchBudgetReceiptDeviceTransactions(.init(headers: headers, body: .json(request))).ok.body.json
+        }
+    }
+
     func confirmImportedReceipt(_ request: ReceiptConfirmRequest, scope: ReceiptSessionScope) async throws -> ReceiptDetail {
-        try await review(scope, requiresMatch: request.link != nil, listFilter: nil) { client in
+        try await review(scope, requiresMatch: request.link != nil,
+                         transactionPicker: request.link?.transactionId != nil, listFilter: nil) { client in
             try await client.confirmBudgetReceipt(.init(body: .json(request))).ok.body.json.receipt
         }
     }
@@ -36,21 +48,27 @@ extension APIClient: ReceiptReviewAPI {
     private func review<Value: Sendable>(
         _ scope: ReceiptSessionScope,
         requiresMatch: Bool = false,
+        transactionPicker: Bool = false,
         listFilter: ReceiptReviewListFilter?,
         _ operation: (Client) async throws -> Value
     ) async throws -> Value {
         guard receiptReviewEnabled() else { throw ReceiptError.forbidden }
-        let client = requestReceiptReviewClient(scope: scope, requiresMatch: requiresMatch, listFilter: listFilter)
+        let client = requestReceiptReviewClient(scope: scope, requiresMatch: requiresMatch,
+                                                transactionPicker: transactionPicker, listFilter: listFilter)
         do {
             try Task.checkCancellation()
-            guard await currentReceiptReviewScope(requiresMatch: requiresMatch) == scope else { throw CancellationError() }
+            guard await currentReceiptReviewScope(requiresMatch: requiresMatch, transactionPicker: transactionPicker) == scope
+            else { throw CancellationError() }
             let value = try await operation(client)
             try Task.checkCancellation()
-            guard await currentReceiptReviewScope() == scope else { throw CancellationError() }
+            guard await currentReceiptReviewScope(transactionPicker: transactionPicker) == scope, !Task.isCancelled
+            else { throw CancellationError() }
             return value
         } catch {
             if APIError.isCancellation(error) { throw CancellationError() }
-            guard await currentReceiptReviewScope(requiresMatch: requiresMatch) == scope else { throw CancellationError() }
+            guard await currentReceiptReviewScope(requiresMatch: requiresMatch, transactionPicker: transactionPicker) == scope,
+                  !Task.isCancelled
+            else { throw CancellationError() }
             throw ReceiptError.wrap(error)
         }
     }

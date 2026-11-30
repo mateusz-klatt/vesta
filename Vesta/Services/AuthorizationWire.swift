@@ -1,38 +1,44 @@
 import Foundation
+import HTTPTypes
+import OpenAPIRuntime
 
-/// The generator drops required nullable properties expressed as `anyOf`.
-struct AuthFeaturesWire: Codable, Hashable, Sendable {
-    private let authContract: Int
-    private let features: [String]
-    private let qrOrigin: String?
+/// Preserve the required nullable `qr_origin` that the generator drops from the verbatim `anyOf` schema.
+actor AuthFeaturesQROrigin: ClientMiddleware {
+    private(set) var origin: URL?
 
-    private enum CodingKeys: String, CodingKey {
-        case authContract = "auth_contract"
-        case features
-        case qrOrigin = "qr_origin"
+    private struct Payload: Decodable {
+        let qrOrigin: String?
+
+        private enum CodingKeys: String, CodingKey { case qrOrigin = "qr_origin" }
+
+        init(from decoder: any Decoder) throws {
+            let values = try decoder.container(keyedBy: CodingKeys.self)
+            qrOrigin = try values.decode(String?.self, forKey: .qrOrigin)
+        }
     }
 
-    init(from decoder: any Decoder) throws {
-        let values = try decoder.container(keyedBy: CodingKeys.self)
-        authContract = try values.decode(Int.self, forKey: .authContract)
-        features = try values.decode([String].self, forKey: .features)
-        qrOrigin = try values.decode(String?.self, forKey: .qrOrigin)
+    func intercept(
+        _ request: HTTPRequest, body: HTTPBody?, baseURL: URL, operationID: String,
+        next: @Sendable (HTTPRequest, HTTPBody?, URL) async throws -> (HTTPResponse, HTTPBody?)
+    ) async throws -> (HTTPResponse, HTTPBody?) {
+        let (response, body) = try await next(request, body, baseURL)
+        guard operationID == Operations.AuthFeatures.id, response.status == .ok, let body else { return (response, body) }
+        let data = try await Data(collecting: body, upTo: .max)
+        let payload = try JSONDecoder().decode(Payload.self, from: data)
+        origin = payload.qrOrigin.flatMap { QRLoginPayload.canonicalOrigin($0[...]) }
+        return (response, HTTPBody(data))
     }
+}
 
-    func encode(to encoder: any Encoder) throws {
-        var values = encoder.container(keyedBy: CodingKeys.self)
-        try values.encode(authContract, forKey: .authContract)
-        try values.encode(features, forKey: .features)
-        try values.encode(qrOrigin, forKey: .qrOrigin)
-    }
-
-    var serverFeatures: ServerFeatures {
+extension Components.Schemas.AuthFeatures {
+    func serverFeatures(qrOrigin: URL?) -> ServerFeatures {
         guard authContract >= 2 else { return .legacy }
         return ServerFeatures(
             authContract: authContract,
             features: Set(features.compactMap(ServerFeature.init(rawValue:))),
-            qrOrigin: qrOrigin.flatMap { QRLoginPayload.canonicalOrigin($0[...]) },
-            isLegacy: false
+            qrOrigin: qrOrigin,
+            isLegacy: false,
+            receiptDeviceTransactionSearch: receiptDeviceTransactionSearch == true
         )
     }
 }

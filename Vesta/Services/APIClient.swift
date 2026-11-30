@@ -165,7 +165,7 @@ actor APIClient: HestiaAPI {
     }
 
     func requestReceiptReviewClient(
-        scope: ReceiptSessionScope, requiresMatch: Bool, listFilter: ReceiptReviewListFilter?
+        scope: ReceiptSessionScope, requiresMatch: Bool, transactionPicker: Bool, listFilter: ReceiptReviewListFilter?
     ) -> Client {
         Client(
             serverURL: scope.origin,
@@ -175,15 +175,17 @@ actor APIClient: HestiaAPI {
                 BearerAuthMiddleware(session: sessionStore?.currentSnapshot(), receiptPairing: receiptPairing,
                                      receiptScope: scope, budgetEnabled: budgetEnabled,
                                      receiptReviewEnabled: receiptReviewEnabled, reviewScoped: true,
-                                     reviewRequiresMatch: requiresMatch, reviewListFilter: listFilter),
+                                     reviewRequiresMatch: requiresMatch, reviewTransactionPicker: transactionPicker,
+                                     reviewListFilter: listFilter),
             ]
         )
     }
 
-    func currentReceiptReviewScope(requiresMatch: Bool = false) async -> ReceiptSessionScope? {
+    func currentReceiptReviewScope(requiresMatch: Bool = false, transactionPicker: Bool = false) async -> ReceiptSessionScope? {
         guard receiptReviewEnabled(), let session = sessionStore?.currentSnapshot(),
               let device = await receiptPairing?.receiptReviewCredential(
-                for: session.origin, session: session, enabled: true, requiresMatch: requiresMatch
+                for: session.origin, session: session, enabled: true, requiresMatch: requiresMatch,
+                requiresTransactionSearch: transactionPicker
               ) else { return nil }
         return ReceiptSessionScope(
             origin: session.origin, actor: session.actor, ownerKey: device.ownerKey, credential: device.credential
@@ -206,10 +208,12 @@ actor APIClient: HestiaAPI {
     func probeFeatures(on origin: URL) async throws -> ServerFeatures {
         try Task.checkCancellation()
         guard origin.user == nil, origin.password == nil else { throw URLError(.badURL) }
-        let probe = Client(serverURL: origin, transport: probeTransport)
+        let qrOrigin = AuthFeaturesQROrigin()
+        let probe = Client(serverURL: origin, transport: probeTransport, middlewares: [qrOrigin])
+        let headers = Operations.AuthFeatures.Input.Headers(xHestiaContractVersion: ReceiptTransactionSearchContract.version)
         do {
-            guard case .ok(let ok) = try await probe.authFeatures(.init()) else { return .legacy }
-            return try ok.body.json.serverFeatures
+            guard case .ok(let ok) = try await probe.authFeatures(.init(headers: headers)) else { return .legacy }
+            return try ok.body.json.serverFeatures(qrOrigin: await qrOrigin.origin)
         } catch {
             let underlying = (error as? ClientError)?.underlyingError ?? error
             if let urlError = underlying as? URLError { throw urlError }

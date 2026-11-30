@@ -150,6 +150,36 @@ final class ReceiptContract060Tests: XCTestCase {
         }
     }
 
+    func testTransactionSearchPreservesRequiredNullableFields() throws {
+        let item: [String: Any] = [
+            "id": "1." + String(repeating: "a", count: 64), "date": NSNull(), "amount": "12.34",
+            "amount_delta": NSNull(), "includes_fee": false, "currency": "PLN", "account_label": "Test account",
+            "counterparty": NSNull(), "title": NSNull(),
+        ]
+        let result: [String: Any] = ["items": [item], "next_cursor": NSNull()]
+        let data = try JSONSerialization.data(withJSONObject: result)
+        let page = try JSONDecoder().decode(Components.Schemas.BudgetReceiptTransactionSearchResult.self, from: data)
+        let roundTrip = try JSONSerialization.jsonObject(with: JSONEncoder().encode(page)) as? NSDictionary
+        XCTAssertEqual(roundTrip, result as NSDictionary)
+
+        for key in ["date", "amount_delta", "counterparty", "title"] {
+            var incomplete = item
+            incomplete.removeValue(forKey: key)
+            let data = try JSONSerialization.data(withJSONObject: ["items": [incomplete], "next_cursor": NSNull()])
+            XCTAssertThrowsError(try JSONDecoder().decode(Components.Schemas.BudgetReceiptTransactionSearchResult.self, from: data)) {
+                guard case DecodingError.keyNotFound(let missingKey, _) = $0 else {
+                    return XCTFail("Expected a missing key error for \(key), got \($0)")
+                }
+                XCTAssertEqual(missingKey.stringValue, key)
+            }
+        }
+
+        let missingCursor = try JSONSerialization.data(withJSONObject: ["items": [item]])
+        XCTAssertThrowsError(try JSONDecoder().decode(
+            Components.Schemas.BudgetReceiptTransactionSearchResult.self, from: missingCursor
+        ))
+    }
+
     @MainActor
     func testUnknownFutureEnumValuesDegradeInsteadOfFailing() throws {
         var receipt = summaryObject()
@@ -209,6 +239,22 @@ final class ReceiptContract060Tests: XCTestCase {
         let form = ReceiptForm(draft: result.receipt, candidates: [candidate])
         XCTAssertNil(form.candidate)
         XCTAssertNil(form.request(receiptID: summary.receiptId, version: summary.version, candidates: [candidate]))
+
+        let transactionID = "1." + String(repeating: "a", count: 64)
+        let manualLink = ReceiptConfirmRequestWire.Link.transaction(.init(transactionId: transactionID))
+        let encodedLink = try JSONEncoder().encode(manualLink)
+        XCTAssertEqual(try JSONSerialization.jsonObject(with: encodedLink) as? [String: String], ["transaction_id": transactionID])
+        XCTAssertEqual(try JSONDecoder().decode(ReceiptConfirmRequestWire.Link.self, from: encodedLink), manualLink)
+
+        var manuallyLinkedReceipt = receipt
+        manuallyLinkedReceipt["linked"] = true
+        manuallyLinkedReceipt["linked_transaction"] = linkedObject()
+        let confirmData = try JSONSerialization.data(withJSONObject: ["ok": true, "receipt": manuallyLinkedReceipt])
+        let confirm = try JSONDecoder().decode(Components.Schemas.BudgetReceiptConfirmResult.self, from: confirmData)
+        XCTAssertEqual(confirm.receipt.summary.status, .unknown)
+        XCTAssertEqual(confirm.receipt.summary.receiptKind, .unknown)
+        XCTAssertEqual(confirm.receipt.lines.first?.lineKind, .unknown)
+        XCTAssertEqual(confirm.receipt.summary.linkedTransaction?.accountLabel, "Test account")
 
         let transactionsData = try BudgetMappingTests.transactionsData(rows: [
             ["entry_reference": "unknown-status", "status": "future-booking-status", "currency": "USD",

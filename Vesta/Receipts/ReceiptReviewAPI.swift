@@ -26,6 +26,12 @@ enum ReceiptReviewGate {
             && token.issuedPermissions?.contains(Permission.budgetReceiptsMatch.rawValue) == true
     }
 
+    static func allowsTransactionSearch(
+        _ token: StoredReceiptDeviceToken?, features: ServerFeatures?, capabilities: Capabilities?
+    ) -> Bool {
+        features?.receiptDeviceTransactionSearch == true && allowsMatching(token, capabilities: capabilities)
+    }
+
     private static func permissions(_ capabilities: Capabilities, delegated: Bool) -> Set<Permission> {
         if delegated {
             guard let receipts = capabilities.delegatedReceipts, receipts.canUse else { return [] }
@@ -34,6 +40,10 @@ enum ReceiptReviewGate {
         guard let budget = capabilities.ownBudget, budget.canUseReceipts else { return [] }
         return budget.permissions
     }
+}
+
+enum ReceiptTransactionSearchContract {
+    static let version = "0.71.0"
 }
 
 typealias ReceiptListPage = Components.Schemas.BudgetReceiptListResult
@@ -59,7 +69,18 @@ protocol ReceiptReviewAPI: Sendable {
         cursor: ReceiptReviewCursor?, firstPageFilter: ReceiptReviewListFilter, scope: ReceiptSessionScope
     ) async throws -> ReceiptReviewPage
     func receiptDetail(id: String, scope: ReceiptSessionScope) async throws -> ReceiptDetailResult
+    func searchReceiptTransactions(
+        _ request: Components.Schemas.BudgetReceiptTransactionSearchRequest, scope: ReceiptSessionScope
+    ) async throws -> Components.Schemas.BudgetReceiptTransactionSearchResult
     func confirmImportedReceipt(_ request: ReceiptConfirmRequest, scope: ReceiptSessionScope) async throws -> ReceiptDetail
+}
+
+extension ReceiptReviewAPI {
+    func searchReceiptTransactions(
+        _ request: Components.Schemas.BudgetReceiptTransactionSearchRequest, scope: ReceiptSessionScope
+    ) async throws -> Components.Schemas.BudgetReceiptTransactionSearchResult {
+        throw ReceiptError.forbidden
+    }
 }
 
 struct SessionBoundReceiptReviewAPI: ReceiptReviewAPI {
@@ -80,12 +101,23 @@ struct SessionBoundReceiptReviewAPI: ReceiptReviewAPI {
         try await run(requested) { try await api.receiptDetail(id: id, scope: scope) }
     }
 
+    func searchReceiptTransactions(
+        _ request: Components.Schemas.BudgetReceiptTransactionSearchRequest, scope requested: ReceiptSessionScope
+    ) async throws -> Components.Schemas.BudgetReceiptTransactionSearchResult {
+        try await run(requested, transactionPicker: true) {
+            try await api.searchReceiptTransactions(request, scope: scope)
+        }
+    }
+
     func confirmImportedReceipt(_ request: ReceiptConfirmRequest, scope requested: ReceiptSessionScope) async throws -> ReceiptDetail {
-        try await run(requested) { try await api.confirmImportedReceipt(request, scope: scope) }
+        try await run(requested, transactionPicker: request.link?.transactionId != nil) {
+            try await api.confirmImportedReceipt(request, scope: scope)
+        }
     }
 
     private func run<Value: Sendable>(
         _ requested: ReceiptSessionScope,
+        transactionPicker: Bool = false,
         _ operation: () async throws -> Value
     ) async throws -> Value {
         guard requested == scope, await isCurrent() else { throw CancellationError() }
@@ -93,13 +125,14 @@ struct SessionBoundReceiptReviewAPI: ReceiptReviewAPI {
         do {
             let value = try await operation()
             try Task.checkCancellation()
-            guard await isCurrent() else { throw CancellationError() }
+            guard await isCurrent(), !Task.isCancelled else { throw CancellationError() }
             return value
         } catch {
             if APIError.isCancellation(error) { throw CancellationError() }
-            guard await isCurrent() else { throw CancellationError() }
+            guard await isCurrent(), !Task.isCancelled else { throw CancellationError() }
             let error = ReceiptError.wrap(error)
-            if error.isAccessDenial {
+            // A picker-specific 403 leaves the receipt open for other confirmation choices.
+            if error.isAccessDenial, !(transactionPicker && error == .forbidden) {
                 guard await onDenial(error) else { throw CancellationError() }
             }
             throw error

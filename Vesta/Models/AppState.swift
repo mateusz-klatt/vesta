@@ -342,6 +342,9 @@ final class AppState {
             guard let self, isCurrentReceiptReviewAPI(session: session, token: token, generation: generation),
                   let capabilities else { return false }
             return ReceiptReviewGate.allowsMatching(token, capabilities: capabilities)
+        }, allowsTransactionSearch: { [weak self] in
+            guard let self, isCurrentReceiptReviewAPI(session: session, token: token, generation: generation) else { return false }
+            return ReceiptReviewGate.allowsTransactionSearch(token, features: serverFeatures, capabilities: capabilities)
         }, isCurrent: { [weak self] in
             self?.isCurrentReceiptReviewAPI(session: session, token: token, generation: generation) == true
         })
@@ -908,7 +911,16 @@ final class AppState {
         guard isCurrent(snapshot, phase: expectedPhase) else { return nil }
         // A confirmed feature rollback is enough to stop sending exchanged bearers,
         // even if the capability request fails or stays in flight.
-        if !features.supports(.deviceExchange) { updateReceiptPairing(features: features, capabilities: nil) }
+        if !features.supports(.deviceExchange) {
+            updateReceiptPairing(features: features, capabilities: nil)
+        } else if var published = serverFeatures, published.receiptDeviceTransactionSearch,
+                  !features.receiptDeviceTransactionSearch {
+            // A withdrawn picker feature must stop sending before the permission refresh finishes.
+            published.receiptDeviceTransactionSearch = false
+            let grants = capabilities
+            authorization = (published, grants)
+            updateReceiptPairing(features: published, capabilities: grants)
+        }
         if expectedPhase == .needsAuth {
             publishAuthorization(features: features, capabilities: nil)
             return nil
@@ -946,7 +958,8 @@ final class AppState {
             authContract: min(published.authContract, probed.authContract),
             features: features,
             qrOrigin: features.contains(.qrLogin) && published.qrOrigin == probed.qrOrigin ? published.qrOrigin : nil,
-            isLegacy: published.isLegacy || probed.isLegacy
+            isLegacy: published.isLegacy || probed.isLegacy,
+            receiptDeviceTransactionSearch: published.receiptDeviceTransactionSearch && probed.receiptDeviceTransactionSearch
         )
         authorization = (narrowed, capabilities)
         if calendarAPI == nil { closeAgenda() }
