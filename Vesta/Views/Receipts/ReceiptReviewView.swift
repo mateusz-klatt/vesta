@@ -186,6 +186,7 @@ private struct ReceiptReviewDetailView: View {
     @Environment(\.dismiss) private var dismiss
     let store: ReceiptReviewStore
     let summary: ReceiptReviewSummary
+    @State private var showsTransactionPicker = false
 
     private var currentSummary: ReceiptReviewSummary? {
         guard let detail = store.detail?.summary, detail.receiptId == summary.receiptId else { return nil }
@@ -226,8 +227,23 @@ private struct ReceiptReviewDetailView: View {
         .navigationTitle((currentSummary ?? summary).shopNameForDisplay.map { Text(verbatim: $0) } ?? Text("Receipt"))
         .navigationBarTitleDisplayMode(.inline)
         .privacySensitive()
-        .onChange(of: store.confirmedReceiptID) { _, confirmed in
-            if confirmed == summary.receiptId { dismiss() }
+        .sheet(isPresented: $showsTransactionPicker, onDismiss: dismissIfConfirmed) {
+            ReceiptTransactionPickerView(store: store)
+        }
+        .onChange(of: store.canPickTransaction) { _, canPick in
+            if !canPick && store.confirmedReceiptID != summary.receiptId {
+                showsTransactionPicker = false
+            }
+        }
+        .onChange(of: store.confirmedReceiptID) { _, _ in dismissIfConfirmed() }
+    }
+
+    private func dismissIfConfirmed() {
+        guard store.confirmedReceiptID == summary.receiptId else { return }
+        if showsTransactionPicker {
+            showsTransactionPicker = false
+        } else {
+            dismiss()
         }
     }
 
@@ -265,6 +281,14 @@ private struct ReceiptReviewDetailView: View {
                 }
             }
             .disabled(store.isBusy || !store.canMatchReceipts)
+            if store.canPickTransaction {
+                Button {
+                    showsTransactionPicker = true
+                } label: {
+                    Label("Find another transaction…", systemImage: "magnifyingglass")
+                }
+                .disabled(store.isBusy)
+            }
         }
         Section {
             if store.hasUnknownSelectedReceiptKind {
@@ -285,6 +309,169 @@ private struct ReceiptReviewDetailView: View {
                 .buttonStyle(.borderedProminent)
                 .disabled(!store.canConfirmSelected)
                 .frame(maxWidth: .infinity)
+        }
+    }
+}
+
+private struct ReceiptTransactionPickerView: View {
+    private struct SearchInput: Equatable {
+        var query = ""
+        var retryCount = 0
+    }
+
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.locale) private var locale
+    let store: ReceiptReviewStore
+    @State private var input = SearchInput()
+
+    private var query: Binding<String> {
+        Binding(get: { input.query }, set: { value in
+            guard value != input.query else { return }
+            store.cancelTransactionSearch()
+            input.query = value
+        })
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if store.canPickTransaction {
+                    Section {
+                        TextField("Search by amount or text", text: query)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .submitLabel(.search)
+                            .disabled(store.isBusy)
+                    }
+                    if store.isBusy {
+                        ProgressView("Linking transaction…")
+                    }
+                    if let error = store.transactionConfirmError {
+                        confirmationError(error)
+                    }
+                    searchResults
+                }
+            }
+            .navigationTitle("Bank transaction")
+            .navigationBarTitleDisplayMode(.inline)
+            .scrollDismissesKeyboard(.interactively)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel", role: .cancel) {
+                        store.cancelTransactionSearch()
+                        dismiss()
+                    }
+                    .disabled(store.isBusy)
+                }
+            }
+        }
+        .privacySensitive()
+        .interactiveDismissDisabled(store.isBusy)
+        .task(id: input) { [input] in
+            await store.searchTransactions(input.query)
+        }
+        .onDisappear { store.cancelTransactionSearch() }
+    }
+
+    @ViewBuilder private var searchResults: some View {
+        switch store.transactionSearchState {
+        case .idle:
+            EmptyView()
+        case .loading:
+            ProgressView("Searching transactions…")
+        case .results(let transactions):
+            Section {
+                if transactions.isEmpty {
+                    ContentUnavailableView("No transactions", systemImage: "magnifyingglass")
+                        .listRowBackground(Color.clear)
+                }
+                ForEach(transactions) { transaction in
+                    Button {
+                        Task { await store.confirmTransaction(transaction) }
+                    } label: {
+                        transactionRow(transaction)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(!store.canConfirmTransaction(transaction))
+                }
+                if let error = store.transactionPaginationError {
+                    searchError(error)
+                }
+                if store.canLoadMoreTransactions {
+                    if store.isLoadingMoreTransactions {
+                        ProgressView("Searching transactions…")
+                    } else {
+                        let title: LocalizedStringKey = store.transactionPaginationError == nil ? "Load more" : "Try again"
+                        Button(title) {
+                            Task { await store.loadMoreTransactions() }
+                        }
+                        .disabled(store.isBusy)
+                    }
+                }
+            } footer: {
+                if !transactions.isEmpty {
+                    Text("Tap a transaction to link it and save the receipt.")
+                }
+            }
+        case .failed(let error):
+            Section {
+                searchError(error)
+                if !error.isAccessDenial || error == .forbidden {
+                    Button("Try again") { input.retryCount += 1 }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private func searchError(_ error: ReceiptError) -> some View {
+        Label("Couldn’t search transactions", systemImage: "exclamationmark.triangle")
+        Text(verbatim: error.reviewCode).font(.caption).foregroundStyle(Theme.textSecondary)
+    }
+
+    private func transactionRow(_ transaction: BudgetReceiptTransactionSearchItemWire) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            LabeledContent {
+                Text(verbatim: amountText(transaction)).monospacedDigit()
+            } label: {
+                if let counterparty = transaction.counterparty ?? transaction.title {
+                    Text(verbatim: counterparty)
+                } else {
+                    Text("Unknown")
+                }
+            }
+            HStack {
+                Text(verbatim: transaction.date ?? "—")
+                Text(verbatim: transaction.accountLabel)
+            }
+            .font(.caption)
+            .foregroundStyle(Theme.textSecondary)
+            if !store.transactionCurrencyMatches(transaction) {
+                Text("Currency differs from the receipt")
+                    .font(.caption)
+                    .foregroundStyle(Theme.textSecondary)
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private func amountText(_ transaction: BudgetReceiptTransactionSearchItemWire) -> String {
+        guard let value = Decimal(string: transaction.amount, locale: Locale(identifier: "en_US_POSIX")) else {
+            return "\(transaction.amount) \(transaction.currency)"
+        }
+        return value.formatted(.currency(code: transaction.currency).locale(locale))
+    }
+
+    private func confirmationError(_ error: ReceiptError) -> some View {
+        Section {
+            if error == .alreadyLinked || error == .versionConflict || error == .staleCandidate {
+                Text(error.title)
+            } else {
+                Text("Couldn’t link the receipt")
+            }
+            if error == .alreadyLinked {
+                Text(error.message).font(.caption).foregroundStyle(Theme.textSecondary)
+            }
+            Text(verbatim: error.reviewCode).font(.caption).foregroundStyle(Theme.textSecondary)
         }
     }
 }
@@ -323,6 +510,9 @@ private struct ReceiptConfirmationOutcomeRow: View {
                 Text(error.message).font(.caption).foregroundStyle(Theme.textSecondary)
             } else {
                 Text("Receipt saved").font(.caption).foregroundStyle(Theme.textSecondary)
+                if let linkOutcomeMessage = outcome.linkOutcomeMessage {
+                    Text(linkOutcomeMessage).font(.caption).foregroundStyle(Theme.textSecondary)
+                }
                 if let adjustment = outcome.adjustment {
                     Text(adjustment.message).font(.caption).foregroundStyle(Theme.textSecondary)
                 }

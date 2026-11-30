@@ -2,9 +2,9 @@
 
 ## Scope and default
 
-V6 adds a phone flow for receipts that need action. It is on in Debug and in Release. It pages through the results and groups rows by merchant. Unlinked imports can be confirmed individually with a bank candidate or without linking. Eligible merchant groups can bulk-confirm unlinked imports with `link: null`.
+V6 adds a phone flow for receipts that need action. It is on in Debug and in Release. It pages through the results and groups rows by merchant. Unlinked imports can be confirmed individually with a bank candidate, a booked bank transaction found by searching, or without linking. Eligible merchant groups can bulk-confirm unlinked imports with `link: null`.
 
-The scan → parse → confirm flow retains its existing request format. Gmail import controls, receipt images, search, and editing imported receipt fields are out of scope.
+The scan → parse → confirm flow retains its existing request format. Gmail import controls, receipt images, and editing imported receipt fields are out of scope.
 
 V6 is **on in every build**, including Release and TestFlight. `AppConfig.receiptReviewEnabled` and `AppConfig.receiptReviewEnabledForBuild` are `true`. There is no Settings toggle. The launch argument `-vesta.receiptReview` is ignored. The entry point is on Home.
 
@@ -18,9 +18,13 @@ Opening the feature and sending list, detail, or review-confirm requests also re
 
 A 403 refreshes capabilities and may rotate only the denied token. That upgrade is offered only when the same bearer is still active and the denied token's own ledger grants a device scope that is not already in that token's ceiling. A pending rotation stays on the normal exchange path. Grants from another ledger do not count and do not make this token eligible for an upgrade. Choosing a candidate additionally requires `budget.receipts.match` both for that budget and on the issued token. Without match, candidates and selection are cleared and only `link: null` can be sent.
 
-List, detail, and review-confirm requests authenticate with the exchanged device bearer. The list negotiates `X-Hestia-Contract-Version: 0.65.0` with `statuses`. If the first page returns HTTP 400 with `budget_receipt_contract_version_invalid`, the store retries once at `0.60.0` with `status: imported`. Refreshes reuse the downgrade for the lifetime of the store. Clearing the store resets the negotiation. Detail and review confirm use `0.60.0`. The add-receipt scan path leaves the header unset for compatibility with older Hestia servers.
+List, detail, and review-confirm requests authenticate with the exchanged device bearer. The list negotiates `X-Hestia-Contract-Version: 0.65.0` with `statuses`. If the first page returns HTTP 400 with `budget_receipt_contract_version_invalid`, the store retries once at `0.60.0` with `status: imported`. Refreshes reuse the downgrade for the lifetime of the store. Clearing the store resets the negotiation. Detail, candidate confirmation, and unlinked confirmation use `0.60.0`. The add-receipt scan path leaves the header unset for compatibility with older Hestia servers.
 
-A 401, 403, flag change, capability/token withdrawal, account switch, origin switch, or sign-out clears cached receipt/detail data and terminates the store. Session-bound APIs revalidate after every awaited operation, so late responses and late denials cannot republish into a newer session. V4 rotation and its journal remain unchanged.
+The manual picker also requires the native capability response to advertise `receipt_transaction_search: true` and a server contract version of at least `0.71.0`. With an absent, false, or older advertisement the action is hidden and the app skips search and manual confirmation requests. Hestia 0.69.0 advertises browser-owner search through budget connections. Vesta takes its device gate from the native authorization refresh.
+
+`ReceiptTransactionSearchContract.device` in `ReceiptReviewAPI.swift` owns the provisional device contract. It reads `contract_version` and `capabilities.receipt_transaction_search` on `GET /api/me/capabilities`, uses the pinned search path, and sends `X-Hestia-Contract-Version: 0.71.0` for search and confirmation with `link.transaction_id`. Align that adapter with the released Hestia 0.71.0 path, header, and advertisement when available.
+
+A session access denial, flag change, required capability or token withdrawal, account switch, origin switch, or sign-out clears cached receipt/detail data and terminates the store. A picker operation error can be shown in the picker while the device session is still valid. Session-bound APIs revalidate after every awaited operation, so late responses and late denials cannot republish into a newer session. V4 rotation and its journal remain unchanged.
 
 ## Review rules
 
@@ -29,7 +33,9 @@ A 401, 403, flag change, capability/token withdrawal, account switch, origin swi
 - Merchant groups use a non-empty `chain_key`, a valid NIP, or a normalized case-insensitive raw shop name, in that order. Display prefers a nonblank canonical issuer name when available. Known groups can bulk-confirm unlinked imports. When only part of a group is eligible, the button reads “Confirm imported without linking”.
 - Exactly one candidate with `match_strength` `id`, `nip`, or `distinctive` is preselected when receipt metadata is recognized. A weak or unknown candidate or multiple candidates require a choice before confirming.
 - A row with linked transaction metadata shows its booking date and amount with a bank indicator. Linked receipts open read-only and can carry the list transaction into detail. Receipts with an unknown status have no confirm action.
-- A single confirm uses the chosen signed candidate link or explicit `link: null`. The review flow only submits unlinked imports. If a receipt was confirmed since listing, it is removed from the pending list without another write.
+- A single confirm uses the chosen signed candidate link, the picker result's receipt-scoped `link.transaction_id`, or explicit `link: null`. The review flow only submits unlinked imports. If a receipt was confirmed since listing, it is removed from the pending list without another write.
+- “Find another transaction…” opens a search of stored booked outflows for eligible purchase receipts. Search starts after a short delay as the user enters an amount or text. Empty input clears the results. Pages follow the server's order, and a response for an old query or receipt is discarded. A result in a different currency cannot be selected.
+- Tapping a result confirms the receipt with its current `expected_version`. The review list shows the linked transaction in the saved outcome. If the server reports that the transaction is already linked, the user can choose a different result.
 - Bulk confirm fetches each receipt's current detail and checks that its version still matches the listed summary. Changed receipts report a conflict. Every confirm uses that receipt's own `version` as `expected_version` and always sends `link: null`.
 - Confirmation preserves existing shop, NIP and lines by omitting those fields. An imported invoice with no stored lines gets one summary line for the invoice total.
 - Non-auth failures do not stop the rest of a merchant batch. Outcomes remain visible per receipt with codes such as `budget_receipt_conflict` and `already_submitted`. Confirmed and already-submitted rows leave the pending list; failed rows remain.
@@ -54,12 +60,17 @@ The receipt schema additions from Hestia 0.60.0 at `ca152ff` include ID-match ca
 
 The additions from Hestia 0.65.0 at `335711a` are `BudgetReceiptListRequest.statuses` and the optional `display_shop_name` field on receipt summary and detail.
 
+The manual picker pins the browser search operation and transaction-search schemas from Hestia 0.69.0 at `0e4f925`, including the confirm link's `transaction_id` field introduced in 0.67.0. Device access remains gated pending Hestia 0.71.0.
+
 ## UAT checklist
 
 - [ ] In a Release build, with no launch argument, use an exchanged token with view/edit. Home shows receipt review. Verify that all list pages load and that drafts and needs-review receipts open read-only.
 - [ ] Verify a single `id`, `nip`, or `distinctive` candidate is preselected. Verify zero, two, and single weak candidates produce no selection.
 - [ ] Open a linked row and verify the booking date and amount appear on the list and in its read-only detail.
 - [ ] Confirm one receipt with a chosen candidate; confirm another with “Don’t link”. Inspect the server ledger and links.
+- [ ] On Hestia 0.69.0, verify the picker is hidden and review sends no transaction search requests. Repeat with a missing or false native advertisement on a newer contract.
+- [ ] With device search advertised from 0.71.0, search by amount and text, scroll through server-ordered pages, and pick a transaction. Verify the confirmation sends its receipt-scoped ID and the saved outcome shows the link.
+- [ ] Cancel a search in flight, change its query, and switch receipts during a held response. Verify old results never appear. Verify a double tap sends a single confirm and a currency mismatch or an already-linked transaction leaves the receipt unconfirmed.
 - [ ] Remove match from either capabilities or the issued token. Verify candidates disappear and only no-link confirmation is possible.
 - [ ] Bulk-confirm a merchant. Verify requests are sequential, every receipt uses its own current version, and no bank link is applied.
 - [ ] Mix success, `budget_receipt_conflict`, and `already_submitted` in one batch. Verify all items are attempted, each outcome is shown, and only failures remain pending.
@@ -72,4 +83,4 @@ The additions from Hestia 0.65.0 at `335711a` are `BudgetReceiptListRequest.stat
 
 - Imported receipts need a valid date, total and currency. V6 reports `incomplete_receipt` when these are missing or when an import other than an invoice has no lines. Hestia validates totals against stored lines at confirmation.
 - Hestia has no bulk endpoint, so the phone intentionally performs detail/confirm pairs sequentially. An access denial tears down the session and prevents further sends rather than continuing under invalid authorization.
-- Search and image operations are not needed for this fast review flow and remain unpinned.
+- Receipt images remain outside this review flow.
