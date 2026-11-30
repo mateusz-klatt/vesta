@@ -169,9 +169,15 @@ enum ReceiptLineOrdering {
     }
 
     /// The two columns can drift apart by a full line on a crumpled receipt.
-    /// Fit the slope between observations, then test each pair against a local
-    /// baseline inferred from its neighbors. Keep the preceding band and
-    /// discount repairs when the columns do not support a unique assignment.
+    /// Pair each price with the nearest name along a tilt, then test that pair
+    /// against a baseline interpolated from its neighbours. A steady skew is
+    /// one tilt. When the price column walks down the slip — a few degrees,
+    /// sometimes with a mild curve — no single tilt is a monotone pairing, so
+    /// the same fit is tried again with a slope that changes linearly from the
+    /// top of the price column to the bottom. A price with no name inside that
+    /// window stays on its own line. Keep the preceding bands and discount
+    /// repairs when the columns do not support a unique assignment, including
+    /// a short receipt that does not have enough rows to fit a slope.
     private static func curvedRows(
         in fragments: [TextFragment], text: [String], bands: [[Int]], tolerance: CGFloat, verticalScale: CGFloat
     ) -> [[Int]] {
@@ -179,16 +185,16 @@ enum ReceiptLineOrdering {
         let discountLabel = #/^(?:SUMA\s+)?(?:OPUST|RABAT)/#.ignoresCase()
         let boxes = fragments.map(\.box)
         let ordered = boxes.indices.sorted { boxes[$0].midY > boxes[$1].midY }
-        let amounts = ordered.filter { boxes[$0].minX >= 0.45 && text[$0].wholeMatch(of: rightAmount) != nil }
+        let columnAmounts = ordered.filter { boxes[$0].minX >= 0.45 && text[$0].wholeMatch(of: rightAmount) != nil }
         // Smaller sets do not constrain a fit well enough to revise a band.
-        guard amounts.count >= 4 else { return bands }
+        guard columnAmounts.count >= 4 else { return bands }
         let labels = ordered.filter { boxes[$0].minX < 0.45 && text[$0].contains(where: \.isLetter) }
-        guard labels.count >= amounts.count else { return bands }
+        guard labels.count >= columnAmounts.count else { return bands }
 
-        let amountSet = Set(amounts)
+        let columnAmountSet = Set(columnAmounts)
         let labelSet = Set(labels)
         let hasDetachedAmount = bands.contains { row in
-            let prices = row.filter { amountSet.contains($0) }
+            let prices = row.filter { columnAmountSet.contains($0) }
             guard !prices.isEmpty else { return false }
             let names = row.filter { labelSet.contains($0) }
             guard prices.count == 1, names.count == 1 else { return true }
@@ -197,7 +203,10 @@ enum ReceiptLineOrdering {
         guard hasDetachedAmount else { return bands }
 
         let isDiscount = Set(labels.filter { text[$0].firstMatch(of: discountLabel) != nil })
-        let candidates = amounts.map { amount in
+        // A price with no name inside the slope window cannot take part in the
+        // fit. Leaving it out keeps the line visible and stops it blocking the
+        // prices that do have a neighbour along the column.
+        func plausibleLabels(for amount: Int) -> [Int] {
             let negative = text[amount].first == "-" || text[amount].first == "−"
             return labels.indices.filter { index in
                 let label = labels[index]
@@ -207,6 +216,10 @@ enum ReceiptLineOrdering {
                     && (negative || !isDiscount.contains(label))
             }
         }
+        let amounts = columnAmounts.filter { !plausibleLabels(for: $0).isEmpty }
+        guard amounts.count >= 4 else { return bands }
+        let amountSet = Set(amounts)
+        let candidates = amounts.map { plausibleLabels(for: $0) }
         func error(_ amountIndex: Int, _ labelIndex: Int, slope: CGFloat) -> CGFloat {
             let label = boxes[labels[labelIndex]]
             let amount = boxes[amounts[amountIndex]]
@@ -217,16 +230,42 @@ enum ReceiptLineOrdering {
             candidates[amountIndex].min { error(amountIndex, $0, slope: slope) < error(amountIndex, $1, slope: slope) }
         }
 
-        // Try different starting tilts to find the column correspondences.
         // A fit is one-to-one and monotone, so a price cannot move past its
         // neighbor or join another purchase sharing the same printed text.
-        let assignments = Set((-12...12).compactMap { step -> [Int]? in
-            let slope = CGFloat(step) * 0.01 * verticalScale
-            let matches = amounts.indices.compactMap { bestLabel(for: $0, slope: slope) }
+        func monotoneAssignment(slopeAt: (Int) -> CGFloat) -> [Int]? {
+            let matches = amounts.indices.compactMap { bestLabel(for: $0, slope: slopeAt($0)) }
             guard matches.count == amounts.count,
                   zip(matches, matches.dropFirst()).allSatisfy({ $0 < $1 }) else { return nil }
             return matches
+        }
+
+        // Try different starting tilts to find the column correspondences.
+        let constantAssignments = Set((-12...12).compactMap { step -> [Int]? in
+            let slope = CGFloat(step) * 0.01 * verticalScale
+            return monotoneAssignment { _ in slope }
         })
+
+        // The walk is measured on the price column, before any name is chosen.
+        func piecewiseAssignments() -> Set<[Int]> {
+            let topY = boxes[amounts[0]].midY
+            let bottomY = boxes[amounts[amounts.count - 1]].midY
+            let span = topY - bottomY
+            guard span != 0 else { return [] }
+            var found: Set<[Int]> = []
+            for step0 in -12...12 {
+                for step1 in -12...12 {
+                    let start = CGFloat(step0) * 0.01 * verticalScale
+                    let end = CGFloat(step1) * 0.01 * verticalScale
+                    if let matches = monotoneAssignment(slopeAt: { index in
+                        let progress = (topY - boxes[amounts[index]].midY) / span
+                        return start + (end - start) * progress
+                    }) {
+                        found.insert(matches)
+                    }
+                }
+            }
+            return found
+        }
 
         typealias Fit = (
             matches: [Int], localSlopes: [CGFloat], residuals: [CGFloat], meanResidual: CGFloat, medianSlope: CGFloat
@@ -266,84 +305,91 @@ enum ReceiptLineOrdering {
 
         // Rank alternatives before checking whether any is safe to apply. A
         // fit with one bad row can still challenge a deceptively smooth shift.
-        let allAmounts = Array(amounts.indices)
-        let fits = assignments.compactMap { score($0, for: allAmounts) }.sorted { $0.meanResidual < $1.meanResidual }
-        let margin = tolerance * 0.25
-        guard let best = fits.first, abs(best.medianSlope) >= 0.01 * verticalScale,
-              allAmounts.allSatisfy({
-                  best.residuals[$0] <= tolerance
-                      && bestLabel(for: $0, slope: best.localSlopes[$0]) == best.matches[$0]
-              }),
-              fits.dropFirst().first.map({ $0.meanResidual - best.meanResidual > margin }) ?? true else { return bands }
-
-        // A one-row shift may never be the nearest match at any of the seed
-        // tilts. Fit each shift independently over the same rows it shares
-        // with the winner, dropping only an unavailable name at a page edge.
-        for offset in [-1, 1] {
-            let shared = allAmounts.filter { labels.indices.contains(best.matches[$0] + offset) }
-            let referenceMatches = shared.map { best.matches[$0] }
-            guard let reference = score(referenceMatches, for: shared),
-                  let shifted = score(referenceMatches.map { $0 + offset }, for: shared),
-                  shifted.meanResidual - reference.meanResidual > margin else { return bands }
-        }
-
-        let labelIndexByFragment = Dictionary(uniqueKeysWithValues: labels.enumerated().map { ($0.element, $0.offset) })
-        let amountIndexByFragment = Dictionary(uniqueKeysWithValues: amounts.enumerated().map { ($0.element, $0.offset) })
-        for row in bands {
-            let originalLabels = row.compactMap { labelIndexByFragment[$0] }
-            guard originalLabels.count == 1, let label = originalLabels.first else { continue }
-            // Moving an already banded amount also needs clear local evidence.
-            for amount in row.compactMap({ amountIndexByFragment[$0] }) where best.matches[amount] != label {
-                let previousResidual = error(amount, label, slope: best.localSlopes[amount])
-                guard previousResidual - best.residuals[amount] > margin else { return bands }
-            }
-        }
-
-        let signedAmounts = allAmounts.filter { isSignedPrice(text[amounts[$0]]) }
-        let discountLabels = labels.indices.filter { isBareDiscountLabel(text[labels[$0]]) }
-        for amount in signedAmounts where discountLabels.contains(best.matches[amount]) {
-            let label = best.matches[amount]
-            let slope = best.localSlopes[amount]
-            func aligns(_ labelIndex: Int, with amountIndex: Int) -> Bool {
-                boxes[labels[labelIndex]].maxX <= boxes[amounts[amountIndex]].minX
-                    && error(amountIndex, labelIndex, slope: slope) <= tolerance
-            }
-            // The fitted slope supplies the same alignment test used by the
-            // legacy repair in raw coordinates.
-            let amountRight = boxes[amounts[amount]].maxX
-            guard !signedAmounts.contains(where: {
-                      $0 != amount && abs(boxes[amounts[$0]].maxX - amountRight) <= priceColumnTolerance
-                          && aligns(label, with: $0)
+        // A steady tilt that already passes is kept; the piecewise search runs
+        // only when that tilt does not produce a unique assignment.
+        func repairedRows(from assignments: Set<[Int]>) -> [[Int]]? {
+            let allAmounts = Array(amounts.indices)
+            let fits = assignments.compactMap { score($0, for: allAmounts) }.sorted { $0.meanResidual < $1.meanResidual }
+            let margin = tolerance * 0.25
+            guard let best = fits.first, abs(best.medianSlope) >= 0.01 * verticalScale,
+                  allAmounts.allSatisfy({
+                      best.residuals[$0] <= tolerance
+                          && bestLabel(for: $0, slope: best.localSlopes[$0]) == best.matches[$0]
                   }),
-                  !discountLabels.contains(where: { $0 != label && aligns($0, with: amount) }) else { return bands }
+                  fits.dropFirst().first.map({ $0.meanResidual - best.meanResidual > margin }) ?? true else { return nil }
+
+            // A one-row shift may never be the nearest match at any of the seed
+            // tilts. Fit each shift independently over the same rows it shares
+            // with the winner, dropping only an unavailable name at a page edge.
+            for offset in [-1, 1] {
+                let shared = allAmounts.filter { labels.indices.contains(best.matches[$0] + offset) }
+                let referenceMatches = shared.map { best.matches[$0] }
+                guard let reference = score(referenceMatches, for: shared),
+                      let shifted = score(referenceMatches.map { $0 + offset }, for: shared),
+                      shifted.meanResidual - reference.meanResidual > margin else { return nil }
+            }
+
+            let labelIndexByFragment = Dictionary(uniqueKeysWithValues: labels.enumerated().map { ($0.element, $0.offset) })
+            let amountIndexByFragment = Dictionary(uniqueKeysWithValues: amounts.enumerated().map { ($0.element, $0.offset) })
+            for row in bands {
+                let originalLabels = row.compactMap { labelIndexByFragment[$0] }
+                guard originalLabels.count == 1, let label = originalLabels.first else { continue }
+                // Moving an already banded amount also needs clear local evidence.
+                for amount in row.compactMap({ amountIndexByFragment[$0] }) where best.matches[amount] != label {
+                    let previousResidual = error(amount, label, slope: best.localSlopes[amount])
+                    guard previousResidual - best.residuals[amount] > margin else { return nil }
+                }
+            }
+
+            let signedAmounts = allAmounts.filter { isSignedPrice(text[amounts[$0]]) }
+            let discountLabels = labels.indices.filter { isBareDiscountLabel(text[labels[$0]]) }
+            for amount in signedAmounts where discountLabels.contains(best.matches[amount]) {
+                let label = best.matches[amount]
+                let slope = best.localSlopes[amount]
+                func aligns(_ labelIndex: Int, with amountIndex: Int) -> Bool {
+                    boxes[labels[labelIndex]].maxX <= boxes[amounts[amountIndex]].minX
+                        && error(amountIndex, labelIndex, slope: slope) <= tolerance
+                }
+                // The fitted slope supplies the same alignment test used by the
+                // legacy repair in raw coordinates.
+                let amountRight = boxes[amounts[amount]].maxX
+                guard !signedAmounts.contains(where: {
+                          $0 != amount && abs(boxes[amounts[$0]].maxX - amountRight) <= priceColumnTolerance
+                              && aligns(label, with: $0)
+                      }),
+                      !discountLabels.contains(where: { $0 != label && aligns($0, with: amount) }) else { return nil }
+            }
+
+            let amountByLabel = Dictionary(uniqueKeysWithValues: zip(best.matches.map { labels[$0] }, amounts))
+            let leftAndOther = bands.map { $0.filter { !amountSet.contains($0) } }
+            // Keep any other already grouped fragments, but leave ambiguous bands
+            // untouched if a price would be attached to multiple candidate names.
+            guard leftAndOther.allSatisfy({ row in
+                      row.filter { labelSet.contains($0) }.count <= 1 || row.allSatisfy { amountByLabel[$0] == nil }
+                  }),
+                  bands.allSatisfy({ row in
+                      row.allSatisfy { amountSet.contains($0) || labelSet.contains($0) }
+                          || row.allSatisfy { !amountSet.contains($0) }
+                  }) else { return nil }
+            let repaired = leftAndOther.filter { !$0.isEmpty }.map { row in
+                row + row.compactMap { amountByLabel[$0] }
+            }
+            // Include amounts outside the fit that already occupy the price
+            // column, so moving a fitted amount cannot cross an existing price.
+            let priceColumn = Set(boxes.indices.filter { index in
+                boxes[index].minX >= 0.45 && hasAmountTail(text[index])
+                    && columnAmounts.contains { abs(boxes[$0].maxX - boxes[index].maxX) <= priceColumnTolerance }
+            })
+            func priceOrder(in rows: [[Int]]) -> [Int] {
+                rows.flatMap { row in
+                    row.filter { priceColumn.contains($0) }.sorted { boxes[$0].minX < boxes[$1].minX }
+                }
+            }
+            return priceOrder(in: bands) == priceOrder(in: repaired) ? repaired : nil
         }
 
-        let amountByLabel = Dictionary(uniqueKeysWithValues: zip(best.matches.map { labels[$0] }, amounts))
-        let leftAndOther = bands.map { $0.filter { !amountSet.contains($0) } }
-        // Keep any other already grouped fragments, but leave ambiguous bands
-        // untouched if a price would be attached to multiple candidate names.
-        guard leftAndOther.allSatisfy({ row in
-                  row.filter { labelSet.contains($0) }.count <= 1 || row.allSatisfy { amountByLabel[$0] == nil }
-              }),
-              bands.allSatisfy({ row in
-                  row.allSatisfy { amountSet.contains($0) || labelSet.contains($0) }
-                      || row.allSatisfy { !amountSet.contains($0) }
-              }) else { return bands }
-        let repaired = leftAndOther.filter { !$0.isEmpty }.map { row in
-            row + row.compactMap { amountByLabel[$0] }
-        }
-        // Include amounts outside the fit that already occupy the price
-        // column, so moving a fitted amount cannot cross an existing price.
-        let priceColumn = Set(boxes.indices.filter { index in
-            boxes[index].minX >= 0.45 && hasAmountTail(text[index])
-                && amounts.contains { abs(boxes[$0].maxX - boxes[index].maxX) <= priceColumnTolerance }
-        })
-        func priceOrder(in rows: [[Int]]) -> [Int] {
-            rows.flatMap { row in
-                row.filter { priceColumn.contains($0) }.sorted { boxes[$0].minX < boxes[$1].minX }
-            }
-        }
-        return priceOrder(in: bands) == priceOrder(in: repaired) ? repaired : bands
+        if let repaired = repairedRows(from: constantAssignments) { return repaired }
+        return repairedRows(from: constantAssignments.union(piecewiseAssignments())) ?? bands
     }
 
     private static func alignRows(_ fragments: [TextFragment], verticalScale: CGFloat) -> [CGFloat] {
