@@ -15,6 +15,7 @@ struct BearerAuthMiddleware: ClientMiddleware {
     private let receiptReviewEnabled: @Sendable () -> Bool
     private let reviewScoped: Bool
     private let reviewRequiresMatch: Bool
+    private let reviewTransactionPicker: Bool
     private let reviewListFilter: ReceiptReviewListFilter?
 
     init(session: BoundSession? = nil,
@@ -25,6 +26,7 @@ struct BearerAuthMiddleware: ClientMiddleware {
          receiptReviewEnabled: @escaping @Sendable () -> Bool = { AppConfig.receiptReviewEnabledForBuild },
          reviewScoped: Bool = false,
          reviewRequiresMatch: Bool = false,
+         reviewTransactionPicker: Bool = false,
          reviewListFilter: ReceiptReviewListFilter? = nil) {
         self.session = session
         self.receiptPairing = receiptPairing
@@ -34,6 +36,7 @@ struct BearerAuthMiddleware: ClientMiddleware {
         self.receiptReviewEnabled = receiptReviewEnabled
         self.reviewScoped = reviewScoped
         self.reviewRequiresMatch = reviewRequiresMatch
+        self.reviewTransactionPicker = reviewTransactionPicker
         self.reviewListFilter = reviewListFilter
     }
 
@@ -41,11 +44,13 @@ struct BearerAuthMiddleware: ClientMiddleware {
         Operations.ParseBudgetReceiptText.id, Operations.ConfirmBudgetReceipt.id,
         Operations.DeleteBudgetReceipt.id, Operations.RevokeBudgetReceiptDevice.id,
         Operations.ListBudgetReceipts.id, Operations.GetBudgetReceiptDetail.id,
+        Operations.SearchBudgetReceiptTransactions.id,
         // The phone does not pin the OpenAPI paths for these read operations.
         "searchBudgetReceipts", "getBudgetReceiptImage",
     ]
     private static let receiptReviewOperations: Set<String> = [
         Operations.ListBudgetReceipts.id, Operations.GetBudgetReceiptDetail.id,
+        Operations.SearchBudgetReceiptTransactions.id,
     ]
     private static let contractHeader = HTTPField.Name("X-Hestia-Contract-Version")!
     private static let receiptLinkContractVersion = "0.60.0"
@@ -68,13 +73,21 @@ struct BearerAuthMiddleware: ClientMiddleware {
     ) async throws -> (HTTPResponse, HTTPBody?) {
         var request = request
         let requiresDevice = Self.receiptOperations.contains(operationID)
+        let isTransactionSearch = operationID == Operations.SearchBudgetReceiptTransactions.id
         let reviewOperation = Self.receiptReviewOperations.contains(operationID)
             || (reviewScoped && operationID == Operations.ConfirmBudgetReceipt.id)
         if reviewOperation {
             guard reviewScoped, receiptScope != nil, receiptReviewEnabled() else { throw ReceiptError.forbidden }
-            let usesMultiStatus = operationID == Operations.ListBudgetReceipts.id && reviewListFilter == .needsAction
-            request.headerFields[Self.contractHeader] = usesMultiStatus
-                ? Self.receiptMultiStatusContractVersion : Self.receiptLinkContractVersion
+            if isTransactionSearch || reviewTransactionPicker {
+                guard reviewTransactionPicker, request.method == .post,
+                      isTransactionSearch || operationID == Operations.ConfirmBudgetReceipt.id else { throw ReceiptError.forbidden }
+                ReceiptTransactionSearchContract.device.apply(to: &request, search: isTransactionSearch,
+                                                               pinnedHeader: Self.contractHeader)
+            } else {
+                let usesMultiStatus = operationID == Operations.ListBudgetReceipts.id && reviewListFilter == .needsAction
+                request.headerFields[Self.contractHeader] = usesMultiStatus
+                    ? Self.receiptMultiStatusContractVersion : Self.receiptLinkContractVersion
+            }
         }
         let issuesDeviceToken = operationID == Operations.RedeemBudgetReceiptDevice.id
             || operationID == Operations.LoginBudgetReceiptDevice.id
@@ -143,7 +156,8 @@ struct BearerAuthMiddleware: ClientMiddleware {
                 let device: StoredReceiptDeviceToken?
                 if reviewOperation {
                     device = await receiptPairing?.receiptReviewCredential(
-                        for: baseURL, session: session, enabled: receiptReviewEnabled(), requiresMatch: reviewRequiresMatch
+                        for: baseURL, session: session, enabled: receiptReviewEnabled(), requiresMatch: reviewRequiresMatch,
+                        requiresTransactionSearch: reviewTransactionPicker
                     )
                     guard receiptReviewEnabled(), device != nil else { throw CancellationError() }
                 } else {

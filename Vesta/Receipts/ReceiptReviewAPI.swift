@@ -1,4 +1,5 @@
 import Foundation
+import HTTPTypes
 
 enum ReceiptReviewGate {
     static let requiredPermissions: Set<Permission> = [.budgetReceiptsAdd, .budgetReceiptsView, .budgetReceiptsEdit]
@@ -26,6 +27,10 @@ enum ReceiptReviewGate {
             && token.issuedPermissions?.contains(Permission.budgetReceiptsMatch.rawValue) == true
     }
 
+    static func allowsTransactionSearch(_ token: StoredReceiptDeviceToken?, capabilities: Capabilities?) -> Bool {
+        capabilities?.canSearchReceiptTransactions == true && allowsMatching(token, capabilities: capabilities)
+    }
+
     private static func permissions(_ capabilities: Capabilities, delegated: Bool) -> Set<Permission> {
         if delegated {
             guard let receipts = capabilities.delegatedReceipts, receipts.canUse else { return [] }
@@ -33,6 +38,70 @@ enum ReceiptReviewGate {
         }
         guard let budget = capabilities.ownBudget, budget.canUseReceipts else { return [] }
         return budget.permissions
+    }
+}
+
+struct ReceiptTransactionSearchContract {
+    // Align this native advertisement and route/header with the 0.71 server release.
+    static let device = Self(path: "/api/budget/receipts/transaction-search", header: "X-Hestia-Contract-Version", version: "0.71.0",
+                             versionKey: "contract_version", budgetKey: "capabilities",
+                             capabilityKey: "receipt_transaction_search")
+
+    private let path: String
+    private let header: String
+    let version: String
+    private let versionKey: String
+    private let budgetKey: String
+    private let capabilityKey: String
+
+    struct Advertisement: Hashable, Sendable {
+        let version: String
+        let enabled: Bool
+    }
+
+    func apply(to request: inout HTTPRequest, search: Bool, pinnedHeader: HTTPField.Name) {
+        if search { request.path = path }
+        request.headerFields[pinnedHeader] = nil
+        request.headerFields[HTTPField.Name(header)!] = version
+    }
+
+    private struct Key: CodingKey {
+        let stringValue: String
+        var intValue: Int? { nil }
+        init(stringValue: String) { self.stringValue = stringValue }
+        init?(intValue: Int) { return nil }
+    }
+
+    func decodeAdvertisement(from decoder: any Decoder) -> Advertisement? {
+        guard let fields = try? decoder.container(keyedBy: Key.self),
+              let advertisedVersion = try? fields.decode(String.self, forKey: .init(stringValue: versionKey)),
+              let budget = try? fields.nestedContainer(keyedBy: Key.self, forKey: .init(stringValue: budgetKey)),
+              let enabled = try? budget.decode(Bool.self, forKey: .init(stringValue: capabilityKey))
+        else { return nil }
+        return Advertisement(version: advertisedVersion, enabled: enabled)
+    }
+
+    func encodeAdvertisement(_ advertisement: Advertisement, to encoder: any Encoder) throws {
+        var fields = encoder.container(keyedBy: Key.self)
+        try fields.encode(advertisement.version, forKey: .init(stringValue: versionKey))
+        var budget = fields.nestedContainer(keyedBy: Key.self, forKey: .init(stringValue: budgetKey))
+        try budget.encode(advertisement.enabled, forKey: .init(stringValue: capabilityKey))
+    }
+
+    func permitsSearch(_ advertisement: Advertisement?) -> Bool {
+        guard let advertisement, advertisement.enabled,
+              let server = Self.versionParts(advertisement.version), let minimum = Self.versionParts(version)
+        else { return false }
+        return !server.lexicographicallyPrecedes(minimum)
+    }
+
+    private static func versionParts(_ value: String) -> [Int]? {
+        let parts = value.split(separator: ".", omittingEmptySubsequences: false)
+        let numbers = parts.compactMap { part -> Int? in
+            guard let number = Int(part), number >= 0, String(number) == part else { return nil }
+            return number
+        }
+        return parts.count == 3 && numbers.count == 3 ? numbers : nil
     }
 }
 
@@ -59,7 +128,18 @@ protocol ReceiptReviewAPI: Sendable {
         cursor: ReceiptReviewCursor?, firstPageFilter: ReceiptReviewListFilter, scope: ReceiptSessionScope
     ) async throws -> ReceiptReviewPage
     func receiptDetail(id: String, scope: ReceiptSessionScope) async throws -> ReceiptDetailResult
+    func searchReceiptTransactions(
+        _ request: Components.Schemas.BudgetReceiptTransactionSearchRequest, scope: ReceiptSessionScope
+    ) async throws -> Components.Schemas.BudgetReceiptTransactionSearchResult
     func confirmImportedReceipt(_ request: ReceiptConfirmRequest, scope: ReceiptSessionScope) async throws -> ReceiptDetail
+}
+
+extension ReceiptReviewAPI {
+    func searchReceiptTransactions(
+        _ request: Components.Schemas.BudgetReceiptTransactionSearchRequest, scope: ReceiptSessionScope
+    ) async throws -> Components.Schemas.BudgetReceiptTransactionSearchResult {
+        throw ReceiptError.forbidden
+    }
 }
 
 struct SessionBoundReceiptReviewAPI: ReceiptReviewAPI {
@@ -80,12 +160,23 @@ struct SessionBoundReceiptReviewAPI: ReceiptReviewAPI {
         try await run(requested) { try await api.receiptDetail(id: id, scope: scope) }
     }
 
+    func searchReceiptTransactions(
+        _ request: Components.Schemas.BudgetReceiptTransactionSearchRequest, scope requested: ReceiptSessionScope
+    ) async throws -> Components.Schemas.BudgetReceiptTransactionSearchResult {
+        try await run(requested, transactionPicker: true) {
+            try await api.searchReceiptTransactions(request, scope: scope)
+        }
+    }
+
     func confirmImportedReceipt(_ request: ReceiptConfirmRequest, scope requested: ReceiptSessionScope) async throws -> ReceiptDetail {
-        try await run(requested) { try await api.confirmImportedReceipt(request, scope: scope) }
+        try await run(requested, transactionPicker: request.link?.transactionId != nil) {
+            try await api.confirmImportedReceipt(request, scope: scope)
+        }
     }
 
     private func run<Value: Sendable>(
         _ requested: ReceiptSessionScope,
+        transactionPicker: Bool = false,
         _ operation: () async throws -> Value
     ) async throws -> Value {
         guard requested == scope, await isCurrent() else { throw CancellationError() }
@@ -93,13 +184,14 @@ struct SessionBoundReceiptReviewAPI: ReceiptReviewAPI {
         do {
             let value = try await operation()
             try Task.checkCancellation()
-            guard await isCurrent() else { throw CancellationError() }
+            guard await isCurrent(), !Task.isCancelled else { throw CancellationError() }
             return value
         } catch {
             if APIError.isCancellation(error) { throw CancellationError() }
-            guard await isCurrent() else { throw CancellationError() }
+            guard await isCurrent(), !Task.isCancelled else { throw CancellationError() }
             let error = ReceiptError.wrap(error)
-            if error.isAccessDenial {
+            // A picker-specific 403 leaves the receipt open for other confirmation choices.
+            if error.isAccessDenial, !(transactionPicker && error == .forbidden) {
                 guard await onDenial(error) else { throw CancellationError() }
             }
             throw error

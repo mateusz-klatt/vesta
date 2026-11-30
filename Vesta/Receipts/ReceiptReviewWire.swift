@@ -16,10 +16,50 @@ struct ReceiptConfirmRequestWire: Codable, Hashable, Sendable {
     enum PaymentMethodPayload: String, Codable, Hashable, Sendable { case card, blik, cash, mixed, unknown }
     enum ReceiptKindPayload: String, Codable, Hashable, Sendable { case purchase, refund }
 
+    enum Link: Codable, Hashable, Sendable {
+        case candidate(Components.Schemas.BudgetReceiptLinkRequest)
+        case transaction(Components.Schemas.BudgetReceiptManualLinkRequest)
+
+        var accountId: String? { candidateValue?.accountId }
+        var candidateToken: String? { candidateValue?.candidateToken }
+        var entryReference: String? { candidateValue?.entryReference }
+        var transactionId: String? {
+            guard case .transaction(let link) = self else { return nil }
+            return link.transactionId
+        }
+
+        private var candidateValue: Components.Schemas.BudgetReceiptLinkRequest? {
+            guard case .candidate(let link) = self else { return nil }
+            return link
+        }
+
+        init(accountId: String, candidateToken: String, entryReference: String) {
+            self = .candidate(.init(accountId: accountId, candidateToken: candidateToken, entryReference: entryReference))
+        }
+
+        private enum CodingKeys: String, CodingKey { case transactionId = "transaction_id" }
+
+        init(from decoder: any Decoder) throws {
+            let values = try decoder.container(keyedBy: CodingKeys.self)
+            if values.contains(.transactionId) {
+                self = .transaction(try .init(from: decoder))
+            } else {
+                self = .candidate(try .init(from: decoder))
+            }
+        }
+
+        func encode(to encoder: any Encoder) throws {
+            switch self {
+            case .candidate(let link): try link.encode(to: encoder)
+            case .transaction(let link): try link.encode(to: encoder)
+            }
+        }
+    }
+
     var currency: String
     var expectedVersion: Int
     var lines: [Components.Schemas.BudgetReceiptLineInput]? = nil
-    var link: Components.Schemas.BudgetReceiptLinkRequest? = nil
+    var link: Link? = nil
     var paymentMethod: PaymentMethodPayload
     var rawNip: String? = nil
     var rawShopName: String? = nil
@@ -33,6 +73,108 @@ struct ReceiptConfirmRequestWire: Codable, Hashable, Sendable {
         case currency, expectedVersion = "expected_version", lines, link, paymentMethod = "payment_method"
         case rawNip = "raw_nip", rawShopName = "raw_shop_name", receiptDate = "receipt_date", receiptId = "receipt_id"
         case receiptKind = "receipt_kind", receiptTime = "receipt_time", totalAmount = "total_amount"
+    }
+}
+
+struct BudgetReceiptTransactionSearchRequestWire: Codable, Hashable, Sendable {
+    var receiptId: String
+    var accountId: String? = nil
+    var amountMin: String? = nil
+    var amountMax: String? = nil
+    var currency: String? = nil
+    var cursor: String? = nil
+    var dateFrom: String? = nil
+    var dateTo: String? = nil
+    var limit: Int? = nil
+    var query: String? = nil
+    var receiptDate: String? = nil
+    var totalAmount: String? = nil
+    var wide: Bool? = nil
+
+    private enum CodingKeys: String, CodingKey {
+        case receiptId = "receipt_id", accountId = "account_id", amountMin = "amount_min", amountMax = "amount_max"
+        case currency, cursor, dateFrom = "date_from", dateTo = "date_to", limit, query
+        case receiptDate = "receipt_date", totalAmount = "total_amount", wide
+    }
+}
+
+struct BudgetReceiptTransactionSearchResultWire: Codable, Hashable, Sendable {
+    let items: [Components.Schemas.BudgetReceiptTransactionSearchItem]
+    let nextCursor: String?
+
+    init(items: [Components.Schemas.BudgetReceiptTransactionSearchItem], nextCursor: String? = nil) {
+        self.items = items
+        self.nextCursor = nextCursor
+    }
+
+    private enum CodingKeys: String, CodingKey { case items, nextCursor = "next_cursor" }
+
+    init(from decoder: any Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        items = try values.decode([Components.Schemas.BudgetReceiptTransactionSearchItem].self, forKey: .items)
+        nextCursor = try values.decode(String?.self, forKey: .nextCursor)
+    }
+
+    func encode(to encoder: any Encoder) throws {
+        var values = encoder.container(keyedBy: CodingKeys.self)
+        try values.encode(items, forKey: .items)
+        try values.encode(nextCursor, forKey: .nextCursor)
+    }
+}
+
+struct BudgetReceiptTransactionSearchItemWire: Codable, Hashable, Sendable, Identifiable {
+    let id: String
+    let date: String?
+    let amount: String
+    let amountDelta: String?
+    let includesFee: Bool
+    let currency: String
+    let accountLabel: String
+    let counterparty: String?
+    let title: String?
+
+    init(id: String, date: String? = nil, amount: String, amountDelta: String? = nil, includesFee: Bool = false,
+         currency: String, accountLabel: String, counterparty: String? = nil, title: String? = nil) {
+        self.id = id
+        self.date = date
+        self.amount = amount
+        self.amountDelta = amountDelta
+        self.includesFee = includesFee
+        self.currency = currency
+        self.accountLabel = accountLabel
+        self.counterparty = counterparty
+        self.title = title
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, date, amount, amountDelta = "amount_delta", includesFee = "includes_fee", currency
+        case accountLabel = "account_label", counterparty, title
+    }
+
+    init(from decoder: any Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        id = try values.decode(String.self, forKey: .id)
+        date = try values.decode(String?.self, forKey: .date)
+        amount = try values.decode(String.self, forKey: .amount)
+        amountDelta = try values.decode(String?.self, forKey: .amountDelta)
+        includesFee = try values.decode(Bool.self, forKey: .includesFee)
+        currency = try values.decode(String.self, forKey: .currency)
+        accountLabel = try values.decode(String.self, forKey: .accountLabel)
+        counterparty = try values.decode(String?.self, forKey: .counterparty)
+        title = try values.decode(String?.self, forKey: .title)
+    }
+
+    func encode(to encoder: any Encoder) throws {
+        var values = encoder.container(keyedBy: CodingKeys.self)
+        try values.encode(id, forKey: .id)
+        try values.encode(date, forKey: .date)
+        try values.encode(amount, forKey: .amount)
+        try values.encode(amountDelta, forKey: .amountDelta)
+        try values.encode(includesFee, forKey: .includesFee)
+        try values.encode(currency, forKey: .currency)
+        try values.encode(accountLabel, forKey: .accountLabel)
+        try values.encode(counterparty, forKey: .counterparty)
+        try values.encode(title, forKey: .title)
     }
 }
 

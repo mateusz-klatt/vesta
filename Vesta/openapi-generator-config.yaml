@@ -39,3 +39,6 @@ typeOverrides:
     BudgetReceiptLineInput: ReceiptLineInputWire
     BudgetReceiptLinkedTransaction: BudgetReceiptLinkedTransactionWire
     BudgetReceiptPaymentEvidence: ReceiptPaymentEvidenceWire
+    BudgetReceiptTransactionSearchRequest: BudgetReceiptTransactionSearchRequestWire
+    BudgetReceiptTransactionSearchResult: BudgetReceiptTransactionSearchResultWire
+    BudgetReceiptTransactionSearchItem: BudgetReceiptTransactionSearchItemWire

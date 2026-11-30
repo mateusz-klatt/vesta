@@ -44,6 +44,7 @@ struct MeCapabilitiesWire: Codable, Hashable, Sendable {
     private let ownBudget: Components.Schemas.OwnBudgetCapabilities?
     private let delegatedReceipts: Components.Schemas.DelegatedReceiptCapabilities?
     private let householdAvailable: Bool
+    private let transactionSearchAdvertisement: ReceiptTransactionSearchContract.Advertisement?
 
     private enum CodingKeys: String, CodingKey {
         case user
@@ -62,6 +63,7 @@ struct MeCapabilitiesWire: Codable, Hashable, Sendable {
         ownBudget = try values.decode(Components.Schemas.OwnBudgetCapabilities?.self, forKey: .ownBudget)
         delegatedReceipts = try values.decode(Components.Schemas.DelegatedReceiptCapabilities?.self, forKey: .delegatedReceipts)
         householdAvailable = try values.decode(Bool.self, forKey: .householdAvailable)
+        transactionSearchAdvertisement = ReceiptTransactionSearchContract.device.decodeAdvertisement(from: decoder)
     }
 
     func encode(to encoder: any Encoder) throws {
@@ -72,6 +74,9 @@ struct MeCapabilitiesWire: Codable, Hashable, Sendable {
         try values.encode(ownBudget, forKey: .ownBudget)
         try values.encode(delegatedReceipts, forKey: .delegatedReceipts)
         try values.encode(householdAvailable, forKey: .householdAvailable)
+        if let transactionSearchAdvertisement {
+            try ReceiptTransactionSearchContract.device.encodeAdvertisement(transactionSearchAdvertisement, to: encoder)
+        }
     }
 
     var capabilities: Capabilities {
@@ -90,7 +95,8 @@ struct MeCapabilitiesWire: Codable, Hashable, Sendable {
                 Capabilities.DelegatedReceipts(permissions: Self.knownPermissions($0.permissions), canUse: $0.canUse)
             },
             householdAvailable: householdAvailable,
-            isAuthOff: user == nil
+            isAuthOff: user == nil,
+            canSearchReceiptTransactions: ReceiptTransactionSearchContract.device.permitsSearch(transactionSearchAdvertisement)
         )
     }
 
