@@ -100,11 +100,16 @@ enum ReceiptLineOrdering {
     }
 
     private static func isSignedPrice(_ text: String) -> Bool {
-        text.wholeMatch(of: #/^[-−][0-9]{1,9}[.,][0-9]{2}(?:\s*PLN)?(?:\s*[A-G])?$/#.ignoresCase()) != nil
+        guard text.first == "-" || text.first == "−" else { return false }
+        return text.wholeMatch(of: #/^[-−][0-9]{1,9}[.,][0-9]{2}(?:\s*PLN)?(?:\s*[A-G])?$/#.ignoresCase()) != nil
+    }
+
+    private static var amountTail: Regex<Substring> {
+        #/(?:^|\s)[+−-]?[0-9]{1,9}[.,][0-9]{2}(?:\s*PLN)?(?:\s*[A-G])?$/#.ignoresCase()
     }
 
     private static func hasAmountTail(_ text: String) -> Bool {
-        text.firstMatch(of: #/(?:^|\s)[+−-]?[0-9]{1,9}[.,][0-9]{2}(?:\s*PLN)?(?:\s*[A-G])?$/#.ignoresCase()) != nil
+        text.firstMatch(of: amountTail) != nil
     }
 
     private static func isBareDiscountLabel(_ text: String) -> Bool {
@@ -193,6 +198,16 @@ enum ReceiptLineOrdering {
         return (rows, hasRefusedRepair)
     }
 
+    private struct PriceCandidate {
+        let label: Int
+        let rise: CGFloat
+        let run: CGFloat
+
+        func residual(at slope: CGFloat) -> CGFloat {
+            abs(rise - slope * run)
+        }
+    }
+
     /// The two columns can drift apart by a full line on a crumpled receipt.
     /// Pair each price with the nearest name along a tilt, then test that pair
     /// against a baseline interpolated from its neighbours. A steady skew is
@@ -228,40 +243,61 @@ enum ReceiptLineOrdering {
         // A price with no name inside the slope window cannot take part in the
         // fit. Leaving it out keeps the line visible and stops it blocking the
         // prices that do have a neighbour along the column.
-        func plausibleLabels(for amount: Int) -> [Int] {
-            let negative = text[amount].first == "-" || text[amount].first == "−"
-            return labels.indices.filter { index in
-                let label = labels[index]
-                let run = boxes[amount].midX - boxes[label].midX
-                let rise = boxes[amount].midY - boxes[label].midY
-                return boxes[label].maxX <= boxes[amount].minX && abs(rise) <= 0.14 * verticalScale * run
-                    && (negative || !isDiscount.contains(label))
-            }
+        let labelGeometry = labels.map { index in
+            let box = boxes[index]
+            return (x: box.midX, y: box.midY, right: box.maxX, discount: isDiscount.contains(index))
         }
-        let amounts = columnAmounts.filter { !plausibleLabels(for: $0).isEmpty }
+        let slopeWindow = 0.14 * verticalScale
+        let furthestPrice = columnAmounts.map { boxes[$0].midX }.max() ?? 0
+        let leftmostLabel = labelGeometry.map(\.x).min() ?? 0
+        let maxRise = slopeWindow * max(0, furthestPrice - leftmostLabel)
+        var start = 0
+        var end = 0
+        let eligible = columnAmounts.compactMap { amount -> (Int, [PriceCandidate])? in
+            let negative = text[amount].first == "-" || text[amount].first == "−"
+            let price = boxes[amount]
+            let x = price.midX, y = price.midY, left = price.minX
+            // Both columns are already sorted by y. Slide a conservative
+            // window down the label column before checking each exact run.
+            while start < labelGeometry.count, labelGeometry[start].y - y > maxRise { start += 1 }
+            end = max(start, end)
+            while end < labelGeometry.count, y - labelGeometry[end].y <= maxRise { end += 1 }
+            let candidates = (start..<end).compactMap { index -> PriceCandidate? in
+                let label = labelGeometry[index]
+                let run = x - label.x
+                let rise = y - label.y
+                guard label.right <= left, abs(rise) <= slopeWindow * run,
+                      negative || !label.discount else { return nil }
+                return PriceCandidate(label: index, rise: rise, run: run)
+            }
+            return candidates.isEmpty ? nil : (amount, candidates)
+        }
+        let amounts = eligible.map(\.0)
         let hasOrphan = amounts.count != columnAmounts.count
         // Smaller sets do not constrain a fit well enough to revise a band.
         guard amounts.count >= 4, labels.count >= amounts.count else { return (bands, true) }
         let amountSet = Set(amounts)
-        let candidates = amounts.map { plausibleLabels(for: $0) }
+        let candidates = eligible.map(\.1)
         func error(_ amountIndex: Int, _ labelIndex: Int, slope: CGFloat) -> CGFloat {
             let label = boxes[labels[labelIndex]]
             let amount = boxes[amounts[amountIndex]]
             return abs(amount.midY - label.midY - slope * (amount.midX - label.midX))
         }
 
-        func bestLabel(for amountIndex: Int, among labels: [Int], slope: CGFloat) -> Int? {
-            labels.min { error(amountIndex, $0, slope: slope) < error(amountIndex, $1, slope: slope) }
+        func bestLabel(in candidates: [PriceCandidate], slope: CGFloat) -> Int? {
+            candidates.min { $0.residual(at: slope) < $1.residual(at: slope) }?.label
         }
 
         // A fit is one-to-one and monotone, so a price cannot move past its
         // neighbor or join another purchase sharing the same printed text.
-        func monotoneAssignment(candidates: [[Int]], slopeAt: (Int) -> CGFloat) -> [Int]? {
-            let matches = amounts.indices.compactMap {
-                bestLabel(for: $0, among: candidates[$0], slope: slopeAt($0))
+        func monotoneAssignment(candidates: [[PriceCandidate]], slopeAt: (Int) -> CGFloat) -> [Int]? {
+            var matches: [Int] = []
+            matches.reserveCapacity(amounts.count)
+            for index in amounts.indices {
+                guard let label = bestLabel(in: candidates[index], slope: slopeAt(index)),
+                      label > (matches.last ?? -1) else { return nil }
+                matches.append(label)
             }
-            guard matches.count == amounts.count,
-                  zip(matches, matches.dropFirst()).allSatisfy({ $0 < $1 }) else { return nil }
             return matches
         }
 
@@ -272,19 +308,34 @@ enum ReceiptLineOrdering {
         })
 
         // The walk is measured on the price column, before any name is chosen.
-        func piecewiseAssignments(candidates: [[Int]]) -> Set<[Int]> {
+        func piecewiseAssignments(candidates: [[PriceCandidate]]) -> Set<[Int]> {
+            let reachable = Set(candidates.flatMap { $0.map(\.label) })
+            guard reachable.count >= amounts.count else { return [] }
+            if reachable.count == amounts.count {
+                // There is only one increasing assignment that uses every
+                // reachable label. It still has to pass all fit checks.
+                let matches = reachable.sorted()
+                return zip(candidates, matches).allSatisfy { choices, match in
+                    choices.contains { $0.label == match }
+                } ? [matches] : []
+            }
             let topY = boxes[amounts[0]].midY
             let bottomY = boxes[amounts[amounts.count - 1]].midY
             let span = topY - bottomY
             guard span != 0 else { return [] }
+            let progress = amounts.map { (topY - boxes[$0].midY) / span }
+            let steps = (-12...12).map { CGFloat($0) * 0.01 * verticalScale }
+            let lastIndex = amounts.count - 1
+            let lastLabels = steps.map { bestLabel(in: candidates[lastIndex], slope: $0) }
             var found: Set<[Int]> = []
-            for step0 in -12...12 {
-                for step1 in -12...12 {
-                    let start = CGFloat(step0) * 0.01 * verticalScale
-                    let end = CGFloat(step1) * 0.01 * verticalScale
-                    if let matches = monotoneAssignment(candidates: candidates, slopeAt: { index in
-                        let progress = (topY - boxes[amounts[index]].midY) / span
-                        return start + (end - start) * progress
+            for start in steps {
+                guard let first = bestLabel(in: candidates[0], slope: start) else { continue }
+                for (end, lastLabel) in zip(steps, lastLabels) {
+                    // A seed with too few labels between its endpoints
+                    // cannot have a strictly increasing interior.
+                    guard let last = lastLabel, last - first >= lastIndex else { continue }
+                    if let matches = monotoneAssignment(candidates: candidates, slopeAt: {
+                        $0 == lastIndex ? end : start + (end - start) * progress[$0]
                     }) {
                         found.insert(matches)
                     }
@@ -334,6 +385,7 @@ enum ReceiptLineOrdering {
         let amountIndexByFragment = Dictionary(uniqueKeysWithValues: amounts.enumerated().map { ($0.element, $0.offset) })
         var bandLabels = Array<Int?>(repeating: nil, count: amounts.count)
         var detached: [Int] = []
+        var hasAmbiguousBand = false
         for row in bands {
             let names = row.compactMap { labelIndexByFragment[$0] }
             let prices = row.compactMap { amountIndexByFragment[$0] }
@@ -341,13 +393,15 @@ enum ReceiptLineOrdering {
                 detached += prices
             } else if names.count == 1 {
                 for price in prices { bandLabels[price] = names[0] }
+            } else if !prices.isEmpty {
+                hasAmbiguousBand = true
             }
         }
 
         /// Predict the slope using only prices the earlier bands did not
         /// pair. A moved banded price cannot supply its own evidence.
         func corroboratesProgression(_ fit: Fit, margin: CGFloat) -> Bool {
-            guard detached.count >= 3 else { return false }
+            guard !hasAmbiguousBand, detached.count >= 3 else { return false }
             let anchors = detached.map { index in
                 let name = boxes[labels[fit.matches[index]]]
                 let price = boxes[amounts[index]]
@@ -356,7 +410,10 @@ enum ReceiptLineOrdering {
             let count = CGFloat(anchors.count)
             let meanY = anchors.reduce(0) { $0 + $1.y } / count
             let meanSlope = anchors.reduce(0) { $0 + $1.slope } / count
-            let variance = anchors.reduce(0) { $0 + pow($1.y - meanY, 2) }
+            let variance = anchors.reduce(0) { sum, anchor in
+                let delta = anchor.y - meanY
+                return sum + delta * delta
+            }
             guard variance > 0 else { return false }
             let trend = anchors.reduce(0) { $0 + ($1.y - meanY) * ($1.slope - meanSlope) } / variance
             let ys = anchors.map(\.y)
@@ -377,7 +434,7 @@ enum ReceiptLineOrdering {
         // A steady tilt that already passes is kept; the piecewise search runs
         // only when that tilt does not produce a unique assignment.
         func repairedRows(
-            from assignments: Set<[Int]>, candidates: [[Int]], progressive: Bool = false
+            from assignments: Set<[Int]>, candidates: [[PriceCandidate]], progressive: Bool = false
         ) -> [[Int]]? {
             let allAmounts = Array(amounts.indices)
             let fits = assignments.compactMap { score($0, for: allAmounts) }.sorted { $0.meanResidual < $1.meanResidual }
@@ -385,7 +442,7 @@ enum ReceiptLineOrdering {
             guard let best = fits.first, abs(best.medianSlope) >= 0.01 * verticalScale,
                   allAmounts.allSatisfy({
                       best.residuals[$0] <= tolerance
-                          && bestLabel(for: $0, among: candidates[$0], slope: best.localSlopes[$0]) == best.matches[$0]
+                          && bestLabel(in: candidates[$0], slope: best.localSlopes[$0]) == best.matches[$0]
                   }),
                   fits.dropFirst().first.map({ $0.meanResidual - best.meanResidual > margin }) ?? true else { return nil }
 
@@ -397,7 +454,7 @@ enum ReceiptLineOrdering {
                     let match = best.matches[index]
                     let slope = best.localSlopes[index]
                     guard candidates[index].allSatisfy({
-                        $0 == match || error(index, $0, slope: slope) - best.residuals[index] > margin
+                        $0.label == match || $0.residual(at: slope) - best.residuals[index] > margin
                     }) else { return nil }
                 }
                 guard corroboratesProgression(best, margin: margin) else { return nil }
@@ -424,9 +481,12 @@ enum ReceiptLineOrdering {
             }
 
             let signedAmounts = allAmounts.filter { isSignedPrice(text[amounts[$0]]) }
-            let discountLabels = labels.indices.filter { isBareDiscountLabel(text[labels[$0]]) }
+            let discountLabels = signedAmounts.isEmpty
+                ? [] : labels.indices.filter { isBareDiscountLabel(text[labels[$0]]) }
             for amount in signedAmounts where discountLabels.contains(best.matches[amount]) {
                 let label = best.matches[amount]
+                // The preceding item must also have a resolved purchase.
+                guard !progressive || best.matches.contains(label - 1) else { return nil }
                 let slope = best.localSlopes[amount]
                 func aligns(_ labelIndex: Int, with amountIndex: Int) -> Bool {
                     boxes[labels[labelIndex]].maxX <= boxes[amounts[amountIndex]].minX
@@ -458,8 +518,9 @@ enum ReceiptLineOrdering {
             }
             // Include amounts outside the fit that already occupy the price
             // column, so moving a fitted amount cannot cross an existing price.
+            let amountTail = Self.amountTail
             let priceColumn = Set(boxes.indices.filter { index in
-                boxes[index].minX >= 0.45 && hasAmountTail(text[index])
+                boxes[index].minX >= 0.45 && text[index].firstMatch(of: amountTail) != nil
                     && columnAmounts.contains { abs(boxes[$0].maxX - boxes[index].maxX) <= priceColumnTolerance }
             })
             func priceOrder(in rows: [[Int]]) -> [Int] {
@@ -504,26 +565,25 @@ enum ReceiptLineOrdering {
     /// Apply semantic constraints only to the new fit. The steady fit and
     /// discount repair retain the same candidate rules as before.
     private static func progressiveCandidates(
-        _ candidates: [[Int]], amounts: [Int], labels: [Int], text: [String]
-    ) -> [[Int]] {
+        _ candidates: [[PriceCandidate]], amounts: [Int], labels: [Int], text: [String]
+    ) -> [[PriceCandidate]] {
         enum Role: Equatable { case item, discount, discountTotal, deposit, depositTotal, total, other }
 
         let locale = Locale(identifier: "en_US_POSIX")
-        let names = labels.map {
-            text[$0].uppercased().folding(options: .diacriticInsensitive, locale: locale)
-                .replacingOccurrences(of: "Ł", with: "L")
-        }
+        let names = labels.map { text[$0].uppercased() }
+        let amountTail = Self.amountTail
         let discount = #/^(?:OPUST|RABAT)(?:\s+(.+))?$/#
         let deposit = #/\b(?:DRS|KAUCJA)\b/#
         var roles: [Role] = []
         for index in names.indices {
             let name = names[index]
-            if hasAmountTail(name) {
+            if (name.contains(".") || name.contains(",")), name.firstMatch(of: amountTail) != nil {
                 roles.append(.other)
             } else if let match = name.wholeMatch(of: discount) {
                 // A discount line belongs to the immediately preceding item.
-                let describesPreviousItem = roles.last == .item
-                    && (match.1 == nil || match.1 == names[index - 1][...])
+                let describesPreviousItem = roles.last == .item && (match.1 == nil
+                    || match.1?.folding(options: .diacriticInsensitive, locale: locale)
+                        == names[index - 1].folding(options: .diacriticInsensitive, locale: locale))
                 roles.append(describesPreviousItem ? .discount : .other)
             } else if name.hasPrefix("SUMA OPUST") || name.hasPrefix("SUMA RABAT") {
                 roles.append(.discountTotal)
@@ -531,7 +591,7 @@ enum ReceiptLineOrdering {
                 roles.append(.depositTotal)
             } else if name.firstMatch(of: deposit) != nil {
                 roles.append(.deposit)
-            } else if name == "SUMA PLN" || name == "DO ZAPLATY" {
+            } else if name == "SUMA PLN" || name == "DO ZAPŁATY" || name == "DO ZAPLATY" {
                 roles.append(.total)
             } else if name.hasPrefix("OPAKOWANIA ZWROTNE") || name == "PARAGON FISKALNY" {
                 roles.append(.other)
@@ -544,20 +604,34 @@ enum ReceiptLineOrdering {
         func decimal(_ value: Substring) -> Decimal? {
             Decimal(string: value.replacingOccurrences(of: ",", with: "."), locale: locale)
         }
-        let depositPrices = amounts.map { text[$0].wholeMatch(of: depositCalculation).flatMap { decimal($0.1) } }
-        let printedDeposits = depositPrices.compactMap { $0 }
         let depositCount = roles.count(where: { $0 == .deposit })
-        let depositTotal = depositCount > 0 && printedDeposits.count == depositCount
-            ? printedDeposits.reduce(0, +) : nil
+        let depositPrices = depositCount == 0 ? [] : amounts.map {
+            text[$0].wholeMatch(of: depositCalculation).flatMap { decimal($0.1) }
+        }
+        let printedDeposits = depositPrices.compactMap { $0 }
+        let depositSubtotal = roles.lastIndex(of: .depositTotal)
+        let depositTotal: Decimal?
+        if depositCount > 0, printedDeposits.count == depositCount,
+           let depositSubtotal, let lastDeposit = roles.lastIndex(of: .deposit), lastDeposit < depositSubtotal {
+            let sum = printedDeposits.reduce(0, +)
+            let observedSubtotal = candidates.indices.contains { index in
+                candidates[index].contains { $0.label == depositSubtotal }
+                    && text[amounts[index]].wholeMatch(of: barePrice).flatMap { decimal($0.1) } == sum
+            }
+            depositTotal = observedSubtotal ? sum : nil
+        } else {
+            depositTotal = nil
+        }
+        let hasTotals = roles.contains(.total) || depositTotal != nil
 
         return candidates.indices.map { index in
             let price = text[amounts[index]]
             let allowed: Set<Role>
             if isSignedPrice(price) {
                 allowed = [.discount, .discountTotal]
-            } else if depositPrices[index] != nil, depositCount > 0 {
-                allowed = [.deposit]
-            } else if let bare = price.wholeMatch(of: barePrice) {
+            } else if depositCount > 0, depositPrices[index] != nil {
+                allowed = depositTotal == nil ? [] : [.deposit]
+            } else if hasTotals, let bare = price.wholeMatch(of: barePrice) {
                 // An untaxed amount is only a deposit subtotal when the
                 // printed deposit calculations independently support it.
                 if let depositTotal, decimal(bare.1) == depositTotal {
@@ -568,7 +642,7 @@ enum ReceiptLineOrdering {
             } else {
                 allowed = [.item]
             }
-            return candidates[index].filter { allowed.contains(roles[$0]) }
+            return candidates[index].filter { allowed.contains(roles[$0.label]) }
         }
     }
 
