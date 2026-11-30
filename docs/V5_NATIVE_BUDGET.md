@@ -4,13 +4,13 @@
 
 V5 adds read-only native Budget analytics to the existing Budget sheet: monthly budget and transactions, overview totals, the category catalog, and six-month chart bars. It adds no writes and no receipt behavior changes.
 
-Native Budget is **default-off**. `AppConfig.nativeBudgetEnabled` remains `false`; production and Release builds cannot enable it. For DEBUG UAT only, add `-vesta.nativeBudget` to the scheme's launch arguments before starting the app.
+Native Budget (Miesiąc) is **on in every build**, including Release and TestFlight. `AppConfig.nativeBudgetEnabled` and `AppConfig.nativeBudgetEnabledForBuild` are `true`. There is no Settings toggle. The launch argument `-vesta.nativeBudget` is ignored.
 
 ## Four-part gate
 
 Presentation and every request require all of the following:
 
-1. The build flag is enabled (production `false`, or the DEBUG UAT override).
+1. The build flag is enabled. It is enabled in Debug and in Release.
 2. `/api/auth/features` advertises `budget_native_read`.
 3. Capabilities contain `ownBudget.canView == true` and `ownBudget.permissions` containing `budget.view`.
 4. The current `(origin, actor, owner_key)` has an exchanged token with `scope == "device"` and `issuedPermissions` containing `budget.view`.
@@ -37,16 +37,15 @@ The generator drops required nullable `anyOf` fields. Type overrides preserve th
 
 ## UAT checklist
 
-- [ ] Without `-vesta.nativeBudget`, an advertising server still shows no Budget entry point and sends zero native Budget requests.
-- [ ] In a DEBUG build with `-vesta.nativeBudget`, sign in as an owner with `ownBudget.canView`, `budget.view`, and no receipt permissions.
+- [ ] In a Release build, with no launch argument, sign in as an owner with `ownBudget.canView`, `budget.view`, and no receipt permissions. Home shows Budget.
 - [ ] Confirm one V4 device exchange returns `scope: device` and `issued_permissions` containing `budget.view`; no receipt permission is granted.
 - [ ] Open Budget and verify monthly data, transactions, overview totals, category names/colors, and chart bars. Pull to refresh and change month/currency.
 - [ ] Remove `budget_native_read` or the `budget.view` grant: the sheet closes and cached data clears. A late response must not repopulate it.
 - [ ] Return 401 and 403 on native reads: the sheet closes, late responses are discarded, and no device-token revocation is sent.
 - [ ] Switch account and then origin while a read is in flight: data clears and the late response is discarded.
 - [ ] Confirm receipt pairing, rotation, interrupted-journal recovery, and receipt submission still work; 401/403 on the exchange must not revoke the prior token.
-- [ ] Build Release without the DEBUG argument and confirm native Budget remains unavailable.
+- [ ] Build Release and confirm native Budget is available for an eligible owner without a launch argument.
 
 ## Known gaps
 
-- A dedicated pairing/status UI for budget.view-only owners without receipt access is out of scope while native Budget is default-off. Settings shows its Receipts/pairing section only when `receiptsAPI` is available; use hestia's existing device management for device limits and recovery.
+- A dedicated pairing/status UI for budget.view-only owners without receipt access remains out of scope. Settings shows its Receipts/pairing section only when `receiptsAPI` is available; use hestia's existing device management for device limits and recovery.

@@ -87,6 +87,8 @@ final class AppState {
     @ObservationIgnored private weak var openReceiptFlow: ReceiptFlow?
     /// A new login waits for cleanup and the current backend switch's connection.
     private var resetTask: Task<Void, Never>?
+    /// Finishes a denial after the capability refresh, or returns if the session moved on.
+    private(set) var deviceDenialFollowUp: Task<Void, Never>?
     private weak var activeBudgetStore: BudgetStore?
     private var budgetGeneration = 0
     private var handledBudgetDenialGeneration: Int?
@@ -218,7 +220,7 @@ final class AppState {
 
     /// Native budget reads stay hidden until hestia advertises
     /// `budget_native_read` and capabilities grant `budget.view` (V2 plan §10).
-    /// Only tests and the DEBUG launch override turn this on.
+    /// The build flag is on in every configuration. Tests can still turn it off.
     var nativeBudgetEnabled = AppConfig.nativeBudgetEnabledForBuild {
         didSet {
             if nativeBudgetEnabled != oldValue { closeBudget() }
@@ -715,7 +717,8 @@ final class AppState {
         return saveAndConnect(activeOrigin.absoluteString)
     }
 
-    private func exchangeDeviceToken(reason: ReceiptPairing.ExchangeReason, refreshOnDenial: Bool = true) async throws {
+    private func exchangeDeviceToken(reason: ReceiptPairing.ExchangeReason, refreshOnDenial: Bool = true,
+                                     deniedCredential: StoredReceiptDeviceToken? = nil) async throws {
         guard phase == .ready, receiptsUseExchange, let session = sessionStore.currentSnapshot(), let capabilities,
               capabilities.canUseReceipts || NativeBudgetGate.isEligible(enabled: nativeBudgetEnabled,
                                                                          features: serverFeatures, capabilities: capabilities)
@@ -741,7 +744,8 @@ final class AppState {
         do {
             try await receiptPairing.exchange(session: session, capabilities: capabilities, deviceName: ReceiptPairing.deviceName,
                                               nativeBudgetEnabled: nativeBudgetEnabled,
-                                              receiptReviewEnabled: receiptReviewEnabled, reason: reason)
+                                              receiptReviewEnabled: receiptReviewEnabled, reason: reason,
+                                              deniedCredential: deniedCredential)
         } catch DeviceExchangeError.http(403, "budget_forbidden") {
             guard session == sessionStore.currentSnapshot(), !Task.isCancelled else { throw CancellationError() }
             if refreshOnDenial { reportDenial() }
@@ -1007,11 +1011,17 @@ final class AppState {
         default:
             return
         }
+        // Fix the denied slot and this session generation before the refresh await.
+        let denied = reason == .ceilingExpansion ? used : nil
+        let generation = sessionGeneration
         guard let refresh = beginCapabilityRefresh(source: .denial) else { return }
-        Task { [weak self] in
-            guard let fence = await refresh.task.value, let self, isCurrent(fence),
-                  matchesRefresh(refresh.snapshot) else { return }
-            try? await exchangeDeviceToken(reason: reason, refreshOnDenial: false)
+        deviceDenialFollowUp = Task { [weak self] in
+            guard let fence = await refresh.task.value, let self, generation == self.sessionGeneration,
+                  isCurrent(fence), matchesRefresh(refresh.snapshot) else { return }
+            if reason == .ceilingExpansion {
+                guard let denied, receiptPairing.matchesActiveCredential(denied) else { return }
+            }
+            try? await exchangeDeviceToken(reason: reason, refreshOnDenial: false, deniedCredential: denied)
         }
     }
 

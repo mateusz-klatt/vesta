@@ -1183,6 +1183,9 @@ extension DevicePairingTests {
     private struct ExchangeFixture {
         static let supported = ServerFeatures(authContract: 2, features: [.capabilities, .deviceExchange],
                                               qrOrigin: nil, isLegacy: false)
+        static let budgetRead = ServerFeatures(authContract: 2,
+                                                features: [.capabilities, .deviceExchange, .budgetNativeRead],
+                                                qrOrigin: nil, isLegacy: false)
         static let rolledBack = ServerFeatures(authContract: 2, features: [.capabilities], qrOrigin: nil, isLegacy: false)
         static let deviceName = "Test iPhone"
         static let ownerKey = String(repeating: "a", count: 43)
@@ -1261,8 +1264,10 @@ extension DevicePairingTests {
         }
 
         func exchange(_ pairing: ReceiptPairing, grants: Capabilities? = nil,
-                      reason: ReceiptPairing.ExchangeReason = .automatic) async throws {
+                      reason: ReceiptPairing.ExchangeReason = .automatic,
+                      nativeBudgetEnabled: Bool = false, receiptReviewEnabled: Bool = false) async throws {
             try await pairing.exchange(session: session, capabilities: grants ?? Self.owner(), deviceName: Self.deviceName,
+                                       nativeBudgetEnabled: nativeBudgetEnabled, receiptReviewEnabled: receiptReviewEnabled,
                                        reason: reason)
         }
 
@@ -1751,6 +1756,106 @@ extension DevicePairingTests {
         try await f.exchange(pairing, grants: grants, reason: .ceilingExpansion)
         let calls = await f.api.calls
         XCTAssertEqual(calls, [f.proofCall])
+    }
+
+    func testDelegatedReceiptTokenDoesNotRotateForOwnLedgerBudgetView() async throws {
+        let f = try ExchangeFixture(provenance: nil)
+        defer { f.cleanUp() }
+        let delegatedKey = String(repeating: "b", count: 43)
+        let delegated = StoredReceiptDeviceToken(
+            server: fakeServer, provenance: .exchanged, actor: "owner", owner: "ledger-owner",
+            ownerKey: delegatedKey, issuedPermissions: [ExchangeFixture.add], deviceScope: .receipts,
+            credential: fakeDeviceToken
+        )
+        try f.store.save(delegated)
+        let grants = Capabilities(
+            user: "owner",
+            ownBudget: .init(
+                permissions: ReceiptReviewGate.requiredPermissions.union([.budgetView]),
+                canView: true, canUseReceipts: true, canManageDevices: true
+            ),
+            delegatedReceipts: .init(permissions: [.budgetReceiptsAdd], canUse: true)
+        )
+        XCTAssertTrue(NativeBudgetGate.isEligible(enabled: true, features: ExchangeFixture.budgetRead, capabilities: grants))
+        XCTAssertTrue(ReceiptReviewGate.isEligible(enabled: true, capabilities: grants))
+        XCTAssertNotEqual(delegated.owner, delegated.actor)
+        XCTAssertFalse(delegated.issuedPermissions?.contains(Permission.budgetView.rawValue) == true)
+        let pairing = f.pairing(features: ExchangeFixture.budgetRead, grants: grants)
+
+        for reason in [ReceiptPairing.ExchangeReason.refresh, .automatic, .refresh] {
+            try await f.exchange(pairing, grants: grants, reason: reason,
+                                 nativeBudgetEnabled: true, receiptReviewEnabled: true)
+        }
+        XCTAssertEqual(pairing.credential(for: fakeServer), delegated)
+        XCTAssertEqual(f.store.load(), delegated)
+        XCTAssertTrue(f.store.loadRotationJournal().isEmpty)
+        XCTAssertTrue(f.store.pending.isEmpty)
+        let calls = await f.api.calls
+        XCTAssertTrue(calls.isEmpty)
+    }
+
+    func testOwnLedgerMissingBudgetViewUpgradesOnceThenStaysStable() async throws {
+        let f = try ExchangeFixture(provenance: .exchanged)
+        defer { f.cleanUp() }
+        let original = try XCTUnwrap(f.store.load())
+        let grants = ExchangeFixture.owner(budget: true)
+        XCTAssertTrue(NativeBudgetGate.isEligible(enabled: true, features: ExchangeFixture.budgetRead, capabilities: grants))
+        XCTAssertFalse(original.issuedPermissions?.contains(Permission.budgetView.rawValue) == true)
+        XCTAssertEqual(original.owner, original.actor)
+        let upgraded = ExchangeFixture.reply(permissions: [ExchangeFixture.add, Permission.budgetView.rawValue])
+        await f.api.setExchangeResults([.success(upgraded)])
+        let pairing = f.pairing(features: ExchangeFixture.budgetRead, grants: grants)
+
+        try await f.exchange(pairing, grants: grants, reason: .refresh,
+                             nativeBudgetEnabled: true, receiptReviewEnabled: true)
+        XCTAssertEqual(pairing.credential(for: fakeServer)?.issuedPermissions, upgraded.issuedPermissions)
+        XCTAssertTrue(pairing.credential(for: fakeServer)?.issuedPermissions?.contains(Permission.budgetView.rawValue) == true)
+        XCTAssertTrue(f.store.loadRotationJournal().isEmpty)
+
+        try await f.exchange(pairing, grants: grants, reason: .refresh,
+                             nativeBudgetEnabled: true, receiptReviewEnabled: true)
+        try await f.exchange(pairing, grants: grants, reason: .automatic,
+                             nativeBudgetEnabled: true, receiptReviewEnabled: true)
+        let calls = await f.api.calls
+        XCTAssertEqual(calls, [f.proofCall])
+        XCTAssertEqual(f.store.load()?.credential.tokenID, original.credential.tokenID)
+        XCTAssertTrue(f.store.pending.isEmpty)
+    }
+
+    func testOwnLedgerBudgetUpgradeTimeoutKeepsPriorUntilVerifiedRetry() async throws {
+        let f = try ExchangeFixture(provenance: .exchanged)
+        defer { f.cleanUp() }
+        let original = try XCTUnwrap(f.store.load())
+        let grants = ExchangeFixture.owner(budget: true)
+        let upgraded = ExchangeFixture.reply(permissions: [ExchangeFixture.add, Permission.budgetView.rawValue])
+        await f.api.setExchangeResults([.failure(URLError(.timedOut)), .success(upgraded)])
+        let pairing = f.pairing(features: ExchangeFixture.budgetRead, grants: grants)
+
+        do {
+            try await f.exchange(pairing, grants: grants, reason: .refresh,
+                                 nativeBudgetEnabled: true, receiptReviewEnabled: true)
+            XCTFail("Expected the upgrade to time out")
+        } catch {
+            XCTAssertEqual((error as? URLError)?.code, .timedOut)
+        }
+        // Same recovery as any ambiguous send: the prior stays stored and is not revoked,
+        // and credential() hides it until a verified retry with that same proof.
+        XCTAssertEqual(f.store.load(), original)
+        XCTAssertEqual(f.store.loadRotationJournal().first?.state, .outcomeUnknown)
+        XCTAssertEqual(f.store.loadRotationJournal().first?.priorToken, original)
+        XCTAssertNil(pairing.credential(for: fakeServer))
+        XCTAssertTrue(f.store.pending.isEmpty)
+
+        try await f.exchange(pairing, grants: grants, reason: .refresh,
+                             nativeBudgetEnabled: true, receiptReviewEnabled: true)
+        XCTAssertEqual(pairing.credential(for: fakeServer)?.issuedPermissions, upgraded.issuedPermissions)
+        XCTAssertTrue(f.store.loadRotationJournal().isEmpty)
+        XCTAssertTrue(f.store.pending.isEmpty)
+
+        try await f.exchange(pairing, grants: grants, reason: .refresh,
+                             nativeBudgetEnabled: true, receiptReviewEnabled: true)
+        let calls = await f.api.calls
+        XCTAssertEqual(calls, [f.proofCall, f.proofCall])
     }
 
     func testRollbackQuarantineSeparatesPR3TokenFromLegacySlot() async throws {
@@ -2286,5 +2391,219 @@ extension DevicePairingTests {
             XCTAssertEqual(pairing.credential(for: fakeServer)?.provenance, .legacyCodeRedeem)
             XCTAssertEqual(f.store.loadRollbackQuarantine(), [prior])
         }
+    }
+
+    func testFeature403UpgradesOnlyTheDeniedLedgerAndDoesNotLoop() async throws {
+        let f = try ExchangeFixture(provenance: nil)
+        defer { f.cleanUp() }
+        let review = ReceiptReviewGate.requiredPermissions
+        let grants = Capabilities(
+            user: "owner",
+            ownBudget: .init(permissions: [.budgetReceiptsAdd, .budgetView], canView: true,
+                             canUseReceipts: true, canManageDevices: true),
+            delegatedReceipts: .init(permissions: review, canUse: true)
+        )
+        let own = StoredReceiptDeviceToken(
+            server: fakeServer, provenance: .exchanged, actor: "owner", owner: "owner",
+            ownerKey: ExchangeFixture.ownerKey, issuedPermissions: [ExchangeFixture.add],
+            lastUsableCeiling: [ExchangeFixture.add], deviceScope: .receipts, credential: fakeDeviceToken
+        )
+        let delegatedCredential = ReceiptDeviceToken(
+            token: "delegated-device-token", tokenID: "delegated-token-id", expiresAt: .string("test-expiry")
+        )
+        let delegatedPermissions = review.map(\.rawValue).sorted()
+        let delegated = StoredReceiptDeviceToken(
+            server: fakeServer, provenance: .exchanged, actor: "owner", owner: "ledger-owner",
+            ownerKey: String(repeating: "b", count: 43), issuedPermissions: delegatedPermissions,
+            lastUsableCeiling: delegatedPermissions, deviceScope: .receipts, credential: delegatedCredential
+        )
+        let api = MockHestiaAPI()
+        await api.setFeatures(ExchangeFixture.supported)
+        await api.setCapabilities(grants)
+        try f.store.save(delegated)
+        try f.store.saveRotationJournal([parkedLedger(own)])
+        let pairing = f.pairing(features: ExchangeFixture.supported, grants: grants)
+        let app = AppState(api: api, receiptPairing: pairing, sessionStore: f.sessionStore, events: noEvents)
+        await app.bootstrap()
+        let upgraded = ExchangeFixture.reply(permissions: [ExchangeFixture.add, Permission.budgetView.rawValue])
+        await f.api.setExchangeResults([.success(upgraded)])
+        let bootstrapCalls = await f.api.calls
+        XCTAssertTrue(bootstrapCalls.isEmpty)
+
+        for _ in 0..<2 {
+            try await fireFeatureDenial(app, api: api)
+            XCTAssertEqual(f.store.load()?.credential, delegated.credential)
+        }
+        XCTAssertEqual(f.store.loadRotationJournal().map(\.slotTokenID), [own.credential.tokenID])
+        var calls = await f.api.calls
+        XCTAssertTrue(calls.isEmpty)
+
+        try f.store.save(own)
+        try f.store.saveRotationJournal([parkedLedger(delegated)])
+        pairing.refreshStatus()
+        try await fireFeatureDenial(app, api: api)
+        XCTAssertEqual(f.store.load()?.credential, upgraded.credential)
+        XCTAssertEqual(Set(f.store.load()?.lastUsableCeiling ?? []), [ExchangeFixture.add, Permission.budgetView.rawValue])
+        XCTAssertEqual(f.store.loadRotationJournal().map(\.slotTokenID), [delegated.credential.tokenID])
+        calls = await f.api.calls
+        XCTAssertEqual(calls, [.exchange(f.session, try ReceiptPairing.deviceName, own.credential)])
+
+        for _ in 0..<2 { try await fireFeatureDenial(app, api: api) }
+        calls = await f.api.calls
+        XCTAssertEqual(calls.count, 1)
+
+        let upgradedToken = try XCTUnwrap(f.store.load())
+        try f.store.save(delegated)
+        try f.store.saveRotationJournal([parkedLedger(upgradedToken)])
+        pairing.refreshStatus()
+        for _ in 0..<2 { try await fireFeatureDenial(app, api: api) }
+        XCTAssertEqual(f.store.load()?.credential, delegated.credential)
+        XCTAssertEqual(f.store.loadRotationJournal().map(\.slotTokenID), [upgradedToken.credential.tokenID])
+        calls = await f.api.calls
+        XCTAssertEqual(calls.count, 1)
+    }
+
+    func testFeature403DoesNotRotateACredentialThatArrivesDuringRefresh() async throws {
+        let f = try ExchangeFixture(provenance: .exchanged)
+        defer { f.cleanUp() }
+        let grants = ExchangeFixture.owner(budget: true)
+        let api = MockHestiaAPI()
+        await api.setFeatures(ExchangeFixture.supported)
+        await api.setCapabilities(grants)
+        let pairing = f.pairing(features: ExchangeFixture.supported, grants: grants)
+        let app = AppState(api: api, receiptPairing: pairing, sessionStore: f.sessionStore, events: noEvents)
+        await app.bootstrap()
+        let arrived = StoredReceiptDeviceToken(
+            server: fakeServer, provenance: .exchanged, actor: "owner", owner: "owner",
+            ownerKey: String(repeating: "c", count: 43), issuedPermissions: [ExchangeFixture.add],
+            lastUsableCeiling: [ExchangeFixture.add], deviceScope: .receipts,
+            credential: .init(token: "arrived-device-token", tokenID: "arrived-token-id", expiresAt: .string("test-expiry"))
+        )
+        await f.api.setExchangeResults([.success(ExchangeFixture.reply(
+            key: arrived.ownerKey ?? ExchangeFixture.ownerKey, tokenID: arrived.credential.tokenID,
+            permissions: [ExchangeFixture.add, Permission.budgetView.rawValue]
+        ))])
+
+        try await fireFeatureDenial(app, api: api) {
+            try f.store.save(arrived)
+            pairing.refreshStatus()
+        }
+        XCTAssertEqual(f.store.load(), arrived)
+        XCTAssertTrue(f.store.loadRotationJournal().isEmpty)
+        let calls = await f.api.calls
+        XCTAssertTrue(calls.isEmpty)
+    }
+
+    func testFeature403CapturesTheSessionGenerationBeforeTheRefreshAwait() async throws {
+        let f = try ExchangeFixture(provenance: .exchanged)
+        defer { f.cleanUp() }
+        let api = MockHestiaAPI()
+        await api.setFeatures(ExchangeFixture.supported)
+        await api.setCapabilities(ExchangeFixture.owner(budget: true))
+        let pairing = f.pairing(features: ExchangeFixture.supported, grants: ExchangeFixture.owner(budget: true))
+        let app = AppState(api: api, receiptPairing: pairing, sessionStore: f.sessionStore, events: noEvents)
+        await app.bootstrap()
+        await f.api.setExchangeResults([.success(ExchangeFixture.reply(
+            permissions: [ExchangeFixture.add, Permission.budgetView.rawValue]
+        ))])
+
+        try await fireFeatureDenial(app, api: api) {
+            let signedOut = await app.signOut()
+            XCTAssertTrue(signedOut)
+        }
+        let exchanges = await f.api.calls.filter {
+            if case .exchange = $0 { return true }
+            return false
+        }
+        XCTAssertTrue(exchanges.isEmpty)
+    }
+
+    func testFeature403DoesNotRotateASameSlotBearerReplacedDuringRefresh() async throws {
+        let f = try ExchangeFixture(provenance: .exchanged)
+        defer { f.cleanUp() }
+        let grants = ExchangeFixture.owner(budget: true)
+        let api = MockHestiaAPI()
+        await api.setFeatures(ExchangeFixture.supported)
+        await api.setCapabilities(grants)
+        let pairing = f.pairing(features: ExchangeFixture.supported, grants: grants)
+        let app = AppState(api: api, receiptPairing: pairing, sessionStore: f.sessionStore, events: noEvents)
+        await app.bootstrap()
+        let original = try XCTUnwrap(f.store.load())
+        let replacement = StoredReceiptDeviceToken(
+            server: fakeServer, provenance: .exchanged, actor: "owner", owner: "owner",
+            ownerKey: original.ownerKey, issuedPermissions: [ExchangeFixture.add],
+            lastUsableCeiling: [ExchangeFixture.add], deviceScope: .receipts,
+            credential: .init(token: "replaced-same-slot-token", tokenID: original.credential.tokenID,
+                              expiresAt: .string("test-expiry"))
+        )
+        await f.api.setExchangeResults([.success(ExchangeFixture.reply(
+            permissions: [ExchangeFixture.add, Permission.budgetView.rawValue]
+        ))])
+        let bootstrapCalls = await f.api.calls
+        XCTAssertTrue(bootstrapCalls.isEmpty)
+
+        try await fireFeatureDenial(app, api: api) {
+            try f.store.save(replacement)
+            pairing.refreshStatus()
+        }
+        XCTAssertEqual(f.store.load()?.credential.token, replacement.credential.token)
+        XCTAssertEqual(f.store.load()?.credential.tokenID, original.credential.tokenID)
+        XCTAssertEqual(f.store.load()?.ownerKey, original.ownerKey)
+        XCTAssertTrue(f.store.loadRotationJournal().isEmpty)
+        let calls = await f.api.calls
+        XCTAssertTrue(calls.isEmpty)
+    }
+
+    func testFeature403DoesNotResendATimedOutManualExchangeDuringRefresh() async throws {
+        let f = try ExchangeFixture(provenance: .exchanged)
+        defer { f.cleanUp() }
+        let grants = ExchangeFixture.owner()
+        let api = MockHestiaAPI()
+        await api.setFeatures(ExchangeFixture.supported)
+        await api.setCapabilities(grants)
+        let pairing = f.pairing(features: ExchangeFixture.supported, grants: grants)
+        let app = AppState(api: api, receiptPairing: pairing, sessionStore: f.sessionStore, events: noEvents)
+        await app.bootstrap()
+        let original = try XCTUnwrap(f.store.load())
+        let bootstrapCalls = await f.api.calls
+        XCTAssertTrue(bootstrapCalls.isEmpty)
+
+        try await fireFeatureDenial(app, api: api) {
+            await f.api.setExchangeResults([
+                .failure(URLError(.timedOut)),
+                .success(ExchangeFixture.reply()),
+            ])
+            do {
+                try await app.pairReceiptsByExchange()
+                XCTFail("Expected the manual exchange to time out")
+            } catch {
+                XCTAssertEqual((error as? URLError)?.code, .timedOut)
+            }
+        }
+        let calls = await f.api.calls
+        XCTAssertEqual(calls, [.exchange(f.session, try ReceiptPairing.deviceName, original.credential)])
+        XCTAssertEqual(f.store.load(), original)
+        XCTAssertEqual(f.store.loadRotationJournal().first?.state, .outcomeUnknown)
+        XCTAssertEqual(f.store.loadRotationJournal().first?.priorToken, original)
+    }
+
+    private func parkedLedger(_ token: StoredReceiptDeviceToken) -> RotationJournalRecord {
+        .init(state: .outcomeUnknown, server: fakeServer, capturedActor: "owner",
+              expectedOwnerKey: token.ownerKey, slotTokenID: token.credential.tokenID, priorToken: token)
+    }
+
+    private func fireFeatureDenial(_ app: AppState, api: MockHestiaAPI,
+                                   duringRefresh: (@MainActor () async throws -> Void)? = nil) async throws {
+        await api.setHoldCapabilities()
+        let receipts = try XCTUnwrap(app.receiptsAPI)
+        do {
+            _ = try await receipts.parseReceiptText("test", source: .paste)
+            XCTFail("Expected the receipt denial")
+        } catch ReceiptError.forbidden {}
+        try await waitUntil("the 403 capability refresh is in flight") { await api.isCapabilitiesHeld }
+        try await duringRefresh?()
+        let followUp = try XCTUnwrap(app.deviceDenialFollowUp)
+        await api.releaseCapabilities()
+        await followUp.value
     }
 }

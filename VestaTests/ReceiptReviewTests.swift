@@ -956,8 +956,9 @@ final class ReceiptReviewGateTests: XCTestCase {
     func testEntryRequiresFlagCapabilitiesAndExchangedToken() async throws {
         let disabled = try ReviewAppFixture(enabled: false)
         await disabled.connect()
-        XCTAssertFalse(AppConfig.receiptReviewEnabled)
-        XCTAssertFalse(AppConfig.receiptReviewEnabledForBuild)
+        XCTAssertTrue(AppConfig.receiptReviewEnabled)
+        XCTAssertTrue(AppConfig.receiptReviewEnabledForBuild)
+        XCTAssertFalse(disabled.app.receiptReviewEnabled)
         XCTAssertNil(disabled.app.receiptReviewAPI)
         XCTAssertNil(disabled.app.makeReceiptReviewStore())
         let disabledCalls = await disabled.review.calls
@@ -1339,6 +1340,59 @@ final class ReceiptReviewClientTests: XCTestCase {
                 do { try await call(); XCTFail("Expected the request to be blocked") } catch {}
             }
             XCTAssertNil(transport.last)
+        }
+    }
+
+    func testReceiptReviewMiddlewareSendsNothingWhenFlagIsOff() async throws {
+        let sessionStore = try testCredentialSessionStore(origin: ReviewFixtures.origin, token: "session-token")
+        let pairing = ReceiptPairing(
+            store: MemoryDeviceTokenStore(ReviewFixtures.device()),
+            serverURL: { ReviewFixtures.origin }
+        )
+        pairing.bindSessionStore(sessionStore)
+        pairing.setServerFeatures(ReviewFixtures.features, capabilities: ReviewFixtures.capabilities())
+        let session = sessionStore.currentSnapshot()
+        XCTAssertNotNil(pairing.receiptReviewCredential(
+            for: ReviewFixtures.origin, session: session, enabled: true
+        ))
+
+        let operations = [
+            (Operations.ListBudgetReceipts.id, "/api/budget/receipts/list"),
+            (Operations.GetBudgetReceiptDetail.id, "/api/budget/receipts/detail"),
+            (Operations.ConfirmBudgetReceipt.id, "/api/budget/receipts/confirm"),
+        ]
+        let enabled = BearerAuthMiddleware(
+            session: session, receiptPairing: pairing, receiptScope: ReviewFixtures.scope,
+            receiptReviewEnabled: { true }, reviewScoped: true, reviewListFilter: .needsAction
+        )
+        let enabledTransport = CapturingTransport(status: 200, body: "{}")
+        let list = operations[0]
+        let listRequest = HTTPRequest(method: .post, scheme: ReviewFixtures.origin.scheme,
+                                      authority: ReviewFixtures.origin.host, path: list.1)
+        _ = try await enabled.intercept(listRequest, body: nil, baseURL: ReviewFixtures.origin, operationID: list.0) {
+            request, body, url in
+            try await enabledTransport.send(request, body: body, baseURL: url, operationID: list.0)
+        }
+        XCTAssertNotNil(enabledTransport.last)
+
+        let disabled = BearerAuthMiddleware(
+            session: session, receiptPairing: pairing, receiptScope: ReviewFixtures.scope,
+            receiptReviewEnabled: { false }, reviewScoped: true, reviewListFilter: .needsAction
+        )
+        for (operation, path) in operations {
+            let transport = CapturingTransport(status: 200, body: "{}")
+            let request = HTTPRequest(method: .post, scheme: ReviewFixtures.origin.scheme,
+                                      authority: ReviewFixtures.origin.host, path: path)
+            do {
+                _ = try await disabled.intercept(request, body: nil, baseURL: ReviewFixtures.origin, operationID: operation) {
+                    request, body, url in
+                    try await transport.send(request, body: body, baseURL: url, operationID: operation)
+                }
+                XCTFail("expected forbidden for \(operation)")
+            } catch let error as ReceiptError {
+                XCTAssertEqual(error, .forbidden, operation)
+            }
+            XCTAssertNil(transport.last, operation)
         }
     }
 }

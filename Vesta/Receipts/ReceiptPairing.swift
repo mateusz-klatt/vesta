@@ -522,7 +522,8 @@ final class ReceiptPairing {
 extension ReceiptPairing {
     func exchange(session: BoundSession, capabilities: Capabilities, deviceName: String,
                   nativeBudgetEnabled: Bool = false, receiptReviewEnabled: Bool = false,
-                  reason: ExchangeReason = .automatic) async throws {
+                  reason: ExchangeReason = .automatic,
+                  deniedCredential: StoredReceiptDeviceToken? = nil) async throws {
         guard !isBusy, let actor = session.actor, !actor.isEmpty,
               sessionStore?.currentSnapshot() == session, supportsExchange(in: session),
               capabilities.user == nil || capabilities.user == actor,
@@ -563,18 +564,26 @@ extension ReceiptPairing {
             prior = try store.loadRollbackQuarantine().last { isBound($0, to: session) }
         }
         if let prior, hasInFlightRevoke(for: prior) { return }
+        // Same-slot rotation keeps this token's ledger. Request a scope only when
+        // that ledger can grant it, so an own-ledger budget.view grant does not
+        // rotate a delegated receipts token on every refresh.
         if journal == nil, let eligibleActive, eligibleActive.provenance == .exchanged,
            !retryingRejectedRequest, reason == .automatic || reason == .refresh,
            try !store.loadRollbackQuarantine().contains(where: eligibleActive.matchesBearer),
-           !capabilities.canUseReceipts || eligibleActive.issuedPermissions?.contains(Permission.budgetReceiptsAdd.rawValue) == true,
-           !budgetEligible || eligibleActive.issuedPermissions?.contains(Permission.budgetView.rawValue) == true,
-           !reviewEligible || ReceiptReviewGate.requiredPermissions.isSubset(of:
-                (eligibleActive.issuedPermissions ?? []).compactMap(Permission.init(rawValue:))) { return }
-        if journal == nil, reason == .ceilingExpansion {
-            guard let prior else { return }
+           !needsSameLedgerScopeUpgrade(eligibleActive, capabilities: capabilities,
+                                        budgetEligible: budgetEligible, reviewEligible: reviewEligible) { return }
+        if reason == .ceilingExpansion {
+            // A pending journal is recovered by the normal exchange path. A 403
+            // rotates only when this same bearer is still active and selected,
+            // and only for a grant outside that token's ceiling.
+            guard journal == nil, let active, let prior else { return }
+            guard prior.matchesBearer(active), prior.ownerKey == active.ownerKey else { return }
+            if let deniedCredential {
+                guard prior.matchesBearer(deniedCredential), prior.ownerKey == deniedCredential.ownerKey else { return }
+            }
             if prior.provenance == .exchanged {
                 let ceiling = Set((prior.lastUsableCeiling ?? []).compactMap(Permission.init(rawValue:)))
-                guard !capabilities.effectiveDeviceEligiblePermissions.isSubset(of: ceiling) else { return }
+                guard !sameLedgerDeviceGrants(for: prior, capabilities: capabilities).isSubset(of: ceiling) else { return }
             }
         }
         if hasUnattributedActive, prior == nil, reason != .manual {
@@ -715,6 +724,48 @@ extension ReceiptPairing {
     private func canUseOwnReceipts(_ capabilities: Capabilities) -> Bool {
         capabilities.ownBudget?.canUseReceipts == true
             && capabilities.ownBudget?.permissions.contains(.budgetReceiptsAdd) == true
+    }
+
+    /// True when this token's ledger can grant a scope the token does not carry.
+    /// A rotation keeps `owner` and `ownerKey`, so another ledger's grants are
+    /// not a reason to exchange again.
+    private func needsSameLedgerScopeUpgrade(
+        _ token: StoredReceiptDeviceToken, capabilities: Capabilities, budgetEligible: Bool, reviewEligible: Bool
+    ) -> Bool {
+        let issued = Set((token.issuedPermissions ?? []).compactMap(Permission.init(rawValue:)))
+        let ledgerReceipts = receiptPermissions(for: token, capabilities: capabilities)
+        if ledgerReceipts.contains(.budgetReceiptsAdd), !issued.contains(.budgetReceiptsAdd) { return true }
+        // budget.view exists only on the actor's own ledger.
+        if token.owner == token.actor, budgetEligible, !issued.contains(.budgetView) { return true }
+        if reviewEligible, ReceiptReviewGate.requiredPermissions.isSubset(of: ledgerReceipts),
+           !ReceiptReviewGate.requiredPermissions.isSubset(of: issued) { return true }
+        return false
+    }
+
+    /// Device scopes hestia can put on this token's ledger. `budget.view` exists
+    /// only on the actor's own ledger, so the other ledger cannot expand the ceiling.
+    private func sameLedgerDeviceGrants(for token: StoredReceiptDeviceToken, capabilities: Capabilities) -> Set<Permission> {
+        var grants = receiptPermissions(for: token, capabilities: capabilities)
+            .intersection(Permission.deviceEligibleReceiptIDs)
+        if token.owner == token.actor, let budget = capabilities.ownBudget,
+           budget.canView, budget.permissions.contains(.budgetView) {
+            grants.insert(.budgetView)
+        }
+        return grants
+    }
+
+    func matchesActiveCredential(_ denied: StoredReceiptDeviceToken) -> Bool {
+        guard let active = try? store.load() else { return false }
+        return active.matchesBearer(denied) && active.ownerKey == denied.ownerKey
+    }
+
+    private func receiptPermissions(for token: StoredReceiptDeviceToken, capabilities: Capabilities) -> Set<Permission> {
+        if token.owner != token.actor {
+            guard let receipts = capabilities.delegatedReceipts, receipts.canUse else { return [] }
+            return receipts.permissions
+        }
+        guard let budget = capabilities.ownBudget, budget.canUseReceipts else { return [] }
+        return budget.permissions
     }
 
     private func supportsExchange(in session: BoundSession) -> Bool {

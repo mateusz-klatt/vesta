@@ -1,6 +1,6 @@
 # Vesta v2 Authorization & Sign-In Adoption Plan (Revision 7)
 
-> **Target release:** Vesta `2.0.0` (shipped Receipts + Calendar PR #17 + Hestia v2 AuthZ adoption; native Budget reads remain default-off outside the `2.0.0` gate)
+> **Target release:** Vesta `2.0.0` (shipped Receipts + Calendar PR #17 + Hestia v2 AuthZ adoption; native Budget reads were default-off in `2.0.0` and are on in current Release builds)
 > **Source of truth:** `AUTHZ_DESIGN_5e69ecd.md` — Part A (v4), Part B (v5 amendments, **take precedence over Part A**), and Part C + addendum §§1–11 (authoritative wire contract `@5e69ecd`).
 > **Runtime baseline:** Swift 6 strict concurrency, SwiftUI, iOS 26 deployment target, zero new third-party dependencies.
 
@@ -455,17 +455,17 @@ Store `RotationJournalRecord { state: intent | sent | outcomeUnknown | replaced,
 - [ ] **Gate 4 — Installed `1.1.0` (`0.9.0`) Gate Before Hestia PR 4:** Verify household `1.1.0` passes sign-in & IOC against PR 3; deploy Hestia PR 4 only after upgrade to `2.0.0`.
 - [ ] **Tag & Release:** `git tag -a v2.0.0 -m "Release 2.0.0"`.
 
-### 10.3 Native Budget Reads — Default-Off / Post-`2.0.0` Gate (`Part C §11`)
-Sits **outside the `2.0.0` release gate** behind a default-disabled client flag (`AppConfig.nativeBudgetEnabled == false` in `2.0.0`), with wire behavior frozen in `Part C §11`.
+### 10.3 Native Budget Reads — Post-`2.0.0` Gate (`Part C §11`)
+`2.0.0` shipped this behind a default-disabled client flag. Current builds, including Release and TestFlight, set `AppConfig.nativeBudgetEnabled` and `nativeBudgetEnabledForBuild` to `true`. Receipt review (`AppConfig.receiptReviewEnabledForBuild`) is on in every build as well. The wire behavior stays frozen in `Part C §11`. The four-part gate below still applies; only the client flag changed.
 1. **Strict 4-part gate (UI presentation AND `APIClient` / `BearerAuthMiddleware` request dispatch):**
-   - `AppConfig.nativeBudgetEnabled == true` (**`false` in `2.0.0`**), **AND**
+   - `AppConfig.nativeBudgetEnabled == true` (true in current Release builds; **`false` in `2.0.0`**), **AND**
    - `serverFeatures?.supports(.budgetNativeRead) == true` (`"budget_native_read"`), **AND**
    - `capabilities?.ownBudget?.canView == true && capabilities?.ownBudget?.permissions.contains(.budgetView) == true`, **AND**
    - Active exchanged `(origin, actor, owner_key)` device token whose **`issuedPermissions` contains `"budget.view"`** (`scope == "device"`).
 2. **`budget.view`-only owner enrollment & recovery:** When `AppConfig.nativeBudgetEnabled == true` and `budget_native_read` is advertised, `ownBudget?.canView == true && permissions.contains(.budgetView)` qualifies for `POST /api/auth/device-token` even without receipt permissions (`Part C §11`), using the same §8.1 Decision Table & §8.2 journal for rotation/recovery.
 3. **Transport & additive allowlist:** `BearerAuthMiddleware` adds the 6 frozen GET routes (`/api/budget/status`, `/api/budget/analytics/{monthly-budget, monthly-budget/charts, transactions, overview, categories}`, `0.46.0` bodies) additively to `receiptOperations` + self-revoke, verifying `issuedPermissions.contains("budget.view")` at dispatch and sending `Authorization: Bearer <device_token>` with zero `Cookie` (`400 budget_auth_ambiguous` if both).
 4. **Teardown & Tests:** On `403`, `401`, feature loss, or switch, close native Budget views, zero cached ledger/analytics models, cancel in-flight requests, and discard late responses.
-   - Zero-request tests (flag `false`): `BudgetGateTests.testZeroBudgetRequestsOn0460`, `testZeroBudgetRequestsOnPR2RollbackDespiteBrowserCanView`, `testZeroBudgetRequestsForReceiptOnlyDelegate`, `testRevocationOrSwitchTearsDownAndDiscardsLateResponse`.
+   - Zero-request tests when another gate fails: `BudgetGateTests.testZeroBudgetRequestsOn0460`, `testZeroBudgetRequestsOnPR2RollbackDespiteBrowserCanView`, `testZeroBudgetRequestsForReceiptOnlyDelegate`, `testRevocationOrSwitchTearsDownAndDiscardsLateResponse`.
    - Flag-on tests (`nativeBudgetEnabled == true`): `BudgetGateTests.testBudgetViewOnlyOwnerExchangesAndDispatchesOnlyWhenAllFourGatesPass` (tests missing server feature, missing `budget.view` grant, device token lacking `budget.view` in `issuedPermissions` at dispatch, and passing all 4 gates).
 
 ---
