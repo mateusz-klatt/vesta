@@ -2,17 +2,17 @@
 
 ## Scope and default
 
-V6 adds a DEBUG-only phone flow for receipts that need action. It pages through the results and groups rows by merchant. Unlinked imports can be confirmed individually with a bank candidate or without linking. Eligible merchant groups can bulk-confirm unlinked imports with `link: null`.
+V6 adds a phone flow for receipts that need action. It is on in Debug and in Release. It pages through the results and groups rows by merchant. Unlinked imports can be confirmed individually with a bank candidate or without linking. Eligible merchant groups can bulk-confirm unlinked imports with `link: null`.
 
 The scan → parse → confirm flow retains its existing request format. Gmail import controls, receipt images, search, and editing imported receipt fields are out of scope.
 
-V6 is **default-off**. `AppConfig.receiptReviewEnabled` remains `false`, and Release always returns `false`. For DEBUG UAT, add `-vesta.receiptReview` to the scheme's launch arguments. The entry point is on Home.
+V6 is **on in every build**, including Release and TestFlight. `AppConfig.receiptReviewEnabled` and `AppConfig.receiptReviewEnabledForBuild` are `true`. There is no Settings toggle. The launch argument `-vesta.receiptReview` is ignored. The entry point is on Home.
 
 ## Gates and transport
 
 Presentation, exchange eligibility, and every review request require:
 
-1. The DEBUG build flag.
+1. The build flag. It is enabled in Debug and in Release.
 2. Current capabilities containing `budget.receipts.add`, `budget.receipts.view` and `budget.receipts.edit` in an eligible own/delegated receipt scope. Hestia requires add on every confirmation and includes it as a dependency of edit.
 3. A current exchanged V4 device token bound to the session actor and origin, with a non-empty owner/owner key, a known device scope, and the same permissions in `issued_permissions`.
 
@@ -56,8 +56,7 @@ The additions from Hestia 0.65.0 at `335711a` are `BudgetReceiptListRequest.stat
 
 ## UAT checklist
 
-- [ ] Without `-vesta.receiptReview`, verify Home has no receipt-review entry and zero list/detail/review-confirm requests.
-- [ ] In DEBUG with the flag, use an exchanged token with view/edit. Verify that all list pages load and that drafts and needs-review receipts open read-only.
+- [ ] In a Release build, with no launch argument, use an exchanged token with view/edit. Home shows receipt review. Verify that all list pages load and that drafts and needs-review receipts open read-only.
 - [ ] Verify a single `id`, `nip`, or `distinctive` candidate is preselected. Verify zero, two, and single weak candidates produce no selection.
 - [ ] Open a linked row and verify the booking date and amount appear on the list and in its read-only detail.
 - [ ] Confirm one receipt with a chosen candidate; confirm another with “Don’t link”. Inspect the server ledger and links.
@@ -67,7 +66,7 @@ The additions from Hestia 0.65.0 at `335711a` are `BudgetReceiptListRequest.stat
 - [ ] Verify present `gateway_status`/`payee_host`/`has_document` hints, including the no-document download hint, and their absence on older payloads.
 - [ ] Return 401 and 403, revoke/rotate the token, and switch account/origin during a held response. Verify the sheet clears and late data does not return.
 - [ ] Exercise V1 scan/parse/confirm and V4 rotation/recovery; verify the journal is unchanged and the existing flow still works.
-- [ ] Build Release and verify the launch argument cannot enable V6.
+- [ ] Build Release and verify receipt review is available for an eligible token without a launch argument.
 
 ## Open questions / hestia gaps
 

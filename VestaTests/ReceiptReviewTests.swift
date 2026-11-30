@@ -956,8 +956,9 @@ final class ReceiptReviewGateTests: XCTestCase {
     func testEntryRequiresFlagCapabilitiesAndExchangedToken() async throws {
         let disabled = try ReviewAppFixture(enabled: false)
         await disabled.connect()
-        XCTAssertFalse(AppConfig.receiptReviewEnabled)
-        XCTAssertFalse(AppConfig.receiptReviewEnabledForBuild)
+        XCTAssertTrue(AppConfig.receiptReviewEnabled)
+        XCTAssertTrue(AppConfig.receiptReviewEnabledForBuild)
+        XCTAssertFalse(disabled.app.receiptReviewEnabled)
         XCTAssertNil(disabled.app.receiptReviewAPI)
         XCTAssertNil(disabled.app.makeReceiptReviewStore())
         let disabledCalls = await disabled.review.calls

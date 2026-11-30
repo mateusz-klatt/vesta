@@ -218,7 +218,7 @@ final class AppState {
 
     /// Native budget reads stay hidden until hestia advertises
     /// `budget_native_read` and capabilities grant `budget.view` (V2 plan §10).
-    /// Only tests and the DEBUG launch override turn this on.
+    /// The build flag is on in every configuration. Tests can still turn it off.
     var nativeBudgetEnabled = AppConfig.nativeBudgetEnabledForBuild {
         didSet {
             if nativeBudgetEnabled != oldValue { closeBudget() }

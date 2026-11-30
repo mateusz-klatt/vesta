@@ -1790,7 +1790,7 @@ final class BudgetClientTests: XCTestCase {
     func testDispatchGateBlocksAllBudgetMethodsByDefaultAndWhenDisabled() async throws {
         let store = MemoryDeviceTokenStore(.init(server: AppConfig.serverURL, credential: fakeDeviceToken))
         let transport = CapturingTransport(status: 200, body: BudgetMappingTests.monthlyJSON)
-        // Default budgetEnabled must be { false } (production stays off).
+        // The build flag is on. This fixture still has no eligible budget credential.
         let defaultClient = APIClient(
             transport: transport,
             receiptPairing: ReceiptPairing(store: store),
@@ -1865,7 +1865,7 @@ final class BudgetClientTests: XCTestCase {
     func testDispatchGateBlocksDirectGeneratedClientBudgetCallsWhenDisabled() async throws {
         let store = MemoryDeviceTokenStore(.init(server: AppConfig.serverURL, credential: fakeDeviceToken))
         let transport = CapturingTransport(status: 200, body: BudgetMappingTests.monthlyJSON)
-        // Default budgetEnabled is { false }; calling generated client directly must still block.
+        // The build flag is on. Calling the generated client still blocks without an eligible credential.
         let defaultClient = APIClient(
             transport: transport,
             receiptPairing: ReceiptPairing(store: store),
@@ -2050,18 +2050,31 @@ final class BudgetGateTests: XCTestCase {
         }
     }
 
-    func testBudgetAPIStaysOffByDefaultWhenAdvertised() async throws {
+    func testBudgetAPIIsOnByDefaultWhenAdvertised() async throws {
         let fixture = try Fixture()
         await fixture.mock.setFeatures(BudgetFixtures.features)
         await fixture.mock.setCapabilities(BudgetFixtures.owner)
         try fixture.tokens.save(BudgetFixtures.device())
         await fixture.app.connect()
 
-        XCTAssertFalse(AppConfig.nativeBudgetEnabled)
-        XCTAssertFalse(AppConfig.nativeBudgetEnabledForBuild)
-        XCTAssertFalse(fixture.app.nativeBudgetEnabled)
+        XCTAssertTrue(AppConfig.nativeBudgetEnabled)
+        XCTAssertTrue(AppConfig.nativeBudgetEnabledForBuild)
+        XCTAssertTrue(fixture.app.nativeBudgetEnabled)
         XCTAssertEqual(fixture.app.serverFeatures?.supports(.budgetNativeRead), true)
-        await assertNoBudgetRequests(fixture)
+        XCTAssertNotNil(fixture.app.budgetAPI)
+        let store = try XCTUnwrap(fixture.app.makeBudgetStore())
+        await store.load()
+        XCTAssertNotNil(store.overview)
+    }
+
+    func testReleasePathEnablesBudgetAndReceiptReview() {
+        // Debug and Release compile the same getters. Nothing hard-codes false.
+        XCTAssertTrue(AppConfig.nativeBudgetEnabled)
+        XCTAssertTrue(AppConfig.nativeBudgetEnabledForBuild)
+        XCTAssertEqual(AppConfig.nativeBudgetEnabled, AppConfig.nativeBudgetEnabledForBuild)
+        XCTAssertTrue(AppConfig.receiptReviewEnabled)
+        XCTAssertTrue(AppConfig.receiptReviewEnabledForBuild)
+        XCTAssertEqual(AppConfig.receiptReviewEnabled, AppConfig.receiptReviewEnabledForBuild)
     }
 
     func testBudgetAPIRequiresServerFeatureAndViewGrantWhenFlagIsEnabled() async throws {
@@ -2515,7 +2528,7 @@ final class BudgetAuthTests: XCTestCase {
         }
     }
 
-    func testBudgetReadsAreBlockedByMiddlewareWhenDisabled() async throws {
+    func testBudgetReadsUseTheDeviceTokenWithTheBuildDefault() async throws {
         let server = BudgetFixtures.origin
         let sessionStore = try testCredentialSessionStore(origin: server, token: "fake-session-token")
         let middleware = BearerAuthMiddleware(
@@ -2524,14 +2537,31 @@ final class BudgetAuthTests: XCTestCase {
         )
         for (operation, path) in operations {
             let transport = CapturingTransport(status: 200, body: "{}")
+            var request = HTTPRequest(method: .get, scheme: server.scheme, authority: server.host, path: path)
+            request.headerFields[.cookie] = "fake-cookie"
+            _ = try await middleware.intercept(request, body: nil, baseURL: server, operationID: operation) { request, body, url in
+                try await transport.send(request, body: body, baseURL: url, operationID: operation)
+            }
+            let sent = try XCTUnwrap(transport.last?.request, path)
+            XCTAssertEqual(sent.headerFields[.authorization], "Bearer \(fakeDeviceToken.token)", path)
+            XCTAssertNil(sent.headerFields[.cookie], path)
+        }
+
+        let disabled = BearerAuthMiddleware(
+            session: sessionStore.currentSnapshot(),
+            receiptPairing: BudgetFixtures.paired(sessionStore),
+            budgetEnabled: { false }
+        )
+        for (operation, path) in operations {
+            let transport = CapturingTransport(status: 200, body: "{}")
             let request = HTTPRequest(method: .get, scheme: server.scheme, authority: server.host, path: path)
             do {
-                _ = try await middleware.intercept(request, body: nil, baseURL: server, operationID: operation) { request, body, url in
+                _ = try await disabled.intercept(request, body: nil, baseURL: server, operationID: operation) { request, body, url in
                     try await transport.send(request, body: body, baseURL: url, operationID: operation)
                 }
                 XCTFail("expected forbidden for \(path)")
             } catch let error as BudgetError {
-                XCTAssertEqual(error, .forbidden)
+                XCTAssertEqual(error, .forbidden, path)
             }
             XCTAssertNil(transport.last, path)
         }

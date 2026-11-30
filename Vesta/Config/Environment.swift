@@ -11,24 +11,19 @@ enum AppConfig {
     /// Active hestia origin (scheme + host [+ port]). Always valid.
     static var serverURL: URL { BackendURLStore.shared.currentEffectiveURL() }
 
-    static let nativeBudgetEnabled = false
-    static let receiptReviewEnabled = false
+    /// Miesiąc (native Budget) is on in every configuration, including Release.
+    /// `-vesta.nativeBudget` is ignored.
+    static let nativeBudgetEnabled = true
 
-    static var nativeBudgetEnabledForBuild: Bool {
-        #if DEBUG
-        return nativeBudgetEnabled || ProcessInfo.processInfo.arguments.contains("-vesta.nativeBudget")
-        #else
-        return false
-        #endif
-    }
+    /// Receipt review is on in every configuration, including Release.
+    /// `-vesta.receiptReview` is ignored.
+    static let receiptReviewEnabled = true
 
-    static var receiptReviewEnabledForBuild: Bool {
-        #if DEBUG
-        return receiptReviewEnabled || ProcessInfo.processInfo.arguments.contains("-vesta.receiptReview")
-        #else
-        return false
-        #endif
-    }
+    /// Same value in Debug and Release. There is no compile-time off switch.
+    static var nativeBudgetEnabledForBuild: Bool { nativeBudgetEnabled }
+
+    /// Same value in Debug and Release. There is no compile-time off switch.
+    static var receiptReviewEnabledForBuild: Bool { receiptReviewEnabled }
 
     enum ContentType {
         static let json = "application/json"
