@@ -37,6 +37,7 @@ enum ReceiptLineOrdering {
     static let bandTolerance: CGFloat = 0.5
     private static let slopeNeighborhood: CGFloat = 0.075
     private static let priceColumnTolerance: CGFloat = 0.03
+    private static let smallTaxedDepositLimit: Decimal = 1
 
     struct Ordering {
         let lines: [TextFragment]
@@ -288,18 +289,24 @@ enum ReceiptLineOrdering {
         let depositCalculation = Self.depositCalculation
         let unsignedOwners = labels.indices.filter { roles[$0].couldOwnUntaxedNonItemAmount }
         let signedOwners = labels.indices.filter { roles[$0].takesDiscount }
-        let competingOwners: [(price: Int, labels: [Int])] = columnAmounts.compactMap { price in
-            let negative = text[price].first == "-" || text[price].first == "−"
-            let owners = negative ? signedOwners : unsignedOwners
+        let competingOwners: [(price: Int, labels: [Int], requiresUnpricedDeposit: Bool)] = columnAmounts.compactMap { price in
+            let reading = text[price]
+            let negative = reading.first == "-" || reading.first == "−"
+            var owners = negative ? signedOwners : unsignedOwners
             guard !owners.isEmpty else { return nil }
-            // A VAT letter printed with the number excludes untaxed roles. A
-            // separate observation can travel with the number, but can also
-            // have been misgrouped, so it cannot rule out a competing label.
-            if text[price].firstMatch(of: taxedAmount) != nil {
-                guard negative, !quantities.isEmpty || !depositLabels.isEmpty else { return nil }
+            // A printed VAT letter does not change the ownership of a
+            // discount. For positive prices it normally excludes untaxed
+            // roles, with a review-only exception for small deposit amounts.
+            let requiresUnpricedDeposit = !negative && reading.firstMatch(of: taxedAmount) != nil
+            if requiresUnpricedDeposit {
+                guard !depositLabels.isEmpty else { return nil }
+                let number = reading.dropLast().trimmingCharacters(in: .whitespaces)
+                guard let amount = depositDecimal(number.wholeMatch(of: bareAmount)?.1),
+                      amount > 0, amount <= smallTaxedDepositLimit else { return nil }
+                owners = depositLabels
             }
             let nearby = owners.filter { plausible(price, for: labels[$0]) }
-            return nearby.isEmpty ? nil : (price, nearby)
+            return nearby.isEmpty ? nil : (price, nearby, requiresUnpricedDeposit)
         }
 
         func amountOwnershipNeedsReview(in rows: [[Int]]) -> Bool {
@@ -344,10 +351,11 @@ enum ReceiptLineOrdering {
                 settled[subtotal.label] = subtotal.price
             }
             let settledPrices = Set(settled.values)
-            return competingOwners.contains { price, owners in
+            return competingOwners.contains { price, owners, requiresUnpricedDeposit in
                 if settledPrices.contains(price) { return false }
-                if itemPrices.contains(price) { return true }
-                return owners.contains(where: { settled[$0] == nil })
+                let hasUnpricedOwner = owners.contains { settled[$0] == nil }
+                if itemPrices.contains(price) { return !requiresUnpricedDeposit || hasUnpricedOwner }
+                return !requiresUnpricedDeposit && hasUnpricedOwner
                     && labels.indices.contains { roles[$0] == .item && plausible(price, for: labels[$0]) }
             }
         }

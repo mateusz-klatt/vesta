@@ -221,6 +221,48 @@ final class ReceiptSlopeReviewTests: XCTestCase {
         }
     }
 
+    func testBandedVATDiscountOnPurchaseRequestsReview() {
+        for label in ["OPUST WODA", "SUMA OPUSTÓW"] {
+            let ordering = ReceiptLineOrdering.ordering(
+                from: depositBesidePurchase(tilt: 0, label: label, amount: "-0,50 A")
+            )
+            XCTAssertEqual(ordering.lines.map(\.text), [
+                "MLEKO 11,00 A", "SER 12,00 A", "CHLEB 18,00 A",
+                "WODA -0,50 A", label, "SOK 24,00 A", "MASŁO 42,00 A",
+            ])
+            XCTAssertTrue(ordering.needsReview, label)
+        }
+    }
+
+    func testBandedVATDiscountOnItsOwnRowStaysSettled() {
+        let fragments = depositBesidePurchase(tilt: 0, label: "OPUST WODA", amount: "5,00 A")
+            + steadyTiltFragments(names: [], prices: [("-1,23 A", 0.660)])
+        let ordering = ReceiptLineOrdering.ordering(from: fragments)
+        XCTAssertEqual(ordering.lines.map(\.text), [
+            "MLEKO 11,00 A", "SER 12,00 A", "CHLEB 18,00 A",
+            "WODA 5,00 A", "OPUST WODA -1,23 A", "SOK 24,00 A", "MASŁO 42,00 A",
+        ])
+        XCTAssertFalse(ordering.needsReview)
+    }
+
+    func testSmallTaxedPriceRequestsReviewOnlyBesideUnpricedDeposit() {
+        let fragments = depositBesidePurchase(tilt: 0, amount: "0,50 A")
+        let ordering = ReceiptLineOrdering.ordering(from: fragments)
+        XCTAssertEqual(ordering.lines.map(\.text), [
+            "MLEKO 11,00 A", "SER 12,00 A", "CHLEB 18,00 A",
+            "WODA 0,50 A", "DRS KAUCJA", "SOK 24,00 A", "MASŁO 42,00 A",
+        ])
+        XCTAssertTrue(ordering.needsReview)
+
+        let depositAmount = steadyTiltFragments(names: [], prices: [("1,00", 0.660)])
+        let settled = ReceiptLineOrdering.ordering(from: fragments + depositAmount)
+        XCTAssertEqual(settled.lines.map(\.text), [
+            "MLEKO 11,00 A", "SER 12,00 A", "CHLEB 18,00 A",
+            "WODA 0,50 A", "DRS KAUCJA 1,00", "SOK 24,00 A", "MASŁO 42,00 A",
+        ])
+        XCTAssertFalse(settled.needsReview)
+    }
+
     func testOrdinaryTaxedBandsRetainLegacyEdgeBehaviour() {
         let ordering = ReceiptLineOrdering.ordering(from: depositBesidePurchase(tilt: 0, label: "KAWA", amount: "0,50 A"))
         XCTAssertEqual(ordering.lines.map(\.text), [
