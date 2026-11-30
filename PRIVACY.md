@@ -43,9 +43,18 @@ with receipt access can add a paper receipt from Vesta:
 
 - **Device pairing.** On supported servers, Vesta sends your sign-in token, a
   generated device name, and the previous device token if available to your
-  hestia server to exchange for a scoped device token. Vesta keeps the device
-  token, the account and ledger identifiers, its permissions, and any pending
-  rotation or revocation records in the device-only iOS Keychain.
+  hestia server to exchange for a scoped device token. An owner with budget
+  access and no receipt permission can enroll the same way, for budget reads
+  only. Vesta keeps the device token, the account and ledger identifiers, its
+  permissions, and any pending rotation or revocation records in the device-only
+  iOS Keychain.
+- **Budget.** When native Budget is available, Vesta reads the month’s totals,
+  categories, and transactions from the paired hestia server. Those reads, and
+  the device exchange above, go only to that server.
+- **Receipt review.** Vesta can list receipts that need action, open one
+  receipt, and confirm an import, including a link to a transaction the server
+  already has. That traffic uses the device token and goes only to the paired
+  hestia server.
 - **Camera and photos.** Vesta asks for camera access only to scan a receipt (or
   you can pick a photo you already have). The image is used **only on your
   device** to read the text, and is then discarded — it is not saved by Vesta

@@ -10,13 +10,13 @@ V6 is **on in every build**, including Release and TestFlight. `AppConfig.receip
 
 ## Gates and transport
 
-Presentation, exchange eligibility, and every review request require:
+Device exchange and opening the feature are separate checks.
 
-1. The build flag. It is enabled in Debug and in Release.
-2. Current capabilities containing `budget.receipts.add`, `budget.receipts.view` and `budget.receipts.edit` in an eligible own/delegated receipt scope. Hestia requires add on every confirmation and includes it as a dependency of edit.
-3. A current exchanged V4 device token bound to the session actor and origin, with a non-empty owner/owner key, a known device scope, and the same permissions in `issued_permissions`.
+Exchange may run when the build flag is on and current capabilities contain `budget.receipts.add`, `budget.receipts.view` and `budget.receipts.edit` on an own or delegated receipt scope. Hestia requires add on every confirmation and includes it as a dependency of edit. That eligibility does not open receipt review and does not send a review request.
 
-The app checks current grants for the budget attached to the token. Grants from a different budget do not count. Choosing a candidate additionally requires `budget.receipts.match` both for that budget and on the issued token. Without match, candidates and selection are cleared and only `link: null` can be sent.
+Opening the feature and sending list, detail, or review-confirm requests also require a current exchanged device token for this session, origin, and ledger. The token needs a non-empty owner and owner key, a known device scope, and those same permissions in `issued_permissions`.
+
+The app checks current grants for the budget attached to the token. Grants from a different budget do not count and do not make this token eligible for an upgrade. Choosing a candidate additionally requires `budget.receipts.match` both for that budget and on the issued token. Without match, candidates and selection are cleared and only `link: null` can be sent.
 
 List, detail, and review-confirm requests authenticate with the exchanged device bearer. The list negotiates `X-Hestia-Contract-Version: 0.65.0` with `statuses`. If the first page returns HTTP 400 with `budget_receipt_contract_version_invalid`, the store retries once at `0.60.0` with `status: imported`. Refreshes reuse the downgrade for the lifetime of the store. Clearing the store resets the negotiation. Detail and review confirm use `0.60.0`. The add-receipt scan path leaves the header unset for compatibility with older Hestia servers.
 

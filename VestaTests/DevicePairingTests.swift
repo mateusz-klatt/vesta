@@ -1183,6 +1183,9 @@ extension DevicePairingTests {
     private struct ExchangeFixture {
         static let supported = ServerFeatures(authContract: 2, features: [.capabilities, .deviceExchange],
                                               qrOrigin: nil, isLegacy: false)
+        static let budgetRead = ServerFeatures(authContract: 2,
+                                                features: [.capabilities, .deviceExchange, .budgetNativeRead],
+                                                qrOrigin: nil, isLegacy: false)
         static let rolledBack = ServerFeatures(authContract: 2, features: [.capabilities], qrOrigin: nil, isLegacy: false)
         static let deviceName = "Test iPhone"
         static let ownerKey = String(repeating: "a", count: 43)
@@ -1261,8 +1264,10 @@ extension DevicePairingTests {
         }
 
         func exchange(_ pairing: ReceiptPairing, grants: Capabilities? = nil,
-                      reason: ReceiptPairing.ExchangeReason = .automatic) async throws {
+                      reason: ReceiptPairing.ExchangeReason = .automatic,
+                      nativeBudgetEnabled: Bool = false, receiptReviewEnabled: Bool = false) async throws {
             try await pairing.exchange(session: session, capabilities: grants ?? Self.owner(), deviceName: Self.deviceName,
+                                       nativeBudgetEnabled: nativeBudgetEnabled, receiptReviewEnabled: receiptReviewEnabled,
                                        reason: reason)
         }
 
@@ -1751,6 +1756,106 @@ extension DevicePairingTests {
         try await f.exchange(pairing, grants: grants, reason: .ceilingExpansion)
         let calls = await f.api.calls
         XCTAssertEqual(calls, [f.proofCall])
+    }
+
+    func testDelegatedReceiptTokenDoesNotRotateForOwnLedgerBudgetView() async throws {
+        let f = try ExchangeFixture(provenance: nil)
+        defer { f.cleanUp() }
+        let delegatedKey = String(repeating: "b", count: 43)
+        let delegated = StoredReceiptDeviceToken(
+            server: fakeServer, provenance: .exchanged, actor: "owner", owner: "ledger-owner",
+            ownerKey: delegatedKey, issuedPermissions: [ExchangeFixture.add], deviceScope: .receipts,
+            credential: fakeDeviceToken
+        )
+        try f.store.save(delegated)
+        let grants = Capabilities(
+            user: "owner",
+            ownBudget: .init(
+                permissions: ReceiptReviewGate.requiredPermissions.union([.budgetView]),
+                canView: true, canUseReceipts: true, canManageDevices: true
+            ),
+            delegatedReceipts: .init(permissions: [.budgetReceiptsAdd], canUse: true)
+        )
+        XCTAssertTrue(NativeBudgetGate.isEligible(enabled: true, features: ExchangeFixture.budgetRead, capabilities: grants))
+        XCTAssertTrue(ReceiptReviewGate.isEligible(enabled: true, capabilities: grants))
+        XCTAssertNotEqual(delegated.owner, delegated.actor)
+        XCTAssertFalse(delegated.issuedPermissions?.contains(Permission.budgetView.rawValue) == true)
+        let pairing = f.pairing(features: ExchangeFixture.budgetRead, grants: grants)
+
+        for reason in [ReceiptPairing.ExchangeReason.refresh, .automatic, .refresh] {
+            try await f.exchange(pairing, grants: grants, reason: reason,
+                                 nativeBudgetEnabled: true, receiptReviewEnabled: true)
+        }
+        XCTAssertEqual(pairing.credential(for: fakeServer), delegated)
+        XCTAssertEqual(f.store.load(), delegated)
+        XCTAssertTrue(f.store.loadRotationJournal().isEmpty)
+        XCTAssertTrue(f.store.pending.isEmpty)
+        let calls = await f.api.calls
+        XCTAssertTrue(calls.isEmpty)
+    }
+
+    func testOwnLedgerMissingBudgetViewUpgradesOnceThenStaysStable() async throws {
+        let f = try ExchangeFixture(provenance: .exchanged)
+        defer { f.cleanUp() }
+        let original = try XCTUnwrap(f.store.load())
+        let grants = ExchangeFixture.owner(budget: true)
+        XCTAssertTrue(NativeBudgetGate.isEligible(enabled: true, features: ExchangeFixture.budgetRead, capabilities: grants))
+        XCTAssertFalse(original.issuedPermissions?.contains(Permission.budgetView.rawValue) == true)
+        XCTAssertEqual(original.owner, original.actor)
+        let upgraded = ExchangeFixture.reply(permissions: [ExchangeFixture.add, Permission.budgetView.rawValue])
+        await f.api.setExchangeResults([.success(upgraded)])
+        let pairing = f.pairing(features: ExchangeFixture.budgetRead, grants: grants)
+
+        try await f.exchange(pairing, grants: grants, reason: .refresh,
+                             nativeBudgetEnabled: true, receiptReviewEnabled: true)
+        XCTAssertEqual(pairing.credential(for: fakeServer)?.issuedPermissions, upgraded.issuedPermissions)
+        XCTAssertTrue(pairing.credential(for: fakeServer)?.issuedPermissions?.contains(Permission.budgetView.rawValue) == true)
+        XCTAssertTrue(f.store.loadRotationJournal().isEmpty)
+
+        try await f.exchange(pairing, grants: grants, reason: .refresh,
+                             nativeBudgetEnabled: true, receiptReviewEnabled: true)
+        try await f.exchange(pairing, grants: grants, reason: .automatic,
+                             nativeBudgetEnabled: true, receiptReviewEnabled: true)
+        let calls = await f.api.calls
+        XCTAssertEqual(calls, [f.proofCall])
+        XCTAssertEqual(f.store.load()?.credential.tokenID, original.credential.tokenID)
+        XCTAssertTrue(f.store.pending.isEmpty)
+    }
+
+    func testOwnLedgerBudgetUpgradeTimeoutKeepsPriorUntilVerifiedRetry() async throws {
+        let f = try ExchangeFixture(provenance: .exchanged)
+        defer { f.cleanUp() }
+        let original = try XCTUnwrap(f.store.load())
+        let grants = ExchangeFixture.owner(budget: true)
+        let upgraded = ExchangeFixture.reply(permissions: [ExchangeFixture.add, Permission.budgetView.rawValue])
+        await f.api.setExchangeResults([.failure(URLError(.timedOut)), .success(upgraded)])
+        let pairing = f.pairing(features: ExchangeFixture.budgetRead, grants: grants)
+
+        do {
+            try await f.exchange(pairing, grants: grants, reason: .refresh,
+                                 nativeBudgetEnabled: true, receiptReviewEnabled: true)
+            XCTFail("Expected the upgrade to time out")
+        } catch {
+            XCTAssertEqual((error as? URLError)?.code, .timedOut)
+        }
+        // Same recovery as any ambiguous send: the prior stays stored and is not revoked,
+        // and credential() hides it until a verified retry with that same proof.
+        XCTAssertEqual(f.store.load(), original)
+        XCTAssertEqual(f.store.loadRotationJournal().first?.state, .outcomeUnknown)
+        XCTAssertEqual(f.store.loadRotationJournal().first?.priorToken, original)
+        XCTAssertNil(pairing.credential(for: fakeServer))
+        XCTAssertTrue(f.store.pending.isEmpty)
+
+        try await f.exchange(pairing, grants: grants, reason: .refresh,
+                             nativeBudgetEnabled: true, receiptReviewEnabled: true)
+        XCTAssertEqual(pairing.credential(for: fakeServer)?.issuedPermissions, upgraded.issuedPermissions)
+        XCTAssertTrue(f.store.loadRotationJournal().isEmpty)
+        XCTAssertTrue(f.store.pending.isEmpty)
+
+        try await f.exchange(pairing, grants: grants, reason: .refresh,
+                             nativeBudgetEnabled: true, receiptReviewEnabled: true)
+        let calls = await f.api.calls
+        XCTAssertEqual(calls, [f.proofCall, f.proofCall])
     }
 
     func testRollbackQuarantineSeparatesPR3TokenFromLegacySlot() async throws {

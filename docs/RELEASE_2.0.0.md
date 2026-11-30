@@ -10,7 +10,7 @@ that changes them. Tag only when every box is ticked.
 |---|---|---|
 | Receipts: on-device OCR, pairing, auto-pair, device limit | #12–#16 | merged |
 | Capabilities model, signed-in through denials (V1) | #22 | merged |
-| Native Budget sheet (stays **off** in 2.0.0) | #21 | merged, hidden |
+| Native Budget (Miesiąc) and receipt review | #21, #47 | on in Release |
 | Calendar agenda, hestia `0.48.0` | #17 | merged |
 | Features probe + `/api/me/capabilities` (V2a) | #23 | merged |
 | One authoritative session record (V2b) | #24 | merged |

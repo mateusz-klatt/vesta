@@ -2067,7 +2067,7 @@ final class BudgetGateTests: XCTestCase {
         XCTAssertNotNil(store.overview)
     }
 
-    func testReleasePathEnablesBudgetAndReceiptReview() {
+    func testBuildDefaultsEnableBudgetAndReceiptReview() {
         // Debug and Release compile the same getters. Nothing hard-codes false.
         XCTAssertTrue(AppConfig.nativeBudgetEnabled)
         XCTAssertTrue(AppConfig.nativeBudgetEnabledForBuild)
