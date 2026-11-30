@@ -522,7 +522,8 @@ final class ReceiptPairing {
 extension ReceiptPairing {
     func exchange(session: BoundSession, capabilities: Capabilities, deviceName: String,
                   nativeBudgetEnabled: Bool = false, receiptReviewEnabled: Bool = false,
-                  reason: ExchangeReason = .automatic) async throws {
+                  reason: ExchangeReason = .automatic,
+                  deniedCredential: StoredReceiptDeviceToken? = nil) async throws {
         guard !isBusy, let actor = session.actor, !actor.isEmpty,
               sessionStore?.currentSnapshot() == session, supportsExchange(in: session),
               capabilities.user == nil || capabilities.user == actor,
@@ -571,11 +572,17 @@ extension ReceiptPairing {
            try !store.loadRollbackQuarantine().contains(where: eligibleActive.matchesBearer),
            !needsSameLedgerScopeUpgrade(eligibleActive, capabilities: capabilities,
                                         budgetEligible: budgetEligible, reviewEligible: reviewEligible) { return }
-        if journal == nil, reason == .ceilingExpansion {
+        if reason == .ceilingExpansion {
             guard let prior else { return }
-            if prior.provenance == .exchanged {
+            // A 403 follow-up may rotate only the credential that was denied.
+            if let deniedCredential,
+               prior.credential.tokenID != deniedCredential.credential.tokenID
+                || prior.ownerKey != deniedCredential.ownerKey {
+                return
+            }
+            if journal == nil, prior.provenance == .exchanged {
                 let ceiling = Set((prior.lastUsableCeiling ?? []).compactMap(Permission.init(rawValue:)))
-                guard !capabilities.effectiveDeviceEligiblePermissions.isSubset(of: ceiling) else { return }
+                guard !sameLedgerDeviceGrants(for: prior, capabilities: capabilities).isSubset(of: ceiling) else { return }
             }
         }
         if hasUnattributedActive, prior == nil, reason != .manual {
@@ -732,6 +739,23 @@ extension ReceiptPairing {
         if reviewEligible, ReceiptReviewGate.requiredPermissions.isSubset(of: ledgerReceipts),
            !ReceiptReviewGate.requiredPermissions.isSubset(of: issued) { return true }
         return false
+    }
+
+    /// Device scopes hestia can put on this token's ledger. `budget.view` exists
+    /// only on the actor's own ledger, so the other ledger cannot expand the ceiling.
+    private func sameLedgerDeviceGrants(for token: StoredReceiptDeviceToken, capabilities: Capabilities) -> Set<Permission> {
+        var grants = receiptPermissions(for: token, capabilities: capabilities)
+            .intersection(Permission.deviceEligibleReceiptIDs)
+        if token.owner == token.actor, let budget = capabilities.ownBudget,
+           budget.canView, budget.permissions.contains(.budgetView) {
+            grants.insert(.budgetView)
+        }
+        return grants
+    }
+
+    func matchesActiveCredential(_ denied: StoredReceiptDeviceToken) -> Bool {
+        guard let active = try? store.load() else { return false }
+        return active.credential.tokenID == denied.credential.tokenID && active.ownerKey == denied.ownerKey
     }
 
     private func receiptPermissions(for token: StoredReceiptDeviceToken, capabilities: Capabilities) -> Set<Permission> {

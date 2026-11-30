@@ -16,7 +16,7 @@ Exchange may run when the build flag is on and current capabilities contain `bud
 
 Opening the feature and sending list, detail, or review-confirm requests also require a current exchanged device token for this session, origin, and ledger. The token needs a non-empty owner and owner key, a known device scope, and those same permissions in `issued_permissions`.
 
-The app checks current grants for the budget attached to the token. Grants from a different budget do not count and do not make this token eligible for an upgrade. Choosing a candidate additionally requires `budget.receipts.match` both for that budget and on the issued token. Without match, candidates and selection are cleared and only `link: null` can be sent.
+A 403 refreshes capabilities and may rotate only the denied token. That upgrade is offered only when the denied token's own ledger grants a device scope that is not already in that token's ceiling. Grants from another ledger do not count and do not make this token eligible for an upgrade. Choosing a candidate additionally requires `budget.receipts.match` both for that budget and on the issued token. Without match, candidates and selection are cleared and only `link: null` can be sent.
 
 List, detail, and review-confirm requests authenticate with the exchanged device bearer. The list negotiates `X-Hestia-Contract-Version: 0.65.0` with `statuses`. If the first page returns HTTP 400 with `budget_receipt_contract_version_invalid`, the store retries once at `0.60.0` with `status: imported`. Refreshes reuse the downgrade for the lifetime of the store. Clearing the store resets the negotiation. Detail and review confirm use `0.60.0`. The add-receipt scan path leaves the header unset for compatibility with older Hestia servers.
 

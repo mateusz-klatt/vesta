@@ -1,6 +1,6 @@
 # Vesta — Privacy Policy
 
-_Last updated: 23 November 2026_
+_Last updated: 30 November 2026_
 
 Vesta is a native iOS client for a **self-hosted hestia home server**. It is not a
 cloud service and has no backend of its own.
@@ -36,21 +36,27 @@ server Vesta hasn't used before, it shows you the address from the code and
 asks you to confirm. Only the code is then sent, and only to that server. The
 resulting sign-in token is kept in the device-only iOS Keychain.
 
+## Budget and device pairing
+
+On a supported server, Vesta can enroll this iPhone for budget access. An owner
+who can view the budget and has no receipt permission can enroll the same way.
+
+- **Device pairing.** Vesta sends your sign-in token, a generated device name,
+  and the previous device token if available to your paired hestia server to
+  exchange for a scoped device token. A budget-only owner enrolls for budget
+  reads only. Vesta keeps the device token, the account and ledger identifiers,
+  its permissions, and any pending rotation or revocation records in the
+  device-only iOS Keychain. The exchange goes only to that paired server.
+- **Budget.** When native Budget is available, Vesta reads the month’s totals,
+  categories, and transactions from the paired hestia server. Those reads go
+  only to that server.
+
 ## Receipts (optional)
 
-If your hestia server has its budget module and receipts turned on, an account
-with receipt access can add a paper receipt from Vesta:
+If your hestia server has receipts turned on, an account with receipt access can
+add a paper receipt from Vesta. Review and paper capture use the device token
+from the pairing above, and that traffic goes only to the paired server.
 
-- **Device pairing.** On supported servers, Vesta sends your sign-in token, a
-  generated device name, and the previous device token if available to your
-  hestia server to exchange for a scoped device token. An owner with budget
-  access and no receipt permission can enroll the same way, for budget reads
-  only. Vesta keeps the device token, the account and ledger identifiers, its
-  permissions, and any pending rotation or revocation records in the device-only
-  iOS Keychain.
-- **Budget.** When native Budget is available, Vesta reads the month’s totals,
-  categories, and transactions from the paired hestia server. Those reads, and
-  the device exchange above, go only to that server.
 - **Receipt review.** Vesta can list receipts that need action, open one
   receipt, and confirm an import, including a link to a transaction the server
   already has. That traffic uses the device token and goes only to the paired
