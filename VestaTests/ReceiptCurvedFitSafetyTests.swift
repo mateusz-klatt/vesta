@@ -36,8 +36,9 @@ final class ReceiptCurvedFitSafetyTests: XCTestCase {
         let correctlyPaired = pairedRows(names, prices) + ["DZIĘKUJEMY"]
         var fallback = correctlyPaired
         fallback.replaceSubrange(11...11, with: ["22,00 A", "KAWA"])
-        let actual = ReceiptLineOrdering.lines(from: fragments)
-        XCTAssertTrue(actual == correctlyPaired || actual == fallback, "Unexpected price reassignment in \(actual)")
+        let result = ReceiptLineOrdering.ordering(from: fragments)
+        XCTAssertEqual(result.lines.map(\.text), fallback)
+        XCTAssertTrue(result.needsReview)
     }
 
     func testOutlierPriceLeavesTheLegacyBandsInPlace() {

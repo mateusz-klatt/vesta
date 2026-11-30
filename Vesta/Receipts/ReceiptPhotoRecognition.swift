@@ -3,9 +3,13 @@ import Foundation
 import Vision
 
 enum ReceiptPhotoRecognition {
-    enum OverlapReview: Equatable, Sendable {
-        case textAlignment
-        case uncertain
+    /// A photo seam and an unresolved price can both require review.
+    struct OverlapReview: OptionSet, Sendable {
+        let rawValue: UInt8
+
+        static let textAlignment = Self(rawValue: 1 << 0)
+        static let uncertain = Self(rawValue: 1 << 1)
+        static let unresolvedPrices = Self(rawValue: 1 << 2)
     }
 
     struct Result {
@@ -25,9 +29,11 @@ enum ReceiptPhotoRecognition {
         var completed: [String] = []
         var consumedPrefixBottom: CGFloat?
         var review: OverlapReview?
+        var needsPriceReview = previous.needsPriceReview
 
         for index in 1..<pageCount {
             let current = try await readPage(index, loadPage: loadPage, recognizer: recognizer, register: true)
+            needsPriceReview = needsPriceReview || current.needsPriceReview
             try Task.checkCancellation()
             if let registration = Registration.between(previous, and: current, translate: translate),
                let seam = registration.stitch(
@@ -55,6 +61,9 @@ enum ReceiptPhotoRecognition {
         }
 
         try Task.checkCancellation()
+        if needsPriceReview {
+            review = (review ?? []).union(.unresolvedPrices)
+        }
         return Result(text: (completed + pending.map { previous.lines[$0].text }).joined(separator: "\n"),
                       overlapReview: review)
     }
@@ -63,6 +72,7 @@ enum ReceiptPhotoRecognition {
         let lines: [TextFragment]
         let fragments: [TextFragment]
         let preview: Preview?
+        let needsPriceReview: Bool
     }
 
     private static func readPage(
@@ -74,12 +84,15 @@ enum ReceiptPhotoRecognition {
         try Task.checkCancellation()
         let fragments = try await recognizer.recognize(image)
         try Task.checkCancellation()
-        let lines = ReceiptLineOrdering.positionedLines(
+        let ordering = ReceiptLineOrdering.ordering(
             from: fragments, imageAspectRatio: CGFloat(image.height) / CGFloat(image.width)
         )
         // Only compact, independent grayscale previews outlive a full photo.
         let preview = register ? autoreleasepool { Preview(image) } : nil
-        return Page(lines: lines, fragments: fragments, preview: preview)
+        return Page(
+            lines: ordering.lines, fragments: fragments.filter(\.hasFiniteBox),
+            preview: preview, needsPriceReview: ordering.needsReview
+        )
     }
 
     private struct Preview {
