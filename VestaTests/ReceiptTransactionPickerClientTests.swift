@@ -84,7 +84,7 @@ final class ReceiptTransactionPickerClientTests: XCTestCase {
                 XCTFail("Expected search to be blocked")
             } catch is CancellationError {}
             do {
-                _ = try await api.confirmImportedReceipt(confirmation, scope: scope)
+                _ = try await api.confirmImportedReceipt(confirmation, scope: scope, contract: .fx)
                 XCTFail("Expected manual confirm to be blocked")
             } catch is CancellationError {}
             XCTAssertNil(transport.last)
@@ -136,7 +136,7 @@ final class ReceiptTransactionPickerClientTests: XCTestCase {
         let data = try JSONEncoder().encode(Components.Schemas.BudgetReceiptConfirmResult(ok: true, receipt: receipt))
         let transport = CapturingTransport(status: 200, body: String(decoding: data, as: UTF8.self))
         let api = try await client(transport)
-        let saved = try await api.confirmImportedReceipt(confirmation, scope: scope)
+        let saved = try await api.confirmImportedReceipt(confirmation, scope: scope, contract: .fx)
         XCTAssertTrue(saved.summary.linked)
         let sent = try XCTUnwrap(transport.last)
         assertPickerRequest(sent.request, path: "/api/budget/receipts/confirm")
@@ -163,7 +163,7 @@ final class ReceiptTransactionPickerClientTests: XCTestCase {
         }
         let transport = CapturingTransport(status: 409, body: #"{"error":"budget_receipt_tx_already_linked"}"#)
         let api = try await client(transport)
-        await assertReceiptError(try await api.confirmImportedReceipt(confirmation, scope: scope), .alreadyLinked)
+        await assertReceiptError(try await api.confirmImportedReceipt(confirmation, scope: scope, contract: .fx), .alreadyLinked)
     }
 
     private func assertPickerRequest(_ request: HTTPRequest, path: String, file: StaticString = #filePath, line: UInt = #line) {

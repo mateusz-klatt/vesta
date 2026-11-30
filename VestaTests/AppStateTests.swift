@@ -220,14 +220,18 @@ actor MockHestiaAPI: HestiaAPI, ReceiptsAPI, ReceiptReviewAPI {
         return try await receiptReviewStub.listReviewReceipts(cursor: cursor, firstPageFilter: firstPageFilter, scope: scope)
     }
 
-    func receiptDetail(id: String, scope: ReceiptSessionScope) async throws -> ReceiptDetailResult {
+    func receiptDetail(
+        id: String, scope: ReceiptSessionScope, contract: ReceiptReviewContract
+    ) async throws -> ReceiptDetailResult {
         guard let receiptReviewStub else { throw ReceiptError.forbidden }
-        return try await receiptReviewStub.receiptDetail(id: id, scope: scope)
+        return try await receiptReviewStub.receiptDetail(id: id, scope: scope, contract: contract)
     }
 
-    func confirmImportedReceipt(_ request: ReceiptConfirmRequest, scope: ReceiptSessionScope) async throws -> ReceiptDetail {
+    func confirmImportedReceipt(
+        _ request: ReceiptConfirmRequest, scope: ReceiptSessionScope, contract: ReceiptReviewContract
+    ) async throws -> ReceiptDetail {
         guard let receiptReviewStub else { throw ReceiptError.forbidden }
-        return try await receiptReviewStub.confirmImportedReceipt(request, scope: scope)
+        return try await receiptReviewStub.confirmImportedReceipt(request, scope: scope, contract: contract)
     }
 }
 

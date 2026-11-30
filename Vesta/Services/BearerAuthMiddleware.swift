@@ -17,6 +17,7 @@ struct BearerAuthMiddleware: ClientMiddleware {
     private let reviewRequiresMatch: Bool
     private let reviewTransactionPicker: Bool
     private let reviewListFilter: ReceiptReviewListFilter?
+    private let reviewContract: ReceiptReviewContract
 
     init(session: BoundSession? = nil,
          receiptPairing: ReceiptPairing? = nil,
@@ -27,7 +28,8 @@ struct BearerAuthMiddleware: ClientMiddleware {
          reviewScoped: Bool = false,
          reviewRequiresMatch: Bool = false,
          reviewTransactionPicker: Bool = false,
-         reviewListFilter: ReceiptReviewListFilter? = nil) {
+         reviewListFilter: ReceiptReviewListFilter? = nil,
+         reviewContract: ReceiptReviewContract = .legacy) {
         self.session = session
         self.receiptPairing = receiptPairing
         self.receiptScope = receiptScope
@@ -38,6 +40,7 @@ struct BearerAuthMiddleware: ClientMiddleware {
         self.reviewRequiresMatch = reviewRequiresMatch
         self.reviewTransactionPicker = reviewTransactionPicker
         self.reviewListFilter = reviewListFilter
+        self.reviewContract = reviewContract
     }
 
     private static let receiptOperations: Set<String> = [
@@ -91,7 +94,7 @@ struct BearerAuthMiddleware: ClientMiddleware {
             } else {
                 let usesMultiStatus = operationID == Operations.ListBudgetReceipts.id && reviewListFilter == .needsAction
                 request.headerFields[Self.contractHeader] = usesMultiStatus
-                    ? Self.receiptMultiStatusContractVersion : Self.receiptLinkContractVersion
+                    ? Self.receiptMultiStatusContractVersion : reviewContract.rawValue
             }
         }
         let issuesDeviceToken = operationID == Operations.RedeemBudgetReceiptDevice.id

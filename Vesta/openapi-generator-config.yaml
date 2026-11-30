@@ -34,6 +34,7 @@ typeOverrides:
     BudgetReceiptDetail: ReceiptDetailWire
     BudgetReceiptConfirmRequest: ReceiptConfirmRequestWire
     BudgetReceiptCandidate: ReceiptCandidateWire
+    BudgetReceiptFx: ReceiptFXWire
     BudgetReceiptLine: ReceiptLineWire
     BudgetReceiptLineInput: ReceiptLineInputWire
     BudgetReceiptLinkedTransaction: BudgetReceiptLinkedTransactionWire

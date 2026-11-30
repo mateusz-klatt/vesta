@@ -92,7 +92,7 @@ struct ReceiptReviewView: View {
             if !store.outcomes.isEmpty {
                 Section("Receipts") {
                     ForEach(store.outcomes) { outcome in
-                        ReceiptConfirmationOutcomeRow(outcome: outcome)
+                        ReceiptConfirmationOutcomeRow(outcome: outcome, showsFX: store.canMatchReceipts)
                     }
                 }
             }
@@ -182,20 +182,43 @@ struct ReceiptLinkIndicator: View {
     }
 }
 
+struct ReceiptFXBreakdown: View {
+    let fx: ReceiptFXWire
+
+    var receiptAmount: String { "\(fx.receiptAmount) \(fx.receiptCurrency)" }
+    var bookedAmount: String { "\(fx.bookedAmount) \(fx.bookedCurrency)" }
+    var quotedRateAndDate: String? {
+        fx.quote.map { "\($0.rate) PLN / \($0.unitCurrency) · \($0.publicationDate)" }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            LabeledContent("Receipt amount", value: receiptAmount)
+            LabeledContent("Booked amount", value: bookedAmount)
+            if let quotedRateAndDate {
+                LabeledContent("NBP rate", value: quotedRateAndDate)
+            }
+        }
+        .font(.caption)
+        .foregroundStyle(Theme.textSecondary)
+    }
+}
+
 private struct ReceiptReviewDetailView: View {
     @Environment(\.dismiss) private var dismiss
     let store: ReceiptReviewStore
     let summary: ReceiptReviewSummary
     @State private var showsTransactionPicker = false
 
-    private var currentSummary: ReceiptReviewSummary? {
-        guard let detail = store.detail?.summary, detail.receiptId == summary.receiptId else { return nil }
+    private var currentDetail: ReceiptDetail? {
+        guard let detail = store.detail, detail.summary.receiptId == summary.receiptId else { return nil }
         return detail
     }
 
     var body: some View {
         List {
-            if let detail = currentSummary {
+            if let currentDetail {
+                let detail = currentDetail.summary
                 Section("Receipt") {
                     ReceiptReviewStatusBadge(status: detail.status)
                     if let shop = detail.shopNameForDisplay { LabeledContent("Shop", value: shop) }
@@ -207,6 +230,9 @@ private struct ReceiptReviewDetailView: View {
                     ReceiptHints(gatewayStatus: detail.gatewayStatus, payeeHost: detail.payeeHost,
                                  hasDocument: detail.hasDocument)
                     ReceiptLinkIndicator(transaction: detail.linkedTransaction)
+                    if store.canMatchReceipts, let fx = currentDetail.fxLink {
+                        ReceiptFXBreakdown(fx: fx)
+                    }
                 }
                 if store.canEditSelectedReceipt {
                     confirmationSections
@@ -219,12 +245,16 @@ private struct ReceiptReviewDetailView: View {
             }
             if let failure = store.failure {
                 Section {
-                    Text(failure.message).foregroundStyle(Theme.textSecondary)
+                    Text(failure.reviewMessage).foregroundStyle(Theme.textSecondary)
                     Text(verbatim: failure.reviewCode).font(.caption).foregroundStyle(Theme.textSecondary)
+                    if failure == .staleCandidate {
+                        Button("Try again") { Task { await store.select(summary) } }
+                            .disabled(store.isBusy)
+                    }
                 }
             }
         }
-        .navigationTitle((currentSummary ?? summary).shopNameForDisplay.map { Text(verbatim: $0) } ?? Text("Receipt"))
+        .navigationTitle((currentDetail?.summary ?? summary).shopNameForDisplay.map { Text(verbatim: $0) } ?? Text("Receipt"))
         .navigationBarTitleDisplayMode(.inline)
         .privacySensitive()
         .sheet(isPresented: $showsTransactionPicker, onDismiss: dismissIfConfirmed) {
@@ -255,8 +285,16 @@ private struct ReceiptReviewDetailView: View {
                         HStack(alignment: .top) {
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(verbatim: candidate.bookingDate ?? candidate.transactionDate ?? "—")
-                                Text(verbatim: "\(candidate.displayAmount) \(candidate.currency)")
-                                    .font(.caption).foregroundStyle(Theme.textSecondary)
+                                if let fx = candidate.fx {
+                                    ReceiptFXBreakdown(fx: fx)
+                                    if fx.conflicting {
+                                        Text("Conflicting conversion evidence")
+                                            .font(.caption).foregroundStyle(Theme.textSecondary)
+                                    }
+                                } else {
+                                    Text(verbatim: "\(candidate.displayAmount) \(candidate.currency)")
+                                        .font(.caption).foregroundStyle(Theme.textSecondary)
+                                }
                             }
                             Spacer()
                             if store.selectedCandidate == ReceiptForm.CandidateID(candidate) {
@@ -265,7 +303,7 @@ private struct ReceiptReviewDetailView: View {
                         }
                     }
                     .buttonStyle(.plain)
-                    .disabled(store.isBusy)
+                    .disabled(!store.canSelectCandidate(candidate))
                 }
             } else {
                 Text("No matching transaction yet. You can save the receipt without one.")
@@ -297,7 +335,7 @@ private struct ReceiptReviewDetailView: View {
                     .foregroundStyle(Theme.textSecondary)
             } else if let error = store.confirmLineError {
                 Text(error.title)
-                Text(error.message)
+                Text(error.reviewMessage)
                     .font(.caption)
                     .foregroundStyle(Theme.textSecondary)
             } else if let adjustment = store.totalAdjustment {
@@ -425,7 +463,7 @@ private struct ReceiptTransactionPickerView: View {
 
     @ViewBuilder private func searchError(_ error: ReceiptError) -> some View {
         Label("Couldn’t search transactions", systemImage: "exclamationmark.triangle")
-        Text(error.message).font(.caption).foregroundStyle(Theme.textSecondary)
+        Text(error.reviewMessage).font(.caption).foregroundStyle(Theme.textSecondary)
     }
 
     private func transactionRow(_ transaction: BudgetReceiptTransactionSearchItemWire) -> some View {
@@ -468,8 +506,8 @@ private struct ReceiptTransactionPickerView: View {
             } else {
                 Text("Couldn’t link the receipt")
             }
-            if error == .alreadyLinked {
-                Text(error.message).font(.caption).foregroundStyle(Theme.textSecondary)
+            if error == .alreadyLinked || error == .staleCandidate {
+                Text(error.reviewMessage).font(.caption).foregroundStyle(Theme.textSecondary)
             }
             Text(verbatim: error.reviewCode).font(.caption).foregroundStyle(Theme.textSecondary)
         }
@@ -501,17 +539,21 @@ private struct ReceiptHints: View {
 
 private struct ReceiptConfirmationOutcomeRow: View {
     let outcome: ReceiptConfirmationOutcome
+    let showsFX: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             if let name = outcome.receipt.shopNameForDisplay { Text(verbatim: name) }
             else { Text("Receipt") }
             if let error = outcome.error {
-                Text(error.message).font(.caption).foregroundStyle(Theme.textSecondary)
+                Text(error.reviewMessage).font(.caption).foregroundStyle(Theme.textSecondary)
             } else {
                 Text("Receipt saved").font(.caption).foregroundStyle(Theme.textSecondary)
                 if let linkOutcomeMessage = outcome.linkOutcomeMessage {
                     Text(linkOutcomeMessage).font(.caption).foregroundStyle(Theme.textSecondary)
+                }
+                if showsFX, let fx = outcome.fxLink {
+                    ReceiptFXBreakdown(fx: fx)
                 }
                 if let adjustment = outcome.adjustment {
                     Text(adjustment.message).font(.caption).foregroundStyle(Theme.textSecondary)
@@ -530,7 +572,7 @@ private struct ReceiptReviewErrorView: View {
         ContentUnavailableView {
             Label(error.title, systemImage: error.isAccessDenial ? "lock.fill" : "exclamationmark.triangle")
         } description: {
-            Text(error.message)
+            Text(error.reviewMessage)
         } actions: {
             if let retry, !error.isAccessDenial {
                 Button("Try again", action: retry)
