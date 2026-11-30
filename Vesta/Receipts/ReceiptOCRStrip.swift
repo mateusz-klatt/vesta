@@ -39,6 +39,7 @@ struct ReceiptOCRStrip {
     }
 
     func map(_ fragment: TextFragment, toImageHeight imageHeight: Int) -> TextFragment {
+        guard fragment.hasFiniteBox else { return fragment }
         let box = fragment.box
         // Vision measures y from the bottom and normalizes to the crop.
         // Width is unchanged, so both the y coordinates and slope scale by
@@ -53,7 +54,8 @@ struct ReceiptOCRStrip {
     }
 
     /// Resolves ownership of fragments whose boxes are already in full-image coordinates.
-    static func merge(_ fragmentsByStrip: [[TextFragment]], strips: [Self], imageHeight: Int) -> [TextFragment] {
+    static func merge(_ observations: [[TextFragment]], strips: [Self], imageHeight: Int) -> [TextFragment] {
+        let fragmentsByStrip = observations.map { $0.filter(\.hasFiniteBox) }
         let height = CGFloat(imageHeight)
         func normalizedY(at row: CGFloat) -> CGFloat { (height - row) / height }
         let heights = fragmentsByStrip.flatMap { $0.map(\.box.height) }.filter { $0 > 0 }.sorted()
@@ -77,9 +79,11 @@ struct ReceiptOCRStrip {
             keep[lower] = resolved.lower
         }
 
-        return zip(fragmentsByStrip, keep).flatMap { fragments, owned in
+        let ordered = zip(fragmentsByStrip, keep).flatMap { fragments, owned in
             zip(fragments, owned).compactMap { fragment, keep in keep ? fragment : nil }
         }
+        // A box without a position has no strip owner. Keep its text for review.
+        return ordered + observations.flatMap { $0.filter { !$0.hasFiniteBox } }
     }
 
     /// Resolves one cut while retaining ownership set by adjacent strip cuts.

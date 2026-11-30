@@ -12,6 +12,13 @@ struct TextFragment: Equatable, Sendable {
     /// Rise over run of the upper text edge in normalised image coordinates.
     let rowSlope: CGFloat?
 
+    var hasFiniteBox: Bool {
+        box.origin.x.isFinite && box.origin.y.isFinite
+            && box.size.width.isFinite && box.size.height.isFinite
+            && box.size.width >= 0 && box.size.height >= 0
+            && box.maxX.isFinite && box.maxY.isFinite
+    }
+
     init(text: String, box: CGRect, rowSlope: CGFloat? = nil) {
         self.text = text
         self.box = box
@@ -31,30 +38,48 @@ enum ReceiptLineOrdering {
     private static let slopeNeighborhood: CGFloat = 0.075
     private static let priceColumnTolerance: CGFloat = 0.03
 
-    static func lines(from fragments: [TextFragment], imageAspectRatio: CGFloat = 1) -> [String] {
-        positionedLines(from: fragments, imageAspectRatio: imageAspectRatio).map(\.text)
+    struct Ordering {
+        let lines: [TextFragment]
+        let needsReview: Bool
     }
 
-    /// The line's leftmost box anchors its row at a photo seam. A price on a
-    /// curved receipt can sit a row lower, so the union of the boxes is not a
-    /// reliable estimate of the printed row's height.
-    static func positionedLines(from fragments: [TextFragment], imageAspectRatio: CGFloat) -> [TextFragment] {
-        let usable = fragments.filter { !$0.text.trimmingCharacters(in: .whitespaces).isEmpty }
-        guard !usable.isEmpty else { return [] }
+    static func lines(from fragments: [TextFragment], imageAspectRatio: CGFloat = 1) -> [String] {
+        ordering(from: fragments, imageAspectRatio: imageAspectRatio).lines.map(\.text)
+    }
+
+    static func ordering(from fragments: [TextFragment], imageAspectRatio: CGFloat = 1) -> Ordering {
+        var usable: [TextFragment] = []
+        var held: [TextFragment] = []
+        var invalidSlope = false
+        for fragment in fragments {
+            let text = fragment.text.trimmingCharacters(in: .whitespaces)
+            guard !text.isEmpty else { continue }
+            guard fragment.hasFiniteBox else {
+                held.append(TextFragment(text: text, box: .zero))
+                continue
+            }
+            let slope = fragment.rowSlope.flatMap { $0.isFinite ? $0 : nil }
+            invalidSlope = invalidSlope || (fragment.rowSlope != nil && slope == nil)
+            usable.append(TextFragment(text: text, box: fragment.box, rowSlope: slope))
+        }
+        guard !usable.isEmpty else { return Ordering(lines: held, needsReview: !held.isEmpty) }
+
         let heights = usable.map(\.box.height).sorted()
         let verticalScale = ReceiptOCRStrip.orderingScale(forAspectRatio: imageAspectRatio)
         let tolerance = max(heights[heights.count / 2] * bandTolerance, 0.002 * verticalScale)
-        let text = usable.map { $0.text.trimmingCharacters(in: .whitespaces) }
+        let text = usable.map(\.text)
         let centers = alignRows(usable, verticalScale: verticalScale)
         let discountOrdering = discountRows(in: usable, text: text, centers: centers, tolerance: tolerance)
         // A column fit cannot override an ambiguity found by the discount repair.
-        let rows = discountOrdering.hasRefusedRepair ? discountOrdering.rows : curvedRows(
+        let repair = discountOrdering.hasRefusedRepair ? (rows: discountOrdering.rows, needsReview: false) : curvedRows(
             in: usable, text: text, bands: discountOrdering.rows, tolerance: tolerance, verticalScale: verticalScale
         )
-        return rows.map { row in
+        let lines = repair.rows.map { row in
             let ordered = row.sorted { usable[$0].box.minX < usable[$1].box.minX }
+            // Anchor on the label at photo seams, even if a price sits a row lower.
             return TextFragment(text: ordered.map { text[$0] }.joined(separator: " "), box: usable[ordered[0]].box)
         }
+        return Ordering(lines: lines + held, needsReview: invalidSlope || !held.isEmpty || repair.needsReview)
     }
 
     private static func bands(at centers: [CGFloat], tolerance: CGFloat) -> [[Int]] {
@@ -180,16 +205,15 @@ enum ReceiptLineOrdering {
     /// a short receipt that does not have enough rows to fit a slope.
     private static func curvedRows(
         in fragments: [TextFragment], text: [String], bands: [[Int]], tolerance: CGFloat, verticalScale: CGFloat
-    ) -> [[Int]] {
+    ) -> (rows: [[Int]], needsReview: Bool) {
         let rightAmount = #/^(?=[+−-]?[0-9]|I(?=\s*SZT\b)).*[0-9][.,][0-9]{2}(?:\s*PLN)?(?:\s*[A-G])?$/#.ignoresCase()
         let discountLabel = #/^(?:SUMA\s+)?(?:OPUST|RABAT)/#.ignoresCase()
         let boxes = fragments.map(\.box)
         let ordered = boxes.indices.sorted { boxes[$0].midY > boxes[$1].midY }
         let columnAmounts = ordered.filter { boxes[$0].minX >= 0.45 && text[$0].wholeMatch(of: rightAmount) != nil }
         // Smaller sets do not constrain a fit well enough to revise a band.
-        guard columnAmounts.count >= 4 else { return bands }
+        guard columnAmounts.count >= 4 else { return (bands, false) }
         let labels = ordered.filter { boxes[$0].minX < 0.45 && text[$0].contains(where: \.isLetter) }
-        guard labels.count >= columnAmounts.count else { return bands }
 
         let columnAmountSet = Set(columnAmounts)
         let labelSet = Set(labels)
@@ -200,7 +224,7 @@ enum ReceiptLineOrdering {
             guard prices.count == 1, names.count == 1 else { return true }
             return abs(boxes[prices[0]].midY - boxes[names[0]].midY) > tolerance
         }
-        guard hasDetachedAmount else { return bands }
+        guard hasDetachedAmount else { return (bands, false) }
 
         let isDiscount = Set(labels.filter { text[$0].firstMatch(of: discountLabel) != nil })
         // A price with no name inside the slope window cannot take part in the
@@ -217,7 +241,8 @@ enum ReceiptLineOrdering {
             }
         }
         let amounts = columnAmounts.filter { !plausibleLabels(for: $0).isEmpty }
-        guard amounts.count >= 4 else { return bands }
+        let hasOrphan = amounts.count != columnAmounts.count
+        guard amounts.count >= 4, labels.count >= amounts.count else { return (bands, hasOrphan) }
         let amountSet = Set(amounts)
         let candidates = amounts.map { plausibleLabels(for: $0) }
         func error(_ amountIndex: Int, _ labelIndex: Int, slope: CGFloat) -> CGFloat {
@@ -388,8 +413,8 @@ enum ReceiptLineOrdering {
             return priceOrder(in: bands) == priceOrder(in: repaired) ? repaired : nil
         }
 
-        if let repaired = repairedRows(from: constantAssignments) { return repaired }
-        return repairedRows(from: constantAssignments.union(piecewiseAssignments())) ?? bands
+        if let repaired = repairedRows(from: constantAssignments) { return (repaired, hasOrphan) }
+        return (repairedRows(from: constantAssignments.union(piecewiseAssignments())) ?? bands, hasOrphan)
     }
 
     private static func alignRows(_ fragments: [TextFragment], verticalScale: CGFloat) -> [CGFloat] {
