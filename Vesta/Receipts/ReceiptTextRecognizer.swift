@@ -286,19 +286,28 @@ enum ReceiptLineOrdering {
 
         let bareAmount = Self.bareAmount
         let depositCalculation = Self.depositCalculation
-        let bareNeighbours: [(price: Int, deposits: [Int])] = depositLabels.isEmpty ? [] : columnAmounts.compactMap { price in
-            guard vatByAmount[price] == nil, text[price].wholeMatch(of: bareAmount) != nil else { return nil }
-            let nearby = depositLabels.filter { plausible(price, for: labels[$0]) }
+        let unsignedOwners = labels.indices.filter { roles[$0].couldOwnUntaxedNonItemAmount }
+        let signedOwners = labels.indices.filter { roles[$0].takesDiscount }
+        let competingOwners: [(price: Int, labels: [Int])] = columnAmounts.compactMap { price in
+            let negative = text[price].first == "-" || text[price].first == "−"
+            let owners = negative ? signedOwners : unsignedOwners
+            guard !owners.isEmpty else { return nil }
+            // A VAT letter printed with the number excludes untaxed roles. A
+            // separate observation can travel with the number, but can also
+            // have been misgrouped, so it cannot rule out a competing label.
+            if text[price].firstMatch(of: taxedAmount) != nil {
+                guard negative, !quantities.isEmpty || !depositLabels.isEmpty else { return nil }
+            }
+            let nearby = owners.filter { plausible(price, for: labels[$0]) }
             return nearby.isEmpty ? nil : (price, nearby)
         }
 
-        func depositNeedsReview(in rows: [[Int]]) -> Bool {
-            guard !depositLabels.isEmpty else { return false }
-            var resolvedDeposits: Set<Int> = []
+        func amountOwnershipNeedsReview(in rows: [[Int]]) -> Bool {
+            guard !unsignedOwners.isEmpty || !signedOwners.isEmpty else { return false }
+            var settled: [Int: Int] = [:]
             var depositValues: [Decimal] = []
-            var subtotals: [Decimal] = []
+            var subtotals: [(label: Int, price: Int, value: Decimal)] = []
             var itemPrices: Set<Int> = []
-            var resolvedDepositPrices: Set<Int> = []
             for row in rows {
                 let names = row.compactMap { labelIndexByFragment[$0] }
                 let prices = row.filter { columnAmountSet.contains($0) }
@@ -306,29 +315,39 @@ enum ReceiptLineOrdering {
                     itemPrices.formUnion(prices)
                 }
                 guard names.count == 1, prices.count == 1, let name = names.first,
-                      let price = prices.first, vatByAmount[price] == nil else { continue }
+                      let price = prices.first else { continue }
                 switch roles[name] {
+                case .discount, .discountTotal:
+                    if isSignedPrice(text[price]) { settled[name] = price }
                 case .deposit:
                     let bare = text[price].wholeMatch(of: bareAmount)?.1
-                    if let value = depositDecimal(bare ?? text[price].wholeMatch(of: depositCalculation)?.1) {
-                        resolvedDeposits.insert(name)
-                        resolvedDepositPrices.insert(price)
+                    if vatByAmount[price] == nil,
+                       let value = depositDecimal(bare ?? text[price].wholeMatch(of: depositCalculation)?.1) {
+                        settled[name] = price
                         depositValues.append(value)
                     }
                 case .depositTotal:
-                    if let value = depositDecimal(text[price].wholeMatch(of: bareAmount)?.1) { subtotals.append(value) }
-                default:
+                    if vatByAmount[price] == nil, let value = depositDecimal(text[price].wholeMatch(of: bareAmount)?.1) {
+                        subtotals.append((name, price, value))
+                    }
+                case .total:
+                    if vatByAmount[price] == nil, text[price].wholeMatch(of: bareAmount) != nil {
+                        settled[name] = price
+                    }
+                case .item, .footer, .other:
                     break
                 }
             }
-            if let subtotal = subtotals.first, subtotals.count == 1,
-               resolvedDeposits.count == depositLabels.count, depositValues.reduce(0, +) != subtotal {
-                return true
+            if subtotals.count == 1, let subtotal = subtotals.first,
+               !depositLabels.isEmpty, depositValues.count == depositLabels.count {
+                guard depositValues.reduce(0, +) == subtotal.value else { return true }
+                settled[subtotal.label] = subtotal.price
             }
-            return bareNeighbours.contains { price, deposits in
-                if resolvedDepositPrices.contains(price) { return false }
+            let settledPrices = Set(settled.values)
+            return competingOwners.contains { price, owners in
+                if settledPrices.contains(price) { return false }
                 if itemPrices.contains(price) { return true }
-                return deposits.contains(where: { !resolvedDeposits.contains($0) })
+                return owners.contains(where: { settled[$0] == nil })
                     && labels.indices.contains { roles[$0] == .item && plausible(price, for: labels[$0]) }
             }
         }
@@ -356,10 +375,18 @@ enum ReceiptLineOrdering {
             guard (first...last).allSatisfy({ roles[$0] != .item || paired[labels[$0]] != nil }) else {
                 return (bands, true)
             }
-            for (edge, neighbour) in [(first, first - 1), (last, last + 1)] {
-                if labels.indices.contains(neighbour), roles[neighbour] == .item,
-                   let price = paired[labels[edge]], plausible(price, for: labels[neighbour]) {
-                    return (bands, true)
+            let pricedItems = pricedNames.filter { roles[$0] == .item }
+            if let firstItem = pricedItems.first, let lastItem = pricedItems.last {
+                // The nearest purchase or recognised footer ends each walk.
+                // Test the purchase against the edge price's own window;
+                // intervening labels can have different horizontal runs.
+                let before = roles.indices.prefix(firstItem).reversed().first { roles[$0].endsPurchaseEdgeScan }
+                let after = roles.indices.dropFirst(lastItem + 1).first { roles[$0].endsPurchaseEdgeScan }
+                for (edge, row) in [(firstItem, before), (lastItem, after)] {
+                    if let row, roles[row] == .item,
+                       let price = paired[labels[edge]], plausible(price, for: labels[row]) {
+                        return (bands, true)
+                    }
                 }
             }
             let slopes = paired.compactMap { label, price -> CGFloat? in
@@ -373,10 +400,10 @@ enum ReceiptLineOrdering {
                 let run = boxes[price].midX - boxes[label].midX
                 return abs(centers[price] - centers[label] - slope * run) <= tolerance
             }
-            return (bands, !consistent || depositNeedsReview(in: bands))
+            return (bands, !consistent || amountOwnershipNeedsReview(in: bands))
         }
 
-        guard hasDetachedAmount else { return (bands, depositNeedsReview(in: bands)) }
+        guard hasDetachedAmount else { return (bands, amountOwnershipNeedsReview(in: bands)) }
 
         // A price with no name inside the slope window cannot take part in the
         // fit. Leaving it out keeps the line visible and stops it blocking the
@@ -699,7 +726,7 @@ enum ReceiptLineOrdering {
                     row.filter { priceColumn.contains($0) }.sorted { boxes[$0].minX < boxes[$1].minX }
                 }
             }
-            guard priceOrder(in: bands) == priceOrder(in: repaired), !depositNeedsReview(in: repaired)
+            guard priceOrder(in: bands) == priceOrder(in: repaired), !amountOwnershipNeedsReview(in: repaired)
             else { return nil }
             return repaired
         }
@@ -721,12 +748,27 @@ enum ReceiptLineOrdering {
         case deposit
         case depositTotal
         case total
+        case footer
         case other
 
         var takesDiscount: Bool {
             switch self {
             case .discount, .discountTotal: true
-            default: false
+            case .item, .deposit, .depositTotal, .total, .footer, .other: false
+            }
+        }
+
+        var endsPurchaseEdgeScan: Bool {
+            switch self {
+            case .item, .footer: true
+            case .discount, .discountTotal, .deposit, .depositTotal, .total, .other: false
+            }
+        }
+
+        var couldOwnUntaxedNonItemAmount: Bool {
+            switch self {
+            case .deposit, .depositTotal, .total: true
+            case .item, .discount, .discountTotal, .footer, .other: false
             }
         }
     }
@@ -756,6 +798,7 @@ enum ReceiptLineOrdering {
                 return .discount(item: item)
             }
             item = nil
+            if name.firstMatch(of: footer) != nil { return .footer }
             if (name.contains(".") || name.contains(",")), name.firstMatch(of: amountTail) != nil {
                 return .other
             }
@@ -763,8 +806,7 @@ enum ReceiptLineOrdering {
             if name.wholeMatch(of: depositTotal) != nil { return .depositTotal }
             if name.firstMatch(of: deposit) != nil { return .deposit }
             if name.wholeMatch(of: total) != nil { return .total }
-            if name.firstMatch(of: returnHeading) != nil || name.firstMatch(of: footer) != nil
-                || name.uppercased() == "PARAGON FISKALNY" { return .other }
+            if name.firstMatch(of: returnHeading) != nil || name.uppercased() == "PARAGON FISKALNY" { return .other }
             item = index
             return .item
         }
@@ -838,7 +880,7 @@ enum ReceiptLineOrdering {
                 case .item: return true
                 case .total: return untaxed
                 case .deposit: return untaxed || depositCalculation
-                default: return false
+                case .discount, .discountTotal, .depositTotal, .footer, .other: return false
                 }
             }
         }

@@ -31,10 +31,11 @@ final class ReceiptSlopeReviewTests: XCTestCase {
     func testSplitCalculationIgnoresRecognizedFooterBesideTheLastPrice() {
         let footer = TextFragment(text: "DZIĘKUJEMY ZA ZAKUPY",
                                   box: CGRect(x: 0.08, y: 0.801, width: 0.26, height: 0.01))
-        let purchase = ReceiptLineOrdering.ordering(from: splitColumn() + [footer])
+        let afterFooter = TextFragment(text: "KAWA", box: CGRect(x: 0.08, y: 0.793, width: 0.26, height: 0.01))
+        let purchase = ReceiptLineOrdering.ordering(from: splitColumn() + [footer, afterFooter])
         XCTAssertEqual(purchase.lines.map(\.text), [
             "MLEKO 2 × 3,00 6,00 A", "SER 12,00 A", "CHLEB 18,00 A", "SOK 24,00 A",
-            "DZIĘKUJEMY ZA ZAKUPY", "DRS KAUCJA PUSZKA", "OPAKOWANIA ZWROTNE SUMA",
+            "DZIĘKUJEMY ZA ZAKUPY", "KAWA", "DRS KAUCJA PUSZKA", "OPAKOWANIA ZWROTNE SUMA",
         ])
         XCTAssertFalse(purchase.needsReview)
     }
@@ -113,15 +114,37 @@ final class ReceiptSlopeReviewTests: XCTestCase {
     }
 
     func testSplitCalculationDoesNotHideUnpricedTrailingPurchase() {
-        let fragments = splitColumn().filter { $0.text != "18,00 A" }.map { fragment in
-            guard fragment.text == "24,00 A" else { return fragment }
-            let box = fragment.box.offsetBy(dx: 0, dy: 0.832 - fragment.box.minY)
-            return TextFragment(text: fragment.text, box: box)
-        }
-        let ordering = ReceiptLineOrdering.ordering(from: fragments)
+        let ordering = ReceiptLineOrdering.ordering(from: splitColumnWithUnpricedTrailingPurchase())
         XCTAssertEqual(ordering.lines.map(\.text), [
             "MLEKO 2 × 3,00 6,00 A", "SER 12,00 A", "CHLEB 24,00 A", "SOK",
             "DRS KAUCJA PUSZKA", "OPAKOWANIA ZWROTNE SUMA",
+        ])
+        XCTAssertTrue(ordering.needsReview)
+    }
+
+    func testSplitCalculationChecksPastNonItemsForUnpricedTrailingPurchase() {
+        let separators = [
+            "OPUST CHLEB", "SUMA OPUSTÓW", "DRS KAUCJA", "OPAKOWANIA ZWROTNE SUMA",
+            "SUMA PLN", "OPAKOWANIA ZWROTNE WYDANIA",
+        ]
+        for name in separators {
+            let separator = TextFragment(text: name, box: CGRect(x: 0.08, y: 0.8243, width: 0.26, height: 0.01))
+            let ordering = ReceiptLineOrdering.ordering(from: splitColumnWithUnpricedTrailingPurchase() + [separator])
+            XCTAssertEqual(ordering.lines.map(\.text), [
+                "MLEKO 2 × 3,00 6,00 A", "SER 12,00 A", "CHLEB 24,00 A", name, "SOK",
+                "DRS KAUCJA PUSZKA", "OPAKOWANIA ZWROTNE SUMA",
+            ], name)
+            XCTAssertTrue(ordering.needsReview, name)
+        }
+    }
+
+    func testSplitCalculationChecksPastDiscountForUnpricedLeadingPurchase() {
+        let first = TextFragment(text: "MASŁO", box: CGRect(x: 0.08, y: 0.895, width: 0.26, height: 0.01))
+        let discount = TextFragment(text: "OPUST MASŁO", box: CGRect(x: 0.08, y: 0.881, width: 0.26, height: 0.01))
+        let ordering = ReceiptLineOrdering.ordering(from: [first, discount] + splitColumn())
+        XCTAssertEqual(ordering.lines.map(\.text), [
+            "MASŁO", "OPUST MASŁO", "MLEKO 2 × 3,00 6,00 A", "SER 12,00 A", "CHLEB 18,00 A",
+            "SOK 24,00 A", "DRS KAUCJA PUSZKA", "OPAKOWANIA ZWROTNE SUMA",
         ])
         XCTAssertTrue(ordering.needsReview)
     }
@@ -152,6 +175,59 @@ final class ReceiptSlopeReviewTests: XCTestCase {
             "WODA 0,50", "DRS KAUCJA", "SOK 24,00 A", "MASŁO 42,00 A",
         ])
         XCTAssertTrue(ordering.needsReview)
+    }
+
+    func testBandedDepositCalculationOnPurchaseRequestsReview() {
+        let fragments = depositBesidePurchase(tilt: 0, amount: "2 * 0,50 1,00")
+        let ordering = ReceiptLineOrdering.ordering(from: fragments)
+        XCTAssertEqual(ordering.lines.map(\.text), [
+            "MLEKO 11,00 A", "SER 12,00 A", "CHLEB 18,00 A",
+            "WODA 2 * 0,50 1,00", "DRS KAUCJA", "SOK 24,00 A", "MASŁO 42,00 A",
+        ])
+        XCTAssertTrue(ordering.needsReview)
+    }
+
+    func testBandedSplitVATDoesNotHideUnpricedDeposit() {
+        let vat = TextFragment(text: "A", box: CGRect(x: 0.83, y: 0.698, width: 0.014, height: 0.02))
+        let ordering = ReceiptLineOrdering.ordering(from: depositBesidePurchase(tilt: 0) + [vat])
+        XCTAssertEqual(ordering.lines.map(\.text), [
+            "MLEKO 11,00 A", "SER 12,00 A", "CHLEB 18,00 A",
+            "WODA 0,50 A", "DRS KAUCJA", "SOK 24,00 A", "MASŁO 42,00 A",
+        ])
+        XCTAssertTrue(ordering.needsReview)
+    }
+
+    func testBandedBareAmountNearUnpricedSubtotalOrTotalRequestsReview() {
+        for label in ["OPAKOWANIA ZWROTNE SUMA", "SUMA PLN", "DO ZAPŁATY"] {
+            let fragments = depositBesidePurchase(tilt: 0, label: label)
+            let ordering = ReceiptLineOrdering.ordering(from: fragments)
+            XCTAssertEqual(ordering.lines.map(\.text), [
+                "MLEKO 11,00 A", "SER 12,00 A", "CHLEB 18,00 A",
+                "WODA 0,50", label, "SOK 24,00 A", "MASŁO 42,00 A",
+            ])
+            XCTAssertTrue(ordering.needsReview, label)
+        }
+    }
+
+    func testBandedSignedAmountNearUnpricedDiscountRequestsReview() {
+        for label in ["OPUST WODA", "SUMA OPUSTÓW"] {
+            let fragments = depositBesidePurchase(tilt: 0, label: label, amount: "-0,50")
+            let ordering = ReceiptLineOrdering.ordering(from: fragments)
+            XCTAssertEqual(ordering.lines.map(\.text), [
+                "MLEKO 11,00 A", "SER 12,00 A", "CHLEB 18,00 A",
+                "WODA -0,50", label, "SOK 24,00 A", "MASŁO 42,00 A",
+            ])
+            XCTAssertTrue(ordering.needsReview, label)
+        }
+    }
+
+    func testOrdinaryTaxedBandsRetainLegacyEdgeBehaviour() {
+        let ordering = ReceiptLineOrdering.ordering(from: depositBesidePurchase(tilt: 0, label: "KAWA", amount: "0,50 A"))
+        XCTAssertEqual(ordering.lines.map(\.text), [
+            "MLEKO 11,00 A", "SER 12,00 A", "CHLEB 18,00 A",
+            "WODA 0,50 A", "KAWA", "SOK 24,00 A", "MASŁO 42,00 A",
+        ])
+        XCTAssertFalse(ordering.needsReview)
     }
 
     func testCompetingMonotoneAssignmentInsideTheMarginRefusesTheFit() {
@@ -271,6 +347,14 @@ final class ReceiptSlopeReviewTests: XCTestCase {
         }
     }
 
+    private func splitColumnWithUnpricedTrailingPurchase() -> [TextFragment] {
+        splitColumn().filter { $0.text != "18,00 A" }.map { fragment in
+            guard fragment.text == "24,00 A" else { return fragment }
+            let box = fragment.box.offsetBy(dx: 0, dy: 0.832 - fragment.box.minY)
+            return TextFragment(text: fragment.text, box: box)
+        }
+    }
+
     /// Moving the first two prices to MLEKO and DODATEK is monotone and has
     /// a mean residual of 0.003288 vs. 0.002586, inside the 0.00125 margin.
     private func ambiguousColumn() -> [TextFragment] {
@@ -323,18 +407,20 @@ final class ReceiptSlopeReviewTests: XCTestCase {
         }
     }
 
-    private func depositBesidePurchase(tilt: CGFloat) -> [TextFragment] {
+    private func depositBesidePurchase(
+        tilt: CGFloat, label: String = "DRS KAUCJA", amount: String = "0,50"
+    ) -> [TextFragment] {
         // The five taxed amounts share the same run. Only the bare amount
         // lands beside WODA, close enough to be accepted as its price.
         let rise = tilt * 0.57
         return steadyTiltFragments(
             names: [
                 ("MLEKO", 0.945), ("SER", 0.870), ("CHLEB", 0.795), ("WODA", 0.700),
-                ("DRS KAUCJA", 0.660), ("SOK", 0.600), ("MASŁO", 0.530),
+                (label, 0.660), ("SOK", 0.600), ("MASŁO", 0.530),
             ],
             prices: [
                 ("11,00 A", 0.945 + rise), ("12,00 A", 0.870 + rise), ("18,00 A", 0.795 + rise),
-                ("0,50", 0.708), ("24,00 A", 0.600 + rise), ("42,00 A", 0.530 + rise),
+                (amount, 0.708), ("24,00 A", 0.600 + rise), ("42,00 A", 0.530 + rise),
             ]
         )
     }
