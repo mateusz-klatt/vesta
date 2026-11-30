@@ -245,8 +245,7 @@ private struct ReceiptReviewDetailView: View {
             }
             if let failure = store.failure {
                 Section {
-                    Text(failure == .staleCandidate ? failure.title : failure.message)
-                        .foregroundStyle(Theme.textSecondary)
+                    Text(failure.reviewMessage).foregroundStyle(Theme.textSecondary)
                     Text(verbatim: failure.reviewCode).font(.caption).foregroundStyle(Theme.textSecondary)
                     if failure == .staleCandidate {
                         Button("Try again") { Task { await store.select(summary) } }
@@ -336,7 +335,7 @@ private struct ReceiptReviewDetailView: View {
                     .foregroundStyle(Theme.textSecondary)
             } else if let error = store.confirmLineError {
                 Text(error.title)
-                Text(error.message)
+                Text(error.reviewMessage)
                     .font(.caption)
                     .foregroundStyle(Theme.textSecondary)
             } else if let adjustment = store.totalAdjustment {
@@ -464,7 +463,7 @@ private struct ReceiptTransactionPickerView: View {
 
     @ViewBuilder private func searchError(_ error: ReceiptError) -> some View {
         Label("Couldn’t search transactions", systemImage: "exclamationmark.triangle")
-        Text(error.message).font(.caption).foregroundStyle(Theme.textSecondary)
+        Text(error.reviewMessage).font(.caption).foregroundStyle(Theme.textSecondary)
     }
 
     private func transactionRow(_ transaction: BudgetReceiptTransactionSearchItemWire) -> some View {
@@ -507,8 +506,8 @@ private struct ReceiptTransactionPickerView: View {
             } else {
                 Text("Couldn’t link the receipt")
             }
-            if error == .alreadyLinked {
-                Text(error.message).font(.caption).foregroundStyle(Theme.textSecondary)
+            if error == .alreadyLinked || error == .staleCandidate {
+                Text(error.reviewMessage).font(.caption).foregroundStyle(Theme.textSecondary)
             }
             Text(verbatim: error.reviewCode).font(.caption).foregroundStyle(Theme.textSecondary)
         }
@@ -547,7 +546,7 @@ private struct ReceiptConfirmationOutcomeRow: View {
             if let name = outcome.receipt.shopNameForDisplay { Text(verbatim: name) }
             else { Text("Receipt") }
             if let error = outcome.error {
-                Text(error.message).font(.caption).foregroundStyle(Theme.textSecondary)
+                Text(error.reviewMessage).font(.caption).foregroundStyle(Theme.textSecondary)
             } else {
                 Text("Receipt saved").font(.caption).foregroundStyle(Theme.textSecondary)
                 if let linkOutcomeMessage = outcome.linkOutcomeMessage {
@@ -573,7 +572,7 @@ private struct ReceiptReviewErrorView: View {
         ContentUnavailableView {
             Label(error.title, systemImage: error.isAccessDenial ? "lock.fill" : "exclamationmark.triangle")
         } description: {
-            Text(error.message)
+            Text(error.reviewMessage)
         } actions: {
             if let retry, !error.isAccessDenial {
                 Button("Try again", action: retry)

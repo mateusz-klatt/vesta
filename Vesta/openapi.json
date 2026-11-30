@@ -474,6 +474,18 @@
             ],
             "description": "Card round-up candidate, from 0.68.0.",
             "title": "Match Rule"
+          },
+          "rounding_delta": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Bank amount minus receipt total, from 0.68.0.",
+            "title": "Rounding Delta"
           }
         },
         "required": [
@@ -1117,6 +1129,18 @@
               }
             ],
             "description": "Explicitly accepted FX link evidence from 0.70.0."
+          },
+          "rounding_delta": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Confirmed card round-up in receipt currency, from 0.68.0.",
+            "title": "Rounding Delta"
           }
         },
         "required": [

@@ -152,6 +152,10 @@ struct SessionBoundReceiptReviewAPI: ReceiptReviewAPI {
 }
 
 extension ReceiptError {
+    var reviewMessage: LocalizedStringResource {
+        self == .staleCandidate ? "This match changed. Open the receipt again to choose a transaction." : message
+    }
+
     var isAccessDenial: Bool {
         switch self {
         case .forbidden, .pairAgain, .expiredDeviceToken, .revokedDeviceToken, .invalidDeviceToken: true

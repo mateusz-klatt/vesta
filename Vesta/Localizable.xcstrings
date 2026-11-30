@@ -71842,7 +71842,7 @@
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Zaksięgowano"
+            "value": "Kwota zaksięgowana"
           }
         },
         "pt-BR": {
@@ -72116,7 +72116,7 @@
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "kurs NBP"
+            "value": "Kurs NBP"
           }
         },
         "pt-BR": {
@@ -72426,7 +72426,7 @@
         "sr-Latn": {
           "stringUnit": {
             "state": "translated",
-            "value": "Противречни подаци о конверзији"
+            "value": "Protivrečni podaci o konverziji"
           }
         },
         "sv": {
@@ -72475,6 +72475,280 @@
           "stringUnit": {
             "state": "translated",
             "value": "換算憑據互相衝突"
+          }
+        }
+      }
+    },
+    "This match changed. Open the receipt again to choose a transaction.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تغيّرت هذه المطابقة. افتح الإيصال مرة أخرى لاختيار معاملة."
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "এই মিলটি বদলে গেছে। লেনদেন বেছে নিতে রসিদটি আবার খুলুন।"
+          }
+        },
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ovo podudaranje se promijenilo. Ponovo otvorite račun da odaberete transakciju."
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toto přiřazení se změnilo. Znovu otevřete účtenku a vyberte transakci."
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dette match har ændret sig. Åbn kvitteringen igen for at vælge en transaktion."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diese Zuordnung hat sich geändert. Öffne den Beleg erneut, um eine Transaktion auszuwählen."
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Αυτή η αντιστοίχιση άλλαξε. Άνοιξε ξανά την απόδειξη για να επιλέξεις συναλλαγή."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This match changed. Open the receipt again to choose a transaction."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta coincidencia ha cambiado. Abre el recibo de nuevo para elegir una transacción."
+          }
+        },
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "این تطبیق تغییر کرده است. برای انتخاب تراکنش، رسید را دوباره باز کنید."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tämä vastaavuus on muuttunut. Avaa kuitti uudelleen ja valitse tapahtuma."
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nagbago ang pagtutugmang ito. Buksan muli ang resibo para pumili ng transaksyon."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cette correspondance a changé. Ouvrez de nouveau le reçu pour choisir une transaction."
+          }
+        },
+        "ga": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tá an mheaitseáil seo athraithe. Oscail an admháil arís chun idirbheart a roghnú."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ההתאמה הזו השתנתה. יש לפתוח שוב את הקבלה כדי לבחור עסקה."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "यह मिलान बदल गया है। लेन-देन चुनने के लिए रसीद फिर से खोलें।"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ovo se podudaranje promijenilo. Ponovno otvorite račun i odaberite transakciju."
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ez az egyezés megváltozott. Nyisd meg újra a nyugtát, és válassz tranzakciót."
+          }
+        },
+        "hy": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Այս համընկնումը փոխվել է։ Կրկին բացեք կտրոնը՝ գործարք ընտրելու համար։"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pencocokan ini telah berubah. Buka kembali struk untuk memilih transaksi."
+          }
+        },
+        "is": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Þessi samsvörun hefur breyst. Opnaðu kvittunina aftur til að velja færslu."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questa corrispondenza è cambiata. Riapri la ricevuta per scegliere una transazione."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この照合結果が変わりました。レシートを開き直し、取引を選んでください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 매칭 결과가 변경되었습니다. 영수증을 다시 열어 거래를 선택하세요."
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Šis susiejimas pasikeitė. Dar kartą atidarykite kvitą ir pasirinkite operaciją."
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Šī atbilstība ir mainījusies. Atveriet kvīti vēlreiz, lai izvēlētos darījumu."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Padanan ini telah berubah. Buka semula resit untuk memilih transaksi."
+          }
+        },
+        "my": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ဤကိုက်ညီမှု ပြောင်းလဲသွားပါသည်။ ငွေပေးငွေယူတစ်ခု ရွေးရန် ပြေစာကို ပြန်ဖွင့်ပါ။"
+          }
+        },
+        "nb": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dette treffet har endret seg. Åpne kvitteringen på nytt for å velge en transaksjon."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deze koppeling is gewijzigd. Open de bon opnieuw om een transactie te kiezen."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "To dopasowanie się zmieniło. Otwórz paragon ponownie i wybierz transakcję."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta correspondência mudou. Abra o recibo novamente para escolher uma transação."
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Această potrivire s-a schimbat. Redeschide bonul pentru a alege o tranzacție."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Это совпадение изменилось. Откройте чек ещё раз и выберите операцию."
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toto priradenie sa zmenilo. Znova otvorte bloček a vyberte transakciu."
+          }
+        },
+        "sq": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kjo përputhje ka ndryshuar. Hape përsëri faturën për të zgjedhur një transaksion."
+          }
+        },
+        "sr-Latn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ovo podudaranje se promenilo. Ponovo otvorite račun da biste izabrali transakciju."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Den här matchningen har ändrats. Öppna kvittot igen för att välja en transaktion."
+          }
+        },
+        "sw": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ulinganisho huu umebadilika. Fungua risiti tena ili uchague muamala."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "การจับคู่นี้มีการเปลี่ยนแปลง เปิดใบเสร็จอีกครั้งเพื่อเลือกธุรกรรม"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu eşleşme değişti. Bir işlem seçmek için fişi yeniden açın."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Цей збіг змінився. Відкрийте чек ще раз і виберіть операцію."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kết quả đối chiếu này đã thay đổi. Hãy mở lại biên lai để chọn giao dịch."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此匹配已变更。请重新打开小票并选择一笔交易。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此配對已變更。請重新開啟收據並選擇一筆交易。"
           }
         }
       }

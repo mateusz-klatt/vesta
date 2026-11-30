@@ -207,6 +207,12 @@ private actor MockReceiptReviewAPI: ReceiptReviewAPI {
 }
 
 final class ReceiptReviewMappingTests: XCTestCase {
+    func testStaleCandidateHasReviewSpecificRecoveryCopy() {
+        let error = ReceiptError.from(status: 409, code: "budget_receipt_stale_source")
+        XCTAssertEqual(error.reviewMessage.key, "This match changed. Open the receipt again to choose a transaction.")
+        XCTAssertEqual(error.message.key, "Scan the receipt again to refresh the matching transactions.")
+    }
+
     func testDisplayShopNameInListAndDetailWhenPresentBlankNullOrAbsent() throws {
         let names: [(Any?, String)] = [("Issuer", "Issuer"), ("", "Shop"), (" \t\n", "Shop"), (NSNull(), "Shop"), (nil, "Shop")]
         for (name, expected) in names {
