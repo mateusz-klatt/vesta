@@ -2518,6 +2518,75 @@ extension DevicePairingTests {
         XCTAssertTrue(exchanges.isEmpty)
     }
 
+    func testFeature403DoesNotRotateASameSlotBearerReplacedDuringRefresh() async throws {
+        let f = try ExchangeFixture(provenance: .exchanged)
+        defer { f.cleanUp() }
+        let grants = ExchangeFixture.owner(budget: true)
+        let api = MockHestiaAPI()
+        await api.setFeatures(ExchangeFixture.supported)
+        await api.setCapabilities(grants)
+        let pairing = f.pairing(features: ExchangeFixture.supported, grants: grants)
+        let app = AppState(api: api, receiptPairing: pairing, sessionStore: f.sessionStore, events: noEvents)
+        await app.bootstrap()
+        let original = try XCTUnwrap(f.store.load())
+        let replacement = StoredReceiptDeviceToken(
+            server: fakeServer, provenance: .exchanged, actor: "owner", owner: "owner",
+            ownerKey: original.ownerKey, issuedPermissions: [ExchangeFixture.add],
+            lastUsableCeiling: [ExchangeFixture.add], deviceScope: .receipts,
+            credential: .init(token: "replaced-same-slot-token", tokenID: original.credential.tokenID,
+                              expiresAt: .string("test-expiry"))
+        )
+        await f.api.setExchangeResults([.success(ExchangeFixture.reply(
+            permissions: [ExchangeFixture.add, Permission.budgetView.rawValue]
+        ))])
+        let bootstrapCalls = await f.api.calls
+        XCTAssertTrue(bootstrapCalls.isEmpty)
+
+        try await fireFeatureDenial(app, api: api) {
+            try f.store.save(replacement)
+            pairing.refreshStatus()
+        }
+        XCTAssertEqual(f.store.load()?.credential.token, replacement.credential.token)
+        XCTAssertEqual(f.store.load()?.credential.tokenID, original.credential.tokenID)
+        XCTAssertEqual(f.store.load()?.ownerKey, original.ownerKey)
+        XCTAssertTrue(f.store.loadRotationJournal().isEmpty)
+        let calls = await f.api.calls
+        XCTAssertTrue(calls.isEmpty)
+    }
+
+    func testFeature403DoesNotResendATimedOutManualExchangeDuringRefresh() async throws {
+        let f = try ExchangeFixture(provenance: .exchanged)
+        defer { f.cleanUp() }
+        let grants = ExchangeFixture.owner()
+        let api = MockHestiaAPI()
+        await api.setFeatures(ExchangeFixture.supported)
+        await api.setCapabilities(grants)
+        let pairing = f.pairing(features: ExchangeFixture.supported, grants: grants)
+        let app = AppState(api: api, receiptPairing: pairing, sessionStore: f.sessionStore, events: noEvents)
+        await app.bootstrap()
+        let original = try XCTUnwrap(f.store.load())
+        let bootstrapCalls = await f.api.calls
+        XCTAssertTrue(bootstrapCalls.isEmpty)
+
+        try await fireFeatureDenial(app, api: api) {
+            await f.api.setExchangeResults([
+                .failure(URLError(.timedOut)),
+                .success(ExchangeFixture.reply()),
+            ])
+            do {
+                try await app.pairReceiptsByExchange()
+                XCTFail("Expected the manual exchange to time out")
+            } catch {
+                XCTAssertEqual((error as? URLError)?.code, .timedOut)
+            }
+        }
+        let calls = await f.api.calls
+        XCTAssertEqual(calls, [.exchange(f.session, try ReceiptPairing.deviceName, original.credential)])
+        XCTAssertEqual(f.store.load(), original)
+        XCTAssertEqual(f.store.loadRotationJournal().first?.state, .outcomeUnknown)
+        XCTAssertEqual(f.store.loadRotationJournal().first?.priorToken, original)
+    }
+
     private func parkedLedger(_ token: StoredReceiptDeviceToken) -> RotationJournalRecord {
         .init(state: .outcomeUnknown, server: fakeServer, capturedActor: "owner",
               expectedOwnerKey: token.ownerKey, slotTokenID: token.credential.tokenID, priorToken: token)
@@ -2533,7 +2602,8 @@ extension DevicePairingTests {
         } catch ReceiptError.forbidden {}
         try await waitUntil("the 403 capability refresh is in flight") { await api.isCapabilitiesHeld }
         try await duringRefresh?()
+        let followUp = try XCTUnwrap(app.deviceDenialFollowUp)
         await api.releaseCapabilities()
-        for _ in 0..<40 { await Task.yield() }
+        await followUp.value
     }
 }

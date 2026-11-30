@@ -573,14 +573,15 @@ extension ReceiptPairing {
            !needsSameLedgerScopeUpgrade(eligibleActive, capabilities: capabilities,
                                         budgetEligible: budgetEligible, reviewEligible: reviewEligible) { return }
         if reason == .ceilingExpansion {
-            guard let prior else { return }
-            // A 403 follow-up may rotate only the credential that was denied.
-            if let deniedCredential,
-               prior.credential.tokenID != deniedCredential.credential.tokenID
-                || prior.ownerKey != deniedCredential.ownerKey {
-                return
+            // A pending journal is recovered by the normal exchange path. A 403
+            // rotates only when this same bearer is still active and selected,
+            // and only for a grant outside that token's ceiling.
+            guard journal == nil, let active, let prior else { return }
+            guard prior.matchesBearer(active), prior.ownerKey == active.ownerKey else { return }
+            if let deniedCredential {
+                guard prior.matchesBearer(deniedCredential), prior.ownerKey == deniedCredential.ownerKey else { return }
             }
-            if journal == nil, prior.provenance == .exchanged {
+            if prior.provenance == .exchanged {
                 let ceiling = Set((prior.lastUsableCeiling ?? []).compactMap(Permission.init(rawValue:)))
                 guard !sameLedgerDeviceGrants(for: prior, capabilities: capabilities).isSubset(of: ceiling) else { return }
             }
@@ -755,7 +756,7 @@ extension ReceiptPairing {
 
     func matchesActiveCredential(_ denied: StoredReceiptDeviceToken) -> Bool {
         guard let active = try? store.load() else { return false }
-        return active.credential.tokenID == denied.credential.tokenID && active.ownerKey == denied.ownerKey
+        return active.matchesBearer(denied) && active.ownerKey == denied.ownerKey
     }
 
     private func receiptPermissions(for token: StoredReceiptDeviceToken, capabilities: Capabilities) -> Set<Permission> {

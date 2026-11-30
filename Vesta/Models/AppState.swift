@@ -87,6 +87,8 @@ final class AppState {
     @ObservationIgnored private weak var openReceiptFlow: ReceiptFlow?
     /// A new login waits for cleanup and the current backend switch's connection.
     private var resetTask: Task<Void, Never>?
+    /// Finishes a denial after the capability refresh, or returns if the session moved on.
+    private(set) var deviceDenialFollowUp: Task<Void, Never>?
     private weak var activeBudgetStore: BudgetStore?
     private var budgetGeneration = 0
     private var handledBudgetDenialGeneration: Int?
@@ -1013,7 +1015,7 @@ final class AppState {
         let denied = reason == .ceilingExpansion ? used : nil
         let generation = sessionGeneration
         guard let refresh = beginCapabilityRefresh(source: .denial) else { return }
-        Task { [weak self] in
+        deviceDenialFollowUp = Task { [weak self] in
             guard let fence = await refresh.task.value, let self, generation == self.sessionGeneration,
                   isCurrent(fence), matchesRefresh(refresh.snapshot) else { return }
             if reason == .ceilingExpansion {

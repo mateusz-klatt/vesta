@@ -40,6 +40,7 @@ resulting sign-in token is kept in the device-only iOS Keychain.
 
 On a supported server, Vesta can enroll this iPhone for budget access. An owner
 who can view the budget and has no receipt permission can enroll the same way.
+Paper capture can also use a device token from legacy pairing.
 
 - **Device pairing.** Vesta sends your sign-in token, a generated device name,
   and the previous device token if available to your paired hestia server to
@@ -54,8 +55,10 @@ who can view the budget and has no receipt permission can enroll the same way.
 ## Receipts (optional)
 
 If your hestia server has receipts turned on, an account with receipt access can
-add a paper receipt from Vesta. Review and paper capture use the device token
-from the pairing above, and that traffic goes only to the paired server.
+add a paper receipt from Vesta. Receipt review uses the exchanged device token
+from the pairing above. Paper capture can also use a device token from legacy
+pairing, such as a pairing code or password sign-in. That traffic goes only to
+the paired server.
 
 - **Receipt review.** Vesta can list receipts that need action, open one
   receipt, and confirm an import, including a link to a transaction the server
