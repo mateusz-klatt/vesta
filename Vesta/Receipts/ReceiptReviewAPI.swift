@@ -191,6 +191,16 @@ struct SessionBoundReceiptReviewAPI: ReceiptReviewAPI {
 }
 
 extension ReceiptError {
+    var requiresEvidenceConflictRefresh: Bool {
+        switch self {
+        case .versionConflict, .staleCandidate, .alreadyLinked, .alreadySubmitted,
+             .rejected("budget_requires_sqlite_users"), .api(.http(409)):
+            true
+        default:
+            false
+        }
+    }
+
     var reviewMessage: LocalizedStringResource {
         self == .staleCandidate ? "This match changed. Open the receipt again to choose a transaction." : message
     }
@@ -203,7 +213,7 @@ extension ReceiptError {
             "This receipt or suggested target is no longer available."
         case .versionConflict, .staleCandidate, .alreadyLinked, .alreadySubmitted:
             "This evidence suggestion changed or the receipt was already attached."
-        case .rejected, .ambiguousAuth, .unsupportedContractVersion:
+        case .rejected, .ambiguousAuth, .unsupportedContractVersion, .api(.http(409)):
             "This receipt could not be attached as payment evidence."
         default:
             reviewMessage

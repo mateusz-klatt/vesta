@@ -45,11 +45,16 @@ private actor EvidenceReviewStub: ReceiptReviewAPI {
 
     private(set) var calls: [Call] = []
     private(set) var attachments: [ReceiptEvidenceRequest] = []
+    private(set) var confirmedVersions: [Int] = []
     private var didAttach = false
+    private var source = EvidenceReviewFixture.source
     private var holdAttachment: Bool
     private var attachmentContinuation: CheckedContinuation<Void, Never>?
     private let attachError: ReceiptError?
-    private let previewError: ReceiptError?
+    private var previewError: ReceiptError?
+    private let rejectsFXDetail: Bool
+    private let sourceAfterConflict: ReceiptDetail?
+    private let conflictRefreshError: ReceiptError?
     private let targetVersion: Int
     private let candidates: [ReceiptCandidate]
 
@@ -57,19 +62,23 @@ private actor EvidenceReviewStub: ReceiptReviewAPI {
 
     init(attachError: ReceiptError? = nil, previewError: ReceiptError? = nil,
          targetVersion: Int = EvidenceReviewFixture.target.version, holdAttachment: Bool = false,
-         candidates: [ReceiptCandidate] = []) {
+         candidates: [ReceiptCandidate] = [], rejectsFXDetail: Bool = false,
+         sourceAfterConflict: ReceiptDetail? = nil, conflictRefreshError: ReceiptError? = nil) {
         self.attachError = attachError
         self.previewError = previewError
         self.targetVersion = targetVersion
         self.holdAttachment = holdAttachment
         self.candidates = candidates
+        self.rejectsFXDetail = rejectsFXDetail
+        self.sourceAfterConflict = sourceAfterConflict
+        self.conflictRefreshError = conflictRefreshError
     }
 
     func listReviewReceipts(
         cursor: ReceiptReviewCursor?, firstPageFilter: ReceiptReviewListFilter, scope: ReceiptSessionScope
     ) async throws -> ReceiptReviewPage {
         calls.append(.list)
-        return .init(receipts: didAttach ? [] : [EvidenceReviewFixture.source.summary])
+        return .init(receipts: didAttach || source.summary.status == .confirmed ? [] : [source.summary])
     }
 
     func receiptDetail(
@@ -86,15 +95,19 @@ private actor EvidenceReviewStub: ReceiptReviewAPI {
                 lines: []
             ))
         }
-        return .init(receipt: EvidenceReviewFixture.source)
+        if contract == .fx && rejectsFXDetail { throw ReceiptError.unsupportedContractVersion }
+        if !attachments.isEmpty, let conflictRefreshError { throw conflictRefreshError }
+        return .init(receipt: source)
     }
 
     func receiptDetailForEvidence(id: String, scope: ReceiptSessionScope) async throws -> ReceiptEvidenceDetail {
         calls.append(.evidenceDetail(id))
         if let previewError { throw previewError }
-        return .init(detail: .init(receipt: EvidenceReviewFixture.source, candidates: candidates),
+        return .init(detail: .init(receipt: source, candidates: candidates),
                      evidenceTarget: EvidenceReviewFixture.target)
     }
+
+    func setPreviewError(_ error: ReceiptError?) { previewError = error }
 
     func attachReceiptEvidence(_ request: ReceiptEvidenceRequest, scope: ReceiptSessionScope) async throws -> ReceiptEvidenceResult {
         calls.append(.attach)
@@ -102,7 +115,10 @@ private actor EvidenceReviewStub: ReceiptReviewAPI {
         if holdAttachment {
             await withCheckedContinuation { attachmentContinuation = $0 }
         }
-        if let attachError { throw attachError }
+        if let attachError {
+            if let sourceAfterConflict { source = sourceAfterConflict }
+            throw attachError
+        }
         didAttach = true
         var receipt = EvidenceReviewFixture.source
         receipt.summary.status = .confirmed
@@ -120,6 +136,7 @@ private actor EvidenceReviewStub: ReceiptReviewAPI {
         _ request: ReceiptConfirmRequest, scope: ReceiptSessionScope, contract: ReceiptReviewContract
     ) async throws -> ReceiptDetail {
         calls.append(.confirm(contract))
+        confirmedVersions.append(request.expectedVersion)
         throw ReceiptError.versionConflict
     }
 }
@@ -183,6 +200,30 @@ final class ReceiptEvidenceStoreTests: XCTestCase {
             XCTAssertEqual(calls, [.list, .evidenceDetail(id), .detail(id, .fx)]
                            + retryPreview + [.detail(id, .fx), .confirm(.fx)])
         }
+    }
+
+    func testRateLimitedEvidencePreviewFallsBackAndCanBeRetried() async {
+        let source = EvidenceReviewFixture.source.summary
+        let target = EvidenceReviewFixture.target
+        let api = EvidenceReviewStub(previewError: .rateLimited, rejectsFXDetail: true)
+        let store = await openStore(api)
+        XCTAssertEqual(store.detail?.summary, source)
+        XCTAssertEqual(store.state, .loaded)
+        XCTAssertNil(store.failure)
+        XCTAssertTrue(store.canConfirmSelected)
+        XCTAssertNil(store.evidenceSuggestion)
+        XCTAssertFalse(store.canAttachEvidence)
+        await store.attachEvidence(.init(sourceReceiptID: source.receiptId, sourceVersion: source.version, target: target))
+        let limitedCalls = await api.calls
+        XCTAssertEqual(limitedCalls, [.list, .evidenceDetail(source.receiptId), .detail(source.receiptId, .fx),
+                                      .detail(source.receiptId, .legacy)])
+
+        await api.setPreviewError(nil)
+        await store.select(source)
+        XCTAssertTrue(store.canAttachEvidence)
+        XCTAssertEqual(store.evidenceSuggestion?.target, target)
+        let recoveredCalls = await api.calls
+        XCTAssertEqual(recoveredCalls, limitedCalls + [.evidenceDetail(source.receiptId), .detail(target.receiptID, .legacy)])
     }
 
     func testOrdinaryCandidateSuppressesEvidenceAndSkipsTargetDetail() async {
@@ -252,6 +293,41 @@ final class ReceiptEvidenceStoreTests: XCTestCase {
             XCTAssertEqual(calls.filter { $0 == .list }.count, 2)
             XCTAssertEqual(calls.filter { $0 == .attach }.count, 1)
         }
+    }
+
+    func testAttachmentConflictReloadsSelectedDetailBeforeSave() async throws {
+        var updated = EvidenceReviewFixture.source
+        updated.summary.version += 1
+        let api = EvidenceReviewStub(attachError: .versionConflict, sourceAfterConflict: updated)
+        let store = await openStore(api)
+        let suggestion = try XCTUnwrap(store.evidenceSuggestion)
+        await store.attachEvidence(suggestion)
+
+        XCTAssertEqual(store.evidenceState, .failed(.versionConflict))
+        XCTAssertNil(store.evidenceSuggestion)
+        XCTAssertEqual(store.receipts.first?.version, updated.summary.version)
+        XCTAssertEqual(store.detail?.summary.version, updated.summary.version)
+        XCTAssertTrue(store.canConfirmSelected)
+        let calls = await api.calls
+        XCTAssertEqual(Array(calls.suffix(3)), [.attach, .list, .detail(updated.summary.receiptId, .fx)])
+
+        await store.confirmSelected()
+        let versions = await api.confirmedVersions
+        XCTAssertEqual(versions, [updated.summary.version])
+    }
+
+    func testAttachmentConflictWithUnavailableDetailBlocksSave() async throws {
+        let api = EvidenceReviewStub(attachError: .staleCandidate, conflictRefreshError: .notFound)
+        let store = await openStore(api)
+        let suggestion = try XCTUnwrap(store.evidenceSuggestion)
+        await store.attachEvidence(suggestion)
+
+        XCTAssertEqual(store.evidenceState, .failed(.staleCandidate))
+        XCTAssertNil(store.detail)
+        XCTAssertFalse(store.canConfirmSelected)
+        await store.confirmSelected()
+        let versions = await api.confirmedVersions
+        XCTAssertTrue(versions.isEmpty)
     }
 
     func testWithdrawalClearsSuggestionAndCachedConfirmationCannotWriteAfterRestoration() async throws {

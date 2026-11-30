@@ -252,35 +252,12 @@ final class ReceiptReviewStore {
                     for: receipt, request: request, evidenceAccess: evidenceAccess
                 )
                 guard self.isCurrent(request) else { return }
-                var detail = result.receipt
-                guard try self.canReview(detail.summary, for: receipt, selectingDetail: true) else { return }
-                if detail.summary.version == receipt.version {
-                    detail.summary.displayShopName = detail.summary.preferredShopName ?? receipt.preferredShopName
-                    if detail.summary.hasBankLink {
-                        detail.summary.linkedTransaction = detail.summary.linkedTransaction ?? receipt.linkedTransaction
-                    }
-                }
-                self.detail = detail
-                guard self.canEditSelectedReceipt else { return }
-                let payment = detail.summary.paymentMethod
-                let offered: [ReceiptCandidate]
-                if self.canMatchReceipts && payment != "cash" && payment != "mixed" {
-                    // The FX header also exposes match rules this review screen does not present.
-                    offered = (result.candidates ?? []).filter {
-                        $0.fx != nil ? self.receiptContract == .fx : $0.matchRule == nil
-                    }
-                } else {
-                    offered = []
-                }
-                self.candidates = offered
-                if !receipt.hasUnknownReviewMetadata && !detail.hasUnknownReviewMetadata &&
-                    !self.hasUnknownSelectedReceiptKind {
-                    self.selectedCandidate = Self.preselectedCandidate(from: offered).map(ReceiptForm.CandidateID.init)
-                    self.hasLinkChoice = self.selectedCandidate != nil
-                }
-                if let evidenceTarget, result.candidates?.isEmpty != false {
+                let summary = result.receipt.summary
+                guard try self.canReview(summary, for: receipt, selectingDetail: true) else { return }
+                self.applySelectedDetail(result, listed: receipt)
+                if self.canEditSelectedReceipt, let evidenceTarget, result.candidates?.isEmpty != false {
                     await self.loadEvidenceSuggestion(
-                        evidenceTarget, source: detail.summary, request: request, evidenceAccess: evidenceAccess
+                        evidenceTarget, source: summary, request: request, evidenceAccess: evidenceAccess
                     )
                 }
             } catch {
@@ -658,6 +635,30 @@ final class ReceiptReviewStore {
         }
     }
 
+    private func applySelectedDetail(_ result: ReceiptDetailResult, listed receipt: ReceiptReviewSummary?) {
+        var detail = result.receipt
+        if let receipt, detail.summary.version == receipt.version {
+            detail.summary.displayShopName = detail.summary.preferredShopName ?? receipt.preferredShopName
+            if detail.summary.hasBankLink {
+                detail.summary.linkedTransaction = detail.summary.linkedTransaction ?? receipt.linkedTransaction
+            }
+        }
+        self.detail = detail
+        guard canEditSelectedReceipt else { return }
+        let payment = detail.summary.paymentMethod
+        if canMatchReceipts && payment != "cash" && payment != "mixed" {
+            // The FX header also exposes match rules this review screen does not present.
+            candidates = (result.candidates ?? []).filter {
+                $0.fx != nil ? receiptContract == .fx : $0.matchRule == nil
+            }
+        }
+        if receipt?.hasUnknownReviewMetadata == false && !detail.hasUnknownReviewMetadata &&
+            !hasUnknownSelectedReceiptKind {
+            selectedCandidate = Self.preselectedCandidate(from: candidates).map(ReceiptForm.CandidateID.init)
+            hasLinkChoice = selectedCandidate != nil
+        }
+    }
+
     private func loadSelectedReceiptDetail(
         for receipt: ReceiptReviewSummary, request: Int, evidenceAccess: Int
     ) async throws -> (ReceiptDetailResult, ReceiptEvidenceTarget?) {
@@ -669,8 +670,8 @@ final class ReceiptReviewStore {
             } catch ReceiptError.unsupportedContractVersion {
                 guard isCurrent(request) else { throw CancellationError() }
                 evidenceContractSupported = false
-            } catch ReceiptError.forbidden {
-                // Match permission may have changed on the server since the probe.
+            } catch ReceiptError.forbidden, ReceiptError.rateLimited {
+                // The ordinary detail remains available when evidence access or its shared limit blocks the preview.
             } catch let error where APIError.isCancellation(error) && !isCurrentEvidence(request, evidenceAccess) {
                 // Keep the regular detail available if evidence access changed while it loaded.
             }
@@ -762,6 +763,7 @@ final class ReceiptReviewStore {
     }
 
     private func performAttachEvidence(_ suggestion: ReceiptEvidenceSuggestion, request: Int) async {
+        var refreshDetail = false
         do {
             let result = try await api.attachReceiptEvidence(suggestion.request, scope: scope)
             guard isCurrent(request) else { return }
@@ -778,23 +780,40 @@ final class ReceiptReviewStore {
             }
         } catch {
             guard isCurrent(request) else { return }
-            if evidenceSuggestion == suggestion, !APIError.isCancellation(error) {
+            if !APIError.isCancellation(error) {
                 let wrapped = ReceiptError.wrap(error)
-                if wrapped.isAccessDenial && wrapped != .forbidden {
-                    publish(wrapped, request: request)
-                    return
+                refreshDetail = wrapped.requiresEvidenceConflictRefresh
+                if evidenceSuggestion == suggestion {
+                    if wrapped.isAccessDenial && wrapped != .forbidden {
+                        publish(wrapped, request: request)
+                        return
+                    }
+                    switch wrapped {
+                    case .notFound, .disabled, .forbidden, .unsupportedContractVersion, .ambiguousAuth, .rejected:
+                        offeredEvidence = nil
+                    default:
+                        break
+                    }
+                    evidenceResult = .failed(wrapped)
                 }
-                switch wrapped {
-                case .notFound, .disabled, .forbidden, .unsupportedContractVersion, .ambiguousAuth,
-                     .versionConflict, .staleCandidate, .alreadySubmitted, .rejected:
+                if refreshDetail {
+                    // A plain Save must wait for the current source version and bank candidates.
                     offeredEvidence = nil
-                default:
-                    break
+                    detail = nil
+                    clearLinkChoices()
                 }
-                evidenceResult = .failed(wrapped)
             }
         }
         await performLoad(request)
+        guard refreshDetail, isCurrent(request) else { return }
+        do {
+            let result = try await loadReceiptDetail(id: suggestion.sourceReceiptID, request: request)
+            guard isCurrent(request) else { return }
+            guard result.receipt.summary.receiptId == suggestion.sourceReceiptID else { throw ReceiptError.versionConflict }
+            applySelectedDetail(result, listed: selectedReceipt)
+        } catch {
+            publish(error, request: request)
+        }
     }
 
     private static func transactionOutcome(

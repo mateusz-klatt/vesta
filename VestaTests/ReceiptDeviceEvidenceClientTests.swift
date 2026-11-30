@@ -104,6 +104,9 @@ final class ReceiptDeviceEvidenceClientTests: XCTestCase {
             (404, "budget_receipt_not_found", .notFound, "This receipt or suggested target is no longer available."),
             (409, "budget_receipt_conflict", .versionConflict, "This evidence suggestion changed or the receipt was already attached."),
             (409, "budget_receipt_stale_source", .staleCandidate, "This evidence suggestion changed or the receipt was already attached."),
+            (409, "budget_requires_sqlite_users", .rejected("budget_requires_sqlite_users"),
+             "This receipt could not be attached as payment evidence."),
+            (409, "future_attachment_conflict", .api(.http(409)), "This receipt could not be attached as payment evidence."),
             (429, "device_token_rate_limited", .rateLimited, "Too many receipts, try again in a minute"),
         ]
         for (status, code, expected, message) in cases {

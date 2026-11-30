@@ -199,6 +199,10 @@ struct BearerAuthMiddleware: ClientMiddleware {
             throw DeviceRevocationError.http(status: status, code: code)
         }
         let error = ReceiptError.from(status: status, code: code)
+        // Keep an unrecognized attachment conflict distinct from a rejected (400) request.
+        if evidence == .attach, status == 409, !error.requiresEvidenceConflictRefresh {
+            throw ReceiptError.api(.http(status))
+        }
         if receiptScope == nil, error == .expiredDeviceToken || error == .revokedDeviceToken, let pairedDevice {
             await receiptPairing?.invalidate(pairedDevice)
         }

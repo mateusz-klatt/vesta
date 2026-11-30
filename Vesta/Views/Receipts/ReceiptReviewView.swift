@@ -376,12 +376,12 @@ private struct ReceiptReviewDetailView: View {
     private func evidenceSection(_ suggestion: ReceiptEvidenceSuggestion) -> some View {
         Section("Suggested receipt") {
             if let merchant = suggestion.target.rawShopName?.trimmingCharacters(in: .whitespacesAndNewlines),
-               !merchant.isEmpty {
+               !merchant.isEmpty, merchant != "[usunięto]" {
                 Text(verbatim: merchant)
+                LabeledContent("Date", value: suggestion.target.receiptDate)
             } else {
-                Text("Unknown merchant")
+                Text("Receipt from \(suggestion.target.receiptDate)")
             }
-            LabeledContent("Date", value: suggestion.target.receiptDate)
             if let amount = suggestion.receiptAmount {
                 LabeledContent("Total", value: [amount, suggestion.receiptCurrency].compactMap { $0 }.joined(separator: " "))
             }
@@ -402,7 +402,7 @@ private struct ReceiptReviewDetailView: View {
             Section {
                 Label(error.evidenceReviewMessage, systemImage: "exclamationmark.triangle")
                 Text(verbatim: error.reviewCode).font(.caption).foregroundStyle(Theme.textSecondary)
-                if [.staleCandidate, .versionConflict, .notFound, .alreadySubmitted].contains(error),
+                if error.requiresEvidenceConflictRefresh || error == .notFound,
                    let receipt = store.receipts.first(where: { $0.receiptId == summary.receiptId }) {
                     Button("Try again") { Task { await store.select(receipt) } }
                         .disabled(store.isBusy)
