@@ -279,15 +279,15 @@ final class ReceiptContract060Tests: XCTestCase {
                 "receipt_id": targetID, "version": 2, "raw_shop_name": NSNull(), "receipt_date": "2026-11-24",
             ] as [String: Any],
         ])
-        let evidenceDetail = try JSONDecoder().decode(ReceiptEvidenceDetail.self, from: evidenceDetailData)
-        XCTAssertEqual(evidenceDetail.evidenceTarget?.receiptID, targetID)
-        XCTAssertEqual(evidenceDetail.detail.receipt.summary.status, .unknown)
-        XCTAssertEqual(evidenceDetail.detail.candidates?.first?.fx?.source, .unknown)
+        let evidenceDetail = try JSONDecoder().decode(Components.Schemas.BudgetReceiptDetailResult.self, from: evidenceDetailData)
+        XCTAssertEqual(evidenceDetail.evidenceTarget?.receiptId, targetID)
+        XCTAssertEqual(evidenceDetail.receipt.summary.status, .unknown)
+        XCTAssertEqual(evidenceDetail.candidates?.first?.fx?.source, .unknown)
 
         receipt["evidence_for_receipt_id"] = targetID
         let attachedData = try JSONSerialization.data(withJSONObject: ["ok": true, "receipt": receipt])
-        let attached = try JSONDecoder().decode(ReceiptEvidenceResult.self, from: attachedData)
-        XCTAssertEqual(attached.evidenceForReceiptID, targetID)
+        let attached = try JSONDecoder().decode(Components.Schemas.BudgetReceiptConfirmResult.self, from: attachedData)
+        XCTAssertEqual(attached.receipt.summary.evidenceForReceiptId, targetID)
         XCTAssertEqual(attached.receipt.summary.sourceKind, .unknown)
         XCTAssertEqual(attached.receipt.summary.documentKind, .unknown)
         XCTAssertEqual(attached.receipt.lines.first?.lineKind, .unknown)

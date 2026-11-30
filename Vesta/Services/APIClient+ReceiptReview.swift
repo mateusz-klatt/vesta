@@ -1,4 +1,3 @@
-import Foundation
 import OpenAPIRuntime
 
 extension APIClient: ReceiptReviewAPI {
@@ -30,23 +29,25 @@ extension APIClient: ReceiptReviewAPI {
         }
     }
 
-    func receiptDetailForEvidence(id: String, scope: ReceiptSessionScope) async throws -> ReceiptEvidenceDetail {
-        try await reviewEvidence(scope) {
-            let request = ReceiptDeviceEvidenceContract.detailRequest(id: id)
-            let body = try await sendReceiptEvidence(request, body: nil, scope: scope, operation: .detail)
-            return try await ReceiptDeviceEvidenceContract.decode(ReceiptEvidenceDetail.self, body: body)
+    func receiptDetailForEvidence(id: String, scope: ReceiptSessionScope) async throws -> ReceiptDetailResult {
+        try await review(scope, requiresEvidence: true) { client in
+            let input = Operations.GetBudgetReceiptDetail.Input(
+                query: .init(receiptId: id), headers: .init(xHestiaContractVersion: ReceiptDeviceEvidenceContract.version)
+            )
+            return try await client.getBudgetReceiptDetail(input).ok.body.json
         }
     }
 
     func attachReceiptEvidence(
         _ request: ReceiptEvidenceRequest, scope: ReceiptSessionScope
-    ) async throws -> ReceiptEvidenceResult {
-        try await reviewEvidence(scope) {
-            let body = HTTPBody(try JSONEncoder().encode(request))
-            let response = try await sendReceiptEvidence(
-                ReceiptDeviceEvidenceContract.attachRequest, body: body, scope: scope, operation: .attach
+    ) async throws -> ReceiptDetail {
+        try await review(scope, requiresEvidence: true) { client in
+            let input = Operations.AttachBudgetReceiptEvidence.Input(
+                headers: .init(xHestiaContractVersion: ReceiptDeviceEvidenceContract.version), body: .json(request)
             )
-            return try await ReceiptDeviceEvidenceContract.decode(ReceiptEvidenceResult.self, body: response)
+            let result = try await client.attachBudgetReceiptEvidence(input).ok.body.json
+            guard result.ok else { throw ReceiptError.api(.unexpected("Expected an attached receipt")) }
+            return result.receipt
         }
     }
 
@@ -74,46 +75,29 @@ extension APIClient: ReceiptReviewAPI {
         _ scope: ReceiptSessionScope,
         requiresMatch: Bool = false,
         transactionPicker: Bool = false,
+        requiresEvidence: Bool = false,
         listFilter: ReceiptReviewListFilter? = nil,
         contract: ReceiptReviewContract = .legacy,
         _ operation: (Client) async throws -> Value
     ) async throws -> Value {
         guard receiptReviewEnabled() else { throw ReceiptError.forbidden }
         let client = requestReceiptReviewClient(scope: scope, requiresMatch: requiresMatch,
-                                                transactionPicker: transactionPicker, listFilter: listFilter,
-                                                contract: contract)
+                                                transactionPicker: transactionPicker, requiresEvidence: requiresEvidence,
+                                                listFilter: listFilter, contract: contract)
         do {
             try Task.checkCancellation()
-            guard await currentReceiptReviewScope(requiresMatch: requiresMatch, transactionPicker: transactionPicker) == scope
-            else { throw CancellationError() }
+            guard await currentReceiptReviewScope(requiresMatch: requiresMatch, transactionPicker: transactionPicker,
+                                                  requiresEvidence: requiresEvidence) == scope else { throw CancellationError() }
             let value = try await operation(client)
             try Task.checkCancellation()
-            guard await currentReceiptReviewScope(transactionPicker: transactionPicker) == scope, !Task.isCancelled
-            else { throw CancellationError() }
+            guard await currentReceiptReviewScope(transactionPicker: transactionPicker, requiresEvidence: requiresEvidence) == scope,
+                  !Task.isCancelled else { throw CancellationError() }
             return value
         } catch {
             if APIError.isCancellation(error) { throw CancellationError() }
-            guard await currentReceiptReviewScope(requiresMatch: requiresMatch, transactionPicker: transactionPicker) == scope,
+            guard await currentReceiptReviewScope(requiresMatch: requiresMatch, transactionPicker: transactionPicker,
+                                                  requiresEvidence: requiresEvidence) == scope,
                   !Task.isCancelled
-            else { throw CancellationError() }
-            throw ReceiptError.wrap(error)
-        }
-    }
-
-    private func reviewEvidence<Value: Sendable>(
-        _ scope: ReceiptSessionScope, _ operation: () async throws -> Value
-    ) async throws -> Value {
-        guard receiptReviewEnabled() else { throw ReceiptError.forbidden }
-        do {
-            try Task.checkCancellation()
-            guard await currentReceiptReviewScope(requiresEvidence: true) == scope else { throw CancellationError() }
-            let value = try await operation()
-            guard await currentReceiptReviewScope(requiresEvidence: true) == scope, !Task.isCancelled
-            else { throw CancellationError() }
-            return value
-        } catch {
-            if APIError.isCancellation(error) { throw CancellationError() }
-            guard await currentReceiptReviewScope(requiresEvidence: true) == scope, !Task.isCancelled
             else { throw CancellationError() }
             throw ReceiptError.wrap(error)
         }

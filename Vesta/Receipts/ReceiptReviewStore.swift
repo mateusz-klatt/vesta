@@ -105,8 +105,8 @@ struct ReceiptEvidenceSuggestion: Equatable, Sendable {
     var receiptCurrency: String?
 
     var request: ReceiptEvidenceRequest {
-        .init(receiptID: sourceReceiptID, expectedVersion: sourceVersion,
-              targetReceiptID: target.receiptID, targetExpectedVersion: target.version)
+        .init(expectedVersion: sourceVersion, receiptId: sourceReceiptID,
+              targetExpectedVersion: target.version, targetReceiptId: target.receiptId)
     }
 }
 
@@ -666,7 +666,7 @@ final class ReceiptReviewStore {
         if isCurrentEvidence(request, evidenceAccess), receipt.isEditableInReview {
             do {
                 let preview = try await api.receiptDetailForEvidence(id: id, scope: scope)
-                if isCurrentEvidence(request, evidenceAccess) { return (preview.detail, preview.evidenceTarget) }
+                if isCurrentEvidence(request, evidenceAccess) { return (preview, preview.evidenceTarget) }
             } catch ReceiptError.unsupportedContractVersion {
                 guard isCurrent(request) else { throw CancellationError() }
                 evidenceContractSupported = false
@@ -683,15 +683,15 @@ final class ReceiptReviewStore {
     private func loadEvidenceSuggestion(
         _ target: ReceiptEvidenceTarget, source: ReceiptReviewSummary, request: Int, evidenceAccess: Int
     ) async {
-        guard isCurrentEvidence(request, evidenceAccess), target.receiptID != source.receiptId else { return }
+        guard isCurrentEvidence(request, evidenceAccess), target.receiptId != source.receiptId else { return }
         var suggestion = ReceiptEvidenceSuggestion(
             sourceReceiptID: source.receiptId, sourceVersion: source.version, target: target
         )
         do {
             // The evidence target only contains receipt identity, merchant and date.
-            let summary = try await api.receiptDetail(id: target.receiptID, scope: scope, contract: .legacy).receipt.summary
+            let summary = try await api.receiptDetail(id: target.receiptId, scope: scope, contract: .legacy).receipt.summary
             guard isCurrentEvidence(request, evidenceAccess) else { return }
-            guard summary.receiptId == target.receiptID, summary.version == target.version,
+            guard summary.receiptId == target.receiptId, summary.version == target.version,
                   summary.status == .confirmed, summary.hasBankLink else {
                 evidenceResult = .failed(.staleCandidate)
                 return
@@ -765,16 +765,16 @@ final class ReceiptReviewStore {
     private func performAttachEvidence(_ suggestion: ReceiptEvidenceSuggestion, request: Int) async {
         var refreshDetail = false
         do {
-            let result = try await api.attachReceiptEvidence(suggestion.request, scope: scope)
+            let attached = try await api.attachReceiptEvidence(suggestion.request, scope: scope)
             guard isCurrent(request) else { return }
             if evidenceSuggestion == suggestion {
-                let summary = result.receipt.summary
+                let summary = attached.summary
                 guard summary.receiptId == suggestion.sourceReceiptID, summary.status == .confirmed,
-                      summary.version > suggestion.sourceVersion, result.evidenceForReceiptID == suggestion.target.receiptID
+                      summary.version > suggestion.sourceVersion, summary.evidenceForReceiptId == suggestion.target.receiptId
                 else { throw ReceiptError.versionConflict }
                 offeredEvidence = nil
                 evidenceResult = .attached
-                detail = result.receipt
+                detail = attached
                 clearLinkChoices()
                 receipts.removeAll { $0.receiptId == suggestion.sourceReceiptID }
             }

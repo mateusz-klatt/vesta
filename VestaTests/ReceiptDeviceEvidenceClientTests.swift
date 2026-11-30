@@ -17,7 +17,7 @@ final class ReceiptDeviceEvidenceClientTests: XCTestCase {
     }
 
     private var request: ReceiptEvidenceRequest {
-        .init(receiptID: receiptID, expectedVersion: 2, targetReceiptID: targetID, targetExpectedVersion: 3)
+        .init(expectedVersion: 2, receiptId: receiptID, targetExpectedVersion: 3, targetReceiptId: targetID)
     }
 
     func testMissingOrFalseAdvertisementOrMissingGrantSendsNoEvidenceRequests() async throws {
@@ -44,20 +44,30 @@ final class ReceiptDeviceEvidenceClientTests: XCTestCase {
         }
     }
 
-    func testEvidenceDetailUsesNegotiatedHeaderAndAcceptsNullAndOmission() async throws {
-        let evidenceTarget: [String: Any] = [
+    func testEvidenceDetailUsesNegotiatedHeaderAndPreservesNullableMerchant() async throws {
+        var target: [String: Any] = [
             "receipt_id": targetID, "version": 3, "raw_shop_name": "Shop", "receipt_date": "2026-11-24",
         ]
-        let values: [Any?] = [evidenceTarget, NSNull(), nil]
-        for value in values {
+        var targets: [(value: Any?, receiptId: String?, merchant: String?)] = [(target, targetID, "Shop")]
+        target["raw_shop_name"] = "[usunięto]"
+        targets.append((target, targetID, "[usunięto]"))
+        target["raw_shop_name"] = NSNull()
+        targets.append((target, targetID, nil))
+        targets.append((NSNull(), nil, nil))
+        targets.append((nil, nil, nil))
+        for (value, receiptId, merchant) in targets {
             var payload: [String: Any] = ["receipt": try receiptObject()]
             payload["evidence_target"] = value
             let transport = try transport(body: payload)
             let api = try await client(transport)
             let detail = try await api.receiptDetailForEvidence(id: receiptID, scope: scope)
-            XCTAssertEqual(detail.detail.receipt.summary.receiptId, receiptID)
-            XCTAssertEqual(detail.evidenceTarget?.receiptID, value is [String: Any] ? targetID : nil)
-            XCTAssertEqual(detail.evidenceTarget?.rawShopName, value is [String: Any] ? "Shop" : nil)
+            XCTAssertEqual(detail.receipt.summary.receiptId, receiptID)
+            XCTAssertEqual(detail.evidenceTarget?.receiptId, receiptId)
+            XCTAssertEqual(detail.evidenceTarget?.rawShopName, merchant)
+            if receiptId != nil {
+                XCTAssertEqual(detail.evidenceTarget?.receiptDate, "2026-11-24")
+                XCTAssertEqual(detail.evidenceTarget?.version, 3)
+            }
             let sent = try XCTUnwrap(transport.last)
             assertEvidenceRequest(sent.request, method: .get, path: "/api/budget/receipts/detail?receipt_id=\(receiptID)")
             XCTAssertTrue(sent.body.isEmpty)
@@ -72,28 +82,48 @@ final class ReceiptDeviceEvidenceClientTests: XCTestCase {
         let transport = try transport(body: ["ok": true, "receipt": receipt])
         let api = try await client(transport)
         let result = try await api.attachReceiptEvidence(request, scope: scope)
-        XCTAssertEqual(result.receipt.summary.status, .confirmed)
-        XCTAssertEqual(result.evidenceForReceiptID, targetID)
+        XCTAssertEqual(result.summary.status, .confirmed)
+        XCTAssertEqual(result.summary.evidenceForReceiptId, targetID)
         let sent = try XCTUnwrap(transport.last)
         assertEvidenceRequest(sent.request, method: .post, path: "/api/budget/receipts/attach-evidence")
-        XCTAssertEqual(sent.request.headerFields[.contentType], "application/json")
+        XCTAssertEqual(sent.request.headerFields[.contentType], "application/json; charset=utf-8")
         let body = try XCTUnwrap(JSONSerialization.jsonObject(with: sent.body) as? NSDictionary)
         XCTAssertEqual(body, [
             "receipt_id": receiptID, "expected_version": 2, "target_receipt_id": targetID, "target_expected_version": 3,
         ] as NSDictionary)
     }
 
-    func testOrdinaryMiddlewareCannotSendToTheBrowserAttachmentRoute() async throws {
-        let middleware = BearerAuthMiddleware(receiptReviewEnabled: { true })
-        let request = ReceiptDeviceEvidenceContract.attachRequest
-        for operationID in ["attachBudgetReceiptEvidence", ReceiptDeviceEvidenceContract.Operation.attach.rawValue] {
-            await assertReceiptError(try await middleware.intercept(
-                request, body: nil, baseURL: origin, operationID: operationID
-            ) { _, _, _ in
-                XCTFail("Browser attachment must not reach the transport")
-                return (.init(status: .ok), nil)
-            }, .forbidden)
+    func testUnscopedGeneratedClientCannotAttachEvidence() async throws {
+        let transport = CapturingTransport(status: 200, body: "{}")
+        let api = try await client(transport)
+        let unscoped = await api.requestClient(on: origin)
+        do {
+            _ = try await unscoped.attachBudgetReceiptEvidence(.init(
+                headers: .init(xHestiaContractVersion: "0.74.0"), body: .json(request)
+            ))
+            XCTFail("Expected unscoped attachment to be denied")
+        } catch {
+            XCTAssertEqual(ReceiptError.wrap(error), .forbidden)
         }
+        XCTAssertNil(transport.last)
+    }
+
+    func testAttachRejectsFalseSuccessFlag() async throws {
+        var receipt = try receiptObject()
+        receipt["evidence_for_receipt_id"] = targetID
+        receipt["status"] = "confirmed"
+        receipt["version"] = 3
+        let transport = try transport(body: ["ok": false, "receipt": receipt])
+        let api = try await client(transport)
+        do {
+            _ = try await api.attachReceiptEvidence(request, scope: scope)
+            XCTFail("Expected a false success flag to fail")
+        } catch {
+            guard case .api(.unexpected) = ReceiptError.wrap(error) else {
+                return XCTFail("Expected an unexpected attachment response, got \(error)")
+            }
+        }
+        XCTAssertNotNil(transport.last)
     }
 
     func testAttachHTTPFailuresUseReviewMessages() async throws {
@@ -138,7 +168,7 @@ final class ReceiptDeviceEvidenceClientTests: XCTestCase {
         let probe = APIClient(transport: StubTransport { request in
             XCTAssertEqual(request.path, "/api/auth/features")
             XCTAssertEqual(request.method, .get)
-            XCTAssertEqual(request.headerFields[Self.contractHeader], "0.75.0")
+            XCTAssertEqual(request.headerFields[Self.contractHeader], "0.74.0")
             XCTAssertNil(request.headerFields[.authorization])
             XCTAssertNil(request.headerFields[.cookie])
             return (200, featuresData)
@@ -169,7 +199,7 @@ final class ReceiptDeviceEvidenceClientTests: XCTestCase {
     ) {
         XCTAssertEqual(request.method, method, file: file, line: line)
         XCTAssertEqual(request.path, path, file: file, line: line)
-        XCTAssertEqual(request.headerFields[Self.contractHeader], "0.75.0", file: file, line: line)
+        XCTAssertEqual(request.headerFields[Self.contractHeader], "0.74.0", file: file, line: line)
         XCTAssertEqual(request.headerFields[.authorization], "Bearer \(fakeDeviceToken.token)", file: file, line: line)
         XCTAssertNil(request.headerFields[.cookie], file: file, line: line)
     }

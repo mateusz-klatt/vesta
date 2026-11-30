@@ -133,7 +133,7 @@ private actor MockReceiptReviewAPI: ReceiptReviewAPI {
     private(set) var transactionSearches: [Components.Schemas.BudgetReceiptTransactionSearchRequest] = []
     private var pages: [String: ReceiptReviewPage] = [:]
     private var details: [String: Result<ReceiptDetailResult, ReceiptError>] = [:]
-    private var evidenceDetail: ReceiptEvidenceDetail?
+    private var evidenceDetail: ReceiptDetailResult?
     private var transactionPages: [String: Result<Components.Schemas.BudgetReceiptTransactionSearchResult, ReceiptError>] = [:]
     private var confirmErrors: [String: ReceiptError] = [:]
     private var detailGates: [String: ReviewResponseGate] = [:]
@@ -152,7 +152,7 @@ private actor MockReceiptReviewAPI: ReceiptReviewAPI {
         details[receipt.summary.receiptId] = .success(.init(receipt: receipt, candidates: candidates))
     }
 
-    func setEvidenceDetail(_ detail: ReceiptEvidenceDetail) { evidenceDetail = detail }
+    func setEvidenceDetail(_ detail: ReceiptDetailResult) { evidenceDetail = detail }
 
     func setTransactionPage(
         _ result: Result<Components.Schemas.BudgetReceiptTransactionSearchResult, ReceiptError>, cursor: String? = nil
@@ -188,7 +188,7 @@ private actor MockReceiptReviewAPI: ReceiptReviewAPI {
         return .init(receipt: ReviewFixtures.detail(index), candidates: nil)
     }
 
-    func receiptDetailForEvidence(id: String, scope: ReceiptSessionScope) async throws -> ReceiptEvidenceDetail {
+    func receiptDetailForEvidence(id: String, scope: ReceiptSessionScope) async throws -> ReceiptDetailResult {
         calls.append(.evidenceDetail(id))
         guard let evidenceDetail else { throw ReceiptError.notFound }
         return evidenceDetail
@@ -196,7 +196,7 @@ private actor MockReceiptReviewAPI: ReceiptReviewAPI {
 
     func attachReceiptEvidence(
         _ request: ReceiptEvidenceRequest, scope: ReceiptSessionScope
-    ) async throws -> ReceiptEvidenceResult {
+    ) async throws -> ReceiptDetail {
         calls.append(.attachEvidence)
         throw ReceiptError.forbidden
     }
@@ -1330,8 +1330,8 @@ final class ReceiptReviewGateTests: XCTestCase {
         target.summary.status = .confirmed
         target.summary.linked = true
         await fixture.review.setDetail(target)
-        await fixture.review.setEvidenceDetail(.init(detail: .init(receipt: source), evidenceTarget: .init(
-            receiptID: target.summary.receiptId, version: target.summary.version,
+        await fixture.review.setEvidenceDetail(.init(receipt: source, evidenceTarget: .init(
+            receiptId: target.summary.receiptId, version: target.summary.version,
             rawShopName: "Suggested shop", receiptDate: "2026-11-22"
         )))
         await store.load()

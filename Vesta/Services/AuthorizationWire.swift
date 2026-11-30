@@ -2,10 +2,9 @@ import Foundation
 import HTTPTypes
 import OpenAPIRuntime
 
-/// Read probe fields that the generated client cannot decode from the deployed pin.
-actor AuthFeaturesProbeFields: ClientMiddleware {
+/// Preserve the required nullable `qr_origin` that the generator drops from the verbatim schema.
+actor AuthFeaturesQROrigin: ClientMiddleware {
     private(set) var origin: URL?
-    private(set) var evidence: Bool?
 
     private struct Payload: Decodable {
         let qrOrigin: String?
@@ -27,7 +26,6 @@ actor AuthFeaturesProbeFields: ClientMiddleware {
         let data = try await Data(collecting: body, upTo: .max)
         let payload = try JSONDecoder().decode(Payload.self, from: data)
         origin = payload.qrOrigin.flatMap { QRLoginPayload.canonicalOrigin($0[...]) }
-        evidence = (try? JSONDecoder().decode(ReceiptDeviceEvidenceContract.Advertisement.self, from: data))?.enabled
         return (response, HTTPBody(data))
     }
 }

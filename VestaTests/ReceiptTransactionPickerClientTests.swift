@@ -54,8 +54,8 @@ final class ReceiptTransactionPickerClientTests: XCTestCase {
             switch request.path {
             case "/api/auth/features":
                 XCTAssertNil(request.headerFields[.authorization])
-                // A deployed 0.72.0 server omits the picker flag at 0.75.0.
-                if request.headerFields[Self.contractHeader] == "0.75.0" { return (200, unnegotiatedFeaturesData) }
+                // A deployed 0.72.0 server omits the picker flag at 0.74.0.
+                if request.headerFields[Self.contractHeader] == "0.74.0" { return (200, unnegotiatedFeaturesData) }
                 XCTAssertEqual(request.headerFields[Self.contractHeader], "0.71.0")
                 return (200, featuresData)
             case "/api/me/capabilities":

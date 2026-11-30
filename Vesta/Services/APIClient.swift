@@ -1,5 +1,4 @@
 import Foundation
-import HTTPTypes
 import OpenAPIRuntime
 import OpenAPIURLSession
 
@@ -166,7 +165,7 @@ actor APIClient: HestiaAPI {
     }
 
     func requestReceiptReviewClient(
-        scope: ReceiptSessionScope, requiresMatch: Bool, transactionPicker: Bool,
+        scope: ReceiptSessionScope, requiresMatch: Bool, transactionPicker: Bool, requiresEvidence: Bool,
         listFilter: ReceiptReviewListFilter?, contract: ReceiptReviewContract
     ) -> Client {
         Client(
@@ -178,7 +177,7 @@ actor APIClient: HestiaAPI {
                                      receiptScope: scope, budgetEnabled: budgetEnabled,
                                      receiptReviewEnabled: receiptReviewEnabled, reviewScoped: true,
                                      reviewRequiresMatch: requiresMatch, reviewTransactionPicker: transactionPicker,
-                                     reviewListFilter: listFilter, reviewContract: contract),
+                                     reviewEvidence: requiresEvidence, reviewListFilter: listFilter, reviewContract: contract),
             ]
         )
     }
@@ -194,22 +193,6 @@ actor APIClient: HestiaAPI {
         return ReceiptSessionScope(
             origin: session.origin, actor: session.actor, ownerKey: device.ownerKey, credential: device.credential
         )
-    }
-
-    func sendReceiptEvidence(
-        _ request: HTTPRequest, body: HTTPBody?, scope: ReceiptSessionScope,
-        operation: ReceiptDeviceEvidenceContract.Operation
-    ) async throws -> HTTPBody? {
-        let auth = BearerAuthMiddleware(
-            session: sessionStore?.currentSnapshot(), receiptPairing: receiptPairing, receiptScope: scope,
-            receiptReviewEnabled: receiptReviewEnabled, reviewScoped: true
-        )
-        let (_, response) = try await auth.intercept(
-            request, body: body, baseURL: scope.origin, operationID: operation.rawValue
-        ) { [transport] request, body, origin in
-            try await transport.send(request, body: body, baseURL: origin, operationID: operation.rawValue)
-        }
-        return response
     }
 
     func whoami() async throws -> Components.Schemas.WhoAmI {
@@ -228,27 +211,27 @@ actor APIClient: HestiaAPI {
     func probeFeatures(on origin: URL) async throws -> ServerFeatures {
         try Task.checkCancellation()
         guard origin.user == nil, origin.password == nil else { throw URLError(.badURL) }
-        let provisional = try await probeFeatures(on: origin, version: ReceiptDeviceEvidenceContract.version)
+        let current = try await probeFeatures(on: origin, version: ReceiptDeviceEvidenceContract.version)
         // Older Hestia releases omit both flags for an unsupported header, even
         // when they support the picker. Preserve its deployed negotiation.
-        if provisional.features.supports(.deviceExchange), !provisional.hasReceiptAdvertisement {
+        if current.features.supports(.deviceExchange), !current.hasReceiptAdvertisement {
             let deployed = try await probeFeatures(on: origin, version: ReceiptTransactionSearchContract.version)
             if !deployed.features.isLegacy { return deployed.features }
         }
-        return provisional.features
+        return current.features
     }
 
     private func probeFeatures(on origin: URL, version: String) async throws
         -> (features: ServerFeatures, hasReceiptAdvertisement: Bool) {
         try Task.checkCancellation()
-        let fields = AuthFeaturesProbeFields()
-        let probe = Client(serverURL: origin, transport: probeTransport, middlewares: [fields])
+        let qrOrigin = AuthFeaturesQROrigin()
+        let probe = Client(serverURL: origin, transport: probeTransport, middlewares: [qrOrigin])
         let headers = Operations.AuthFeatures.Input.Headers(xHestiaContractVersion: version)
         do {
             guard case .ok(let ok) = try await probe.authFeatures(.init(headers: headers)) else { return (.legacy, false) }
             let payload = try ok.body.json
-            let evidence = version == ReceiptDeviceEvidenceContract.version ? await fields.evidence : nil
-            let features = payload.serverFeatures(qrOrigin: await fields.origin, receiptDeviceEvidence: evidence == true)
+            let evidence = version == ReceiptDeviceEvidenceContract.version ? payload.receiptDeviceEvidence : nil
+            let features = payload.serverFeatures(qrOrigin: await qrOrigin.origin, receiptDeviceEvidence: evidence == true)
             return (features, evidence != nil || payload.receiptDeviceTransactionSearch != nil)
         } catch {
             let underlying = (error as? ClientError)?.underlyingError ?? error

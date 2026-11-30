@@ -56,6 +56,10 @@ enum ReceiptTransactionSearchContract {
     static let version = "0.71.0"
 }
 
+enum ReceiptDeviceEvidenceContract {
+    static let version = "0.74.0"
+}
+
 enum ReceiptReviewContract: String, Sendable {
     case legacy = "0.60.0"
     case fx = "0.70.0"
@@ -63,6 +67,8 @@ enum ReceiptReviewContract: String, Sendable {
 
 typealias ReceiptListPage = Components.Schemas.BudgetReceiptListResult
 typealias ReceiptDetailResult = Components.Schemas.BudgetReceiptDetailResult
+typealias ReceiptEvidenceTarget = Components.Schemas.BudgetReceiptEvidenceTarget
+typealias ReceiptEvidenceRequest = Components.Schemas.BudgetReceiptAttachEvidenceRequest
 
 enum ReceiptReviewListFilter: Equatable, Sendable {
     case needsAction, imported
@@ -84,8 +90,8 @@ protocol ReceiptReviewAPI: Sendable {
         cursor: ReceiptReviewCursor?, firstPageFilter: ReceiptReviewListFilter, scope: ReceiptSessionScope
     ) async throws -> ReceiptReviewPage
     func receiptDetail(id: String, scope: ReceiptSessionScope, contract: ReceiptReviewContract) async throws -> ReceiptDetailResult
-    func receiptDetailForEvidence(id: String, scope: ReceiptSessionScope) async throws -> ReceiptEvidenceDetail
-    func attachReceiptEvidence(_ request: ReceiptEvidenceRequest, scope: ReceiptSessionScope) async throws -> ReceiptEvidenceResult
+    func receiptDetailForEvidence(id: String, scope: ReceiptSessionScope) async throws -> ReceiptDetailResult
+    func attachReceiptEvidence(_ request: ReceiptEvidenceRequest, scope: ReceiptSessionScope) async throws -> ReceiptDetail
     func searchReceiptTransactions(
         _ request: Components.Schemas.BudgetReceiptTransactionSearchRequest, scope: ReceiptSessionScope
     ) async throws -> Components.Schemas.BudgetReceiptTransactionSearchResult
@@ -95,11 +101,11 @@ protocol ReceiptReviewAPI: Sendable {
 }
 
 extension ReceiptReviewAPI {
-    func receiptDetailForEvidence(id: String, scope: ReceiptSessionScope) async throws -> ReceiptEvidenceDetail {
+    func receiptDetailForEvidence(id: String, scope: ReceiptSessionScope) async throws -> ReceiptDetailResult {
         throw ReceiptError.forbidden
     }
 
-    func attachReceiptEvidence(_ request: ReceiptEvidenceRequest, scope: ReceiptSessionScope) async throws -> ReceiptEvidenceResult {
+    func attachReceiptEvidence(_ request: ReceiptEvidenceRequest, scope: ReceiptSessionScope) async throws -> ReceiptDetail {
         throw ReceiptError.forbidden
     }
 
@@ -131,7 +137,7 @@ struct SessionBoundReceiptReviewAPI: ReceiptReviewAPI {
         try await run(requested) { try await api.receiptDetail(id: id, scope: scope, contract: contract) }
     }
 
-    func receiptDetailForEvidence(id: String, scope requested: ReceiptSessionScope) async throws -> ReceiptEvidenceDetail {
+    func receiptDetailForEvidence(id: String, scope requested: ReceiptSessionScope) async throws -> ReceiptDetailResult {
         try await run(requested, localForbidden: true, evidence: true) {
             try await api.receiptDetailForEvidence(id: id, scope: scope)
         }
@@ -139,7 +145,7 @@ struct SessionBoundReceiptReviewAPI: ReceiptReviewAPI {
 
     func attachReceiptEvidence(
         _ request: ReceiptEvidenceRequest, scope requested: ReceiptSessionScope
-    ) async throws -> ReceiptEvidenceResult {
+    ) async throws -> ReceiptDetail {
         try await run(requested, localForbidden: true, evidence: true) {
             try await api.attachReceiptEvidence(request, scope: scope)
         }

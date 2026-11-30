@@ -12,7 +12,7 @@ private enum EvidenceReviewFixture {
         lines: [.init()]
     )
     static let target = ReceiptEvidenceTarget(
-        receiptID: "00000000-0000-0000-0000-000000000002", version: 3,
+        receiptId: "00000000-0000-0000-0000-000000000002", version: 3,
         rawShopName: "Sample merchant", receiptDate: "2026-11-21"
     )
 
@@ -85,7 +85,7 @@ private actor EvidenceReviewStub: ReceiptReviewAPI {
         id: String, scope: ReceiptSessionScope, contract: ReceiptReviewContract
     ) async throws -> ReceiptDetailResult {
         calls.append(.detail(id, contract))
-        if id == EvidenceReviewFixture.target.receiptID {
+        if id == EvidenceReviewFixture.target.receiptId {
             let target = EvidenceReviewFixture.target
             return .init(receipt: .init(
                 summary: .init(
@@ -100,16 +100,15 @@ private actor EvidenceReviewStub: ReceiptReviewAPI {
         return .init(receipt: source)
     }
 
-    func receiptDetailForEvidence(id: String, scope: ReceiptSessionScope) async throws -> ReceiptEvidenceDetail {
+    func receiptDetailForEvidence(id: String, scope: ReceiptSessionScope) async throws -> ReceiptDetailResult {
         calls.append(.evidenceDetail(id))
         if let previewError { throw previewError }
-        return .init(detail: .init(receipt: source, candidates: candidates),
-                     evidenceTarget: EvidenceReviewFixture.target)
+        return .init(receipt: source, candidates: candidates, evidenceTarget: EvidenceReviewFixture.target)
     }
 
     func setPreviewError(_ error: ReceiptError?) { previewError = error }
 
-    func attachReceiptEvidence(_ request: ReceiptEvidenceRequest, scope: ReceiptSessionScope) async throws -> ReceiptEvidenceResult {
+    func attachReceiptEvidence(_ request: ReceiptEvidenceRequest, scope: ReceiptSessionScope) async throws -> ReceiptDetail {
         calls.append(.attach)
         attachments.append(request)
         if holdAttachment {
@@ -123,7 +122,8 @@ private actor EvidenceReviewStub: ReceiptReviewAPI {
         var receipt = EvidenceReviewFixture.source
         receipt.summary.status = .confirmed
         receipt.summary.version += 1
-        return .init(receipt: receipt, evidenceForReceiptID: EvidenceReviewFixture.target.receiptID)
+        receipt.summary.evidenceForReceiptId = EvidenceReviewFixture.target.receiptId
+        return receipt
     }
 
     func releaseAttachment() {
@@ -145,7 +145,7 @@ private actor EvidenceReviewStub: ReceiptReviewAPI {
 final class ReceiptEvidenceStoreTests: XCTestCase {
     func testGateUsesAdvertisedSupportAndOwnerScopedLiveAndIssuedGrants() async throws {
         let sourceID = EvidenceReviewFixture.source.summary.receiptId
-        let targetID = EvidenceReviewFixture.target.receiptID
+        let targetID = EvidenceReviewFixture.target.receiptId
         let fullGrants = EvidenceReviewFixture.capabilities()
         let fullDevice = EvidenceReviewFixture.device()
         let revisions: [(Bool?, StoredReceiptDeviceToken, Capabilities, Bool)] = [
@@ -223,7 +223,7 @@ final class ReceiptEvidenceStoreTests: XCTestCase {
         XCTAssertTrue(store.canAttachEvidence)
         XCTAssertEqual(store.evidenceSuggestion?.target, target)
         let recoveredCalls = await api.calls
-        XCTAssertEqual(recoveredCalls, limitedCalls + [.evidenceDetail(source.receiptId), .detail(target.receiptID, .legacy)])
+        XCTAssertEqual(recoveredCalls, limitedCalls + [.evidenceDetail(source.receiptId), .detail(target.receiptId, .legacy)])
     }
 
     func testOrdinaryCandidateSuppressesEvidenceAndSkipsTargetDetail() async {
@@ -263,9 +263,9 @@ final class ReceiptEvidenceStoreTests: XCTestCase {
         let attachments = await api.attachments
         XCTAssertEqual(attachments.count, 1)
         let request = try XCTUnwrap(attachments.first)
-        XCTAssertEqual(request.receiptID, EvidenceReviewFixture.source.summary.receiptId)
+        XCTAssertEqual(request.receiptId, EvidenceReviewFixture.source.summary.receiptId)
         XCTAssertEqual(request.expectedVersion, EvidenceReviewFixture.source.summary.version)
-        XCTAssertEqual(request.targetReceiptID, EvidenceReviewFixture.target.receiptID)
+        XCTAssertEqual(request.targetReceiptId, EvidenceReviewFixture.target.receiptId)
         XCTAssertEqual(request.targetExpectedVersion, EvidenceReviewFixture.target.version)
         XCTAssertEqual(store.evidenceState, .attached)
         XCTAssertEqual(store.detail?.summary.status, .confirmed)
