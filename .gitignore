@@ -22,5 +22,8 @@ xcuserdata/
 # Local-only backend URL override for dev tooling (live tunnel/staging)
 .local-backend-url
 
+# Local-only agent instructions (private paths)
+AGENTS.local.md
+
 # macOS
 .DS_Store
