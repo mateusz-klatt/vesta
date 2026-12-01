@@ -143,6 +143,18 @@ struct ReceiptTransactionLink: Codable, Hashable, Sendable {
     }
 }
 
+extension ReceiptTransactionLink {
+    init(from decoder: any Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        kind = try values.decode(Kind.self, forKey: .kind)
+        guard kind == .receipt else { return }
+        rawShopName = try values.decodeIfPresent(String.self, forKey: .rawShopName)
+        receiptDate = try values.decodeIfPresent(String.self, forKey: .receiptDate)
+        evidence = try values.decodeIfPresent(Components.Schemas.BudgetReceiptTransactionEvidenceAction.self,
+                                              forKey: .evidence)
+    }
+}
+
 struct BudgetReceiptTransactionSearchItemWire: Codable, Hashable, Sendable, Identifiable {
     let id: String
     let date: String?

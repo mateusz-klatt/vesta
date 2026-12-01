@@ -422,7 +422,7 @@ private struct ReceiptTransactionPickerView: View {
 
     private struct SearchTaskID: Equatable {
         let input: SearchInput
-        let usesV2: Bool
+        let hasV2Access: Bool
     }
 
     @Environment(\.dismiss) private var dismiss
@@ -481,7 +481,8 @@ private struct ReceiptTransactionPickerView: View {
         }
         .privacySensitive()
         .interactiveDismissDisabled(store.isBusy)
-        .task(id: SearchTaskID(input: input, usesV2: usesV2)) { [input] in
+        // A server rejection retries within the store without restarting this task.
+        .task(id: SearchTaskID(input: input, hasV2Access: store.hasTransactionPickerV2Access)) { [input] in
             await store.searchTransactions(input.query, sort: input.sort, includeLinked: input.includeLinked)
         }
         .onDisappear { store.cancelTransactionSearch() }

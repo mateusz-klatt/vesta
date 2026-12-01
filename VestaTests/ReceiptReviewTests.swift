@@ -205,8 +205,9 @@ private actor MockReceiptReviewAPI: ReceiptReviewAPI {
         _ request: Components.Schemas.BudgetReceiptTransactionSearchRequest, scope: ReceiptSessionScope
     ) async throws -> Components.Schemas.BudgetReceiptTransactionSearchResult {
         transactionSearches.append(request)
-        if let gate = transactionSearchGates[request.receiptId] { await gate.wait() }
-        return try transactionPages[request.cursor ?? "first", default: .success(.init(items: []))].get()
+        let response = transactionPages[request.cursor ?? "first", default: .success(.init(items: []))]
+        if let gate = transactionSearchGates.removeValue(forKey: request.receiptId) { await gate.wait() }
+        return try response.get()
     }
 
     func confirmImportedReceipt(
@@ -998,7 +999,7 @@ final class ReceiptTransactionPickerStoreTests: XCTestCase {
         ])
     }
 
-    func testPickerV2UsesServerSortAndStartsAtTheFirstPageWhenSortChanges() async {
+    func testPickerV2UsesServerSortAndDropsAnInFlightPageWhenSortChanges() async {
         let (store, api) = await makeStore(allowsPickerV2: { true })
         let closestDate = BudgetReceiptTransactionSearchItemWire(
             id: "closest-date", date: "2026-11-22", amount: "12.30", currency: "PLN",
@@ -1009,12 +1010,19 @@ final class ReceiptTransactionPickerStoreTests: XCTestCase {
 
         XCTAssertTrue(store.canUseTransactionPickerV2)
         await store.searchTransactions("Shop")
-        await store.loadMoreTransactions()
-        XCTAssertEqual(store.transactionSearchState, .results([closestDate, transaction]))
+        XCTAssertEqual(store.transactionSearchState, .results([closestDate]))
         XCTAssertTrue(store.canLoadMoreTransactions)
+
+        let gate = ReviewResponseGate()
+        await api.holdTransactionSearch(ReviewFixtures.ids[0], gate: gate)
+        let pending = Task { await store.loadMoreTransactions() }
+        await waitForRequest(gate)
 
         await api.setTransactionPage(.success(.init(items: [transaction, closestDate])))
         await store.searchTransactions("Shop", sort: .amount)
+        XCTAssertEqual(store.transactionSearchState, .results([transaction, closestDate]))
+        await gate.release()
+        await pending.value
         XCTAssertEqual(store.transactionSearchState, .results([transaction, closestDate]))
         XCTAssertFalse(store.canLoadMoreTransactions)
 
@@ -1042,14 +1050,50 @@ final class ReceiptTransactionPickerStoreTests: XCTestCase {
             XCTAssertFalse(store.canConfirmTransaction(item))
             await store.confirmTransaction(item)
         }
+
+        let gate = ReviewResponseGate()
+        await api.setTransactionPage(.success(.init(items: [], nextCursor: "linked-next")), cursor: "next")
+        await api.holdTransactionSearch(ReviewFixtures.ids[0], gate: gate)
+        let pending = Task { await store.loadMoreTransactions() }
+        await waitForRequest(gate)
+
+        await api.setTransactionPage(.success(.init(items: occupied + [transaction])))
         await store.searchTransactions("Shop", includeLinked: false)
         XCTAssertEqual(store.transactionSearchState, .results([transaction]))
+        await gate.release()
+        await pending.value
+        XCTAssertEqual(store.transactionSearchState, .results([transaction]))
+        XCTAssertFalse(store.canLoadMoreTransactions)
 
         let searches = await api.transactionSearches
         let confirms = await api.confirms
-        XCTAssertEqual(searches.map(\.includeLinked), [false, true, false])
-        XCTAssertEqual(searches.map(\.cursor), [nil, nil, nil])
+        XCTAssertEqual(searches.map(\.includeLinked), [false, true, true, false])
+        XCTAssertEqual(searches.map(\.cursor), [nil, nil, "next", nil])
         XCTAssertTrue(confirms.isEmpty)
+    }
+
+    func testUnknownPickerLinkIgnoresReceiptFieldsAndCannotBeConfirmed() async throws {
+        let (store, api) = await makeStore(allowsPickerV2: { true })
+        let response = """
+            {"items":[
+                {"id":"future-link","date":null,"amount":"12.34","amount_delta":null,"includes_fee":false,
+                 "currency":"PLN","account_label":"Test account","counterparty":null,"title":null,
+                 "linked_to":{"kind":"future","raw_shop_name":{"display":"Shop"},"receipt_date":123,
+                              "evidence":[{"id":"other"}]}}
+            ],"next_cursor":null}
+            """
+        let page = try JSONDecoder().decode(BudgetReceiptTransactionSearchResultWire.self, from: Data(response.utf8))
+        let item = try XCTUnwrap(page.items.first)
+        let link = try XCTUnwrap(item.linkedTo)
+        XCTAssertEqual(link.kind, .unknown)
+        XCTAssertNil(link.rawShopName)
+        XCTAssertNil(link.receiptDate)
+        XCTAssertNil(link.evidence)
+
+        await api.setTransactionPage(.success(page))
+        await store.searchTransactions("Shop", includeLinked: true)
+        XCTAssertEqual(store.transactionSearchState, .results([item]))
+        XCTAssertFalse(store.canConfirmTransaction(item))
     }
 
     func testPickerDayDeltaDisplayUsesTheSignedServerValue() {
@@ -1090,6 +1134,25 @@ final class ReceiptTransactionPickerStoreTests: XCTestCase {
         await pending.value
         XCTAssertEqual(store.transactionSearchState, .idle)
         XCTAssertFalse(store.canConfirmTransaction(transaction))
+    }
+
+    func testSupersededPickerV2VersionErrorDoesNotDowngradeTheNewSearch() async {
+        let (store, api) = await makeStore(allowsPickerV2: { true })
+        let gate = ReviewResponseGate()
+        await api.holdTransactionSearch(ReviewFixtures.ids[0], gate: gate)
+        await api.setTransactionPage(.failure(.unsupportedContractVersion))
+        let pending = Task { await store.searchTransactions("Shop") }
+        await waitForRequest(gate)
+
+        await api.setTransactionPage(.success(.init(items: [transaction])))
+        await store.searchTransactions("Shop", sort: .amount)
+        await gate.release()
+        await pending.value
+
+        XCTAssertTrue(store.canUseTransactionPickerV2)
+        XCTAssertEqual(store.transactionSearchState, .results([transaction]))
+        let searches = await api.transactionSearches
+        XCTAssertEqual(searches.map(\.sort), [.date, .amount])
     }
 
     func testCancellingTheCallingTaskDropsAnInFlightResponse() async {
@@ -1402,6 +1465,16 @@ final class ReceiptReviewGateTests: XCTestCase {
         XCTAssertTrue(store.canUseTransactionPickerV2)
         XCTAssertTrue(store.canLoadMoreTransactions)
 
+        let gate = ReviewResponseGate()
+        let late = BudgetReceiptTransactionSearchItemWire(
+            id: "v2-late", amount: "12.34", currency: "PLN", accountLabel: "Test account"
+        )
+        await fixture.review.setTransactionPage(.success(.init(items: [late], nextCursor: "v2-last")), cursor: "v2-next")
+        await fixture.review.holdTransactionSearch(ReviewFixtures.ids[0], gate: gate)
+        defer { Task { await gate.release() } }
+        let pending = Task { await store.loadMoreTransactions() }
+        try await waitUntil("the in-flight v2 page") { await gate.isWaiting }
+
         features.receiptDeviceTransactionPickerV2 = false
         await fixture.mock.setFeatures(features)
         await fixture.mock.setCapabilitiesError(.timedOut)
@@ -1421,12 +1494,16 @@ final class ReceiptReviewGateTests: XCTestCase {
         await fixture.review.setTransactionPage(.success(.init(items: [transaction])))
         await store.searchTransactions("Shop", sort: .amount, includeLinked: true)
         XCTAssertEqual(store.transactionSearchState, .results([transaction]))
+        await gate.release()
+        await pending.value
+        XCTAssertEqual(store.transactionSearchState, .results([transaction]))
+        XCTAssertFalse(store.canLoadMoreTransactions)
         XCTAssertTrue(store.canConfirmTransaction(transaction))
 
         let searches = await fixture.review.transactionSearches
-        XCTAssertEqual(searches.map(\.sort), [.amount, nil])
-        XCTAssertEqual(searches.map(\.includeLinked), [true, nil])
-        XCTAssertEqual(searches.map(\.cursor), [nil, nil])
+        XCTAssertEqual(searches.map(\.sort), [.amount, .amount, nil])
+        XCTAssertEqual(searches.map(\.includeLinked), [true, true, nil])
+        XCTAssertEqual(searches.map(\.cursor), [nil, "v2-next", nil])
 
         await fixture.mock.releaseCapabilities()
         await refresh.value
@@ -1605,7 +1682,8 @@ final class ReceiptReviewClientTests: XCTestCase {
         _ transport: any ClientTransport,
         enabled: @escaping @Sendable () -> Bool = { true },
         matching: Bool = true,
-        provenance: DeviceTokenProvenance = .exchanged
+        provenance: DeviceTokenProvenance = .exchanged,
+        features: ServerFeatures = ReviewFixtures.features
     ) throws -> APIClient {
         let session = try testCredentialSessionStore(origin: ReviewFixtures.origin, token: "session-token")
         let pairing = ReceiptPairing(
@@ -1613,9 +1691,27 @@ final class ReceiptReviewClientTests: XCTestCase {
             serverURL: { ReviewFixtures.origin }
         )
         pairing.bindSessionStore(session)
-        pairing.setServerFeatures(ReviewFixtures.features, capabilities: ReviewFixtures.capabilities(matching: matching))
+        pairing.setServerFeatures(features, capabilities: ReviewFixtures.capabilities(matching: matching))
         return APIClient(transport: transport, receiptPairing: pairing, sessionStore: session,
                          receiptReviewEnabled: enabled)
+    }
+
+    private func pickerStore(
+        searchResponses: [(Int, Data)]
+    ) async throws -> (ReceiptReviewStore, ReviewTransport) {
+        let list = try ReviewFixtures.data(["receipts": [ReviewFixtures.summaryObject()], "next_cursor": NSNull()])
+        let detail = try ReviewFixtures.data(["receipt": ReviewFixtures.detailObject()])
+        let transport = ReviewTransport([(200, list), (200, detail)] + searchResponses)
+        var features = ReviewFixtures.features
+        features.receiptDeviceTransactionSearch = true
+        features.receiptDeviceTransactionPickerV2 = true
+        let store = ReceiptReviewStore(
+            api: try client(transport, features: features), scope: ReviewFixtures.scope,
+            allowsTransactionSearch: { true }, allowsTransactionPickerV2: { true }, transactionSearchDebounce: .zero
+        )
+        await store.load()
+        await store.select(try XCTUnwrap(store.receipts.first))
+        return (store, transport)
     }
 
     func testListAndDetailUseOnlyDeviceBearerAndDeployedFilters() async throws {
@@ -1723,6 +1819,65 @@ final class ReceiptReviewClientTests: XCTestCase {
         let requests = await transport.requests
         let contractHeader = HTTPField.Name("X-Hestia-Contract-Version")!
         XCTAssertEqual(requests.map { $0.request.headerFields[contractHeader] }, ["0.70.0", "0.60.0"])
+    }
+
+    func testPickerRollbackRestartsPaginationAndKeepsUsingTheLegacyContract() async throws {
+        func transaction(_ id: String) -> BudgetReceiptTransactionSearchItemWire {
+            .init(id: id, amount: "12.34", currency: "PLN", accountLabel: "Test account")
+        }
+        func page(_ item: BudgetReceiptTransactionSearchItemWire, cursor: String? = nil) throws -> Data {
+            try JSONEncoder().encode(BudgetReceiptTransactionSearchResultWire(items: [item], nextCursor: cursor))
+        }
+        let versionError = try ReviewFixtures.data(["error": "budget_receipt_contract_version_invalid"])
+        let v2First = transaction("v2-first")
+        let v2Second = transaction("v2-second")
+        let legacyFirst = transaction("legacy-first")
+        let legacySecond = transaction("legacy-second")
+        let (store, transport) = try await pickerStore(searchResponses: [
+            (200, page(v2First, cursor: "shared")), (200, page(v2Second, cursor: "v2-next")), (400, versionError),
+            (200, page(legacyFirst, cursor: "shared")), (200, page(legacySecond)), (200, page(legacyFirst)),
+        ])
+
+        await store.searchTransactions("Shop", sort: .amount, includeLinked: true)
+        await store.loadMoreTransactions()
+        XCTAssertEqual(store.transactionSearchState, .results([v2First, v2Second]))
+        await store.loadMoreTransactions()
+        XCTAssertFalse(store.canUseTransactionPickerV2)
+        XCTAssertTrue(store.hasTransactionPickerV2Access)
+        XCTAssertEqual(store.transactionSearchState, .results([legacyFirst]))
+        XCTAssertTrue(store.canConfirmTransaction(legacyFirst))
+        XCTAssertTrue(store.canLoadMoreTransactions)
+
+        await store.loadMoreTransactions()
+        XCTAssertEqual(store.transactionSearchState, .results([legacyFirst, legacySecond]))
+        await store.searchTransactions("Shop", sort: .amount, includeLinked: true)
+        XCTAssertEqual(store.transactionSearchState, .results([legacyFirst]))
+
+        let searches = await transport.requests.dropFirst(2)
+        let contractHeader = HTTPField.Name("X-Hestia-Contract-Version")!
+        XCTAssertEqual(searches.map { $0.request.headerFields[contractHeader] }, [
+            "0.76.0", "0.76.0", "0.76.0", "0.71.0", "0.71.0", "0.71.0",
+        ])
+        let bodies = try searches.map { try XCTUnwrap(JSONSerialization.jsonObject(with: $0.body) as? [String: Any]) }
+        XCTAssertEqual(bodies.map { $0["query"] as? String }, Array(repeating: "Shop", count: 6))
+        XCTAssertEqual(bodies.map { $0["sort"] as? String }, ["amount", "amount", "amount", nil, nil, nil])
+        XCTAssertEqual(bodies.map { $0["include_linked"] as? Bool }, [true, true, true, nil, nil, nil])
+        XCTAssertEqual(bodies.map { $0["cursor"] as? String }, [nil, "shared", "v2-next", nil, "shared", nil])
+    }
+
+    func testPickerRollbackDoesNotRetryASecondContractVersionError() async throws {
+        let versionError = try ReviewFixtures.data(["error": "budget_receipt_contract_version_invalid"])
+        let (store, transport) = try await pickerStore(searchResponses: [(400, versionError), (400, versionError)])
+
+        await store.searchTransactions("Shop", sort: .amount, includeLinked: true)
+        XCTAssertEqual(store.transactionSearchState, .failed(.unsupportedContractVersion))
+        XCTAssertFalse(store.canUseTransactionPickerV2)
+        XCTAssertFalse(store.canLoadMoreTransactions)
+        XCTAssertNil(store.failure)
+
+        let searches = await transport.requests.dropFirst(2)
+        let contractHeader = HTTPField.Name("X-Hestia-Contract-Version")!
+        XCTAssertEqual(searches.map { $0.request.headerFields[contractHeader] }, ["0.76.0", "0.71.0"])
     }
 
     func testListPaginatesWithFilterThatIssuedEachCursor() async throws {
