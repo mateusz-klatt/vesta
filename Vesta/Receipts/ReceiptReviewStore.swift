@@ -132,6 +132,7 @@ final class ReceiptReviewStore {
     private var listFilter: ReceiptReviewListFilter = .needsAction
     private var receiptContract: ReceiptReviewContract = .fx
     private var staleCandidates: Set<ReceiptForm.CandidateID> = []
+    private var transactionPickerV2ContractSupported = true
     private var transactionSearchGeneration = 0
     private var transactionSearchTask: Task<Components.Schemas.BudgetReceiptTransactionSearchResult, any Error>?
     private var transactionSearchRequest: Components.Schemas.BudgetReceiptTransactionSearchRequest?
@@ -176,7 +177,8 @@ final class ReceiptReviewStore {
         let payment = detail.summary.paymentMethod
         return payment != "cash" && payment != "mixed"
     }
-    var canUseTransactionPickerV2: Bool { canPickTransaction && allowsTransactionPickerV2() }
+    var hasTransactionPickerV2Access: Bool { canPickTransaction && allowsTransactionPickerV2() }
+    var canUseTransactionPickerV2: Bool { transactionPickerV2ContractSupported && hasTransactionPickerV2Access }
     var canLoadMoreTransactions: Bool {
         canPickTransaction && transactionSearchUsesCurrentContract && transactionNextCursor != nil
     }
@@ -203,7 +205,7 @@ final class ReceiptReviewStore {
 
     private var transactionSearchUsesCurrentContract: Bool {
         guard let transactionSearchRequest else { return false }
-        return (transactionSearchRequest.sort != nil) == allowsTransactionPickerV2()
+        return (transactionSearchRequest.sort != nil) == canUseTransactionPickerV2
     }
 
     private var selectedLinePlan: Result<ReceiptConfirmLinePlan, ReceiptError>? {
@@ -321,7 +323,7 @@ final class ReceiptReviewStore {
             request.amountMin = "0"
             request.query = String(query.unicodeScalars.prefix(128))
         }
-        if allowsTransactionPickerV2() {
+        if canUseTransactionPickerV2 {
             request.sort = sort
             request.includeLinked = includeLinked
         }
@@ -584,17 +586,29 @@ final class ReceiptReviewStore {
             }
         }
         guard isCurrentSearch(reviewGeneration, searchGeneration) else { return }
-        let task = Task { @MainActor in
-            if items == nil { try await Task.sleep(for: transactionSearchDebounce) }
-            guard isCurrentSearch(reviewGeneration, searchGeneration) else { throw CancellationError() }
-            return try await api.searchReceiptTransactions(request, scope: scope)
-        }
-        transactionSearchTask = task
+        var request = request
+        var items = items
         do {
-            let page = try await withTaskCancellationHandler {
-                try await task.value
-            } onCancel: {
-                task.cancel()
+            let page: Components.Schemas.BudgetReceiptTransactionSearchResult
+            do {
+                page = try await fetchTransactionPage(request, debounced: items == nil,
+                                                      reviewGeneration: reviewGeneration, searchGeneration: searchGeneration)
+            } catch ReceiptError.unsupportedContractVersion where request.sort != nil {
+                guard isCurrentSearch(reviewGeneration, searchGeneration) else { return }
+                transactionPickerV2ContractSupported = false
+                // Start over rather than carrying v2 results or cursors into the legacy search.
+                request.sort = nil
+                request.includeLinked = nil
+                request.cursor = nil
+                items = nil
+                transactionSearchRequest = request
+                transactionNextCursor = nil
+                transactionUsedCursors = []
+                transactionConfirmError = nil
+                isLoadingMoreTransactions = false
+                transactionSearchState = .loading
+                page = try await fetchTransactionPage(request, debounced: false,
+                                                      reviewGeneration: reviewGeneration, searchGeneration: searchGeneration)
             }
             guard isCurrentSearch(reviewGeneration, searchGeneration) else { return }
             if let cursor = request.cursor { transactionUsedCursors.insert(cursor) }
@@ -613,6 +627,23 @@ final class ReceiptReviewStore {
             if wrapped.isAccessDenial && wrapped != .forbidden { publish(wrapped, request: reviewGeneration) }
             else if items == nil { transactionSearchState = .failed(wrapped) }
             else { transactionPaginationError = wrapped }
+        }
+    }
+
+    private func fetchTransactionPage(
+        _ request: Components.Schemas.BudgetReceiptTransactionSearchRequest,
+        debounced: Bool, reviewGeneration: Int, searchGeneration: Int
+    ) async throws -> Components.Schemas.BudgetReceiptTransactionSearchResult {
+        let task = Task { @MainActor in
+            if debounced { try await Task.sleep(for: transactionSearchDebounce) }
+            guard isCurrentSearch(reviewGeneration, searchGeneration) else { throw CancellationError() }
+            return try await api.searchReceiptTransactions(request, scope: scope)
+        }
+        transactionSearchTask = task
+        return try await withTaskCancellationHandler {
+            try await task.value
+        } onCancel: {
+            task.cancel()
         }
     }
 
@@ -916,6 +947,7 @@ final class ReceiptReviewStore {
         listFilter = .needsAction
         receiptContract = .fx
         evidenceContractSupported = true
+        transactionPickerV2ContractSupported = true
         receipts = []
         detail = nil
         detailID = nil
