@@ -56,4 +56,4 @@ If `AGENTS.local.md` exists in the repository root, read it before anything else
 ## Releases
 
 - Xcode Cloud builds `master` and distributes to TestFlight (`ci_scripts/ci_post_clone.sh` runs `xcodegen generate`, injects `$CI_BUILD_NUMBER`, and installs `ci_scripts/Package.resolved`).
-- `MARKETING_VERSION` (`project.yml`) is set manually and may be bumped before UAT (e.g. `2.0.0`) so TestFlight supplies the build under test; only the git version tag (`vX.Y.Z`) and GitHub Release wait until after the repository owner's UAT passes (see `docs/RELEASE_2.0.0.md`).
+- `MARKETING_VERSION` (`project.yml`) is set manually and may be bumped before UAT (e.g. `2.0.0`) so TestFlight supplies the build under test; the git version tag (`vX.Y.Z`) and GitHub Release wait until all applicable release gates in `docs/RELEASE_2.0.0.md` pass (such as CI/coverage, compatibility/rollback checks, and owner/delegate UAT).

@@ -36,7 +36,7 @@ hestia (aiohttp + pydantic v2)  ──emit──▶  openapi.json  ──pin─�
                                               Components.Schemas.* + Client  (generated, never committed)
 ```
 
-`Vesta/openapi.json` is a **hand‑pinned subset** copied verbatim (additions only) from the deployed hestia OpenAPI spec; the Swift types regenerate on the next build, so the client cannot silently drift from the server contract. Do not use `make pull-spec` for the hand‑pinned subset (`pull-spec` overwrites the file from a sibling checkout).
+`Vesta/openapi.json` is a **hand‑pinned subset** of hestia's OpenAPI spec: only **new** entries are copied verbatim from the deployed spec while existing entries stay untouched (additions only). Swift types regenerate and validate against that local pin on the next build, not directly against the deployed server. Do not use `make pull-spec` for the hand‑pinned subset (`pull-spec` overwrites the file from a sibling checkout).
 
 > hestia's `/api/events` is a Server‑Sent‑Events stream. OpenAPI has no streaming model, so the spec documents only the per‑event payload union (`HestiaEvent`); the stream itself is consumed with `URLSession.bytes` and decoded against the generated type.
 
