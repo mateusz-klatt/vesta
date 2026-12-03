@@ -372,6 +372,11 @@ final class ReceiptReviewStore {
         }
     }
 
+    private func denyConfirmedGroupDiscovery() {
+        closeConfirmedGroupDiscovery()
+        confirmedGroupListState = .unavailable
+    }
+
     func canSelectCandidate(_ candidate: ReceiptCandidate) -> Bool {
         guard !isBusy, canEditSelectedReceipt, canMatchReceipts, candidates.contains(candidate),
               !staleCandidates.contains(ReceiptForm.CandidateID(candidate)) else { return false }
@@ -441,7 +446,9 @@ final class ReceiptReviewStore {
         } catch {
             guard isCurrentReceiptGroup(review, group), !APIError.isCancellation(error) else { return }
             let failure = ReceiptError.wrap(error)
-            if failure.isAccessDenial, failure != .forbidden {
+            if failure == .forbidden, isShowingConfirmedGroupReceipt {
+                denyConfirmedGroupDiscovery()
+            } else if failure.isAccessDenial, failure != .forbidden {
                 publish(failure, request: review)
             }
         }
@@ -857,7 +864,11 @@ final class ReceiptReviewStore {
             confirmedGroupListState = .loaded
         } catch {
             guard isCurrentConfirmedGroupList(request), !APIError.isCancellation(error) else { return }
-            confirmedGroupListState = .unavailable
+            if ReceiptError.wrap(error).isAccessDenial {
+                denyConfirmedGroupDiscovery()
+            } else {
+                confirmedGroupListState = .unavailable
+            }
         }
     }
 

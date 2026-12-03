@@ -123,10 +123,8 @@ struct ReceiptReviewView: View {
 }
 
 private struct ConfirmedReceiptGroupsView: View {
-    private struct Selection: Hashable { let receipt: ReceiptReviewSummary }
-
     let store: ReceiptReviewStore
-    @State private var selection: Selection?
+    @State private var selectedReceiptID: String?
 
     var body: some View {
         List {
@@ -145,7 +143,7 @@ private struct ConfirmedReceiptGroupsView: View {
                     Button {
                         store.selectConfirmedGroupReceipt(id: receipt.receiptId)
                         if store.isShowingConfirmedGroupReceipt, store.detailID == receipt.receiptId {
-                            selection = Selection(receipt: receipt)
+                            selectedReceiptID = receipt.receiptId
                         }
                     } label: {
                         VStack(alignment: .leading, spacing: 4) {
@@ -165,8 +163,14 @@ private struct ConfirmedReceiptGroupsView: View {
         }
         .navigationTitle("Receipt groups")
         .navigationBarTitleDisplayMode(.inline)
-        .navigationDestination(item: $selection) { selection in
-            ReceiptReviewDetailView(store: store, summary: selection.receipt, fromGroupDiscovery: true)
+        .navigationDestination(item: $selectedReceiptID) { receiptID in
+            if store.canDiscoverReceiptGroups, store.isShowingConfirmedGroupReceipt,
+               let receipt = store.detail?.summary, receipt.receiptId == receiptID {
+                ReceiptReviewDetailView(store: store, summary: receipt, fromGroupDiscovery: true)
+            }
+        }
+        .onChange(of: store.isShowingConfirmedGroupReceipt) { _, isShowing in
+            if !isShowing { selectedReceiptID = nil }
         }
         .privacySensitive()
         .task {

@@ -3,6 +3,10 @@ import XCTest
 @testable import Vesta
 
 private actor ConfirmedGroupDiscoveryAPI: ReceiptReviewAPI {
+    enum Scenario {
+        case success, heldFirstPage, heldLaterPageFailure(ReceiptError)
+    }
+
     static let imported = ReceiptReviewSummary(receiptId: "fixture-imported")
     static let ungrouped = ReceiptReviewSummary(receiptId: "fixture-ungrouped", status: .confirmed, linked: true)
     static let member = ReceiptReviewSummary(
@@ -13,9 +17,10 @@ private actor ConfirmedGroupDiscoveryAPI: ReceiptReviewAPI {
 
     private(set) var listCalls: [String] = []
     private var heldPage: CheckedContinuation<Void, Never>?
-    private let holdsFirstPage: Bool
+    private let scenario: Scenario
+    private var groupDetailError: ReceiptError?
 
-    init(holdsFirstPage: Bool = false) { self.holdsFirstPage = holdsFirstPage }
+    init(_ scenario: Scenario = .success) { self.scenario = scenario }
 
     var isHoldingPage: Bool { heldPage != nil }
 
@@ -23,6 +28,8 @@ private actor ConfirmedGroupDiscoveryAPI: ReceiptReviewAPI {
         heldPage?.resume()
         heldPage = nil
     }
+
+    func failGroupDetail(with error: ReceiptError) { groupDetailError = error }
 
     func listReviewReceipts(
         cursor: ReceiptReviewCursor?, firstPageFilter: ReceiptReviewListFilter, scope: ReceiptSessionScope
@@ -34,14 +41,26 @@ private actor ConfirmedGroupDiscoveryAPI: ReceiptReviewAPI {
         listCalls.append(cursor?.value ?? "confirmed")
         let next = ReceiptReviewCursor(value: "group-page", filter: .confirmedGroups)
         if cursor == nil {
-            if holdsFirstPage {
-                try Task.checkCancellation()
-                await withCheckedContinuation { heldPage = $0 }
+            switch scenario {
+            case .success:
+                return ReceiptReviewPage(receipts: [Self.ungrouped], nextCursor: next)
+            case .heldFirstPage:
+                try await holdPage()
+                return ReceiptReviewPage(receipts: [Self.member], nextCursor: next)
+            case .heldLaterPageFailure:
                 return ReceiptReviewPage(receipts: [Self.member], nextCursor: next)
             }
-            return ReceiptReviewPage(receipts: [Self.ungrouped], nextCursor: next)
+        }
+        if case .heldLaterPageFailure(let error) = scenario {
+            try await holdPage()
+            throw error
         }
         return ReceiptReviewPage(receipts: [Self.member, Self.member], nextCursor: next)
+    }
+
+    private func holdPage() async throws {
+        try Task.checkCancellation()
+        await withCheckedContinuation { heldPage = $0 }
     }
 
     func receiptDetail(id: String, scope: ReceiptSessionScope, contract: ReceiptReviewContract) async throws -> ReceiptDetailResult {
@@ -51,6 +70,7 @@ private actor ConfirmedGroupDiscoveryAPI: ReceiptReviewAPI {
 
     func receiptGroupDetail(id: String, scope: ReceiptSessionScope) async throws -> ReceiptDeviceGroupDetail {
         XCTAssertEqual(id, ReceiptDeviceGroupFixture.id)
+        if let groupDetailError { throw groupDetailError }
         return try ReceiptDeviceGroupFixture.detail()
     }
 
@@ -60,6 +80,12 @@ private actor ConfirmedGroupDiscoveryAPI: ReceiptReviewAPI {
         XCTFail("Discovered confirmed receipts must remain read-only")
         throw ReceiptError.forbidden
     }
+}
+
+@MainActor
+private final class ConfirmedGroupDiscoveryAccess {
+    var advertised = true
+    var reviewWasDenied = false
 }
 
 @MainActor
@@ -112,17 +138,10 @@ final class ReceiptGroupDiscoveryTests: XCTestCase {
     }
 
     func testLeavingDiscoveryDiscardsAHeldPageAndItsCursor() async throws {
-        let api = ConfirmedGroupDiscoveryAPI(holdsFirstPage: true)
+        let api = ConfirmedGroupDiscoveryAPI(.heldFirstPage)
         let store = ReceiptReviewStore(api: api, scope: scope, allowsGroupDetail: { true })
         let pending = Task { await store.loadConfirmedGroupReceipts() }
-        do {
-            try await waitUntil("the confirmed-group page is held") { await api.isHoldingPage }
-        } catch {
-            pending.cancel()
-            await api.releasePage()
-            await pending.value
-            throw error
-        }
+        try await waitForHeldPage(in: api, pending: pending)
         store.closeConfirmedGroupDiscovery()
         await api.releasePage()
         await pending.value
@@ -134,15 +153,15 @@ final class ReceiptGroupDiscoveryTests: XCTestCase {
 
     func testWithdrawingDiscoveryClearsItsSelectionAndPreservesOrdinaryReview() async {
         let api = ConfirmedGroupDiscoveryAPI()
-        var advertised = true
-        let store = ReceiptReviewStore(api: api, scope: scope, allowsGroupDetail: { advertised })
+        let access = ConfirmedGroupDiscoveryAccess()
+        let store = ReceiptReviewStore(api: api, scope: scope, allowsGroupDetail: { access.advertised })
         await store.load()
         await store.loadConfirmedGroupReceipts()
         await store.loadMoreConfirmedGroupReceipts()
         store.selectConfirmedGroupReceipt(id: ReceiptDeviceGroupFixture.purchase)
         XCTAssertNotNil(store.detail)
 
-        advertised = false
+        access.advertised = false
         store.updateMatchAccess()
         XCTAssertFalse(store.canDiscoverReceiptGroups)
         XCTAssertFalse(store.canOpenReceiptGroup)
@@ -150,10 +169,114 @@ final class ReceiptGroupDiscoveryTests: XCTestCase {
         XCTAssertTrue(store.confirmedGroupReceipts.isEmpty)
         XCTAssertEqual(store.receipts, [ConfirmedGroupDiscoveryAPI.imported])
 
-        advertised = true
+        access.advertised = true
         store.updateMatchAccess()
         XCTAssertTrue(store.canDiscoverReceiptGroups)
         XCTAssertTrue(store.confirmedGroupReceipts.isEmpty)
         XCTAssertNil(store.detail)
+    }
+
+    func testLiveLaterPageDenialClearsOnlyConfirmedGroupDiscovery() async throws {
+        let api = ConfirmedGroupDiscoveryAPI(.heldLaterPageFailure(.forbidden))
+        let access = ConfirmedGroupDiscoveryAccess()
+        let review = SessionBoundReceiptReviewAPI(
+            api: api, scope: scope, isCurrent: { true }, onDenial: { _ in
+                access.reviewWasDenied = true
+                return true
+            }, allowsGroupDetail: { access.advertised }
+        )
+        let store = ReceiptReviewStore(api: review, scope: scope, allowsGroupDetail: { access.advertised })
+        await store.load()
+        await store.loadConfirmedGroupReceipts()
+        let pending = Task { await store.loadMoreConfirmedGroupReceipts() }
+        try await waitForHeldPage(in: api, pending: pending)
+        store.selectConfirmedGroupReceipt(id: ReceiptDeviceGroupFixture.purchase)
+        await store.loadReceiptGroup()
+        XCTAssertNotNil(store.receiptGroup)
+        XCTAssertTrue(store.hasMoreConfirmedGroupReceipts)
+
+        await api.releasePage()
+        await pending.value
+        await store.loadMoreConfirmedGroupReceipts()
+
+        XCTAssertEqual(store.confirmedGroupListState, .unavailable)
+        XCTAssertTrue(store.confirmedGroupReceipts.isEmpty)
+        XCTAssertFalse(store.hasMoreConfirmedGroupReceipts)
+        XCTAssertFalse(store.isLoadingConfirmedGroups)
+        XCTAssertFalse(store.isShowingConfirmedGroupReceipt)
+        XCTAssertNil(store.detailID)
+        XCTAssertNil(store.detail)
+        XCTAssertNil(store.receiptGroup)
+        XCTAssertFalse(access.reviewWasDenied)
+        XCTAssertNil(store.failure)
+        XCTAssertEqual(store.receipts, [ConfirmedGroupDiscoveryAPI.imported])
+        let calls = await api.listCalls
+        XCTAssertEqual(calls, ["ordinary", "confirmed", "group-page"])
+    }
+
+    func testLiveLaterPageOutageRetainsRowsAndRetryCursor() async throws {
+        let api = ConfirmedGroupDiscoveryAPI(.heldLaterPageFailure(.unavailable))
+        let store = ReceiptReviewStore(api: api, scope: scope, allowsGroupDetail: { true })
+        await store.loadConfirmedGroupReceipts()
+        let pending = Task { await store.loadMoreConfirmedGroupReceipts() }
+        try await waitForHeldPage(in: api, pending: pending)
+        await api.releasePage()
+        await pending.value
+
+        XCTAssertEqual(store.confirmedGroupListState, .unavailable)
+        XCTAssertEqual(store.confirmedGroupReceipts.map(\.receiptId), [ReceiptDeviceGroupFixture.purchase])
+        XCTAssertTrue(store.hasMoreConfirmedGroupReceipts)
+    }
+
+    func testLateLaterPageDenialDoesNotClearReopenedDiscovery() async throws {
+        let api = ConfirmedGroupDiscoveryAPI(.heldLaterPageFailure(.forbidden))
+        let store = ReceiptReviewStore(api: api, scope: scope, allowsGroupDetail: { true })
+        await store.loadConfirmedGroupReceipts()
+        let pending = Task { await store.loadMoreConfirmedGroupReceipts() }
+        try await waitForHeldPage(in: api, pending: pending)
+
+        store.closeConfirmedGroupDiscovery()
+        await store.loadConfirmedGroupReceipts()
+        store.selectConfirmedGroupReceipt(id: ReceiptDeviceGroupFixture.purchase)
+        await store.loadReceiptGroup()
+        await api.releasePage()
+        await pending.value
+
+        XCTAssertEqual(store.confirmedGroupListState, .loaded)
+        XCTAssertEqual(store.confirmedGroupReceipts.map(\.receiptId), [ReceiptDeviceGroupFixture.purchase])
+        XCTAssertTrue(store.hasMoreConfirmedGroupReceipts)
+        XCTAssertEqual(store.detailID, ReceiptDeviceGroupFixture.purchase)
+        XCTAssertNotNil(store.receiptGroup)
+    }
+
+    func testDiscoveredGroupDetailDenialClearsDiscoveryAndPreservesOrdinaryReview() async {
+        let api = ConfirmedGroupDiscoveryAPI()
+        let store = ReceiptReviewStore(api: api, scope: scope, allowsGroupDetail: { true })
+        await store.load()
+        await store.loadConfirmedGroupReceipts()
+        await store.loadMoreConfirmedGroupReceipts()
+        store.selectConfirmedGroupReceipt(id: ReceiptDeviceGroupFixture.purchase)
+        await store.loadReceiptGroup()
+        XCTAssertNotNil(store.receiptGroup)
+
+        await api.failGroupDetail(with: .forbidden)
+        await store.loadReceiptGroup()
+
+        XCTAssertEqual(store.confirmedGroupListState, .unavailable)
+        XCTAssertTrue(store.confirmedGroupReceipts.isEmpty)
+        XCTAssertNil(store.detail)
+        XCTAssertNil(store.receiptGroup)
+        XCTAssertEqual(store.receipts, [ConfirmedGroupDiscoveryAPI.imported])
+    }
+
+    private func waitForHeldPage(in api: ConfirmedGroupDiscoveryAPI, pending: Task<Void, Never>) async throws {
+        do {
+            try await waitUntil("the confirmed-group page is held") { await api.isHoldingPage }
+        } catch {
+            pending.cancel()
+            await api.releasePage()
+            await pending.value
+            throw error
+        }
     }
 }
