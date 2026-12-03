@@ -1844,6 +1844,10 @@ final class ReceiptReviewGateTests: XCTestCase {
         let store = try XCTUnwrap(fixture.app.makeReceiptReviewStore())
         await store.load()
         await store.select(receipt.summary)
+        XCTAssertEqual(store.detail?.summary.receiptId, receipt.summary.receiptId)
+        guard store.canOpenReceiptGroup else {
+            return XCTFail("Expected the selected receipt to expose its group")
+        }
         let gate = ReviewResponseGate()
         await fixture.review.setGroupDetail(.success(try ReceiptDeviceGroupFixture.detail()), gate: gate)
         let pending = Task { await store.loadReceiptGroup() }

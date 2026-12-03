@@ -232,6 +232,11 @@ actor MockHestiaAPI: HestiaAPI, ReceiptsAPI, ReceiptReviewAPI {
         return try await receiptReviewStub.receiptDetailForEvidence(id: id, scope: scope)
     }
 
+    func receiptGroupDetail(id: String, scope: ReceiptSessionScope) async throws -> ReceiptDeviceGroupDetail {
+        guard let receiptReviewStub else { throw ReceiptError.forbidden }
+        return try await receiptReviewStub.receiptGroupDetail(id: id, scope: scope)
+    }
+
     func attachReceiptEvidence(
         _ request: ReceiptEvidenceRequest, scope: ReceiptSessionScope
     ) async throws -> ReceiptDetail {
