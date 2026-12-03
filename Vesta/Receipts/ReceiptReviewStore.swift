@@ -170,10 +170,11 @@ final class ReceiptReviewStore {
     private(set) var transactionPaginationError: ReceiptError?
     private(set) var isLoadingMoreTransactions = false
     private(set) var isLoadingReceiptGroup = false
-    private(set) var confirmedGroupListState: ConfirmedGroupListState = .loading
+    private(set) var confirmedGroupListState: ConfirmedGroupListState = .idle
+    private(set) var isRefreshingConfirmedGroups = false
     private(set) var isShowingConfirmedGroupReceipt = false
 
-    enum ConfirmedGroupListState: Equatable { case loading, loaded, unavailable }
+    enum ConfirmedGroupListState: Equatable { case idle, loaded, unavailable, paginationFailed }
 
     var groups: [ReceiptMerchantGroup] { ReceiptMerchantGroup.group(receipts) }
     var isDenied: Bool { state == .unauthorized || state == .forbidden }
@@ -318,11 +319,8 @@ final class ReceiptReviewStore {
     }
 
     func loadConfirmedGroupReceipts() async {
-        guard !Task.isCancelled, canDiscoverReceiptGroups, confirmedGroupListTask == nil else { return }
-        confirmedGroupRows = []
-        confirmedGroupNextCursor = nil
-        confirmedGroupUsedCursors = []
-        confirmedGroupListState = .loading
+        guard !Task.isCancelled, canDiscoverReceiptGroups, !isRefreshingConfirmedGroups else { return }
+        closeConfirmedGroupSelection()
         await loadConfirmedGroupPage(cursor: nil)
     }
 
@@ -335,6 +333,8 @@ final class ReceiptReviewStore {
     private func loadConfirmedGroupPage(cursor: ReceiptReviewCursor?) async {
         confirmedGroupListGeneration += 1
         let request = confirmedGroupListGeneration
+        confirmedGroupListTask?.cancel()
+        isRefreshingConfirmedGroups = cursor == nil
         let task = Task { @MainActor in await self.performConfirmedGroupLoad(request, cursor: cursor) }
         confirmedGroupListTask = task
         await withTaskCancellationHandler {
@@ -342,11 +342,16 @@ final class ReceiptReviewStore {
         } onCancel: {
             task.cancel()
         }
-        if request == confirmedGroupListGeneration { confirmedGroupListTask = nil }
+        if request == confirmedGroupListGeneration {
+            confirmedGroupListTask = nil
+            isRefreshingConfirmedGroups = false
+        }
     }
 
-    func selectConfirmedGroupReceipt(id: String) {
-        guard !isBusy, let receipt = confirmedGroupReceipts.first(where: { $0.receiptId == id }) else { return }
+    @discardableResult
+    func selectConfirmedGroupReceipt(id: String) -> Bool {
+        guard !isBusy, !isRefreshingConfirmedGroups,
+              let receipt = confirmedGroupReceipts.first(where: { $0.receiptId == id }) else { return false }
         closeReceiptGroup()
         cancelTransactionSearch()
         clearLinkChoices()
@@ -354,22 +359,27 @@ final class ReceiptReviewStore {
         isShowingConfirmedGroupReceipt = true
         detailID = id
         detail = .init(summary: receipt, lines: [])
+        return true
+    }
+
+    func closeConfirmedGroupSelection(receiptID: String? = nil) {
+        guard isShowingConfirmedGroupReceipt, receiptID == nil || detailID == receiptID else { return }
+        closeReceiptGroup()
+        isShowingConfirmedGroupReceipt = false
+        detailID = nil
+        detail = nil
     }
 
     func closeConfirmedGroupDiscovery() {
         confirmedGroupListGeneration += 1
         confirmedGroupListTask?.cancel()
         confirmedGroupListTask = nil
+        isRefreshingConfirmedGroups = false
         confirmedGroupRows = []
         confirmedGroupNextCursor = nil
         confirmedGroupUsedCursors = []
-        confirmedGroupListState = .loading
-        if isShowingConfirmedGroupReceipt {
-            closeReceiptGroup()
-            isShowingConfirmedGroupReceipt = false
-            detailID = nil
-            detail = nil
-        }
+        confirmedGroupListState = .idle
+        closeConfirmedGroupSelection()
     }
 
     private func denyConfirmedGroupDiscovery() {
@@ -848,6 +858,10 @@ final class ReceiptReviewStore {
         do {
             let page = try await api.listReviewReceipts(cursor: cursor, firstPageFilter: .confirmedGroups, scope: scope)
             guard isCurrentConfirmedGroupList(request) else { return }
+            if cursor == nil {
+                confirmedGroupRows = []
+                confirmedGroupUsedCursors = []
+            }
             var ids = Set(confirmedGroupRows.map(\.receiptId))
             for var receipt in page.receipts where receipt.status == .confirmed && receipt.linked
                 && receipt.linkGroup?.isValid == true && ids.insert(receipt.receiptId).inserted {
@@ -867,7 +881,7 @@ final class ReceiptReviewStore {
             if ReceiptError.wrap(error).isAccessDenial {
                 denyConfirmedGroupDiscovery()
             } else {
-                confirmedGroupListState = .unavailable
+                confirmedGroupListState = cursor == nil ? .unavailable : .paginationFailed
             }
         }
     }

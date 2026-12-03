@@ -126,23 +126,21 @@ private struct ConfirmedReceiptGroupsView: View {
     let store: ReceiptReviewStore
     @State private var selectedReceiptID: String?
 
+    private var receiptSelection: Binding<String?> {
+        Binding(get: { selectedReceiptID }, set: { newValue in
+            let previous = selectedReceiptID
+            selectedReceiptID = newValue
+            if newValue == nil, let previous { store.closeConfirmedGroupSelection(receiptID: previous) }
+        })
+    }
+
     var body: some View {
         List {
             if store.canDiscoverReceiptGroups {
-                switch store.confirmedGroupListState {
-                case .loading:
-                    ProgressView().frame(maxWidth: .infinity)
-                case .loaded where store.confirmedGroupReceipts.isEmpty && !store.hasMoreConfirmedGroupReceipts:
-                    ContentUnavailableView("No receipt groups found", systemImage: "tray")
-                case .unavailable:
-                    ContentUnavailableView("Receipt group unavailable", systemImage: "exclamationmark.triangle")
-                case .loaded:
-                    EmptyView()
-                }
+                discoveryStatus
                 ForEach(store.confirmedGroupReceipts, id: \.receiptId) { receipt in
                     Button {
-                        store.selectConfirmedGroupReceipt(id: receipt.receiptId)
-                        if store.isShowingConfirmedGroupReceipt, store.detailID == receipt.receiptId {
+                        if store.selectConfirmedGroupReceipt(id: receipt.receiptId) {
                             selectedReceiptID = receipt.receiptId
                         }
                     } label: {
@@ -153,17 +151,14 @@ private struct ConfirmedReceiptGroupsView: View {
                         }
                     }
                     .buttonStyle(.plain)
-                    .disabled(store.isBusy)
+                    .disabled(store.isBusy || store.isRefreshingConfirmedGroups)
                 }
-                if store.hasMoreConfirmedGroupReceipts {
-                    Button("Load more") { Task { await store.loadMoreConfirmedGroupReceipts() } }
-                        .disabled(store.isLoadingConfirmedGroups)
-                }
+                paginationControls
             }
         }
         .navigationTitle("Receipt groups")
         .navigationBarTitleDisplayMode(.inline)
-        .navigationDestination(item: $selectedReceiptID) { receiptID in
+        .navigationDestination(item: receiptSelection) { receiptID in
             if store.canDiscoverReceiptGroups, store.isShowingConfirmedGroupReceipt,
                let receipt = store.detail?.summary, receipt.receiptId == receiptID {
                 ReceiptReviewDetailView(store: store, summary: receipt, fromGroupDiscovery: true)
@@ -174,9 +169,52 @@ private struct ConfirmedReceiptGroupsView: View {
         }
         .privacySensitive()
         .task {
-            if store.confirmedGroupListState == .loading { await store.loadConfirmedGroupReceipts() }
+            if store.confirmedGroupListState == .idle { await store.loadConfirmedGroupReceipts() }
         }
         .refreshable { await store.loadConfirmedGroupReceipts() }
+    }
+
+    @ViewBuilder private var discoveryStatus: some View {
+        let isEmpty = store.confirmedGroupReceipts.isEmpty && !store.hasMoreConfirmedGroupReceipts
+        if store.isRefreshingConfirmedGroups {
+            if isEmpty { ProgressView().frame(maxWidth: .infinity) }
+        } else {
+            switch store.confirmedGroupListState {
+            case .idle:
+                Button("Try again") { Task { await store.loadConfirmedGroupReceipts() } }
+            case .loaded where isEmpty:
+                ContentUnavailableView("No receipt groups found", systemImage: "tray")
+            case .unavailable where isEmpty:
+                ContentUnavailableView {
+                    Label("Receipt group unavailable", systemImage: "exclamationmark.triangle")
+                } actions: {
+                    Button("Try again") { Task { await store.loadConfirmedGroupReceipts() } }
+                }
+            case .unavailable:
+                Label("Receipt group unavailable", systemImage: "exclamationmark.triangle")
+                Button("Try again") { Task { await store.loadConfirmedGroupReceipts() } }
+            case .loaded, .paginationFailed:
+                EmptyView()
+            }
+        }
+    }
+
+    @ViewBuilder private var paginationControls: some View {
+        if store.hasMoreConfirmedGroupReceipts, !store.isRefreshingConfirmedGroups {
+            if store.isLoadingConfirmedGroups {
+                ProgressView().frame(maxWidth: .infinity)
+            } else {
+                let retry = store.confirmedGroupListState == .paginationFailed
+                if retry {
+                    Label("Receipt group unavailable", systemImage: "exclamationmark.triangle")
+                }
+                Button {
+                    Task { await store.loadMoreConfirmedGroupReceipts() }
+                } label: {
+                    if retry { Text("Try again") } else { Text("Load more") }
+                }
+            }
+        }
     }
 }
 
@@ -377,7 +415,9 @@ private struct ReceiptReviewDetailView: View {
         .sheet(isPresented: $showsTransactionPicker, onDismiss: dismissIfConfirmed) {
             ReceiptTransactionPickerView(store: store)
         }
-        .sheet(isPresented: $showsReceiptGroup, onDismiss: store.closeReceiptGroup) {
+        .sheet(isPresented: $showsReceiptGroup, onDismiss: {
+            if store.detailID == summary.receiptId { store.closeReceiptGroup() }
+        }) {
             ReceiptGroupSheet(store: store, receiptID: summary.receiptId)
         }
         .onChange(of: store.canPickTransaction) { _, canPick in

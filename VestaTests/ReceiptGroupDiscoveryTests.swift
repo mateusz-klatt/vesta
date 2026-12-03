@@ -19,6 +19,8 @@ private actor ConfirmedGroupDiscoveryAPI: ReceiptReviewAPI {
     private var heldPage: CheckedContinuation<Void, Never>?
     private let scenario: Scenario
     private var groupDetailError: ReceiptError?
+    private var firstPageOverride: ReceiptReviewPage?
+    private var nextPageOverride: ReceiptReviewPage?
 
     init(_ scenario: Scenario = .success) { self.scenario = scenario }
 
@@ -30,6 +32,8 @@ private actor ConfirmedGroupDiscoveryAPI: ReceiptReviewAPI {
     }
 
     func failGroupDetail(with error: ReceiptError) { groupDetailError = error }
+    func setFirstPage(_ page: ReceiptReviewPage?) { firstPageOverride = page }
+    func setNextPage(_ page: ReceiptReviewPage) { nextPageOverride = page }
 
     func listReviewReceipts(
         cursor: ReceiptReviewCursor?, firstPageFilter: ReceiptReviewListFilter, scope: ReceiptSessionScope
@@ -41,6 +45,7 @@ private actor ConfirmedGroupDiscoveryAPI: ReceiptReviewAPI {
         listCalls.append(cursor?.value ?? "confirmed")
         let next = ReceiptReviewCursor(value: "group-page", filter: .confirmedGroups)
         if cursor == nil {
+            if let firstPageOverride { return firstPageOverride }
             switch scenario {
             case .success:
                 return ReceiptReviewPage(receipts: [Self.ungrouped], nextCursor: next)
@@ -53,6 +58,7 @@ private actor ConfirmedGroupDiscoveryAPI: ReceiptReviewAPI {
         }
         if case .heldLaterPageFailure(let error) = scenario {
             try await holdPage()
+            if let nextPageOverride { return nextPageOverride }
             throw error
         }
         return ReceiptReviewPage(receipts: [Self.member, Self.member], nextCursor: next)
@@ -119,9 +125,9 @@ final class ReceiptGroupDiscoveryTests: XCTestCase {
         XCTAssertNil(member.linkedEntryRef)
         XCTAssertFalse(store.hasMoreConfirmedGroupReceipts)
 
-        store.selectConfirmedGroupReceipt(id: ConfirmedGroupDiscoveryAPI.ungrouped.receiptId)
+        XCTAssertFalse(store.selectConfirmedGroupReceipt(id: ConfirmedGroupDiscoveryAPI.ungrouped.receiptId))
         XCTAssertNil(store.detail)
-        store.selectConfirmedGroupReceipt(id: member.receiptId)
+        XCTAssertTrue(store.selectConfirmedGroupReceipt(id: member.receiptId))
         XCTAssertEqual(store.detail?.summary, member)
         XCTAssertFalse(store.canConfirmSelected)
         XCTAssertFalse(store.canPickTransaction)
@@ -131,6 +137,14 @@ final class ReceiptGroupDiscoveryTests: XCTestCase {
         XCTAssertEqual(store.receiptGroup?.group, ReceiptDeviceGroupFixture.reference)
         store.closeReceiptGroup()
         XCTAssertEqual(store.detail?.summary, member)
+        store.closeConfirmedGroupSelection(receiptID: ConfirmedGroupDiscoveryAPI.ungrouped.receiptId)
+        XCTAssertEqual(store.detailID, member.receiptId)
+        store.closeConfirmedGroupSelection(receiptID: member.receiptId)
+        XCTAssertFalse(store.isShowingConfirmedGroupReceipt)
+        XCTAssertNil(store.detailID)
+        XCTAssertNil(store.detail)
+        XCTAssertNil(store.receiptGroup)
+        XCTAssertEqual(store.confirmedGroupReceipts, [member])
         store.closeConfirmedGroupDiscovery()
         XCTAssertNil(store.detail)
         XCTAssertTrue(store.confirmedGroupReceipts.isEmpty)
@@ -223,9 +237,96 @@ final class ReceiptGroupDiscoveryTests: XCTestCase {
         await api.releasePage()
         await pending.value
 
-        XCTAssertEqual(store.confirmedGroupListState, .unavailable)
+        XCTAssertEqual(store.confirmedGroupListState, .paginationFailed)
         XCTAssertEqual(store.confirmedGroupReceipts.map(\.receiptId), [ReceiptDeviceGroupFixture.purchase])
         XCTAssertTrue(store.hasMoreConfirmedGroupReceipts)
+
+        await api.setNextPage(ReceiptReviewPage(receipts: [ConfirmedGroupDiscoveryAPI.member]))
+        let retry = Task { await store.loadMoreConfirmedGroupReceipts() }
+        try await waitForHeldPage(in: api, pending: retry)
+        XCTAssertTrue(store.isLoadingConfirmedGroups)
+        XCTAssertEqual(store.confirmedGroupReceipts.map(\.receiptId), [ReceiptDeviceGroupFixture.purchase])
+        await api.releasePage()
+        await retry.value
+        XCTAssertEqual(store.confirmedGroupListState, .loaded)
+        XCTAssertFalse(store.isLoadingConfirmedGroups)
+        XCTAssertFalse(store.hasMoreConfirmedGroupReceipts)
+    }
+
+    func testRefreshSupersedesHeldPaginationAndClosesItsSelection() async throws {
+        let api = ConfirmedGroupDiscoveryAPI(.heldLaterPageFailure(.forbidden))
+        let store = ReceiptReviewStore(api: api, scope: scope, allowsGroupDetail: { true })
+        await store.load()
+        await store.loadConfirmedGroupReceipts()
+        let pending = Task { await store.loadMoreConfirmedGroupReceipts() }
+        try await waitForHeldPage(in: api, pending: pending)
+        XCTAssertTrue(store.selectConfirmedGroupReceipt(id: ReceiptDeviceGroupFixture.purchase))
+        await store.loadReceiptGroup()
+        XCTAssertNotNil(store.receiptGroup)
+
+        var replacement = ConfirmedGroupDiscoveryAPI.member
+        replacement.receiptId = ReceiptDeviceGroupFixture.refund
+        await api.setFirstPage(ReceiptReviewPage(receipts: [replacement]))
+        await store.loadConfirmedGroupReceipts()
+        await api.releasePage()
+        await pending.value
+
+        XCTAssertEqual(store.confirmedGroupListState, .loaded)
+        XCTAssertEqual(store.confirmedGroupReceipts.map(\.receiptId), [replacement.receiptId])
+        XCTAssertFalse(store.hasMoreConfirmedGroupReceipts)
+        XCTAssertFalse(store.isLoadingConfirmedGroups)
+        XCTAssertFalse(store.isShowingConfirmedGroupReceipt)
+        XCTAssertNil(store.detail)
+        XCTAssertNil(store.receiptGroup)
+        XCTAssertFalse(store.selectConfirmedGroupReceipt(id: ReceiptDeviceGroupFixture.purchase))
+        XCTAssertEqual(store.receipts, [ConfirmedGroupDiscoveryAPI.imported])
+    }
+
+    func testCancelledInitialRefreshLeavesDiscoveryIdleAndRetryable() async throws {
+        let api = ConfirmedGroupDiscoveryAPI(.heldFirstPage)
+        let store = ReceiptReviewStore(api: api, scope: scope, allowsGroupDetail: { true })
+        let pending = Task { await store.loadConfirmedGroupReceipts() }
+        try await waitForHeldPage(in: api, pending: pending)
+        XCTAssertTrue(store.isRefreshingConfirmedGroups)
+        pending.cancel()
+        await api.releasePage()
+        await pending.value
+
+        XCTAssertEqual(store.confirmedGroupListState, .idle)
+        XCTAssertFalse(store.isLoadingConfirmedGroups)
+        XCTAssertFalse(store.isRefreshingConfirmedGroups)
+        XCTAssertTrue(store.confirmedGroupReceipts.isEmpty)
+
+        let retry = Task { await store.loadConfirmedGroupReceipts() }
+        try await waitForHeldPage(in: api, pending: retry)
+        await api.releasePage()
+        await retry.value
+
+        XCTAssertEqual(store.confirmedGroupListState, .loaded)
+        XCTAssertEqual(store.confirmedGroupReceipts.map(\.receiptId), [ReceiptDeviceGroupFixture.purchase])
+    }
+
+    func testCancelledRefreshPreservesRowsAndRejectsSelectionWhileInFlight() async throws {
+        let api = ConfirmedGroupDiscoveryAPI(.heldFirstPage)
+        let store = ReceiptReviewStore(api: api, scope: scope, allowsGroupDetail: { true })
+        let id = ReceiptDeviceGroupFixture.purchase
+        await api.setFirstPage(ReceiptReviewPage(receipts: [ConfirmedGroupDiscoveryAPI.member]))
+        await store.loadConfirmedGroupReceipts()
+        XCTAssertTrue(store.selectConfirmedGroupReceipt(id: id))
+        await api.setFirstPage(nil)
+
+        let pending = Task { await store.loadConfirmedGroupReceipts() }
+        try await waitForHeldPage(in: api, pending: pending)
+        XCTAssertEqual(store.confirmedGroupReceipts.map(\.receiptId), [id])
+        XCTAssertFalse(store.selectConfirmedGroupReceipt(id: id))
+        XCTAssertNil(store.detail)
+        pending.cancel()
+        await api.releasePage()
+        await pending.value
+
+        XCTAssertEqual(store.confirmedGroupListState, .loaded)
+        XCTAssertEqual(store.confirmedGroupReceipts.map(\.receiptId), [id])
+        XCTAssertTrue(store.selectConfirmedGroupReceipt(id: id))
     }
 
     func testLateLaterPageDenialDoesNotClearReopenedDiscovery() async throws {
