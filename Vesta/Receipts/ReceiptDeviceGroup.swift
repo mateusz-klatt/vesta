@@ -69,6 +69,7 @@ struct ReceiptDeviceGroupDetail: Decodable, Equatable, Sendable {
     let members: [ReceiptDeviceGroupMember]
     let evidence: ReceiptDeviceGroupMember?
     var linkedTransaction: Components.Schemas.BudgetReceiptLinkedTransaction?
+    private var isPartial = false
 
     private enum CodingKeys: String, CodingKey {
         case group, members, evidence, linkedTransaction = "linked_transaction"
@@ -84,7 +85,7 @@ struct ReceiptDeviceGroupDetail: Decodable, Equatable, Sendable {
     }
 
     var total: ReceiptGroupTotal? {
-        guard let currency = members.first?.currency else { return nil }
+        guard !isPartial, let currency = members.first?.currency else { return nil }
         var amount = Decimal.zero
         for member in members {
             guard member.currency == currency, let memberAmount = member.amount else { return nil }
@@ -93,11 +94,19 @@ struct ReceiptDeviceGroupDetail: Decodable, Equatable, Sendable {
         return ReceiptGroupTotal(amount: amount, currency: currency)
     }
 
-    func matches(_ reference: ReceiptDeviceGroupReference, selectedReceiptID: String) -> Bool {
+    func validated(for reference: ReceiptDeviceGroupReference, selectedReceiptID: String) -> Self? {
         let memberIDs = Set(members.map(\.id))
-        return reference.isValid && group == reference
-            && members.count == group.memberCount && memberIDs.count == members.count
-            && evidence.map { !memberIDs.contains($0.id) } != false
-            && (memberIDs.contains(selectedReceiptID) || evidence?.id == selectedReceiptID)
+        guard reference.isValid, group.isValid, group.id == reference.id, group.version == reference.version,
+              group.memberCount <= reference.memberCount, members.count == group.memberCount,
+              memberIDs.count == members.count, evidence.map({ !memberIDs.contains($0.id) }) != false,
+              memberIDs.contains(selectedReceiptID) || evidence?.id == selectedReceiptID else { return nil }
+
+        var result = self
+        // The receipt marker counts memberships before Hestia filters the device read to visible receipts.
+        if group.memberCount < reference.memberCount {
+            result.isPartial = true
+            result.linkedTransaction = nil
+        }
+        return result
     }
 }

@@ -348,9 +348,9 @@ final class ReceiptReviewStore {
             if group == receiptGroupGeneration { isLoadingReceiptGroup = false }
         }
         do {
-            var result = try await api.receiptGroupDetail(id: reference.id, scope: scope)
-            guard isCurrentReceiptGroup(review, group), result.matches(reference, selectedReceiptID: receiptID)
-            else { return }
+            let detail = try await api.receiptGroupDetail(id: reference.id, scope: scope)
+            guard isCurrentReceiptGroup(review, group),
+                  var result = detail.validated(for: reference, selectedReceiptID: receiptID) else { return }
             if !mayReadPayment || payment != groupPaymentGeneration || !allowsGroupPayment() {
                 result.linkedTransaction = nil
             }

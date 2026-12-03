@@ -30,6 +30,18 @@ enum ReceiptDeviceGroupFixture {
             ReceiptDeviceGroupDetail.self, from: Data(json(refundCurrency: refundCurrency, refundKind: refundKind).utf8)
         )
     }
+
+    static func detail(visibleMemberIndices: [Int], memberCount: Int) throws -> ReceiptDeviceGroupDetail {
+        let object = try JSONSerialization.jsonObject(with: Data(json().utf8))
+        var payload = try XCTUnwrap(object as? [String: Any])
+        var group = try XCTUnwrap(payload["group"] as? [String: Any])
+        let members = try XCTUnwrap(payload["members"] as? [[String: Any]])
+        group["member_count"] = memberCount
+        payload["group"] = group
+        payload["members"] = visibleMemberIndices.map { members[$0] }
+        let data = try JSONSerialization.data(withJSONObject: payload)
+        return try JSONDecoder().decode(ReceiptDeviceGroupDetail.self, from: data)
+    }
 }
 
 @MainActor
@@ -49,13 +61,36 @@ final class ReceiptDeviceGroupTests: XCTestCase {
         XCTAssertEqual(detail.members.last?.date, "2026-02-01")
         XCTAssertEqual(detail.evidence?.id, ReceiptDeviceGroupFixture.evidence)
         XCTAssertEqual(detail.linkedTransaction?.accountLabel, "Masked fixture account")
-        XCTAssertTrue(detail.matches(ReceiptDeviceGroupFixture.reference, selectedReceiptID: ReceiptDeviceGroupFixture.purchase))
-        XCTAssertTrue(detail.matches(ReceiptDeviceGroupFixture.reference, selectedReceiptID: ReceiptDeviceGroupFixture.evidence))
-        XCTAssertFalse(detail.matches(ReceiptDeviceGroupFixture.reference, selectedReceiptID: "different"))
-        let stale = ReceiptDeviceGroupReference(id: ReceiptDeviceGroupFixture.id, version: 2, memberCount: 2)
-        XCTAssertFalse(detail.matches(stale, selectedReceiptID: ReceiptDeviceGroupFixture.purchase))
+        XCTAssertNotNil(detail.validated(for: ReceiptDeviceGroupFixture.reference,
+                                         selectedReceiptID: ReceiptDeviceGroupFixture.purchase))
+        XCTAssertNotNil(detail.validated(for: ReceiptDeviceGroupFixture.reference,
+                                         selectedReceiptID: ReceiptDeviceGroupFixture.evidence))
         XCTAssertNil(try ReceiptDeviceGroupFixture.detail(refundCurrency: "EUR").total)
         XCTAssertNil(try ReceiptDeviceGroupFixture.detail(refundKind: "future_kind").total)
+    }
+
+    func testPartialGroupValidatesAgainstMarkerAndHidesTotalAndPayment() throws {
+        let detail = try ReceiptDeviceGroupFixture.detail(visibleMemberIndices: [0], memberCount: 1)
+        let marker = ReceiptDeviceGroupFixture.reference
+        let view = try XCTUnwrap(detail.validated(for: marker, selectedReceiptID: ReceiptDeviceGroupFixture.purchase))
+        XCTAssertEqual(view.members.map(\.id), [ReceiptDeviceGroupFixture.purchase])
+        XCTAssertNil(view.total)
+        XCTAssertNil(view.linkedTransaction)
+
+        let stale = ReceiptDeviceGroupReference(id: marker.id, version: marker.version - 1, memberCount: marker.memberCount)
+        let foreign = ReceiptDeviceGroupReference(id: ReceiptDeviceGroupFixture.evidence,
+                                                  version: marker.version, memberCount: marker.memberCount)
+        for invalid in [stale, foreign] {
+            XCTAssertNil(detail.validated(for: invalid, selectedReceiptID: ReceiptDeviceGroupFixture.purchase))
+        }
+        XCTAssertNil(detail.validated(for: marker, selectedReceiptID: ReceiptDeviceGroupFixture.refund))
+
+        for (indices, count) in [([0], 2), ([0, 0], 2), ([], 0)] {
+            let invalid = try ReceiptDeviceGroupFixture.detail(visibleMemberIndices: indices, memberCount: count)
+            XCTAssertNil(invalid.validated(for: marker, selectedReceiptID: ReceiptDeviceGroupFixture.purchase))
+        }
+        let full = try ReceiptDeviceGroupFixture.detail()
+        XCTAssertNil(full.validated(for: detail.group, selectedReceiptID: ReceiptDeviceGroupFixture.purchase))
     }
 
     func testGroupReadUsesOnlyTheBoundDeviceBearerAndContract() async throws {

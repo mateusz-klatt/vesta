@@ -347,6 +347,13 @@ final class ReceiptReviewMappingTests: XCTestCase {
 }
 
 @MainActor
+private final class ReceiptGroupTestAccess {
+    var allowsGroup = false
+    var allowsPayment = false
+    var accessDenied = false
+}
+
+@MainActor
 final class ReceiptReviewStoreTests: XCTestCase {
     func testReceiptGroupDenialAndFeatureWithdrawalKeepOrdinaryDetail() async throws {
         var receipt = ReviewFixtures.detail()
@@ -354,23 +361,22 @@ final class ReceiptReviewStoreTests: XCTestCase {
         let api = MockReceiptReviewAPI()
         await api.setPage(cursor: nil, receipts: [receipt.summary], next: nil)
         await api.setDetail(receipt)
-        var allowsGroup = false
-        var accessDenied = false
+        let access = ReceiptGroupTestAccess()
         let review = SessionBoundReceiptReviewAPI(
             api: api, scope: ReviewFixtures.scope, isCurrent: { true },
             onDenial: { _ in
-                accessDenied = true
+                access.accessDenied = true
                 return true
-            }, allowsGroupDetail: { allowsGroup }
+            }, allowsGroupDetail: { access.allowsGroup }
         )
-        let store = ReceiptReviewStore(api: review, scope: ReviewFixtures.scope, allowsGroupDetail: { allowsGroup })
+        let store = ReceiptReviewStore(api: review, scope: ReviewFixtures.scope, allowsGroupDetail: { access.allowsGroup })
         await store.load()
         await store.select(receipt.summary)
         XCTAssertFalse(store.canOpenReceiptGroup)
         await store.loadReceiptGroup()
         let ordinaryCalls = await api.calls
         XCTAssertEqual(ordinaryCalls, [.list(nil), .detail(receipt.summary.receiptId)])
-        allowsGroup = true
+        access.allowsGroup = true
         for error in [ReceiptError.forbidden, .notFound] {
             await api.setGroupDetail(.failure(error))
             XCTAssertTrue(store.canOpenReceiptGroup)
@@ -380,16 +386,23 @@ final class ReceiptReviewStoreTests: XCTestCase {
             XCTAssertFalse(store.isDenied)
             XCTAssertEqual(store.detail?.summary, receipt.summary)
         }
-        XCTAssertFalse(accessDenied)
+        XCTAssertFalse(access.accessDenied)
         let gate = ReviewResponseGate()
         await api.setGroupDetail(.success(try ReceiptDeviceGroupFixture.detail()), gate: gate)
         let pending = Task { await store.loadReceiptGroup() }
-        await waitForRequest(gate)
+        do {
+            try await waitUntil("the receipt group response is held") { await gate.isWaiting }
+        } catch {
+            pending.cancel()
+            await gate.release()
+            await pending.value
+            throw error
+        }
         XCTAssertTrue(store.isLoadingReceiptGroup)
         await store.loadReceiptGroup()
         let groupCalls = await api.calls.filter { $0 == .groupDetail(ReceiptDeviceGroupFixture.id) }
         XCTAssertEqual(groupCalls.count, 3)
-        allowsGroup = false
+        access.allowsGroup = false
         store.updateMatchAccess()
         await gate.release()
         await pending.value
@@ -405,20 +418,39 @@ final class ReceiptReviewStoreTests: XCTestCase {
         await api.setPage(cursor: nil, receipts: [receipt.summary], next: nil)
         await api.setDetail(receipt)
         await api.setGroupDetail(.success(try ReceiptDeviceGroupFixture.detail()))
-        var allowsPayment = true
+        let access = ReceiptGroupTestAccess()
+        access.allowsPayment = true
         let store = ReceiptReviewStore(api: api, scope: ReviewFixtures.scope,
-                                       allowsGroupDetail: { true }, allowsGroupPayment: { allowsPayment })
+                                       allowsGroupDetail: { true }, allowsGroupPayment: { access.allowsPayment })
         await store.load()
         await store.select(receipt.summary)
         await store.loadReceiptGroup()
         XCTAssertNotNil(store.receiptGroup?.linkedTransaction)
-        allowsPayment = false
+        access.allowsPayment = false
         store.updateMatchAccess()
         XCTAssertNotNil(store.receiptGroup)
         XCTAssertNil(store.receiptGroup?.linkedTransaction)
-        allowsPayment = true
+        access.allowsPayment = true
         store.updateMatchAccess()
         XCTAssertNil(store.receiptGroup?.linkedTransaction)
+    }
+
+    func testReceiptGroupShowsVisibleMembersWhenSomeAreInaccessible() async throws {
+        var receipt = ReviewFixtures.detail()
+        receipt.summary.linkGroup = ReceiptDeviceGroupFixture.reference
+        let api = MockReceiptReviewAPI()
+        await api.setPage(cursor: nil, receipts: [receipt.summary], next: nil)
+        await api.setDetail(receipt)
+        await api.setGroupDetail(.success(try ReceiptDeviceGroupFixture.detail(visibleMemberIndices: [0], memberCount: 1)))
+        let store = ReceiptReviewStore(api: api, scope: ReviewFixtures.scope,
+                                       allowsGroupDetail: { true }, allowsGroupPayment: { true })
+        await store.load()
+        await store.select(receipt.summary)
+        await store.loadReceiptGroup()
+        let detail = try XCTUnwrap(store.receiptGroup)
+        XCTAssertEqual(detail.members.map(\.id), [ReceiptDeviceGroupFixture.purchase])
+        XCTAssertNil(detail.total)
+        XCTAssertNil(detail.linkedTransaction)
     }
 
     private let scope = ReviewFixtures.scope
