@@ -33,7 +33,7 @@ final class LiveReceiptsE2ETests: XCTestCase {
         // 1. Redeem.
         try await pairing.pair(code: code, deviceName: "Vesta E2E (simulator)")
         XCTAssertEqual(pairing.status, .paired)
-        let stored = try XCTUnwrap(try store.load())
+        let stored = try XCTUnwrap(store.load())
         XCTAssertEqual(stored.server, server)
         XCTAssertFalse(stored.credential.token.isEmpty)
 
@@ -56,7 +56,7 @@ final class LiveReceiptsE2ETests: XCTestCase {
         // 3. Revoke; afterwards the token must no longer work.
         try await pairing.unpair()
         XCTAssertEqual(pairing.status, .notPaired)
-        XCTAssertNil(try store.load())
-        XCTAssertTrue(try store.loadPendingRevocations().isEmpty, "revoke must have succeeded on the server")
+        XCTAssertNil(store.load())
+        XCTAssertTrue(store.loadPendingRevocations().isEmpty, "revoke must have succeeded on the server")
     }
 }
