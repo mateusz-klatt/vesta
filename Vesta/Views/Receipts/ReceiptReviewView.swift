@@ -5,6 +5,7 @@ struct ReceiptReviewView: View {
     let store: ReceiptReviewStore
     var onClose: () -> Void = {}
     @State private var shownReceipt: ReceiptReviewSummary?
+    @State private var showsConfirmedGroups = false
 
     var body: some View {
         NavigationStack {
@@ -28,8 +29,17 @@ struct ReceiptReviewView: View {
                 .navigationDestination(item: $shownReceipt) { receipt in
                     ReceiptReviewDetailView(store: store, summary: receipt)
                 }
+                .navigationDestination(isPresented: $showsConfirmedGroups) {
+                    ConfirmedReceiptGroupsView(store: store)
+                }
         }
         .privacySensitive()
+        .onChange(of: showsConfirmedGroups) { _, isShown in
+            if !isShown { store.closeConfirmedGroupDiscovery() }
+        }
+        .onChange(of: store.canDiscoverReceiptGroups) { _, canDiscover in
+            if !canDiscover { showsConfirmedGroups = false }
+        }
         .onDisappear {
             onClose()
             store.clear()
@@ -51,6 +61,14 @@ struct ReceiptReviewView: View {
 
     private var list: some View {
         List {
+            if store.canDiscoverReceiptGroups {
+                Button {
+                    showsConfirmedGroups = true
+                } label: {
+                    Label("Receipt groups", systemImage: "link")
+                }
+                .disabled(store.isBusy)
+            }
             if store.evidenceState == .attached {
                 Section { Label("Payment evidence attached", systemImage: "checkmark.circle") }
             }
@@ -101,6 +119,60 @@ struct ReceiptReviewView: View {
             }
         }
         .refreshable { await store.load() }
+    }
+}
+
+private struct ConfirmedReceiptGroupsView: View {
+    private struct Selection: Hashable { let receipt: ReceiptReviewSummary }
+
+    let store: ReceiptReviewStore
+    @State private var selection: Selection?
+
+    var body: some View {
+        List {
+            if store.canDiscoverReceiptGroups {
+                switch store.confirmedGroupListState {
+                case .loading:
+                    ProgressView().frame(maxWidth: .infinity)
+                case .loaded where store.confirmedGroupReceipts.isEmpty && !store.hasMoreConfirmedGroupReceipts:
+                    ContentUnavailableView("No receipt groups found", systemImage: "tray")
+                case .unavailable:
+                    ContentUnavailableView("Receipt group unavailable", systemImage: "exclamationmark.triangle")
+                case .loaded:
+                    EmptyView()
+                }
+                ForEach(store.confirmedGroupReceipts, id: \.receiptId) { receipt in
+                    Button {
+                        store.selectConfirmedGroupReceipt(id: receipt.receiptId)
+                        if store.isShowingConfirmedGroupReceipt, store.detailID == receipt.receiptId {
+                            selection = Selection(receipt: receipt)
+                        }
+                    } label: {
+                        VStack(alignment: .leading, spacing: 4) {
+                            if let name = receipt.shopNameForDisplay { Text(verbatim: name) }
+                            else { Text("Unknown merchant") }
+                            ReceiptReviewRow(receipt: receipt)
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(store.isBusy)
+                }
+                if store.hasMoreConfirmedGroupReceipts {
+                    Button("Load more") { Task { await store.loadMoreConfirmedGroupReceipts() } }
+                        .disabled(store.isLoadingConfirmedGroups)
+                }
+            }
+        }
+        .navigationTitle("Receipt groups")
+        .navigationBarTitleDisplayMode(.inline)
+        .navigationDestination(item: $selection) { selection in
+            ReceiptReviewDetailView(store: store, summary: selection.receipt, fromGroupDiscovery: true)
+        }
+        .privacySensitive()
+        .task {
+            if store.confirmedGroupListState == .loading { await store.loadConfirmedGroupReceipts() }
+        }
+        .refreshable { await store.loadConfirmedGroupReceipts() }
     }
 }
 
@@ -211,6 +283,7 @@ private struct ReceiptReviewDetailView: View {
     @Environment(\.dismiss) private var dismiss
     let store: ReceiptReviewStore
     let summary: ReceiptReviewSummary
+    var fromGroupDiscovery = false
     @State private var showsTransactionPicker = false
     @State private var showsReceiptGroup = false
     @State private var evidenceToConfirm: ReceiptEvidenceSuggestion?
@@ -223,8 +296,13 @@ private struct ReceiptReviewDetailView: View {
     }
 
     private var currentDetail: ReceiptDetail? {
+        if fromGroupDiscovery && (!store.canDiscoverReceiptGroups || !store.isShowingConfirmedGroupReceipt) { return nil }
         guard let detail = store.detail, detail.summary.receiptId == summary.receiptId else { return nil }
         return detail
+    }
+
+    private var displayedShopName: String? {
+        (currentDetail?.summary ?? (fromGroupDiscovery ? nil : summary))?.shopNameForDisplay
     }
 
     private var canPresentReceiptGroup: Bool {
@@ -269,8 +347,8 @@ private struct ReceiptReviewDetailView: View {
             } else if store.isBusy {
                 ProgressView().frame(maxWidth: .infinity)
             }
-            evidenceStatus
-            if let failure = store.failure {
+            if !fromGroupDiscovery { evidenceStatus }
+            if !fromGroupDiscovery, let failure = store.failure {
                 Section {
                     Text(failure.reviewMessage).foregroundStyle(Theme.textSecondary)
                     Text(verbatim: failure.reviewCode).font(.caption).foregroundStyle(Theme.textSecondary)
@@ -281,7 +359,7 @@ private struct ReceiptReviewDetailView: View {
                 }
             }
         }
-        .navigationTitle((currentDetail?.summary ?? summary).shopNameForDisplay.map { Text(verbatim: $0) } ?? Text("Receipt"))
+        .navigationTitle(displayedShopName.map { Text(verbatim: $0) } ?? Text("Receipt"))
         .navigationBarTitleDisplayMode(.inline)
         .privacySensitive()
         .alert("Attach this receipt as payment evidence?", isPresented: showsEvidenceConfirmation,

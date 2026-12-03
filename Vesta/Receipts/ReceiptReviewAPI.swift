@@ -86,7 +86,7 @@ typealias ReceiptEvidenceTarget = Components.Schemas.BudgetReceiptEvidenceTarget
 typealias ReceiptEvidenceRequest = Components.Schemas.BudgetReceiptAttachEvidenceRequest
 
 enum ReceiptReviewListFilter: Equatable, Sendable {
-    case needsAction, imported
+    case needsAction, imported, confirmedGroups
 }
 
 // Hestia binds the opaque cursor to the filters that produced it.
@@ -147,7 +147,9 @@ struct SessionBoundReceiptReviewAPI: ReceiptReviewAPI {
     func listReviewReceipts(
         cursor: ReceiptReviewCursor?, firstPageFilter: ReceiptReviewListFilter, scope requested: ReceiptSessionScope
     ) async throws -> ReceiptReviewPage {
-        try await run(requested) {
+        let groups = firstPageFilter == .confirmedGroups
+        if let cursor, (cursor.filter == .confirmedGroups) != groups { throw CancellationError() }
+        return try await run(requested, localForbidden: groups, allowsFeature: groups ? allowsGroupDetail : nil) {
             try await api.listReviewReceipts(cursor: cursor, firstPageFilter: firstPageFilter, scope: scope)
         }
     }
@@ -213,7 +215,7 @@ struct SessionBoundReceiptReviewAPI: ReceiptReviewAPI {
             let error = ReceiptError.wrap(error)
             // A 403 from an optional review action leaves other confirmation choices open.
             if error.isAccessDenial, !(localForbidden && error == .forbidden) {
-                guard await onDenial(error) else { throw CancellationError() }
+                guard await handleDenial(error, allowsFeature: allowsFeature) else { throw CancellationError() }
             }
             throw error
         }
@@ -222,6 +224,11 @@ struct SessionBoundReceiptReviewAPI: ReceiptReviewAPI {
     @MainActor
     private func canContinue(_ allowsFeature: (@MainActor @Sendable () -> Bool)?) -> Bool {
         isCurrent() && allowsFeature?() != false
+    }
+
+    @MainActor
+    private func handleDenial(_ error: ReceiptError, allowsFeature: (@MainActor @Sendable () -> Bool)?) -> Bool {
+        !Task.isCancelled && canContinue(allowsFeature) && onDenial(error)
     }
 }
 

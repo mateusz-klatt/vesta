@@ -145,8 +145,14 @@ final class ReceiptReviewStore {
     private var offeredEvidence: ReceiptEvidenceSuggestion?
     private var evidenceResult: EvidenceState = .idle
     private var receiptGroupGeneration = 0
+    private var receiptGroupTask: Task<ReceiptDeviceGroupDetail, any Error>?
     private var groupPaymentGeneration = 0
     private var selectedReceiptGroup: ReceiptDeviceGroupDetail?
+    private var confirmedGroupListGeneration = 0
+    private var confirmedGroupListTask: Task<Void, Never>?
+    private var confirmedGroupRows: [ReceiptReviewSummary] = []
+    private var confirmedGroupNextCursor: ReceiptReviewCursor?
+    private var confirmedGroupUsedCursors: Set<String> = []
 
     private(set) var receipts: [ReceiptReviewSummary] = []
     private(set) var state: State = .loading
@@ -164,12 +170,17 @@ final class ReceiptReviewStore {
     private(set) var transactionPaginationError: ReceiptError?
     private(set) var isLoadingMoreTransactions = false
     private(set) var isLoadingReceiptGroup = false
+    private(set) var confirmedGroupListState: ConfirmedGroupListState = .loading
+    private(set) var isShowingConfirmedGroupReceipt = false
+
+    enum ConfirmedGroupListState: Equatable { case loading, loaded, unavailable }
 
     var groups: [ReceiptMerchantGroup] { ReceiptMerchantGroup.group(receipts) }
     var isDenied: Bool { state == .unauthorized || state == .forbidden }
     var canMatchReceipts: Bool { !isCleared && isCurrent() && allowsMatching() }
     var canEditSelectedReceipt: Bool {
-        selectedReceipt?.isEditableInReview == true && detail?.summary.isEditableInReview == true
+        !isShowingConfirmedGroupReceipt && selectedReceipt?.isEditableInReview == true
+            && detail?.summary.isEditableInReview == true
     }
     var hasUnknownSelectedReceiptKind: Bool {
         detail?.summary.receiptKind == .unknown || selectedReceipt?.receiptKind == .unknown
@@ -193,9 +204,11 @@ final class ReceiptReviewStore {
     }
     var evidenceState: EvidenceState { canUseEvidence ? evidenceResult : .idle }
     var canAttachEvidence: Bool { !isBusy && evidenceSuggestion != nil }
-    var canOpenReceiptGroup: Bool {
-        !isCleared && !isDenied && isCurrent() && allowsGroupDetail() && selectedGroupReference != nil
-    }
+    var canDiscoverReceiptGroups: Bool { !isCleared && !isDenied && isCurrent() && allowsGroupDetail() }
+    var confirmedGroupReceipts: [ReceiptReviewSummary] { canDiscoverReceiptGroups ? confirmedGroupRows : [] }
+    var hasMoreConfirmedGroupReceipts: Bool { canDiscoverReceiptGroups && confirmedGroupNextCursor != nil }
+    var isLoadingConfirmedGroups: Bool { confirmedGroupListTask != nil }
+    var canOpenReceiptGroup: Bool { canDiscoverReceiptGroups && selectedGroupReference != nil }
     var receiptGroup: ReceiptDeviceGroupDetail? {
         guard canOpenReceiptGroup, var group = selectedReceiptGroup else { return nil }
         if !allowsGroupPayment() { group.linkedTransaction = nil }
@@ -261,6 +274,7 @@ final class ReceiptReviewStore {
 
     func load() async {
         guard let request = reserve() else { return }
+        isShowingConfirmedGroupReceipt = false
         receipts = []
         detail = nil
         detailID = nil
@@ -275,6 +289,7 @@ final class ReceiptReviewStore {
 
     func select(_ receipt: ReceiptReviewSummary) async {
         guard let request = reserve() else { return }
+        isShowingConfirmedGroupReceipt = false
         detail = nil
         detailID = receipt.receiptId
         clearLinkChoices()
@@ -302,6 +317,61 @@ final class ReceiptReviewStore {
         }
     }
 
+    func loadConfirmedGroupReceipts() async {
+        guard !Task.isCancelled, canDiscoverReceiptGroups, confirmedGroupListTask == nil else { return }
+        confirmedGroupRows = []
+        confirmedGroupNextCursor = nil
+        confirmedGroupUsedCursors = []
+        confirmedGroupListState = .loading
+        await loadConfirmedGroupPage(cursor: nil)
+    }
+
+    func loadMoreConfirmedGroupReceipts() async {
+        guard !Task.isCancelled, canDiscoverReceiptGroups, confirmedGroupListTask == nil,
+              let cursor = confirmedGroupNextCursor else { return }
+        await loadConfirmedGroupPage(cursor: cursor)
+    }
+
+    private func loadConfirmedGroupPage(cursor: ReceiptReviewCursor?) async {
+        confirmedGroupListGeneration += 1
+        let request = confirmedGroupListGeneration
+        let task = Task { @MainActor in await self.performConfirmedGroupLoad(request, cursor: cursor) }
+        confirmedGroupListTask = task
+        await withTaskCancellationHandler {
+            await task.value
+        } onCancel: {
+            task.cancel()
+        }
+        if request == confirmedGroupListGeneration { confirmedGroupListTask = nil }
+    }
+
+    func selectConfirmedGroupReceipt(id: String) {
+        guard !isBusy, let receipt = confirmedGroupReceipts.first(where: { $0.receiptId == id }) else { return }
+        closeReceiptGroup()
+        cancelTransactionSearch()
+        clearLinkChoices()
+        clearEvidence()
+        isShowingConfirmedGroupReceipt = true
+        detailID = id
+        detail = .init(summary: receipt, lines: [])
+    }
+
+    func closeConfirmedGroupDiscovery() {
+        confirmedGroupListGeneration += 1
+        confirmedGroupListTask?.cancel()
+        confirmedGroupListTask = nil
+        confirmedGroupRows = []
+        confirmedGroupNextCursor = nil
+        confirmedGroupUsedCursors = []
+        confirmedGroupListState = .loading
+        if isShowingConfirmedGroupReceipt {
+            closeReceiptGroup()
+            isShowingConfirmedGroupReceipt = false
+            detailID = nil
+            detail = nil
+        }
+    }
+
     func canSelectCandidate(_ candidate: ReceiptCandidate) -> Bool {
         guard !isBusy, canEditSelectedReceipt, canMatchReceipts, candidates.contains(candidate),
               !staleCandidates.contains(ReceiptForm.CandidateID(candidate)) else { return false }
@@ -321,6 +391,7 @@ final class ReceiptReviewStore {
     }
 
     func updateMatchAccess() {
+        if !canDiscoverReceiptGroups { closeConfirmedGroupDiscovery() }
         if !canPickTransaction || (transactionSearchRequest != nil && !transactionSearchUsesCurrentContract) {
             cancelTransactionSearch()
         }
@@ -345,10 +416,22 @@ final class ReceiptReviewStore {
         isLoadingReceiptGroup = true
         selectedReceiptGroup = nil
         defer {
-            if group == receiptGroupGeneration { isLoadingReceiptGroup = false }
+            if group == receiptGroupGeneration {
+                receiptGroupTask = nil
+                isLoadingReceiptGroup = false
+            }
         }
+        let task = Task { [api, scope] in
+            try Task.checkCancellation()
+            return try await api.receiptGroupDetail(id: reference.id, scope: scope)
+        }
+        receiptGroupTask = task
         do {
-            let detail = try await api.receiptGroupDetail(id: reference.id, scope: scope)
+            let detail = try await withTaskCancellationHandler {
+                try await task.value
+            } onCancel: {
+                task.cancel()
+            }
             guard isCurrentReceiptGroup(review, group),
                   var result = detail.validated(for: reference, selectedReceiptID: receiptID) else { return }
             if !mayReadPayment || payment != groupPaymentGeneration || !allowsGroupPayment() {
@@ -366,6 +449,8 @@ final class ReceiptReviewStore {
 
     func closeReceiptGroup() {
         receiptGroupGeneration += 1
+        receiptGroupTask?.cancel()
+        receiptGroupTask = nil
         selectedReceiptGroup = nil
         isLoadingReceiptGroup = false
     }
@@ -751,6 +836,35 @@ final class ReceiptReviewStore {
         }
     }
 
+    private func performConfirmedGroupLoad(_ request: Int, cursor: ReceiptReviewCursor?) async {
+        guard isCurrentConfirmedGroupList(request) else { return }
+        do {
+            let page = try await api.listReviewReceipts(cursor: cursor, firstPageFilter: .confirmedGroups, scope: scope)
+            guard isCurrentConfirmedGroupList(request) else { return }
+            var ids = Set(confirmedGroupRows.map(\.receiptId))
+            for var receipt in page.receipts where receipt.status == .confirmed && receipt.linked
+                && receipt.linkGroup?.isValid == true && ids.insert(receipt.receiptId).inserted {
+                receipt.linkedAccountId = nil
+                receipt.linkedEntryRef = nil
+                receipt.linkedTransaction = nil
+                confirmedGroupRows.append(receipt)
+            }
+            if let cursor { confirmedGroupUsedCursors.insert(cursor.value) }
+            confirmedGroupNextCursor = page.nextCursor.flatMap { next in
+                next.filter == .confirmedGroups && !next.value.isEmpty && !confirmedGroupUsedCursors.contains(next.value)
+                    ? next : nil
+            }
+            confirmedGroupListState = .loaded
+        } catch {
+            guard isCurrentConfirmedGroupList(request), !APIError.isCancellation(error) else { return }
+            confirmedGroupListState = .unavailable
+        }
+    }
+
+    private func isCurrentConfirmedGroupList(_ request: Int) -> Bool {
+        request == confirmedGroupListGeneration && !Task.isCancelled && canDiscoverReceiptGroups
+    }
+
     private func loadReceiptDetail(id: String, request: Int) async throws -> ReceiptDetailResult {
         try await withReceiptContract(request: request) { contract in
             try await api.receiptDetail(id: id, scope: scope, contract: contract)
@@ -1013,6 +1127,7 @@ final class ReceiptReviewStore {
 
     private func wipe() {
         closeReceiptGroup()
+        closeConfirmedGroupDiscovery()
         cancelTransactionSearch()
         listFilter = .needsAction
         receiptContract = .fx

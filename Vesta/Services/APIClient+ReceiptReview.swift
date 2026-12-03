@@ -4,6 +4,8 @@ extension APIClient: ReceiptReviewAPI {
     func listReviewReceipts(
         cursor: ReceiptReviewCursor?, firstPageFilter: ReceiptReviewListFilter, scope: ReceiptSessionScope
     ) async throws -> ReceiptReviewPage {
+        let groups = firstPageFilter == .confirmedGroups
+        if let cursor, (cursor.filter == .confirmedGroups) != groups { throw CancellationError() }
         let filter = cursor?.filter ?? firstPageFilter
         return try await review(scope, listFilter: filter) { client in
             let body: Components.Schemas.BudgetReceiptListRequest = switch filter {
@@ -11,6 +13,8 @@ extension APIClient: ReceiptReviewAPI {
                 .init(cursor: cursor?.value, statuses: ["imported", "needs_review", "draft"])
             case .imported:
                 .init(cursor: cursor?.value, status: "imported")
+            case .confirmedGroups:
+                .init(cursor: cursor?.value, linked: true, status: "confirmed")
             }
             let page = try await client.listBudgetReceipts(.init(body: .json(body))).ok.body.json
             return ReceiptReviewPage(
@@ -96,25 +100,29 @@ extension APIClient: ReceiptReviewAPI {
         _ operation: (Client) async throws -> Value
     ) async throws -> Value {
         guard receiptReviewEnabled() else { throw ReceiptError.forbidden }
+        let requiresGroupDetail = listFilter == .confirmedGroups
         let client = requestReceiptReviewClient(scope: scope, requiresMatch: requiresMatch,
                                                 transactionPicker: transactionPicker, requiresEvidence: requiresEvidence,
                                                 listFilter: listFilter, contract: contract)
         do {
             try Task.checkCancellation()
             guard await currentReceiptReviewScope(requiresMatch: requiresMatch, transactionPicker: transactionPicker,
-                                                  transactionPickerV2: transactionPickerV2, requiresEvidence: requiresEvidence)
+                                                  transactionPickerV2: transactionPickerV2, requiresEvidence: requiresEvidence,
+                                                  requiresGroupDetail: requiresGroupDetail)
                 == scope else { throw CancellationError() }
             let value = try await operation(client)
             try Task.checkCancellation()
             guard await currentReceiptReviewScope(transactionPicker: transactionPicker,
-                                                  transactionPickerV2: transactionPickerV2, requiresEvidence: requiresEvidence)
+                                                  transactionPickerV2: transactionPickerV2, requiresEvidence: requiresEvidence,
+                                                  requiresGroupDetail: requiresGroupDetail)
                 == scope,
                   !Task.isCancelled else { throw CancellationError() }
             return value
         } catch {
             if APIError.isCancellation(error) { throw CancellationError() }
             guard await currentReceiptReviewScope(requiresMatch: requiresMatch, transactionPicker: transactionPicker,
-                                                  transactionPickerV2: transactionPickerV2, requiresEvidence: requiresEvidence)
+                                                  transactionPickerV2: transactionPickerV2, requiresEvidence: requiresEvidence,
+                                                  requiresGroupDetail: requiresGroupDetail)
                 == scope,
                   !Task.isCancelled
             else { throw CancellationError() }

@@ -87,10 +87,15 @@ struct BearerAuthMiddleware: ClientMiddleware {
         let path = request.path?.split(separator: "?", maxSplits: 1).first
         guard path != Self.browserTransactionSearchPath[...] else { throw ReceiptError.forbidden }
         let readsGroup = operationID == ReceiptDeviceGroupContract.operationID
+        let listsGroups = reviewListFilter == .confirmedGroups
         if readsGroup || path == ReceiptDeviceGroupContract.path[...] {
             guard readsGroup, request.method == .get, path == ReceiptDeviceGroupContract.path[...],
                   request.headerFields[Self.contractHeader] == ReceiptDeviceGroupContract.version
             else { throw ReceiptError.forbidden }
+        }
+        if listsGroups {
+            guard operationID == Operations.ListBudgetReceipts.id, request.method == .post,
+                  request.path == "/api/budget/receipts/list" else { throw ReceiptError.forbidden }
         }
         let attachesEvidence = operationID == Operations.AttachBudgetReceiptEvidence.id
         let previewsEvidence = reviewEvidence && operationID == Operations.GetBudgetReceiptDetail.id
@@ -122,8 +127,9 @@ struct BearerAuthMiddleware: ClientMiddleware {
                     request.headerFields[Self.contractHeader] = ReceiptTransactionSearchContract.version
                 }
             } else if !usesEvidence && !readsGroup {
-                let usesMultiStatus = operationID == Operations.ListBudgetReceipts.id && reviewListFilter == .needsAction
-                request.headerFields[Self.contractHeader] = usesMultiStatus
+                let usesCurrentList = operationID == Operations.ListBudgetReceipts.id
+                    && (reviewListFilter == .needsAction || listsGroups)
+                request.headerFields[Self.contractHeader] = usesCurrentList
                     ? Self.receiptMultiStatusContractVersion : reviewContract.rawValue
             }
         }
@@ -196,7 +202,7 @@ struct BearerAuthMiddleware: ClientMiddleware {
                     device = await receiptPairing?.receiptReviewCredential(
                         for: baseURL, session: session, enabled: receiptReviewEnabled(), requiresMatch: reviewRequiresMatch,
                         requiresTransactionSearch: reviewTransactionPicker, requiresTransactionPickerV2: usesPickerV2,
-                        requiresEvidence: usesEvidence, requiresGroupDetail: readsGroup
+                        requiresEvidence: usesEvidence, requiresGroupDetail: readsGroup || listsGroups
                     )
                     guard receiptReviewEnabled(), device != nil else { throw CancellationError() }
                 } else {

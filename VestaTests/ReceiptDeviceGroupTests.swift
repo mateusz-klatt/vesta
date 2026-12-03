@@ -123,6 +123,41 @@ final class ReceiptDeviceGroupTests: XCTestCase {
         XCTAssertNil(transport.last)
     }
 
+    func testConfirmedGroupDiscoveryUsesAnAdvertisedScopedListAndItsOwnCursor() async throws {
+        let transport = CapturingTransport(status: 200, body: #"{"receipts":[],"next_cursor":"next-group-page"}"#)
+        let unadvertised = try client(transport, advertised: false)
+        do {
+            _ = try await unadvertised.listReviewReceipts(cursor: nil, firstPageFilter: .confirmedGroups, scope: scope)
+            XCTFail("Expected group advertisement to be required")
+        } catch is CancellationError {}
+
+        let advertised = try client(transport, advertised: true)
+        let ordinaryCursor = ReceiptReviewCursor(value: "ordinary-page", filter: .needsAction)
+        do {
+            _ = try await advertised.listReviewReceipts(cursor: ordinaryCursor, firstPageFilter: .confirmedGroups, scope: scope)
+            XCTFail("Expected the ordinary cursor to be rejected")
+        } catch is CancellationError {}
+        XCTAssertNil(transport.last)
+
+        let cursor = ReceiptReviewCursor(value: "group-page", filter: .confirmedGroups)
+        let page = try await advertised.listReviewReceipts(cursor: cursor, firstPageFilter: .confirmedGroups, scope: scope)
+        XCTAssertEqual(page.nextCursor?.filter, .confirmedGroups)
+        XCTAssertEqual(page.nextCursor?.value, "next-group-page")
+        let captured = try XCTUnwrap(transport.last)
+        XCTAssertEqual(captured.request.method, .post)
+        XCTAssertEqual(captured.request.path, "/api/budget/receipts/list")
+        XCTAssertEqual(captured.request.headerFields[HTTPField.Name("X-Hestia-Contract-Version")!], "0.65.0")
+        XCTAssertEqual(captured.request.headerFields[.authorization], "Bearer \(fakeDeviceToken.token)")
+        XCTAssertNil(captured.request.headerFields[.cookie])
+        let body = try XCTUnwrap(JSONSerialization.jsonObject(with: captured.body) as? [String: Any])
+        XCTAssertEqual(body["status"] as? String, "confirmed")
+        XCTAssertEqual(body["linked"] as? Bool, true)
+        XCTAssertEqual(body["evidence"] as? String, "exclude")
+        XCTAssertEqual(body["cursor"] as? String, "group-page")
+        XCTAssertEqual(body["limit"] as? Int, 200)
+        XCTAssertNil(body["statuses"])
+    }
+
     private func client(_ transport: CapturingTransport, advertised: Bool) throws -> APIClient {
         let session = try testCredentialSessionStore(origin: origin, token: "fixture-session")
         let grants = ReceiptReviewGate.requiredPermissions

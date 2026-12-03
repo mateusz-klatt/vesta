@@ -119,6 +119,18 @@ private actor ReviewResponseGate {
     }
 }
 
+@MainActor
+private func waitForHeldGroupResponse(_ gate: ReviewResponseGate, pending: Task<Void, Never>) async throws {
+    do {
+        try await waitUntil("the receipt group response is held") { await gate.isWaiting }
+    } catch {
+        pending.cancel()
+        await gate.release()
+        await pending.value
+        throw error
+    }
+}
+
 private actor MockReceiptReviewAPI: ReceiptReviewAPI {
     enum Call: Equatable {
         case list(String?)
@@ -390,14 +402,7 @@ final class ReceiptReviewStoreTests: XCTestCase {
         let gate = ReviewResponseGate()
         await api.setGroupDetail(.success(try ReceiptDeviceGroupFixture.detail()), gate: gate)
         let pending = Task { await store.loadReceiptGroup() }
-        do {
-            try await waitUntil("the receipt group response is held") { await gate.isWaiting }
-        } catch {
-            pending.cancel()
-            await gate.release()
-            await pending.value
-            throw error
-        }
+        try await waitForHeldGroupResponse(gate, pending: pending)
         XCTAssertTrue(store.isLoadingReceiptGroup)
         await store.loadReceiptGroup()
         let groupCalls = await api.calls.filter { $0 == .groupDetail(ReceiptDeviceGroupFixture.id) }
@@ -409,6 +414,47 @@ final class ReceiptReviewStoreTests: XCTestCase {
         XCTAssertNil(store.receiptGroup)
         XCTAssertFalse(store.isLoadingReceiptGroup)
         XCTAssertEqual(store.detail?.summary, receipt.summary)
+    }
+
+    func testDismissedGroupIgnoresLate401AndOpenGroupHandles401() async throws {
+        var receipt = ReviewFixtures.detail()
+        receipt.summary.linkGroup = ReceiptDeviceGroupFixture.reference
+        let api = MockReceiptReviewAPI()
+        await api.setPage(cursor: nil, receipts: [receipt.summary], next: nil)
+        await api.setDetail(receipt)
+        let access = ReceiptGroupTestAccess()
+        let review = SessionBoundReceiptReviewAPI(
+            api: api, scope: ReviewFixtures.scope, isCurrent: { true },
+            onDenial: { _ in
+                access.accessDenied = true
+                return true
+            }, allowsGroupDetail: { true }
+        )
+        let store = ReceiptReviewStore(api: review, scope: ReviewFixtures.scope, allowsGroupDetail: { true })
+        await store.load()
+        await store.select(receipt.summary)
+        let gate = ReviewResponseGate()
+        let unauthorized = ReceiptError.api(.unauthorized)
+        await api.setGroupDetail(.failure(unauthorized), gate: gate)
+        let pending = Task { await store.loadReceiptGroup() }
+        try await waitForHeldGroupResponse(gate, pending: pending)
+        store.closeReceiptGroup()
+        XCTAssertFalse(store.isLoadingReceiptGroup)
+        await gate.release()
+        await pending.value
+        XCTAssertFalse(access.accessDenied)
+        XCTAssertFalse(store.isCleared)
+        XCTAssertNil(store.failure)
+        XCTAssertNil(store.receiptGroup)
+        XCTAssertEqual(store.detail?.summary, receipt.summary)
+
+        await api.setGroupDetail(.failure(unauthorized))
+        await store.loadReceiptGroup()
+        XCTAssertTrue(access.accessDenied)
+        XCTAssertTrue(store.isCleared)
+        XCTAssertEqual(store.failure, unauthorized)
+        XCTAssertNil(store.detail)
+        XCTAssertFalse(store.isLoadingReceiptGroup)
     }
 
     func testReceiptGroupPaymentIsRemovedAndDoesNotReappearWithoutFetching() async throws {
@@ -1785,6 +1831,34 @@ final class ReceiptReviewGateTests: XCTestCase {
             XCTAssertEqual(filtersAfterSwitch, listFilters, scenario)
         }
     }
+
+    func testSignOutClearsReviewAndDropsHeldGroupResponse() async throws {
+        let fixture = try ReviewAppFixture()
+        var features = ReviewFixtures.features
+        features.receiptDeviceGroupDetail = true
+        await fixture.connect(features: features)
+        var receipt = ReviewFixtures.detail()
+        receipt.summary.linkGroup = ReceiptDeviceGroupFixture.reference
+        await fixture.review.setPage(cursor: nil, receipts: [receipt.summary], next: nil)
+        await fixture.review.setDetail(receipt)
+        let store = try XCTUnwrap(fixture.app.makeReceiptReviewStore())
+        await store.load()
+        await store.select(receipt.summary)
+        let gate = ReviewResponseGate()
+        await fixture.review.setGroupDetail(.success(try ReceiptDeviceGroupFixture.detail()), gate: gate)
+        let pending = Task { await store.loadReceiptGroup() }
+        try await waitForHeldGroupResponse(gate, pending: pending)
+
+        let signedOut = await fixture.app.signOut()
+        XCTAssertTrue(signedOut)
+        XCTAssertTrue(store.isCleared)
+        XCTAssertFalse(store.isLoadingReceiptGroup)
+        await gate.release()
+        await pending.value
+        XCTAssertNil(store.receiptGroup)
+        XCTAssertNil(store.detail)
+        XCTAssertTrue(store.receipts.isEmpty)
+    }
 }
 
 private actor ReviewTransport: ClientTransport {
@@ -1845,6 +1919,32 @@ final class ReceiptReviewClientTests: XCTestCase {
         await store.load()
         await store.select(try XCTUnwrap(store.receipts.first))
         return (store, transport)
+    }
+
+    func testGroupDenialsDoNotRetryWithSessionCredentials() async throws {
+        var features = ReviewFixtures.features
+        features.receiptDeviceGroupDetail = true
+        let denials: [(Int, String, ReceiptError)] = [
+            (401, "auth_required", .api(.unauthorized)),
+            (401, "device_token_revoked", .revokedDeviceToken),
+            (403, "budget_forbidden", .forbidden),
+        ]
+        for (status, code, error) in denials {
+            let transport = ReviewTransport([(status, try ReviewFixtures.data(["error": code]))])
+            let api = try client(transport, features: features)
+            do {
+                _ = try await api.receiptGroupDetail(id: ReceiptDeviceGroupFixture.id, scope: ReviewFixtures.scope)
+                XCTFail("Expected HTTP \(status) to deny the receipt group")
+            } catch let returned as ReceiptError {
+                XCTAssertEqual(returned, error)
+            }
+            let calls = await transport.requests
+            XCTAssertEqual(calls.count, 1)
+            let request = try XCTUnwrap(calls.first?.request)
+            XCTAssertEqual(request.path, "/api/budget/receipts/device-token/group-detail?group_id=\(ReceiptDeviceGroupFixture.id)")
+            XCTAssertEqual(request.headerFields[.authorization], "Bearer \(fakeDeviceToken.token)")
+            XCTAssertNil(request.headerFields[.cookie])
+        }
     }
 
     func testListAndDetailUseOnlyDeviceBearerAndDeployedFilters() async throws {
