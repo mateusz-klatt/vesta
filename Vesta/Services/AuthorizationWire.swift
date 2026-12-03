@@ -2,18 +2,24 @@ import Foundation
 import HTTPTypes
 import OpenAPIRuntime
 
-/// Preserve the required nullable `qr_origin` that the generator drops from the verbatim schema.
+/// Preserve feature fields outside of the generated payload.
 actor AuthFeaturesQROrigin: ClientMiddleware {
     private(set) var origin: URL?
+    private(set) var receiptDeviceGroupDetail = false
 
     private struct Payload: Decodable {
         let qrOrigin: String?
+        let receiptDeviceGroupDetail: Bool
 
-        private enum CodingKeys: String, CodingKey { case qrOrigin = "qr_origin" }
+        private enum CodingKeys: String, CodingKey {
+            case qrOrigin = "qr_origin"
+            case receiptDeviceGroupDetail = "receipt_device_group_detail"
+        }
 
         init(from decoder: any Decoder) throws {
             let values = try decoder.container(keyedBy: CodingKeys.self)
             qrOrigin = try values.decode(String?.self, forKey: .qrOrigin)
+            receiptDeviceGroupDetail = (try? values.decode(Bool.self, forKey: .receiptDeviceGroupDetail)) == true
         }
     }
 
@@ -26,6 +32,7 @@ actor AuthFeaturesQROrigin: ClientMiddleware {
         let data = try await Data(collecting: body, upTo: .max)
         let payload = try JSONDecoder().decode(Payload.self, from: data)
         origin = payload.qrOrigin.flatMap { QRLoginPayload.canonicalOrigin($0[...]) }
+        receiptDeviceGroupDetail = payload.receiptDeviceGroupDetail
         return (response, HTTPBody(data))
     }
 }

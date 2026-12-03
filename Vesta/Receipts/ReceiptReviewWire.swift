@@ -631,6 +631,7 @@ struct BudgetReceiptSummaryWire: Codable, Hashable, Sendable, Identifiable {
     var imageExpiresAt: Double?
     var importExpiresAt: Double?
     var invoiceNumber: String?
+    var linkGroup: ReceiptDeviceGroupReference?
     var linked: Bool
     var linkedAccountId: String?
     var linkedEntryRef: String?
@@ -664,7 +665,8 @@ struct BudgetReceiptSummaryWire: Codable, Hashable, Sendable, Identifiable {
          forwardedManually: Bool = false, forwardedSenderDomain: String? = nil, gateway: String? = nil,
          gatewayStatus: GatewayStatusPayload? = nil, hasDocument: Bool? = nil, importExpiresAt: Double? = nil,
          invoiceNumber: String? = nil, payeeHost: String? = nil,
-         linkedTransaction: Components.Schemas.BudgetReceiptLinkedTransaction? = nil, displayShopName: String? = nil) {
+         linkedTransaction: Components.Schemas.BudgetReceiptLinkedTransaction? = nil, displayShopName: String? = nil,
+         linkGroup: ReceiptDeviceGroupReference? = nil) {
         self.chainKey = chainKey
         self.createdAt = createdAt
         self.currency = currency
@@ -682,6 +684,7 @@ struct BudgetReceiptSummaryWire: Codable, Hashable, Sendable, Identifiable {
         self.imageExpiresAt = imageExpiresAt
         self.importExpiresAt = importExpiresAt
         self.invoiceNumber = invoiceNumber
+        self.linkGroup = linkGroup
         self.linked = linked
         self.linkedAccountId = linkedAccountId
         self.linkedEntryRef = linkedEntryRef
@@ -711,7 +714,7 @@ struct BudgetReceiptSummaryWire: Codable, Hashable, Sendable, Identifiable {
         case forwardedManually = "forwarded_manually", forwardedSenderDomain = "forwarded_sender_domain"
         case gateway, gatewayStatus = "gateway_status", hasDocument = "has_document", imageAvailable = "image_available"
         case imageExpiresAt = "image_expires_at", importExpiresAt = "import_expires_at", invoiceNumber = "invoice_number"
-        case linked, linkedAccountId = "linked_account_id", linkedEntryRef = "linked_entry_ref"
+        case linkGroup = "link_group", linked, linkedAccountId = "linked_account_id", linkedEntryRef = "linked_entry_ref"
         case linkedTransaction = "linked_transaction", mathDelta = "math_delta"
         case payeeHost = "payee_host", paymentMethod = "payment_method", rawNip = "raw_nip", rawShopName = "raw_shop_name"
         case rawTextExpiresAt = "raw_text_expires_at", receiptDate = "receipt_date", receiptId = "receipt_id"
@@ -748,6 +751,8 @@ struct BudgetReceiptSummaryWire: Codable, Hashable, Sendable, Identifiable {
         imageExpiresAt = try nullable(Double.self, .imageExpiresAt)
         importExpiresAt = try values.decodeIfPresent(Double.self, forKey: .importExpiresAt)
         invoiceNumber = try values.decodeIfPresent(String.self, forKey: .invoiceNumber)
+        // A missing or malformed optional marker must not break ordinary review.
+        linkGroup = try? values.decode(ReceiptDeviceGroupReference.self, forKey: .linkGroup)
         linked = try values.decode(Bool.self, forKey: .linked)
         linkedAccountId = try nullable(String.self, .linkedAccountId)
         linkedEntryRef = try nullable(String.self, .linkedEntryRef)

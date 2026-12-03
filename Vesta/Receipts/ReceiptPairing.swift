@@ -176,7 +176,8 @@ final class ReceiptPairing {
                                  requiresMatch: Bool = false,
                                  requiresTransactionSearch: Bool = false,
                                  requiresTransactionPickerV2: Bool = false,
-                                 requiresEvidence: Bool = false) -> StoredReceiptDeviceToken? {
+                                 requiresEvidence: Bool = false,
+                                 requiresGroupDetail: Bool = false) -> StoredReceiptDeviceToken? {
         guard let session, supportsExchange(in: session),
               ReceiptReviewGate.isEligible(enabled: enabled, capabilities: publishedCapabilities),
               let token = activeCredential(for: origin, session: session),
@@ -191,7 +192,8 @@ final class ReceiptPairing {
               ),
               !requiresEvidence || ReceiptReviewGate.allowsEvidence(
                 token, features: publishedFeatures, capabilities: publishedCapabilities
-              )
+              ),
+              !requiresGroupDetail || publishedFeatures?.receiptDeviceGroupDetail == true
         else { return nil }
         return token
     }

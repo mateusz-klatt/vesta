@@ -316,6 +316,8 @@ final class AppState {
         }, allowsEvidence: { [weak self] in
             guard let self, isCurrentReceiptReviewAPI(session: session, token: token, generation: generation) else { return false }
             return ReceiptReviewGate.allowsEvidence(token, features: serverFeatures, capabilities: capabilities)
+        }, allowsGroupDetail: { [weak self] in
+            self?.serverFeatures?.receiptDeviceGroupDetail == true
         })
     }
 
@@ -354,6 +356,10 @@ final class AppState {
         }, allowsEvidence: { [weak self] in
             guard let self, isCurrentReceiptReviewAPI(session: session, token: token, generation: generation) else { return false }
             return ReceiptReviewGate.allowsEvidence(token, features: serverFeatures, capabilities: capabilities)
+        }, allowsGroupDetail: { [weak self] in
+            self?.serverFeatures?.receiptDeviceGroupDetail == true
+        }, allowsGroupPayment: { [weak self] in
+            ReceiptReviewGate.allowsGroupPayment(token, capabilities: self?.capabilities)
         }, isCurrent: { [weak self] in
             self?.isCurrentReceiptReviewAPI(session: session, token: token, generation: generation) == true
         })
@@ -925,13 +931,15 @@ final class AppState {
         } else if var published = serverFeatures,
                   (published.receiptDeviceTransactionSearch && !features.receiptDeviceTransactionSearch)
                     || (published.receiptDeviceEvidence && !features.receiptDeviceEvidence)
-                    || (published.receiptDeviceTransactionPickerV2 && !features.receiptDeviceTransactionPickerV2) {
+                    || (published.receiptDeviceTransactionPickerV2 && !features.receiptDeviceTransactionPickerV2)
+                    || (published.receiptDeviceGroupDetail && !features.receiptDeviceGroupDetail) {
             // Withdrawn receipt features stop sending before the permission refresh finishes.
             published.receiptDeviceTransactionSearch = published.receiptDeviceTransactionSearch
                 && features.receiptDeviceTransactionSearch
             published.receiptDeviceEvidence = published.receiptDeviceEvidence && features.receiptDeviceEvidence
             published.receiptDeviceTransactionPickerV2 = published.receiptDeviceTransactionPickerV2
                 && features.receiptDeviceTransactionPickerV2
+            published.receiptDeviceGroupDetail = published.receiptDeviceGroupDetail && features.receiptDeviceGroupDetail
             let grants = capabilities
             authorization = (published, grants)
             updateReceiptPairing(features: published, capabilities: grants)
@@ -976,7 +984,8 @@ final class AppState {
             isLegacy: published.isLegacy || probed.isLegacy,
             receiptDeviceTransactionSearch: published.receiptDeviceTransactionSearch && probed.receiptDeviceTransactionSearch,
             receiptDeviceEvidence: published.receiptDeviceEvidence && probed.receiptDeviceEvidence,
-            receiptDeviceTransactionPickerV2: published.receiptDeviceTransactionPickerV2 && probed.receiptDeviceTransactionPickerV2
+            receiptDeviceTransactionPickerV2: published.receiptDeviceTransactionPickerV2 && probed.receiptDeviceTransactionPickerV2,
+            receiptDeviceGroupDetail: published.receiptDeviceGroupDetail && probed.receiptDeviceGroupDetail
         )
         authorization = (narrowed, capabilities)
         if calendarAPI == nil { closeAgenda() }

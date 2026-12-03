@@ -1,4 +1,5 @@
 import Foundation
+import HTTPTypes
 import OpenAPIRuntime
 import OpenAPIURLSession
 
@@ -184,17 +185,51 @@ actor APIClient: HestiaAPI {
 
     func currentReceiptReviewScope(
         requiresMatch: Bool = false, transactionPicker: Bool = false,
-        transactionPickerV2: Bool = false, requiresEvidence: Bool = false
+        transactionPickerV2: Bool = false, requiresEvidence: Bool = false, requiresGroupDetail: Bool = false
     ) async -> ReceiptSessionScope? {
         guard receiptReviewEnabled(), let session = sessionStore?.currentSnapshot(),
               let device = await receiptPairing?.receiptReviewCredential(
                 for: session.origin, session: session, enabled: true, requiresMatch: requiresMatch,
                 requiresTransactionSearch: transactionPicker, requiresTransactionPickerV2: transactionPickerV2,
-                requiresEvidence: requiresEvidence
-              ) else { return nil }
+                requiresEvidence: requiresEvidence, requiresGroupDetail: requiresGroupDetail
+              ), session == sessionStore?.currentSnapshot(), !Task.isCancelled else { return nil }
         return ReceiptSessionScope(
             origin: session.origin, actor: session.actor, ownerKey: device.ownerKey, credential: device.credential
         )
+    }
+
+    func receiptGroupDetail(id: String, scope: ReceiptSessionScope) async throws -> ReceiptDeviceGroupDetail {
+        guard ReceiptDeviceGroupContract.isGroupID(id) else { throw ReceiptError.notFound }
+        guard let session = sessionStore?.currentSnapshot(),
+              await currentReceiptReviewScope(requiresGroupDetail: true) == scope,
+              session == sessionStore?.currentSnapshot() else { throw CancellationError() }
+
+        var request = HTTPRequest(method: .get, scheme: nil, authority: nil,
+                                  path: ReceiptDeviceGroupContract.path + "?group_id=" + id)
+        request.headerFields[.accept] = "application/json"
+        request.headerFields[HTTPField.Name("X-Hestia-Contract-Version")!] = ReceiptDeviceGroupContract.version
+        let middleware = BearerAuthMiddleware(
+            session: session, receiptPairing: receiptPairing, receiptScope: scope, budgetEnabled: budgetEnabled,
+            receiptReviewEnabled: receiptReviewEnabled, reviewScoped: true
+        )
+        let operation = ReceiptDeviceGroupContract.operationID
+        let (_, body) = try await middleware.intercept(
+            request, body: nil, baseURL: scope.origin, operationID: operation
+        ) { [transport] request, body, origin in
+            try await transport.send(request, body: body, baseURL: origin, operationID: operation)
+        }
+        try Task.checkCancellation()
+        guard session == sessionStore?.currentSnapshot() else { throw CancellationError() }
+        guard let body else { throw ReceiptError.api(.unexpected("Missing receipt group response")) }
+        let data = try await Data(collecting: body, upTo: 1_048_576)
+        guard session == sessionStore?.currentSnapshot(),
+              await currentReceiptReviewScope(requiresGroupDetail: true) == scope,
+              session == sessionStore?.currentSnapshot() else { throw CancellationError() }
+        do {
+            return try JSONDecoder().decode(ReceiptDeviceGroupDetail.self, from: data)
+        } catch {
+            throw ReceiptError.api(.unexpected("Invalid receipt group response"))
+        }
     }
 
     func whoami() async throws -> Components.Schemas.WhoAmI {
@@ -224,6 +259,17 @@ actor APIClient: HestiaAPI {
             features = probe.features
             if probe.hasReceiptAdvertisement || !features.supports(.deviceExchange) { break }
         }
+        // Keep the existing receipt negotiation usable when the optional group probe fails.
+        if receiptReviewEnabled(), features.supports(.deviceExchange),
+           features.receiptDeviceTransactionSearch || features.receiptDeviceEvidence {
+            do {
+                let groupProbe = try await probeFeatures(on: origin, version: ReceiptDeviceGroupContract.version)
+                try Task.checkCancellation()
+                features.receiptDeviceGroupDetail = groupProbe.features.receiptDeviceGroupDetail
+            } catch {
+                if APIError.isCancellation(error) { throw CancellationError() }
+            }
+        }
         return features
     }
 
@@ -236,7 +282,10 @@ actor APIClient: HestiaAPI {
         do {
             guard case .ok(let ok) = try await probe.authFeatures(.init(headers: headers)) else { return (.legacy, false) }
             let payload = try ok.body.json
-            let features = payload.serverFeatures(qrOrigin: await qrOrigin.origin, contractVersion: version)
+            var features = payload.serverFeatures(qrOrigin: await qrOrigin.origin, contractVersion: version)
+            let groupAdvertised = await qrOrigin.receiptDeviceGroupDetail
+            features.receiptDeviceGroupDetail = version == ReceiptDeviceGroupContract.version
+                && features.supports(.deviceExchange) && groupAdvertised
             return (features, payload.receiptDeviceEvidence != nil || payload.receiptDeviceTransactionSearch != nil)
         } catch {
             let underlying = (error as? ClientError)?.underlyingError ?? error

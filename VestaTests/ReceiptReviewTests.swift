@@ -119,6 +119,18 @@ private actor ReviewResponseGate {
     }
 }
 
+@MainActor
+private func waitForHeldGroupResponse(_ gate: ReviewResponseGate, pending: Task<Void, Never>) async throws {
+    do {
+        try await waitUntil("the receipt group response is held") { await gate.isWaiting }
+    } catch {
+        pending.cancel()
+        await gate.release()
+        await pending.value
+        throw error
+    }
+}
+
 private actor MockReceiptReviewAPI: ReceiptReviewAPI {
     enum Call: Equatable {
         case list(String?)
@@ -126,6 +138,7 @@ private actor MockReceiptReviewAPI: ReceiptReviewAPI {
         case confirm(String, Int, String?)
         case evidenceDetail(String)
         case attachEvidence
+        case groupDetail(String)
     }
 
     private(set) var calls: [Call] = []
@@ -134,6 +147,8 @@ private actor MockReceiptReviewAPI: ReceiptReviewAPI {
     private var pages: [String: ReceiptReviewPage] = [:]
     private var details: [String: Result<ReceiptDetailResult, ReceiptError>] = [:]
     private var evidenceDetail: ReceiptDetailResult?
+    private var groupDetail: Result<ReceiptDeviceGroupDetail, ReceiptError> = .failure(.notFound)
+    private var groupGate: ReviewResponseGate?
     private var transactionPages: [String: Result<Components.Schemas.BudgetReceiptTransactionSearchResult, ReceiptError>] = [:]
     private var confirmErrors: [String: ReceiptError] = [:]
     private var detailGates: [String: ReviewResponseGate] = [:]
@@ -153,6 +168,10 @@ private actor MockReceiptReviewAPI: ReceiptReviewAPI {
     }
 
     func setEvidenceDetail(_ detail: ReceiptDetailResult) { evidenceDetail = detail }
+    func setGroupDetail(_ detail: Result<ReceiptDeviceGroupDetail, ReceiptError>, gate: ReviewResponseGate? = nil) {
+        groupDetail = detail
+        groupGate = gate
+    }
 
     func setTransactionPage(
         _ result: Result<Components.Schemas.BudgetReceiptTransactionSearchResult, ReceiptError>, cursor: String? = nil
@@ -194,6 +213,13 @@ private actor MockReceiptReviewAPI: ReceiptReviewAPI {
         return evidenceDetail
     }
 
+    func receiptGroupDetail(id: String, scope: ReceiptSessionScope) async throws -> ReceiptDeviceGroupDetail {
+        calls.append(.groupDetail(id))
+        let detail = groupDetail
+        if let groupGate { await groupGate.wait() }
+        return try detail.get()
+    }
+
     func attachReceiptEvidence(
         _ request: ReceiptEvidenceRequest, scope: ReceiptSessionScope
     ) async throws -> ReceiptDetail {
@@ -226,6 +252,20 @@ private actor MockReceiptReviewAPI: ReceiptReviewAPI {
 }
 
 final class ReceiptReviewMappingTests: XCTestCase {
+    func testOptionalGroupMarkerDoesNotBreakLegacyReceiptDetail() throws {
+        var fixture = ReviewFixtures.detailObject()
+        for marker in [NSNull(), ["group_id": "invalid"]] as [Any] {
+            fixture["link_group"] = marker
+            let detail = try JSONDecoder().decode(ReceiptDetail.self, from: ReviewFixtures.data(fixture))
+            XCTAssertNil(detail.summary.linkGroup)
+        }
+        fixture["link_group"] = [
+            "group_id": ReceiptDeviceGroupFixture.id, "group_version": 3, "member_count": 2,
+        ]
+        let detail = try JSONDecoder().decode(ReceiptDetail.self, from: ReviewFixtures.data(fixture))
+        XCTAssertEqual(detail.summary.linkGroup, ReceiptDeviceGroupFixture.reference)
+    }
+
     func testStaleCandidateHasReviewSpecificRecoveryCopy() {
         let error = ReceiptError.from(status: 409, code: "budget_receipt_stale_source")
         XCTAssertEqual(error.reviewMessage.key, "This match changed. Open the receipt again to choose a transaction.")
@@ -319,7 +359,146 @@ final class ReceiptReviewMappingTests: XCTestCase {
 }
 
 @MainActor
+private final class ReceiptGroupTestAccess {
+    var allowsGroup = false
+    var allowsPayment = false
+    var accessDenied = false
+}
+
+@MainActor
 final class ReceiptReviewStoreTests: XCTestCase {
+    func testReceiptGroupDenialAndFeatureWithdrawalKeepOrdinaryDetail() async throws {
+        var receipt = ReviewFixtures.detail()
+        receipt.summary.linkGroup = ReceiptDeviceGroupFixture.reference
+        let api = MockReceiptReviewAPI()
+        await api.setPage(cursor: nil, receipts: [receipt.summary], next: nil)
+        await api.setDetail(receipt)
+        let access = ReceiptGroupTestAccess()
+        let review = SessionBoundReceiptReviewAPI(
+            api: api, scope: ReviewFixtures.scope, isCurrent: { true },
+            onDenial: { _ in
+                access.accessDenied = true
+                return true
+            }, allowsGroupDetail: { access.allowsGroup }
+        )
+        let store = ReceiptReviewStore(api: review, scope: ReviewFixtures.scope, allowsGroupDetail: { access.allowsGroup })
+        await store.load()
+        await store.select(receipt.summary)
+        XCTAssertFalse(store.canOpenReceiptGroup)
+        await store.loadReceiptGroup()
+        let ordinaryCalls = await api.calls
+        XCTAssertEqual(ordinaryCalls, [.list(nil), .detail(receipt.summary.receiptId)])
+        access.allowsGroup = true
+        for error in [ReceiptError.forbidden, .notFound] {
+            await api.setGroupDetail(.failure(error))
+            XCTAssertTrue(store.canOpenReceiptGroup)
+            await store.loadReceiptGroup()
+            XCTAssertNil(store.receiptGroup)
+            XCTAssertNil(store.failure)
+            XCTAssertFalse(store.isDenied)
+            XCTAssertEqual(store.detail?.summary, receipt.summary)
+        }
+        XCTAssertFalse(access.accessDenied)
+        let gate = ReviewResponseGate()
+        await api.setGroupDetail(.success(try ReceiptDeviceGroupFixture.detail()), gate: gate)
+        let pending = Task { await store.loadReceiptGroup() }
+        try await waitForHeldGroupResponse(gate, pending: pending)
+        XCTAssertTrue(store.isLoadingReceiptGroup)
+        await store.loadReceiptGroup()
+        let groupCalls = await api.calls.filter { $0 == .groupDetail(ReceiptDeviceGroupFixture.id) }
+        XCTAssertEqual(groupCalls.count, 3)
+        access.allowsGroup = false
+        store.updateMatchAccess()
+        await gate.release()
+        await pending.value
+        XCTAssertNil(store.receiptGroup)
+        XCTAssertFalse(store.isLoadingReceiptGroup)
+        XCTAssertEqual(store.detail?.summary, receipt.summary)
+    }
+
+    func testDismissedGroupIgnoresLate401AndOpenGroupHandles401() async throws {
+        var receipt = ReviewFixtures.detail()
+        receipt.summary.linkGroup = ReceiptDeviceGroupFixture.reference
+        let api = MockReceiptReviewAPI()
+        await api.setPage(cursor: nil, receipts: [receipt.summary], next: nil)
+        await api.setDetail(receipt)
+        let access = ReceiptGroupTestAccess()
+        let review = SessionBoundReceiptReviewAPI(
+            api: api, scope: ReviewFixtures.scope, isCurrent: { true },
+            onDenial: { _ in
+                access.accessDenied = true
+                return true
+            }, allowsGroupDetail: { true }
+        )
+        let store = ReceiptReviewStore(api: review, scope: ReviewFixtures.scope, allowsGroupDetail: { true })
+        await store.load()
+        await store.select(receipt.summary)
+        let gate = ReviewResponseGate()
+        let unauthorized = ReceiptError.api(.unauthorized)
+        await api.setGroupDetail(.failure(unauthorized), gate: gate)
+        let pending = Task { await store.loadReceiptGroup() }
+        try await waitForHeldGroupResponse(gate, pending: pending)
+        store.closeReceiptGroup()
+        XCTAssertFalse(store.isLoadingReceiptGroup)
+        await gate.release()
+        await pending.value
+        XCTAssertFalse(access.accessDenied)
+        XCTAssertFalse(store.isCleared)
+        XCTAssertNil(store.failure)
+        XCTAssertNil(store.receiptGroup)
+        XCTAssertEqual(store.detail?.summary, receipt.summary)
+
+        await api.setGroupDetail(.failure(unauthorized))
+        await store.loadReceiptGroup()
+        XCTAssertTrue(access.accessDenied)
+        XCTAssertTrue(store.isCleared)
+        XCTAssertEqual(store.failure, unauthorized)
+        XCTAssertNil(store.detail)
+        XCTAssertFalse(store.isLoadingReceiptGroup)
+    }
+
+    func testReceiptGroupPaymentIsRemovedAndDoesNotReappearWithoutFetching() async throws {
+        var receipt = ReviewFixtures.detail()
+        receipt.summary.linkGroup = ReceiptDeviceGroupFixture.reference
+        let api = MockReceiptReviewAPI()
+        await api.setPage(cursor: nil, receipts: [receipt.summary], next: nil)
+        await api.setDetail(receipt)
+        await api.setGroupDetail(.success(try ReceiptDeviceGroupFixture.detail()))
+        let access = ReceiptGroupTestAccess()
+        access.allowsPayment = true
+        let store = ReceiptReviewStore(api: api, scope: ReviewFixtures.scope,
+                                       allowsGroupDetail: { true }, allowsGroupPayment: { access.allowsPayment })
+        await store.load()
+        await store.select(receipt.summary)
+        await store.loadReceiptGroup()
+        XCTAssertNotNil(store.receiptGroup?.linkedTransaction)
+        access.allowsPayment = false
+        store.updateMatchAccess()
+        XCTAssertNotNil(store.receiptGroup)
+        XCTAssertNil(store.receiptGroup?.linkedTransaction)
+        access.allowsPayment = true
+        store.updateMatchAccess()
+        XCTAssertNil(store.receiptGroup?.linkedTransaction)
+    }
+
+    func testReceiptGroupShowsVisibleMembersWhenSomeAreInaccessible() async throws {
+        var receipt = ReviewFixtures.detail()
+        receipt.summary.linkGroup = ReceiptDeviceGroupFixture.reference
+        let api = MockReceiptReviewAPI()
+        await api.setPage(cursor: nil, receipts: [receipt.summary], next: nil)
+        await api.setDetail(receipt)
+        await api.setGroupDetail(.success(try ReceiptDeviceGroupFixture.detail(visibleMemberIndices: [0], memberCount: 1)))
+        let store = ReceiptReviewStore(api: api, scope: ReviewFixtures.scope,
+                                       allowsGroupDetail: { true }, allowsGroupPayment: { true })
+        await store.load()
+        await store.select(receipt.summary)
+        await store.loadReceiptGroup()
+        let detail = try XCTUnwrap(store.receiptGroup)
+        XCTAssertEqual(detail.members.map(\.id), [ReceiptDeviceGroupFixture.purchase])
+        XCTAssertNil(detail.total)
+        XCTAssertNil(detail.linkedTransaction)
+    }
+
     private let scope = ReviewFixtures.scope
 
     func testLinkIndicatorShowsBankDateAndAmountWhenAvailable() {
@@ -1652,6 +1831,38 @@ final class ReceiptReviewGateTests: XCTestCase {
             XCTAssertEqual(filtersAfterSwitch, listFilters, scenario)
         }
     }
+
+    func testSignOutClearsReviewAndDropsHeldGroupResponse() async throws {
+        let fixture = try ReviewAppFixture()
+        var features = ReviewFixtures.features
+        features.receiptDeviceGroupDetail = true
+        await fixture.connect(features: features)
+        var receipt = ReviewFixtures.detail()
+        receipt.summary.linkGroup = ReceiptDeviceGroupFixture.reference
+        await fixture.review.setPage(cursor: nil, receipts: [receipt.summary], next: nil)
+        await fixture.review.setDetail(receipt)
+        let store = try XCTUnwrap(fixture.app.makeReceiptReviewStore())
+        await store.load()
+        await store.select(receipt.summary)
+        XCTAssertEqual(store.detail?.summary.receiptId, receipt.summary.receiptId)
+        guard store.canOpenReceiptGroup else {
+            return XCTFail("Expected the selected receipt to expose its group")
+        }
+        let gate = ReviewResponseGate()
+        await fixture.review.setGroupDetail(.success(try ReceiptDeviceGroupFixture.detail()), gate: gate)
+        let pending = Task { await store.loadReceiptGroup() }
+        try await waitForHeldGroupResponse(gate, pending: pending)
+
+        let signedOut = await fixture.app.signOut()
+        XCTAssertTrue(signedOut)
+        XCTAssertTrue(store.isCleared)
+        XCTAssertFalse(store.isLoadingReceiptGroup)
+        await gate.release()
+        await pending.value
+        XCTAssertNil(store.receiptGroup)
+        XCTAssertNil(store.detail)
+        XCTAssertTrue(store.receipts.isEmpty)
+    }
 }
 
 private actor ReviewTransport: ClientTransport {
@@ -1712,6 +1923,32 @@ final class ReceiptReviewClientTests: XCTestCase {
         await store.load()
         await store.select(try XCTUnwrap(store.receipts.first))
         return (store, transport)
+    }
+
+    func testGroupDenialsDoNotRetryWithSessionCredentials() async throws {
+        var features = ReviewFixtures.features
+        features.receiptDeviceGroupDetail = true
+        let denials: [(Int, String, ReceiptError)] = [
+            (401, "auth_required", .api(.unauthorized)),
+            (401, "device_token_revoked", .revokedDeviceToken),
+            (403, "budget_forbidden", .forbidden),
+        ]
+        for (status, code, error) in denials {
+            let transport = ReviewTransport([(status, try ReviewFixtures.data(["error": code]))])
+            let api = try client(transport, features: features)
+            do {
+                _ = try await api.receiptGroupDetail(id: ReceiptDeviceGroupFixture.id, scope: ReviewFixtures.scope)
+                XCTFail("Expected HTTP \(status) to deny the receipt group")
+            } catch let returned as ReceiptError {
+                XCTAssertEqual(returned, error)
+            }
+            let calls = await transport.requests
+            XCTAssertEqual(calls.count, 1)
+            let request = try XCTUnwrap(calls.first?.request)
+            XCTAssertEqual(request.path, "/api/budget/receipts/device-token/group-detail?group_id=\(ReceiptDeviceGroupFixture.id)")
+            XCTAssertEqual(request.headerFields[.authorization], "Bearer \(fakeDeviceToken.token)")
+            XCTAssertNil(request.headerFields[.cookie])
+        }
     }
 
     func testListAndDetailUseOnlyDeviceBearerAndDeployedFilters() async throws {

@@ -57,7 +57,7 @@ final class ReceiptTransactionPickerClientTests: XCTestCase {
             case "/api/auth/features":
                 XCTAssertNil(request.headerFields[.authorization])
                 let requestedVersion = try XCTUnwrap(request.headerFields[Self.contractHeader])
-                if advertised == nil || unsupportedVersions.contains(requestedVersion) {
+                if advertised == nil || requestedVersion == "0.81.0" || unsupportedVersions.contains(requestedVersion) {
                     return (200, unnegotiatedFeaturesData)
                 }
                 XCTAssertEqual(requestedVersion, version)

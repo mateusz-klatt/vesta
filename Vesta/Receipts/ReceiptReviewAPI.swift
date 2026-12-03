@@ -49,6 +49,13 @@ enum ReceiptReviewGate {
             && token.issuedPermissions?.contains(Permission.budgetReceiptsEdit.rawValue) == true
     }
 
+    static func allowsGroupPayment(_ token: StoredReceiptDeviceToken, capabilities: Capabilities?) -> Bool {
+        guard let actor = token.actor, token.owner == actor, let capabilities,
+              capabilities.effectiveDeviceEligiblePermissions.contains(.budgetView),
+              token.issuedPermissions?.contains(Permission.budgetView.rawValue) == true else { return false }
+        return allowsMatching(token, capabilities: capabilities)
+    }
+
     private static func permissions(_ capabilities: Capabilities, delegated: Bool) -> Set<Permission> {
         if delegated {
             guard let receipts = capabilities.delegatedReceipts, receipts.canUse else { return [] }
@@ -79,7 +86,7 @@ typealias ReceiptEvidenceTarget = Components.Schemas.BudgetReceiptEvidenceTarget
 typealias ReceiptEvidenceRequest = Components.Schemas.BudgetReceiptAttachEvidenceRequest
 
 enum ReceiptReviewListFilter: Equatable, Sendable {
-    case needsAction, imported
+    case needsAction, imported, confirmedGroups
 }
 
 // Hestia binds the opaque cursor to the filters that produced it.
@@ -99,6 +106,7 @@ protocol ReceiptReviewAPI: Sendable {
     ) async throws -> ReceiptReviewPage
     func receiptDetail(id: String, scope: ReceiptSessionScope, contract: ReceiptReviewContract) async throws -> ReceiptDetailResult
     func receiptDetailForEvidence(id: String, scope: ReceiptSessionScope) async throws -> ReceiptDetailResult
+    func receiptGroupDetail(id: String, scope: ReceiptSessionScope) async throws -> ReceiptDeviceGroupDetail
     func attachReceiptEvidence(_ request: ReceiptEvidenceRequest, scope: ReceiptSessionScope) async throws -> ReceiptDetail
     func searchReceiptTransactions(
         _ request: Components.Schemas.BudgetReceiptTransactionSearchRequest, scope: ReceiptSessionScope
@@ -109,6 +117,10 @@ protocol ReceiptReviewAPI: Sendable {
 }
 
 extension ReceiptReviewAPI {
+    func receiptGroupDetail(id: String, scope: ReceiptSessionScope) async throws -> ReceiptDeviceGroupDetail {
+        throw ReceiptError.forbidden
+    }
+
     func receiptDetailForEvidence(id: String, scope: ReceiptSessionScope) async throws -> ReceiptDetailResult {
         throw ReceiptError.forbidden
     }
@@ -130,11 +142,14 @@ struct SessionBoundReceiptReviewAPI: ReceiptReviewAPI {
     let isCurrent: @MainActor @Sendable () -> Bool
     let onDenial: @MainActor @Sendable (ReceiptError) -> Bool
     var allowsEvidence: @MainActor @Sendable () -> Bool = { false }
+    var allowsGroupDetail: @MainActor @Sendable () -> Bool = { false }
 
     func listReviewReceipts(
         cursor: ReceiptReviewCursor?, firstPageFilter: ReceiptReviewListFilter, scope requested: ReceiptSessionScope
     ) async throws -> ReceiptReviewPage {
-        try await run(requested) {
+        let groups = firstPageFilter == .confirmedGroups
+        if let cursor, (cursor.filter == .confirmedGroups) != groups { throw CancellationError() }
+        return try await run(requested, localForbidden: groups, allowsFeature: groups ? allowsGroupDetail : nil) {
             try await api.listReviewReceipts(cursor: cursor, firstPageFilter: firstPageFilter, scope: scope)
         }
     }
@@ -146,15 +161,21 @@ struct SessionBoundReceiptReviewAPI: ReceiptReviewAPI {
     }
 
     func receiptDetailForEvidence(id: String, scope requested: ReceiptSessionScope) async throws -> ReceiptDetailResult {
-        try await run(requested, localForbidden: true, evidence: true) {
+        try await run(requested, localForbidden: true, allowsFeature: allowsEvidence) {
             try await api.receiptDetailForEvidence(id: id, scope: scope)
+        }
+    }
+
+    func receiptGroupDetail(id: String, scope requested: ReceiptSessionScope) async throws -> ReceiptDeviceGroupDetail {
+        try await run(requested, localForbidden: true, allowsFeature: allowsGroupDetail) {
+            try await api.receiptGroupDetail(id: id, scope: scope)
         }
     }
 
     func attachReceiptEvidence(
         _ request: ReceiptEvidenceRequest, scope requested: ReceiptSessionScope
     ) async throws -> ReceiptDetail {
-        try await run(requested, localForbidden: true, evidence: true) {
+        try await run(requested, localForbidden: true, allowsFeature: allowsEvidence) {
             try await api.attachReceiptEvidence(request, scope: scope)
         }
     }
@@ -178,29 +199,36 @@ struct SessionBoundReceiptReviewAPI: ReceiptReviewAPI {
     private func run<Value: Sendable>(
         _ requested: ReceiptSessionScope,
         localForbidden: Bool = false,
-        evidence: Bool = false,
+        allowsFeature: (@MainActor @Sendable () -> Bool)? = nil,
         _ operation: () async throws -> Value
     ) async throws -> Value {
-        guard requested == scope, await isCurrent() else { throw CancellationError() }
-        if evidence, await !allowsEvidence() { throw CancellationError() }
+        guard requested == scope, await canContinue(allowsFeature) else { throw CancellationError() }
         try Task.checkCancellation()
         do {
             let value = try await operation()
             try Task.checkCancellation()
-            guard await isCurrent(), !Task.isCancelled else { throw CancellationError() }
-            if evidence, await !allowsEvidence() { throw CancellationError() }
+            guard await canContinue(allowsFeature), !Task.isCancelled else { throw CancellationError() }
             return value
         } catch {
             if APIError.isCancellation(error) { throw CancellationError() }
-            guard await isCurrent(), !Task.isCancelled else { throw CancellationError() }
-            if evidence, await !allowsEvidence() { throw CancellationError() }
+            guard await canContinue(allowsFeature), !Task.isCancelled else { throw CancellationError() }
             let error = ReceiptError.wrap(error)
             // A 403 from an optional review action leaves other confirmation choices open.
             if error.isAccessDenial, !(localForbidden && error == .forbidden) {
-                guard await onDenial(error) else { throw CancellationError() }
+                guard await handleDenial(error, allowsFeature: allowsFeature) else { throw CancellationError() }
             }
             throw error
         }
+    }
+
+    @MainActor
+    private func canContinue(_ allowsFeature: (@MainActor @Sendable () -> Bool)?) -> Bool {
+        isCurrent() && allowsFeature?() != false
+    }
+
+    @MainActor
+    private func handleDenial(_ error: ReceiptError, allowsFeature: (@MainActor @Sendable () -> Bool)?) -> Bool {
+        !Task.isCancelled && canContinue(allowsFeature) && onDenial(error)
     }
 }
 
