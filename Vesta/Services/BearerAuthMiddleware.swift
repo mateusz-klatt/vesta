@@ -53,10 +53,12 @@ struct BearerAuthMiddleware: ClientMiddleware {
         Operations.SearchBudgetReceiptDeviceTransactions.id, Operations.AttachBudgetReceiptEvidence.id,
         // The phone does not pin the OpenAPI paths for these read operations.
         "searchBudgetReceipts", "getBudgetReceiptImage",
+        ReceiptDeviceGroupContract.operationID,
     ]
     private static let receiptReviewOperations: Set<String> = [
         Operations.ListBudgetReceipts.id, Operations.GetBudgetReceiptDetail.id,
         Operations.SearchBudgetReceiptDeviceTransactions.id, Operations.AttachBudgetReceiptEvidence.id,
+        ReceiptDeviceGroupContract.operationID,
     ]
     private static let contractHeader = HTTPField.Name("X-Hestia-Contract-Version")!
     private static let browserTransactionSearchPath = "/api/budget/receipts/transaction-search"
@@ -84,6 +86,12 @@ struct BearerAuthMiddleware: ClientMiddleware {
         var request = request
         let path = request.path?.split(separator: "?", maxSplits: 1).first
         guard path != Self.browserTransactionSearchPath[...] else { throw ReceiptError.forbidden }
+        let readsGroup = operationID == ReceiptDeviceGroupContract.operationID
+        if readsGroup || path == ReceiptDeviceGroupContract.path[...] {
+            guard readsGroup, request.method == .get, path == ReceiptDeviceGroupContract.path[...],
+                  request.headerFields[Self.contractHeader] == ReceiptDeviceGroupContract.version
+            else { throw ReceiptError.forbidden }
+        }
         let attachesEvidence = operationID == Operations.AttachBudgetReceiptEvidence.id
         let previewsEvidence = reviewEvidence && operationID == Operations.GetBudgetReceiptDetail.id
         let usesEvidence = attachesEvidence || previewsEvidence
@@ -113,7 +121,7 @@ struct BearerAuthMiddleware: ClientMiddleware {
                 if !isTransactionSearch {
                     request.headerFields[Self.contractHeader] = ReceiptTransactionSearchContract.version
                 }
-            } else if !usesEvidence {
+            } else if !usesEvidence && !readsGroup {
                 let usesMultiStatus = operationID == Operations.ListBudgetReceipts.id && reviewListFilter == .needsAction
                 request.headerFields[Self.contractHeader] = usesMultiStatus
                     ? Self.receiptMultiStatusContractVersion : reviewContract.rawValue
@@ -188,7 +196,7 @@ struct BearerAuthMiddleware: ClientMiddleware {
                     device = await receiptPairing?.receiptReviewCredential(
                         for: baseURL, session: session, enabled: receiptReviewEnabled(), requiresMatch: reviewRequiresMatch,
                         requiresTransactionSearch: reviewTransactionPicker, requiresTransactionPickerV2: usesPickerV2,
-                        requiresEvidence: usesEvidence
+                        requiresEvidence: usesEvidence, requiresGroupDetail: readsGroup
                     )
                     guard receiptReviewEnabled(), device != nil else { throw CancellationError() }
                 } else {

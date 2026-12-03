@@ -99,8 +99,29 @@ final class FeaturesProbeTests: XCTestCase {
                 let requested = await transport.probedVersions
                 let orderedVersions = ["0.76.0", "0.74.0", "0.71.0"]
                 let lastIndex = try XCTUnwrap(orderedVersions.firstIndex(of: version))
-                XCTAssertEqual(requested, orderedVersions[...lastIndex].map(Optional.some))
+                let expected = Array(orderedVersions[...lastIndex]) + (enabled ? ["0.81.0"] : [])
+                XCTAssertEqual(requested, expected.map(Optional.some))
             }
+        }
+    }
+
+    func testReceiptGroupRequiresExplicitAdvertisementOnItsOwnContract() async throws {
+        let ordinary = AuthContractTransport.Reply(200, """
+        {"auth_contract":2,"features":["capabilities","device_exchange"],"qr_origin":null,
+         "receipt_device_transaction_search":true,"receipt_device_group_detail":true}
+        """)
+        for (groupField, expected) in [(nil, false), ("false", false), ("\"true\"", false), ("true", true)] {
+            let optionalField = groupField.map { ",\"receipt_device_group_detail\":\($0)" } ?? ""
+            let reply = AuthContractTransport.Reply(200, """
+            {"auth_contract":2,"features":["capabilities","device_exchange"],"qr_origin":null\(optionalField)}
+            """)
+            let transport = AuthContractTransport([:], featureReplies: ["0.76.0": ordinary, "0.81.0": reply])
+            let api = APIClient(transport: transport)
+            let features = try await api.probeFeatures(on: probeOrigin)
+            XCTAssertEqual(features.receiptDeviceGroupDetail, expected)
+            XCTAssertTrue(features.receiptDeviceTransactionPickerV2)
+            let calls = await transport.calls
+            XCTAssertEqual(calls.map(\.authorization), [nil, nil])
         }
     }
 

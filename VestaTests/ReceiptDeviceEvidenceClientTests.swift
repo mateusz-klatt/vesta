@@ -174,6 +174,7 @@ final class ReceiptDeviceEvidenceClientTests: XCTestCase {
             XCTAssertNil(request.headerFields[.authorization])
             XCTAssertNil(request.headerFields[.cookie])
             if request.headerFields[Self.contractHeader] == "0.76.0" { return (200, unsupportedFeaturesData) }
+            if request.headerFields[Self.contractHeader] == "0.81.0" { return (200, unsupportedFeaturesData) }
             XCTAssertEqual(request.headerFields[Self.contractHeader], "0.74.0")
             return (200, featuresData)
         }, sessionStore: session)

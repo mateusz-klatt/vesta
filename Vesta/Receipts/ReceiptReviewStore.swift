@@ -125,6 +125,8 @@ final class ReceiptReviewStore {
     private let allowsTransactionSearch: @MainActor () -> Bool
     private let allowsTransactionPickerV2: @MainActor () -> Bool
     private let allowsEvidence: @MainActor () -> Bool
+    private let allowsGroupDetail: @MainActor () -> Bool
+    private let allowsGroupPayment: @MainActor () -> Bool
     private let isCurrent: @MainActor () -> Bool
     private let transactionSearchDebounce: Duration
     private var generation = 0
@@ -142,6 +144,9 @@ final class ReceiptReviewStore {
     private var evidenceAccessGeneration = 0
     private var offeredEvidence: ReceiptEvidenceSuggestion?
     private var evidenceResult: EvidenceState = .idle
+    private var receiptGroupGeneration = 0
+    private var groupPaymentGeneration = 0
+    private var selectedReceiptGroup: ReceiptDeviceGroupDetail?
 
     private(set) var receipts: [ReceiptReviewSummary] = []
     private(set) var state: State = .loading
@@ -158,6 +163,7 @@ final class ReceiptReviewStore {
     private(set) var transactionConfirmError: ReceiptError?
     private(set) var transactionPaginationError: ReceiptError?
     private(set) var isLoadingMoreTransactions = false
+    private(set) var isLoadingReceiptGroup = false
 
     var groups: [ReceiptMerchantGroup] { ReceiptMerchantGroup.group(receipts) }
     var isDenied: Bool { state == .unauthorized || state == .forbidden }
@@ -187,6 +193,14 @@ final class ReceiptReviewStore {
     }
     var evidenceState: EvidenceState { canUseEvidence ? evidenceResult : .idle }
     var canAttachEvidence: Bool { !isBusy && evidenceSuggestion != nil }
+    var canOpenReceiptGroup: Bool {
+        !isCleared && !isDenied && isCurrent() && allowsGroupDetail() && selectedGroupReference != nil
+    }
+    var receiptGroup: ReceiptDeviceGroupDetail? {
+        guard canOpenReceiptGroup, var group = selectedReceiptGroup else { return nil }
+        if !allowsGroupPayment() { group.linkedTransaction = nil }
+        return group
+    }
     var totalAdjustment: ReceiptTotalAdjustment? {
         guard case .success(let plan) = selectedLinePlan else { return nil }
         return plan.adjustment
@@ -202,6 +216,11 @@ final class ReceiptReviewStore {
     }
 
     private var canUseEvidence: Bool { evidenceContractSupported && canMatchReceipts && allowsEvidence() }
+    private var selectedGroupReference: ReceiptDeviceGroupReference? {
+        guard let summary = detail?.summary, summary.receiptId == detailID,
+              let group = summary.linkGroup, group.isValid else { return nil }
+        return group
+    }
 
     private var transactionSearchUsesCurrentContract: Bool {
         guard let transactionSearchRequest else { return false }
@@ -224,6 +243,8 @@ final class ReceiptReviewStore {
          allowsTransactionSearch: @escaping @MainActor () -> Bool = { false },
          allowsTransactionPickerV2: @escaping @MainActor () -> Bool = { false },
          allowsEvidence: @escaping @MainActor () -> Bool = { false },
+         allowsGroupDetail: @escaping @MainActor () -> Bool = { false },
+         allowsGroupPayment: @escaping @MainActor () -> Bool = { false },
          isCurrent: @escaping @MainActor () -> Bool = { true },
          transactionSearchDebounce: Duration = .milliseconds(350)) {
         self.api = api
@@ -232,6 +253,8 @@ final class ReceiptReviewStore {
         self.allowsTransactionSearch = allowsTransactionSearch
         self.allowsTransactionPickerV2 = allowsTransactionPickerV2
         self.allowsEvidence = allowsEvidence
+        self.allowsGroupDetail = allowsGroupDetail
+        self.allowsGroupPayment = allowsGroupPayment
         self.isCurrent = isCurrent
         self.transactionSearchDebounce = transactionSearchDebounce
     }
@@ -302,8 +325,53 @@ final class ReceiptReviewStore {
             cancelTransactionSearch()
         }
         if !canUseEvidence { clearEvidence() }
+        if !canOpenReceiptGroup { closeReceiptGroup() }
+        if !allowsGroupPayment() {
+            groupPaymentGeneration += 1
+            selectedReceiptGroup?.linkedTransaction = nil
+        }
         guard !canMatchReceipts else { return }
         clearLinkChoices()
+    }
+
+    func loadReceiptGroup() async {
+        guard !Task.isCancelled, !isBusy, canOpenReceiptGroup, !isLoadingReceiptGroup,
+              let reference = selectedGroupReference, let receiptID = detailID else { return }
+        let review = generation
+        receiptGroupGeneration += 1
+        let group = receiptGroupGeneration
+        let payment = groupPaymentGeneration
+        let mayReadPayment = allowsGroupPayment()
+        isLoadingReceiptGroup = true
+        selectedReceiptGroup = nil
+        defer {
+            if group == receiptGroupGeneration { isLoadingReceiptGroup = false }
+        }
+        do {
+            var result = try await api.receiptGroupDetail(id: reference.id, scope: scope)
+            guard isCurrentReceiptGroup(review, group), result.matches(reference, selectedReceiptID: receiptID)
+            else { return }
+            if !mayReadPayment || payment != groupPaymentGeneration || !allowsGroupPayment() {
+                result.linkedTransaction = nil
+            }
+            selectedReceiptGroup = result
+        } catch {
+            guard isCurrentReceiptGroup(review, group), !APIError.isCancellation(error) else { return }
+            let failure = ReceiptError.wrap(error)
+            if failure.isAccessDenial, failure != .forbidden {
+                publish(failure, request: review)
+            }
+        }
+    }
+
+    func closeReceiptGroup() {
+        receiptGroupGeneration += 1
+        selectedReceiptGroup = nil
+        isLoadingReceiptGroup = false
+    }
+
+    private func isCurrentReceiptGroup(_ review: Int, _ group: Int) -> Bool {
+        group == receiptGroupGeneration && isCurrent(review) && canOpenReceiptGroup
     }
 
     func searchTransactions(_ rawQuery: String, sort: ReceiptTransactionSort = .date, includeLinked: Bool = false) async {
@@ -543,6 +611,7 @@ final class ReceiptReviewStore {
 
     private func reserve(keepingTransactionResults: Bool = false) -> Int? {
         guard !isBusy, !isCleared, !isDenied, isCurrent() else { return nil }
+        closeReceiptGroup()
         if !keepingTransactionResults { cancelTransactionSearch() }
         activeTask?.cancel()
         generation += 1
@@ -943,6 +1012,7 @@ final class ReceiptReviewStore {
     }
 
     private func wipe() {
+        closeReceiptGroup()
         cancelTransactionSearch()
         listFilter = .needsAction
         receiptContract = .fx

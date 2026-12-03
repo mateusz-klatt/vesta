@@ -126,6 +126,7 @@ private actor MockReceiptReviewAPI: ReceiptReviewAPI {
         case confirm(String, Int, String?)
         case evidenceDetail(String)
         case attachEvidence
+        case groupDetail(String)
     }
 
     private(set) var calls: [Call] = []
@@ -134,6 +135,8 @@ private actor MockReceiptReviewAPI: ReceiptReviewAPI {
     private var pages: [String: ReceiptReviewPage] = [:]
     private var details: [String: Result<ReceiptDetailResult, ReceiptError>] = [:]
     private var evidenceDetail: ReceiptDetailResult?
+    private var groupDetail: Result<ReceiptDeviceGroupDetail, ReceiptError> = .failure(.notFound)
+    private var groupGate: ReviewResponseGate?
     private var transactionPages: [String: Result<Components.Schemas.BudgetReceiptTransactionSearchResult, ReceiptError>] = [:]
     private var confirmErrors: [String: ReceiptError] = [:]
     private var detailGates: [String: ReviewResponseGate] = [:]
@@ -153,6 +156,10 @@ private actor MockReceiptReviewAPI: ReceiptReviewAPI {
     }
 
     func setEvidenceDetail(_ detail: ReceiptDetailResult) { evidenceDetail = detail }
+    func setGroupDetail(_ detail: Result<ReceiptDeviceGroupDetail, ReceiptError>, gate: ReviewResponseGate? = nil) {
+        groupDetail = detail
+        groupGate = gate
+    }
 
     func setTransactionPage(
         _ result: Result<Components.Schemas.BudgetReceiptTransactionSearchResult, ReceiptError>, cursor: String? = nil
@@ -194,6 +201,13 @@ private actor MockReceiptReviewAPI: ReceiptReviewAPI {
         return evidenceDetail
     }
 
+    func receiptGroupDetail(id: String, scope: ReceiptSessionScope) async throws -> ReceiptDeviceGroupDetail {
+        calls.append(.groupDetail(id))
+        let detail = groupDetail
+        if let groupGate { await groupGate.wait() }
+        return try detail.get()
+    }
+
     func attachReceiptEvidence(
         _ request: ReceiptEvidenceRequest, scope: ReceiptSessionScope
     ) async throws -> ReceiptDetail {
@@ -226,6 +240,20 @@ private actor MockReceiptReviewAPI: ReceiptReviewAPI {
 }
 
 final class ReceiptReviewMappingTests: XCTestCase {
+    func testOptionalGroupMarkerDoesNotBreakLegacyReceiptDetail() throws {
+        var fixture = ReviewFixtures.detailObject()
+        for marker in [NSNull(), ["group_id": "invalid"]] as [Any] {
+            fixture["link_group"] = marker
+            let detail = try JSONDecoder().decode(ReceiptDetail.self, from: ReviewFixtures.data(fixture))
+            XCTAssertNil(detail.summary.linkGroup)
+        }
+        fixture["link_group"] = [
+            "group_id": ReceiptDeviceGroupFixture.id, "group_version": 3, "member_count": 2,
+        ]
+        let detail = try JSONDecoder().decode(ReceiptDetail.self, from: ReviewFixtures.data(fixture))
+        XCTAssertEqual(detail.summary.linkGroup, ReceiptDeviceGroupFixture.reference)
+    }
+
     func testStaleCandidateHasReviewSpecificRecoveryCopy() {
         let error = ReceiptError.from(status: 409, code: "budget_receipt_stale_source")
         XCTAssertEqual(error.reviewMessage.key, "This match changed. Open the receipt again to choose a transaction.")
@@ -320,6 +348,79 @@ final class ReceiptReviewMappingTests: XCTestCase {
 
 @MainActor
 final class ReceiptReviewStoreTests: XCTestCase {
+    func testReceiptGroupDenialAndFeatureWithdrawalKeepOrdinaryDetail() async throws {
+        var receipt = ReviewFixtures.detail()
+        receipt.summary.linkGroup = ReceiptDeviceGroupFixture.reference
+        let api = MockReceiptReviewAPI()
+        await api.setPage(cursor: nil, receipts: [receipt.summary], next: nil)
+        await api.setDetail(receipt)
+        var allowsGroup = false
+        var accessDenied = false
+        let review = SessionBoundReceiptReviewAPI(
+            api: api, scope: ReviewFixtures.scope, isCurrent: { true },
+            onDenial: { _ in
+                accessDenied = true
+                return true
+            }, allowsGroupDetail: { allowsGroup }
+        )
+        let store = ReceiptReviewStore(api: review, scope: ReviewFixtures.scope, allowsGroupDetail: { allowsGroup })
+        await store.load()
+        await store.select(receipt.summary)
+        XCTAssertFalse(store.canOpenReceiptGroup)
+        await store.loadReceiptGroup()
+        let ordinaryCalls = await api.calls
+        XCTAssertEqual(ordinaryCalls, [.list(nil), .detail(receipt.summary.receiptId)])
+        allowsGroup = true
+        for error in [ReceiptError.forbidden, .notFound] {
+            await api.setGroupDetail(.failure(error))
+            XCTAssertTrue(store.canOpenReceiptGroup)
+            await store.loadReceiptGroup()
+            XCTAssertNil(store.receiptGroup)
+            XCTAssertNil(store.failure)
+            XCTAssertFalse(store.isDenied)
+            XCTAssertEqual(store.detail?.summary, receipt.summary)
+        }
+        XCTAssertFalse(accessDenied)
+        let gate = ReviewResponseGate()
+        await api.setGroupDetail(.success(try ReceiptDeviceGroupFixture.detail()), gate: gate)
+        let pending = Task { await store.loadReceiptGroup() }
+        await waitForRequest(gate)
+        XCTAssertTrue(store.isLoadingReceiptGroup)
+        await store.loadReceiptGroup()
+        let groupCalls = await api.calls.filter { $0 == .groupDetail(ReceiptDeviceGroupFixture.id) }
+        XCTAssertEqual(groupCalls.count, 3)
+        allowsGroup = false
+        store.updateMatchAccess()
+        await gate.release()
+        await pending.value
+        XCTAssertNil(store.receiptGroup)
+        XCTAssertFalse(store.isLoadingReceiptGroup)
+        XCTAssertEqual(store.detail?.summary, receipt.summary)
+    }
+
+    func testReceiptGroupPaymentIsRemovedAndDoesNotReappearWithoutFetching() async throws {
+        var receipt = ReviewFixtures.detail()
+        receipt.summary.linkGroup = ReceiptDeviceGroupFixture.reference
+        let api = MockReceiptReviewAPI()
+        await api.setPage(cursor: nil, receipts: [receipt.summary], next: nil)
+        await api.setDetail(receipt)
+        await api.setGroupDetail(.success(try ReceiptDeviceGroupFixture.detail()))
+        var allowsPayment = true
+        let store = ReceiptReviewStore(api: api, scope: ReviewFixtures.scope,
+                                       allowsGroupDetail: { true }, allowsGroupPayment: { allowsPayment })
+        await store.load()
+        await store.select(receipt.summary)
+        await store.loadReceiptGroup()
+        XCTAssertNotNil(store.receiptGroup?.linkedTransaction)
+        allowsPayment = false
+        store.updateMatchAccess()
+        XCTAssertNotNil(store.receiptGroup)
+        XCTAssertNil(store.receiptGroup?.linkedTransaction)
+        allowsPayment = true
+        store.updateMatchAccess()
+        XCTAssertNil(store.receiptGroup?.linkedTransaction)
+    }
+
     private let scope = ReviewFixtures.scope
 
     func testLinkIndicatorShowsBankDateAndAmountWhenAvailable() {
