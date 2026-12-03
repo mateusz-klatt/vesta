@@ -260,7 +260,7 @@ struct BudgetReceiptListResultWire: Codable, Hashable, Sendable {
     private enum CodingKeys: String, CodingKey { case receipts, nextCursor = "next_cursor" }
 
     init(from decoder: any Decoder) throws {
-        var values = try decoder.container(keyedBy: CodingKeys.self)
+        let values = try decoder.container(keyedBy: CodingKeys.self)
         receipts = try values.decode([Components.Schemas.BudgetReceiptSummary].self, forKey: .receipts)
         nextCursor = try values.decode(String?.self, forKey: .nextCursor)
     }
@@ -378,7 +378,7 @@ struct ReceiptCandidateWire: Codable, Hashable, Sendable {
     }
 
     init(from decoder: any Decoder) throws {
-        var values = try decoder.container(keyedBy: CodingKeys.self)
+        let values = try decoder.container(keyedBy: CodingKeys.self)
         accountId = try values.decode(String.self, forKey: .accountId)
         amount = try values.decode(String.self, forKey: .amount)
         bookingDate = try values.decodeIfPresent(String.self, forKey: .bookingDate)
@@ -499,7 +499,7 @@ struct ReceiptLineWire: Codable, Hashable, Sendable {
     }
 
     init(from decoder: any Decoder) throws {
-        var values = try decoder.container(keyedBy: CodingKeys.self)
+        let values = try decoder.container(keyedBy: CodingKeys.self)
         discountAmount = try values.decode(String.self, forKey: .discountAmount)
         grossLineTotal = try values.decode(String.self, forKey: .grossLineTotal)
         lineKind = try values.decode(LineKindPayload.self, forKey: .lineKind)
@@ -831,7 +831,7 @@ struct ReceiptPaymentEvidenceWire: Codable, Hashable, Sendable {
     }
 
     init(from decoder: any Decoder) throws {
-        var values = try decoder.container(keyedBy: CodingKeys.self)
+        let values = try decoder.container(keyedBy: CodingKeys.self)
         feeAmount = try values.decode(String?.self, forKey: .feeAmount)
         gateway = try values.decode(String?.self, forKey: .gateway)
         gatewayStatus = try values.decode(GatewayStatusPayload?.self, forKey: .gatewayStatus)

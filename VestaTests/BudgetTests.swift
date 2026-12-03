@@ -1415,7 +1415,11 @@ final class BudgetStoreTests: XCTestCase {
             // Also verify BudgetView hosted in a UIWindow triggers onClose automatically on denial.
             var hostedClosed = false
             let hostedStore = self.store(MockBudgetAPI(monthly: { _, _ in throw denialError }))
-            let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+            let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            let scene = try XCTUnwrap(scenes.first { $0.activationState == .foregroundActive } ?? scenes.first)
+            let previousKeyWindow = scene.windows.first(where: \.isKeyWindow)
+            let window = UIWindow(windowScene: scene)
+            window.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
             let controller = UIHostingController(rootView: BudgetView(store: hostedStore) {
                 hostedClosed = true
             })
@@ -1424,6 +1428,7 @@ final class BudgetStoreTests: XCTestCase {
             defer {
                 window.isHidden = true
                 window.rootViewController = nil
+                previousKeyWindow?.makeKey()
             }
             // Hosting a SwiftUI view in a window waits on the run loop. Under coverage
             // instrumentation on CI that has taken ~20s, so allow more than the 5s default.
@@ -2321,8 +2326,8 @@ final class BudgetGateTests: XCTestCase {
 
         let token = try XCTUnwrap(fixture.tokens.load())
         XCTAssertEqual(fixture.pairing.handleTokenRejection(token, status: 401, code: "device_token_invalid"), .rollback)
-        let quarantine = try fixture.tokens.loadRollbackQuarantine()
-        let journal = try fixture.tokens.loadRotationJournal()
+        let quarantine = fixture.tokens.loadRollbackQuarantine()
+        let journal = fixture.tokens.loadRotationJournal()
         let exchangeCount = await fixture.exchange.exchangeCount
 
         await fixture.app.refresh()
@@ -2331,8 +2336,8 @@ final class BudgetGateTests: XCTestCase {
         XCTAssertEqual(fixture.app.serverFeatures, BudgetFixtures.features)
         XCTAssertEqual(fixture.app.capabilities, grants)
         XCTAssertNil(fixture.app.calendarAPI)
-        XCTAssertEqual(try fixture.tokens.loadRollbackQuarantine(), quarantine)
-        XCTAssertEqual(try fixture.tokens.loadRotationJournal(), journal)
+        XCTAssertEqual(fixture.tokens.loadRollbackQuarantine(), quarantine)
+        XCTAssertEqual(fixture.tokens.loadRotationJournal(), journal)
         let exchangesAfter = await fixture.exchange.exchangeCount
         XCTAssertEqual(exchangesAfter, exchangeCount)
     }

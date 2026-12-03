@@ -143,6 +143,11 @@ private actor EvidenceReviewStub: ReceiptReviewAPI {
 
 @MainActor
 final class ReceiptEvidenceStoreTests: XCTestCase {
+    @MainActor
+    private final class EvidenceAccess {
+        var isEnabled = true
+    }
+
     func testGateUsesAdvertisedSupportAndOwnerScopedLiveAndIssuedGrants() async throws {
         let sourceID = EvidenceReviewFixture.source.summary.receiptId
         let targetID = EvidenceReviewFixture.target.receiptId
@@ -332,13 +337,13 @@ final class ReceiptEvidenceStoreTests: XCTestCase {
 
     func testWithdrawalClearsSuggestionAndCachedConfirmationCannotWriteAfterRestoration() async throws {
         let api = EvidenceReviewStub()
-        var enabled = true
-        let store = await openStore(api) { enabled }
+        let access = EvidenceAccess()
+        let store = await openStore(api) { access.isEnabled }
         let suggestion = try XCTUnwrap(store.evidenceSuggestion)
-        enabled = false
+        access.isEnabled = false
         store.updateMatchAccess()
         await store.attachEvidence(suggestion)
-        enabled = true
+        access.isEnabled = true
         store.updateMatchAccess()
         await store.attachEvidence(suggestion)
 
@@ -368,16 +373,16 @@ final class ReceiptEvidenceStoreTests: XCTestCase {
 
     func testWithdrawingEvidenceDuringWriteDiscardsEvidenceResultAndStillRefreshesList() async throws {
         let api = EvidenceReviewStub(holdAttachment: true)
-        var enabled = true
-        let store = await openStore(api) { enabled }
+        let access = EvidenceAccess()
+        let store = await openStore(api) { access.isEnabled }
         let suggestion = try XCTUnwrap(store.evidenceSuggestion)
         let operation = Task { await store.attachEvidence(suggestion) }
         defer { Task { await api.releaseAttachment() } }
         try await waitUntil("the held evidence attachment") { await api.isHoldingAttachment }
 
-        enabled = false
+        access.isEnabled = false
         store.updateMatchAccess()
-        enabled = true
+        access.isEnabled = true
         store.updateMatchAccess()
         await api.releaseAttachment()
         await operation.value
