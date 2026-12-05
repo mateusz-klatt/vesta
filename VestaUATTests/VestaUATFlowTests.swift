@@ -547,8 +547,9 @@ final class VestaUATFlowTests: XCTestCase {
         app.terminate()
         app.launch()
         let settingsButton = app.buttons["Settings"]
-        try require(waitForAny([settingsButton, app.textFields["connect.username"]], timeout: 30),
-                    "App did not finish launching after relaunch")
+        if !waitForAny([settingsButton, app.textFields["connect.username"]], timeout: 30) {
+            throw UATFailure(description: "App did not finish launching after relaunch; visible: \(visibleSummary())")
+        }
         try require(settingsButton.exists && !app.textFields["connect.username"].exists,
                     "Session did not persist across relaunch (login screen shown)")
         dismissInterruptions()
@@ -651,7 +652,9 @@ final class VestaUATFlowTests: XCTestCase {
 
     /// Closes an open menu without choosing anything (tap above the content).
     private func dismissMenu() {
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.04)).tap()
+        // Left edge at title height: outside trailing-anchored menus, and never on a control
+        // (a status-bar tap does not dismiss menus on iOS 26).
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.04, dy: 0.2)).tap()
         settle(0.8)
     }
 
