@@ -178,3 +178,35 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: ie.klatt.vesta.legacyreceipts090tests
+
+  # Opt-in UAT flow against a LOCAL dev hestia (docs/UAT.md, `make uat`).
+  # Deliberately absent from the Vesta scheme, so `make test` and CI never run it.
+  VestaUATTests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - VestaUATTests
+    dependencies:
+      - target: Vesta
+    settings:
+      base:
+        PRODUCT_NAME: VestaUATTests
+        PRODUCT_MODULE_NAME: VestaUATTests
+        PRODUCT_BUNDLE_IDENTIFIER: ie.klatt.vesta.uattests
+        GENERATE_INFOPLIST_FILE: YES
+        CODE_SIGN_STYLE: Automatic
+        TEST_TARGET_NAME: Vesta
+
+schemes:
+  VestaUAT:
+    build:
+      targets:
+        Vesta: all
+        VestaUATTests: [test]
+    run:
+      config: Debug
+    test:
+      config: Debug
+      gatherCoverageData: false
+      targets:
+        - VestaUATTests

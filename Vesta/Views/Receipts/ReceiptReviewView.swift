@@ -94,6 +94,7 @@ struct ReceiptReviewView: View {
                                 .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
+                        .accessibilityIdentifier("receipts.row")
                         .disabled(store.isBusy)
                     }
                 } header: {

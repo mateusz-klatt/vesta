@@ -134,6 +134,7 @@ struct BudgetView: View {
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .accessibilityIdentifier("budget.categoryRow")
                 }
             }
         }
