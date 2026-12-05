@@ -41631,274 +41631,6 @@
         }
       }
     },
-    "Couldn’t pair this iPhone. Check the code or get a new one from hestia and try again.": {
-      "localizations": {
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "تعذر إقران جهاز iPhone هذا. تحقق من الرمز أو احصل على رمز جديد من hestia وحاول مرة أخرى."
-          }
-        },
-        "bn": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "এই iPhone পেয়ার করা যায়নি। কোডটি যাচাই করুন অথবা hestia থেকে নতুন কোড নিয়ে আবার চেষ্টা করুন।"
-          }
-        },
-        "bs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Uparivanje ovog iPhone uređaja nije uspjelo. Provjeri kod ili preuzmi novi iz sistema hestia i pokušaj ponovo."
-          }
-        },
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tento iPhone se nepodařilo spárovat. Zkontrolujte kód nebo si v systému hestia vygenerujte nový a zkuste to znovu."
-          }
-        },
-        "da": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Kunne ikke danne par med denne iPhone. Kontrollér koden, eller hent en ny fra hestia, og prøv igen."
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dieses iPhone konnte nicht gekoppelt werden. Prüfe den Code oder hole einen neuen von hestia und versuche es erneut."
-          }
-        },
-        "el": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Δεν ήταν δυνατή η ζευγοποίηση αυτού του iPhone. Ελέγξτε τον κωδικό ή λάβετε έναν νέο από το hestia και δοκιμάστε ξανά."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No se ha podido enlazar este iPhone. Comprueba el código u obtén uno nuevo en hestia e inténtalo de nuevo."
-          }
-        },
-        "fa": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "جفت‌سازی این iPhone انجام نشد. کد را بررسی کنید یا کد جدیدی از hestia بگیرید و دوباره تلاش کنید."
-          }
-        },
-        "fi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tästä iPhonesta ei voitu muodostaa laiteparia. Tarkista koodi tai hae uusi hestia-palvelimelta ja yritä uudelleen."
-          }
-        },
-        "fil": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Hindi ma-pair ang iPhone na ito. Suriin ang code o kumuha ng bago sa hestia at subukan ulit."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Impossible de jumeler cet iPhone. Vérifiez le code ou obtenez-en un nouveau dans hestia et réessayez."
-          }
-        },
-        "ga": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Níorbh fhéidir an iPhone seo a phéireáil. Seiceáil an cód nó faigh ceann nua ó hestia agus bain triail eile as."
-          }
-        },
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "לא ניתן היה לקשר את ה-iPhone הזה. בדוק את הקוד או קבל קוד חדש מ-hestia ונסה שוב."
-          }
-        },
-        "hi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "इस iPhone को पेयर नहीं किया जा सका। कोड जाँचें या hestia से नया कोड लेकर फिर कोशिश करें।"
-          }
-        },
-        "hr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Uparivanje ovog iPhone uređaja nije uspjelo. Provjeri kod ili preuzmi novi iz sustava hestia i pokušaj ponovno."
-          }
-        },
-        "hu": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nem sikerült párosítani ezt az iPhone készüléket. Ellenőrizd a kódot, vagy kérj újat a hestia rendszerből, és próbáld újra."
-          }
-        },
-        "hy": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Չհաջողվեց զուգակցել այս iPhone-ը։ Ստուգեք կոդը կամ նոր կոդ ստացեք hestia-ից և կրկին փորձեք։"
-          }
-        },
-        "id": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "iPhone ini tidak dapat dipasangkan. Periksa kode atau dapatkan kode baru dari hestia dan coba lagi."
-          }
-        },
-        "is": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ekki tókst að para þennan iPhone. Athugaðu kóðann eða fáðu nýjan frá hestia og reyndu aftur."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Impossibile abbinare questo iPhone. Controlla il codice o richiedine uno nuovo su hestia e riprova."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "このiPhoneをペアリングできませんでした。コードを確認するか、hestiaで新しいコードを取得して、もう一度お試しください。"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "이 iPhone을 페어링할 수 없습니다. 코드를 확인하거나 hestia에서 새 코드를 받아 다시 시도하십시오."
-          }
-        },
-        "lt": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nepavyko susieti šio iPhone. Patikrinkite kodą arba gaukite naują iš hestia ir bandykite dar kartą."
-          }
-        },
-        "lv": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Neizdevās savienot šo iPhone pārī. Pārbaudiet kodu vai iegūstiet jaunu sistēmā hestia un mēģiniet vēlreiz."
-          }
-        },
-        "ms": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "iPhone ini tidak dapat dipasangkan. Semak kod atau dapatkan kod baharu daripada hestia dan cuba lagi."
-          }
-        },
-        "my": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ဤ iPhone ကို တွဲချိတ်၍ မရပါ။ ကုဒ်ကို စစ်ဆေးပါ သို့မဟုတ် hestia မှ ကုဒ်အသစ် ရယူပြီး ထပ်မံကြိုးစားပါ။"
-          }
-        },
-        "nb": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Kunne ikke sammenkoble denne iPhonen. Kontroller koden eller hent en ny fra hestia og prøv igjen."
-          }
-        },
-        "nl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Deze iPhone kon niet worden gekoppeld. Controleer de code of haal een nieuwe op bij hestia en probeer het opnieuw."
-          }
-        },
-        "pl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nie udało się sparować tego iPhone’a. Sprawdź kod lub pobierz nowy w hestii i spróbuj ponownie."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Não foi possível emparelhar este iPhone. Verifique o código ou obtenha um novo no hestia e tente novamente."
-          }
-        },
-        "ro": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nu s-a putut asocia acest iPhone. Verifică codul sau obține unul nou din hestia și încearcă din nou."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Не удалось создать пару с этим iPhone. Проверьте код или получите новый в hestia и повторите попытку."
-          }
-        },
-        "sk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tento iPhone sa nepodarilo spárovať. Skontrolujte kód alebo si v systéme hestia vygenerujte nový a skúste to znova."
-          }
-        },
-        "sq": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nuk u arrit çiftimi i këtij iPhone. Kontrollo kodin ose merr një të ri nga hestia dhe provo përsëri."
-          }
-        },
-        "sr-Latn": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Uparivanje ovog iPhone uređaja nije uspelo. Proveri kôd ili preuzmi novi iz sistema hestia i pokušaj ponovo."
-          }
-        },
-        "sv": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Det gick inte att parkoppla denna iPhone. Kontrollera koden eller hämta en ny från hestia och försök igen."
-          }
-        },
-        "sw": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Imeshindwa kuoanisha iPhone hii. Angalia msimbo au pata mpya kutoka hestia na ujaribu tena."
-          }
-        },
-        "th": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ไม่สามารถจับคู่ iPhone เครื่องนี้ได้ ตรวจสอบรหัสหรือรับรหัสใหม่จาก hestia แล้วลองอีกครั้ง"
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Bu iPhone eşlenemedi. Kodu kontrol edin veya hestia üzerinden yeni bir kod alıp tekrar deneyin."
-          }
-        },
-        "uk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Не вдалося створити пару з цим iPhone. Перевірте код або отримайте новий у hestia й повторіть спробу."
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Không thể ghép đôi iPhone này. Kiểm tra mã hoặc lấy mã mới từ hestia rồi thử lại."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "无法配对这部iPhone。请检查代码或从hestia获取新代码，然后重试。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "無法配對這部iPhone。請檢查代碼或從hestia取得新代碼，然後再試一次。"
-          }
-        }
-      }
-    },
     "Couldn’t update pairing on this iPhone. Try again while it’s unlocked.": {
       "localizations": {
         "ar": {
@@ -42163,542 +41895,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "無法更新這部iPhone的配對。請在解鎖狀態下再試一次。"
-          }
-        }
-      }
-    },
-    "Enter the 8-character pairing code from hestia.": {
-      "localizations": {
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "أدخل رمز الاقتران المكون من 8 أحرف من hestia."
-          }
-        },
-        "bn": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "hestia থেকে পাওয়া 8 অক্ষরের পেয়ারিং কোড লিখুন।"
-          }
-        },
-        "bs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Unesi kod za uparivanje od 8 znakova iz sistema hestia."
-          }
-        },
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Zadejte 8znakový párovací kód ze systému hestia."
-          }
-        },
-        "da": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Indtast pardannelseskoden på 8 tegn fra hestia."
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Gib den 8-stelligen Kopplungscode von hestia ein."
-          }
-        },
-        "el": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Εισαγάγετε τον κωδικό ζευγοποίησης 8 χαρακτήρων από το hestia."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Introduce el código de enlace de 8 caracteres de hestia."
-          }
-        },
-        "fa": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "کد جفت‌سازی ۸ نویسه‌ای hestia را وارد کنید."
-          }
-        },
-        "fi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Syötä hestia-palvelimen 8-merkkinen laiteparikoodi."
-          }
-        },
-        "fil": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ilagay ang 8-character na code sa pagpapares mula sa hestia."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Saisissez le code de jumelage à 8 caractères fourni par hestia."
-          }
-        },
-        "ga": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cuir isteach an cód péireála 8 gcarachtar ó hestia."
-          }
-        },
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "הזן את קוד הקישור בן 8 התווים מ-hestia."
-          }
-        },
-        "hi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "hestia से मिला 8 वर्णों का पेयरिंग कोड दर्ज करें।"
-          }
-        },
-        "hr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Unesi kod za uparivanje od 8 znakova iz sustava hestia."
-          }
-        },
-        "hu": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Add meg a hestia rendszerből kapott 8 karakteres párosítási kódot."
-          }
-        },
-        "hy": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Մուտքագրեք hestia-ից ստացված զուգակցման 8-նիշանոց կոդը։"
-          }
-        },
-        "id": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Masukkan kode pemasangan 8 karakter dari hestia."
-          }
-        },
-        "is": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sláðu inn 8 stafa pörunarkóðann frá hestia."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Inserisci il codice di abbinamento di 8 caratteri fornito da hestia."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "hestiaの8文字のペアリングコードを入力してください。"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "hestia에서 받은 8자리 페어링 코드를 입력하십시오."
-          }
-        },
-        "lt": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Įveskite 8 simbolių susiejimo kodą iš hestia."
-          }
-        },
-        "lv": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ievadiet 8 rakstzīmju savienošanas pārī kodu no hestia."
-          }
-        },
-        "ms": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Masukkan kod pemasangan 8 aksara daripada hestia."
-          }
-        },
-        "my": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "hestia မှ စာလုံး 8 လုံးပါ တွဲချိတ်ကုဒ်ကို ထည့်ပါ။"
-          }
-        },
-        "nb": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Skriv inn sammenkoblingskoden på 8 tegn fra hestia."
-          }
-        },
-        "nl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Voer de koppelingscode van 8 tekens uit hestia in."
-          }
-        },
-        "pl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Wprowadź 8-znakowy kod parowania z hestii."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Digite o código de emparelhamento de 8 caracteres do hestia."
-          }
-        },
-        "ro": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Introdu codul de asociere de 8 caractere din hestia."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Введите 8-символьный код сопряжения из hestia."
-          }
-        },
-        "sk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Zadajte 8-znakový párovací kód zo systému hestia."
-          }
-        },
-        "sq": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Fut kodin e çiftimit me 8 karaktere nga hestia."
-          }
-        },
-        "sr-Latn": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Unesi kôd za uparivanje od 8 znakova iz sistema hestia."
-          }
-        },
-        "sv": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ange parkopplingskoden på 8 tecken från hestia."
-          }
-        },
-        "sw": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Weka msimbo wa kuoanisha wenye vibambo 8 kutoka hestia."
-          }
-        },
-        "th": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ป้อนรหัสจับคู่ 8 อักขระจาก hestia"
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "hestia üzerinden aldığınız 8 karakterli eşleme kodunu girin."
-          }
-        },
-        "uk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Введіть отриманий у hestia 8-символьний код створення пари."
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nhập mã ghép đôi gồm 8 ký tự từ hestia."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "请输入hestia提供的8位配对码。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "請輸入hestia提供的8位配對碼。"
-          }
-        }
-      }
-    },
-    "In hestia, choose Add device to get a one-time pairing code.": {
-      "localizations": {
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "في hestia، اختر إضافة جهاز للحصول على رمز اقتران يُستخدم مرة واحدة."
-          }
-        },
-        "bn": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "একবার ব্যবহারযোগ্য পেয়ারিং কোড পেতে hestia-তে ডিভাইস যোগ করুন বেছে নিন।"
-          }
-        },
-        "bs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "U sistemu hestia odaberi Dodaj uređaj da dobiješ jednokratni kod za uparivanje."
-          }
-        },
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "V systému hestia vyberte Přidat zařízení a získejte jednorázový párovací kód."
-          }
-        },
-        "da": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Vælg Tilføj enhed i hestia for at få en engangskode til pardannelse."
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Wähle in hestia Gerät hinzufügen, um einen einmaligen Kopplungscode zu erhalten."
-          }
-        },
-        "el": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Στο hestia, επιλέξτε Προσθήκη συσκευής για να λάβετε έναν κωδικό ζευγοποίησης μίας χρήσης."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "En hestia, elige Añadir dispositivo para obtener un código de enlace de un solo uso."
-          }
-        },
-        "fa": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "در hestia، افزودن دستگاه را انتخاب کنید تا کد جفت‌سازی یک‌بارمصرف بگیرید."
-          }
-        },
-        "fi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Valitse hestia-palvelussa Lisää laite saadaksesi kertakäyttöisen laiteparikoodin."
-          }
-        },
-        "fil": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sa hestia, piliin ang Magdagdag ng device para makakuha ng code sa pagpapares na isang beses lang magagamit."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dans hestia, choisissez Ajouter un appareil pour obtenir un code de jumelage à usage unique."
-          }
-        },
-        "ga": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "I hestia, roghnaigh Cuir gléas leis chun cód péireála aonuaire a fháil."
-          }
-        },
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ב-hestia, בחר הוספת מכשיר לקבלת קוד קישור חד-פעמי."
-          }
-        },
-        "hi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "एक बार इस्तेमाल होने वाला पेयरिंग कोड पाने के लिए hestia में डिवाइस जोड़ें चुनें।"
-          }
-        },
-        "hr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "U sustavu hestia odaberi Dodaj uređaj da dobiješ jednokratni kod za uparivanje."
-          }
-        },
-        "hu": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "A hestia rendszerben válaszd az Eszköz hozzáadása lehetőséget az egyszer használatos párosítási kódhoz."
-          }
-        },
-        "hy": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "hestia-ում ընտրեք Ավելացնել սարք՝ զուգակցման մեկանգամյա կոդ ստանալու համար։"
-          }
-        },
-        "id": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Di hestia, pilih Tambah perangkat untuk mendapatkan kode pemasangan sekali pakai."
-          }
-        },
-        "is": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Veldu Bæta við tæki í hestia til að fá einnota pörunarkóða."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "In hestia, scegli Aggiungi dispositivo per ottenere un codice di abbinamento monouso."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "hestiaで「デバイスを追加」を選択すると、1回限りのペアリングコードを取得できます。"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "hestia에서 기기 추가를 선택하여 일회용 페어링 코드를 받으십시오."
-          }
-        },
-        "lt": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "hestia sistemoje pasirinkite Pridėti įrenginį, kad gautumėte vienkartinį susiejimo kodą."
-          }
-        },
-        "lv": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sistēmā hestia izvēlieties Pievienot ierīci, lai iegūtu vienreizēju savienošanas pārī kodu."
-          }
-        },
-        "ms": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dalam hestia, pilih Tambah peranti untuk mendapatkan kod pemasangan sekali guna."
-          }
-        },
-        "my": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "တစ်ကြိမ်သုံး တွဲချိတ်ကုဒ်ကို ရယူရန် hestia တွင် စက်ထည့်ရန် ကို ရွေးပါ။"
-          }
-        },
-        "nb": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Velg Legg til enhet i hestia for å få en engangskode for sammenkobling."
-          }
-        },
-        "nl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Kies Voeg apparaat toe in hestia voor een eenmalige koppelingscode."
-          }
-        },
-        "pl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "W hestii wybierz „Dodaj urządzenie”, aby uzyskać jednorazowy kod parowania."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No hestia, escolha Adicionar dispositivo para obter um código de emparelhamento de uso único."
-          }
-        },
-        "ro": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "În hestia, alege Adaugă dispozitiv pentru a obține un cod de asociere de unică folosință."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "В hestia выберите Добавить устройство, чтобы получить одноразовый код сопряжения."
-          }
-        },
-        "sk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "V systéme hestia vyberte Pridať zariadenie a získajte jednorazový párovací kód."
-          }
-        },
-        "sq": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Në hestia, zgjidh Shto pajisje për të marrë një kod çiftimi për një përdorim."
-          }
-        },
-        "sr-Latn": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "U sistemu hestia izaberi Dodaj uređaj da dobiješ jednokratni kôd za uparivanje."
-          }
-        },
-        "sv": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Välj Lägg till enhet i hestia för att få en engångskod för parkoppling."
-          }
-        },
-        "sw": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Katika hestia, chagua Ongeza kifaa ili upate msimbo wa kuoanisha wa matumizi ya mara moja."
-          }
-        },
-        "th": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ใน hestia ให้เลือกเพิ่มอุปกรณ์เพื่อรับรหัสจับคู่แบบใช้ครั้งเดียว"
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "hestia içinde, tek kullanımlık eşleme kodu almak için Aygıt ekle seçeneğini seçin."
-          }
-        },
-        "uk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "У hestia виберіть Додати пристрій, щоб отримати одноразовий код створення пари."
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Trong hestia, chọn Thêm thiết bị để lấy mã ghép đôi dùng một lần."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "在hestia中选择添加设备以获取一次性配对码。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "在hestia中選擇新增裝置以取得一次性配對碼。"
           }
         }
       }
@@ -44311,542 +43507,6 @@
         }
       }
     },
-    "Pairing code": {
-      "localizations": {
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "رمز الاقتران"
-          }
-        },
-        "bn": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "পেয়ারিং কোড"
-          }
-        },
-        "bs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Kod za uparivanje"
-          }
-        },
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Párovací kód"
-          }
-        },
-        "da": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Pardannelseskode"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Kopplungscode"
-          }
-        },
-        "el": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Κωδικός ζευγοποίησης"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Código de enlace"
-          }
-        },
-        "fa": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "کد جفت‌سازی"
-          }
-        },
-        "fi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Laiteparikoodi"
-          }
-        },
-        "fil": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Code sa pagpapares"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Code de jumelage"
-          }
-        },
-        "ga": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cód péireála"
-          }
-        },
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "קוד קישור"
-          }
-        },
-        "hi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "पेयरिंग कोड"
-          }
-        },
-        "hr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Kod za uparivanje"
-          }
-        },
-        "hu": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Párosítási kód"
-          }
-        },
-        "hy": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Զուգակցման կոդ"
-          }
-        },
-        "id": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Kode pemasangan"
-          }
-        },
-        "is": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Pörunarkóði"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Codice di abbinamento"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ペアリングコード"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "페어링 코드"
-          }
-        },
-        "lt": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Susiejimo kodas"
-          }
-        },
-        "lv": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Savienošanas pārī kods"
-          }
-        },
-        "ms": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Kod pemasangan"
-          }
-        },
-        "my": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "တွဲချိတ်ကုဒ်"
-          }
-        },
-        "nb": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sammenkoblingskode"
-          }
-        },
-        "nl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Koppelingscode"
-          }
-        },
-        "pl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Kod parowania"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Código de emparelhamento"
-          }
-        },
-        "ro": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cod de asociere"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Код сопряжения"
-          }
-        },
-        "sk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Párovací kód"
-          }
-        },
-        "sq": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Kodi i çiftimit"
-          }
-        },
-        "sr-Latn": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Kôd za uparivanje"
-          }
-        },
-        "sv": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Parkopplingskod"
-          }
-        },
-        "sw": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Msimbo wa kuoanisha"
-          }
-        },
-        "th": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "รหัสจับคู่"
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Eşleme kodu"
-          }
-        },
-        "uk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Код створення пари"
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mã ghép đôi"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "配对码"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "配對碼"
-          }
-        }
-      }
-    },
-    "QR scanning is unavailable. Enter the pairing code instead.": {
-      "localizations": {
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "مسح QR ضوئيًا غير متاح. أدخل رمز الاقتران بدلًا من ذلك."
-          }
-        },
-        "bn": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "QR স্ক্যান করা যাচ্ছে না। পরিবর্তে পেয়ারিং কোড লিখুন।"
-          }
-        },
-        "bs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Skeniranje QR koda nije dostupno. Umjesto toga unesi kod za uparivanje."
-          }
-        },
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Skenování QR kódu není dostupné. Místo toho zadejte párovací kód."
-          }
-        },
-        "da": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "QR-scanning er ikke tilgængelig. Indtast pardannelseskoden i stedet."
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Das Scannen von QR-Codes ist nicht verfügbar. Gib stattdessen den Kopplungscode ein."
-          }
-        },
-        "el": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Η σάρωση QR δεν είναι διαθέσιμη. Εισαγάγετε τον κωδικό ζευγοποίησης."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No se pueden escanear códigos QR. Introduce el código de enlace en su lugar."
-          }
-        },
-        "fa": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "اسکن QR در دسترس نیست. به‌جای آن کد جفت‌سازی را وارد کنید."
-          }
-        },
-        "fi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "QR-skannaus ei ole käytettävissä. Syötä sen sijaan laiteparikoodi."
-          }
-        },
-        "fil": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Hindi available ang pag-scan ng QR. Ilagay na lang ang code sa pagpapares."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "La lecture des codes QR est indisponible. Saisissez le code de jumelage à la place."
-          }
-        },
-        "ga": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Níl scanadh QR ar fáil. Cuir isteach an cód péireála ina ionad."
-          }
-        },
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "סריקת QR אינה זמינה. הזן את קוד הקישור במקום זאת."
-          }
-        },
-        "hi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "QR स्कैनिंग उपलब्ध नहीं है। इसके बजाय पेयरिंग कोड दर्ज करें।"
-          }
-        },
-        "hr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Skeniranje QR koda nije dostupno. Umjesto toga unesi kod za uparivanje."
-          }
-        },
-        "hu": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "A QR-kód beolvasása nem érhető el. Add meg helyette a párosítási kódot."
-          }
-        },
-        "hy": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "QR-ի սկանավորումն անհասանելի է։ Փոխարենը մուտքագրեք զուգակցման կոդը։"
-          }
-        },
-        "id": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Pemindaian QR tidak tersedia. Masukkan kode pemasangan sebagai gantinya."
-          }
-        },
-        "is": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "QR-skönnun er ekki tiltæk. Sláðu inn pörunarkóðann í staðinn."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "La scansione QR non è disponibile. Inserisci il codice di abbinamento."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "QRスキャンを利用できません。代わりにペアリングコードを入力してください。"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "QR 스캔을 사용할 수 없습니다. 대신 페어링 코드를 입력하십시오."
-          }
-        },
-        "lt": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "QR nuskaitymas negalimas. Vietoj to įveskite susiejimo kodą."
-          }
-        },
-        "lv": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "QR skenēšana nav pieejama. Tā vietā ievadiet savienošanas pārī kodu."
-          }
-        },
-        "ms": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Pengimbasan QR tidak tersedia. Masukkan kod pemasangan sebagai ganti."
-          }
-        },
-        "my": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "QR စကင်န်ဖတ်ခြင်းကို မရနိုင်ပါ။ ယင်းအစား တွဲချိတ်ကုဒ်ကို ထည့်ပါ။"
-          }
-        },
-        "nb": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "QR-skanning er utilgjengelig. Skriv inn sammenkoblingskoden i stedet."
-          }
-        },
-        "nl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Het scannen van QR-codes is niet beschikbaar. Voer in plaats daarvan de koppelingscode in."
-          }
-        },
-        "pl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Skanowanie kodu QR jest niedostępne. Wpisz kod parowania."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "A leitura de QR não está disponível. Digite o código de emparelhamento."
-          }
-        },
-        "ro": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Scanarea QR nu este disponibilă. Introdu codul de asociere în schimb."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Сканирование QR-кода недоступно. Вместо этого введите код сопряжения."
-          }
-        },
-        "sk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Skenovanie QR kódu nie je dostupné. Namiesto toho zadajte párovací kód."
-          }
-        },
-        "sq": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Skanimi QR nuk është i disponueshëm. Fut kodin e çiftimit në vend të tij."
-          }
-        },
-        "sr-Latn": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Skeniranje QR koda nije dostupno. Umesto toga unesi kôd za uparivanje."
-          }
-        },
-        "sv": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "QR-skanning är inte tillgänglig. Ange parkopplingskoden i stället."
-          }
-        },
-        "sw": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Kuskani QR hakupatikani. Weka msimbo wa kuoanisha badala yake."
-          }
-        },
-        "th": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ไม่สามารถสแกน QR ได้ ป้อนรหัสจับคู่แทน"
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "QR tarama kullanılamıyor. Bunun yerine eşleme kodunu girin."
-          }
-        },
-        "uk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Сканування QR-коду недоступне. Натомість введіть код створення пари."
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Không thể quét QR. Hãy nhập mã ghép đôi thay thế."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "QR扫描不可用。请改为输入配对码。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "無法掃描QR。請改為輸入配對碼。"
-          }
-        }
-      }
-    },
     "Receipt limit reached": {
       "localizations": {
         "ar": {
@@ -45919,274 +44579,6 @@
         }
       }
     },
-    "This isn’t a hestia pairing QR code.": {
-      "localizations": {
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "هذا ليس رمز QR للاقتران مع hestia."
-          }
-        },
-        "bn": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "এটি hestia-এর পেয়ারিং QR কোড নয়।"
-          }
-        },
-        "bs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ovo nije QR kod za uparivanje sa sistemom hestia."
-          }
-        },
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Toto není QR kód pro párování se systémem hestia."
-          }
-        },
-        "da": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dette er ikke en QR-kode til pardannelse med hestia."
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dies ist kein QR-Code zum Koppeln mit hestia."
-          }
-        },
-        "el": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Αυτός δεν είναι κωδικός QR ζευγοποίησης του hestia."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Este no es un código QR de enlace de hestia."
-          }
-        },
-        "fa": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "این کد QR برای جفت‌سازی با hestia نیست."
-          }
-        },
-        "fi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tämä ei ole hestia-palvelimen laiteparin QR-koodi."
-          }
-        },
-        "fil": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Hindi ito QR code para sa pagpapares sa hestia."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ce n’est pas un code QR de jumelage hestia."
-          }
-        },
-        "ga": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ní cód QR péireála hestia é seo."
-          }
-        },
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "זה אינו קוד QR לקישור עם hestia."
-          }
-        },
-        "hi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "यह hestia का पेयरिंग QR कोड नहीं है।"
-          }
-        },
-        "hr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ovo nije QR kod za uparivanje sa sustavom hestia."
-          }
-        },
-        "hu": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ez nem a hestia párosítási QR-kódja."
-          }
-        },
-        "hy": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Սա hestia-ի զուգակցման QR կոդ չէ։"
-          }
-        },
-        "id": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ini bukan kode QR pemasangan hestia."
-          }
-        },
-        "is": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Þetta er ekki QR-kóði fyrir pörun við hestia."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Questo non è un codice QR di abbinamento di hestia."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "これはhestiaのペアリング用QRコードではありません。"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "hestia 페어링 QR 코드가 아닙니다."
-          }
-        },
-        "lt": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tai nėra hestia susiejimo QR kodas."
-          }
-        },
-        "lv": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Šis nav hestia savienošanas pārī QR kods."
-          }
-        },
-        "ms": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ini bukan kod QR pemasangan hestia."
-          }
-        },
-        "my": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ဤသည်မှာ hestia တွဲချိတ်ရန် QR ကုဒ် မဟုတ်ပါ။"
-          }
-        },
-        "nb": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dette er ikke en QR-kode for sammenkobling med hestia."
-          }
-        },
-        "nl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dit is geen QR-code voor koppeling met hestia."
-          }
-        },
-        "pl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "To nie jest kod QR parowania hestii."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Este não é um código QR de emparelhamento do hestia."
-          }
-        },
-        "ro": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Acesta nu este un cod QR de asociere cu hestia."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Это не QR-код для сопряжения с hestia."
-          }
-        },
-        "sk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Toto nie je QR kód na párovanie so systémom hestia."
-          }
-        },
-        "sq": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ky nuk është kod QR çiftimi për hestia."
-          }
-        },
-        "sr-Latn": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ovo nije QR kôd za uparivanje sa sistemom hestia."
-          }
-        },
-        "sv": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Det här är inte en QR-kod för parkoppling med hestia."
-          }
-        },
-        "sw": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Huu si msimbo wa QR wa kuoanisha wa hestia."
-          }
-        },
-        "th": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "นี่ไม่ใช่รหัส QR สำหรับจับคู่กับ hestia"
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Bu, hestia eşlemesi için bir QR kodu değil."
-          }
-        },
-        "uk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Це не QR-код для створення пари з hestia."
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Đây không phải mã QR ghép đôi của hestia."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "这不是hestia的配对QR码。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "這不是hestia的配對QR碼。"
-          }
-        }
-      }
-    },
     "Too many receipts, try again in a minute": {
       "localizations": {
         "ar": {
@@ -46997,280 +45389,6 @@
         }
       }
     },
-    "Too many pairing attempts. Try again in a minute.": {
-      "localizations": {
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "محاولات اقتران كثيرة جدًا. حاول مرة أخرى بعد دقيقة."
-          }
-        },
-        "bn": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "অনেকবার পেয়ার করার চেষ্টা করা হয়েছে। এক মিনিট পরে আবার চেষ্টা করুন।"
-          }
-        },
-        "bs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Previše pokušaja uparivanja. Pokušaj ponovo za minutu."
-          }
-        },
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Příliš mnoho pokusů o spárování. Zkuste to znovu za minutu."
-          }
-        },
-        "da": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "For mange forsøg på pardannelse. Prøv igen om et minut."
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Zu viele Kopplungsversuche. Versuche es in einer Minute erneut."
-          }
-        },
-        "el": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Πάρα πολλές προσπάθειες ζευγοποίησης. Δοκιμάστε ξανά σε ένα λεπτό."
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Too many pairing attempts. Try again in a minute."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Demasiados intentos de enlace. Inténtalo de nuevo en un minuto."
-          }
-        },
-        "fa": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "تعداد تلاش‌ها برای جفت‌سازی بیش از حد است. یک دقیقه دیگر دوباره تلاش کنید."
-          }
-        },
-        "fi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Liian monta pariliitosyritystä. Yritä uudelleen minuutin kuluttua."
-          }
-        },
-        "fil": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Masyadong maraming pagsubok na magpares. Subukan ulit pagkalipas ng isang minuto."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Trop de tentatives de jumelage. Réessayez dans une minute."
-          }
-        },
-        "ga": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Rinneadh an iomarca iarrachtaí péireála. Bain triail eile as i gceann nóiméid."
-          }
-        },
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "יותר מדי ניסיונות קישור. נסה שוב בעוד דקה."
-          }
-        },
-        "hi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "पेयर करने की बहुत ज़्यादा कोशिशें हुईं। एक मिनट बाद फिर कोशिश करें।"
-          }
-        },
-        "hr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Previše pokušaja uparivanja. Pokušaj ponovno za minutu."
-          }
-        },
-        "hu": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Túl sok párosítási kísérlet. Próbáld újra egy perc múlva."
-          }
-        },
-        "hy": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Զուգակցման չափազանց շատ փորձեր։ Կրկին փորձեք մեկ րոպեից։"
-          }
-        },
-        "id": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Terlalu banyak percobaan pemasangan. Coba lagi dalam satu menit."
-          }
-        },
-        "is": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Of margar pörunartilraunir. Reyndu aftur eftir eina mínútu."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Troppi tentativi di abbinamento. Riprova tra un minuto."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ペアリングの試行回数が多すぎます。1分後にもう一度お試しください。"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "페어링 시도 횟수가 너무 많습니다. 1분 후 다시 시도하십시오."
-          }
-        },
-        "lt": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Per daug bandymų susieti. Bandykite dar kartą po minutės."
-          }
-        },
-        "lv": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Pārāk daudz mēģinājumu savienot pārī. Mēģiniet vēlreiz pēc minūtes."
-          }
-        },
-        "ms": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Terlalu banyak percubaan pemasangan. Cuba lagi dalam seminit."
-          }
-        },
-        "my": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "တွဲချိတ်ရန် ကြိုးစားမှု များလွန်းသည်။ တစ်မိနစ်အကြာတွင် ထပ်ကြိုးစားပါ။"
-          }
-        },
-        "nb": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "For mange forsøk på sammenkobling. Prøv igjen om et minutt."
-          }
-        },
-        "nl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Te veel koppelpogingen. Probeer het over een minuut opnieuw."
-          }
-        },
-        "pl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Za dużo prób parowania. Spróbuj ponownie za minutę."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Muitas tentativas de emparelhamento. Tente novamente em um minuto."
-          }
-        },
-        "ro": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Prea multe încercări de asociere. Încearcă din nou peste un minut."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Слишком много попыток сопряжения. Повторите попытку через минуту."
-          }
-        },
-        "sk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Príliš veľa pokusov o spárovanie. Skúste to znova o minútu."
-          }
-        },
-        "sq": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Shumë përpjekje për çiftim. Provo përsëri pas një minute."
-          }
-        },
-        "sr-Latn": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Previše pokušaja uparivanja. Pokušaj ponovo za minut."
-          }
-        },
-        "sv": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "För många parkopplingsförsök. Försök igen om en minut."
-          }
-        },
-        "sw": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Majaribio mengi mno ya kuoanisha. Jaribu tena baada ya dakika moja."
-          }
-        },
-        "th": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "พยายามจับคู่หลายครั้งเกินไป ลองอีกครั้งในอีกหนึ่งนาที"
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Çok fazla eşleme denemesi yapıldı. Bir dakika sonra tekrar deneyin."
-          }
-        },
-        "uk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Забагато спроб створити пару. Повторіть спробу за хвилину."
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Đã thử ghép đôi quá nhiều lần. Hãy thử lại sau một phút."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "配对尝试次数过多，请在一分钟后重试。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "配對嘗試次數過多，請在一分鐘後再試一次。"
-          }
-        }
-      }
-    },
     "Device limit reached": {
       "localizations": {
         "ar": {
@@ -47541,280 +45659,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "已達到裝置數量上限"
-          }
-        }
-      }
-    },
-    "hestia already has 5 paired devices. Remove one in hestia’s device list, or pair with a code.": {
-      "localizations": {
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "يوجد بالفعل 5 أجهزة مقترنة بـ hestia. أزل أحدها من قائمة الأجهزة في hestia، أو أجرِ الاقتران باستخدام رمز."
-          }
-        },
-        "bn": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "hestia-র সঙ্গে ইতিমধ্যে 5টি ডিভাইস পেয়ার করা আছে। hestia-র ডিভাইস তালিকা থেকে একটি সরিয়ে দিন, অথবা কোড দিয়ে পেয়ার করুন।"
-          }
-        },
-        "bs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "hestia već ima 5 uparenih uređaja. Ukloni jedan s liste uređaja u hestiji ili upari pomoću koda."
-          }
-        },
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "hestia už má 5 spárovaných zařízení. Odeberte jedno ze seznamu zařízení v hestii nebo spárujte pomocí kódu."
-          }
-        },
-        "da": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "hestia har allerede 5 parrede enheder. Fjern en fra enhedslisten i hestia, eller dan par med en kode."
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "hestia hat bereits 5 gekoppelte Geräte. Entferne eines aus der Geräteliste in hestia oder kopple mit einem Code."
-          }
-        },
-        "el": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Το hestia έχει ήδη 5 ζευγοποιημένες συσκευές. Αφαιρέστε μία από τη λίστα συσκευών του hestia ή κάντε ζευγοποίηση με κωδικό."
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "hestia already has 5 paired devices. Remove one in hestia’s device list, or pair with a code."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "hestia ya tiene 5 dispositivos enlazados. Elimina uno de la lista de dispositivos de hestia o enlaza con un código."
-          }
-        },
-        "fa": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "در hestia از قبل 5 دستگاه جفت شده‌اند. یکی را از فهرست دستگاه‌های hestia حذف کنید یا با کد جفت‌سازی کنید."
-          }
-        },
-        "fi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "hestiaan on jo liitetty 5 laitetta laitepariksi. Poista yksi hestian laiteluettelosta tai liitä laitepariksi koodilla."
-          }
-        },
-        "fil": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "May 5 device nang nakapares sa hestia. Alisin ang isa sa listahan ng mga device sa hestia, o mag-pair gamit ang code."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "hestia compte déjà 5 appareils jumelés. Supprimez-en un de la liste des appareils dans hestia ou jumelez à l’aide d’un code."
-          }
-        },
-        "ga": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tá 5 ghléas péireáilte le hestia cheana féin. Bain ceann de liosta na ngléasanna in hestia, nó péireáil le cód."
-          }
-        },
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "כבר יש 5 מכשירים מקושרים ל‑hestia. הסר אחד מרשימת המכשירים ב‑hestia, או קשר באמצעות קוד."
-          }
-        },
-        "hi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "hestia से पहले ही 5 डिवाइस पेयर हैं। hestia की डिवाइस सूची से एक हटाएँ या कोड से पेयर करें।"
-          }
-        },
-        "hr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "hestia već ima 5 uparenih uređaja. Ukloni jedan s popisa uređaja u hestiji ili upari pomoću koda."
-          }
-        },
-        "hu": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "A hestiához már 5 eszköz van párosítva. Távolíts el egyet a hestia eszközlistájáról, vagy párosíts kóddal."
-          }
-        },
-        "hy": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "hestia-ն արդեն ունի 5 զուգակցված սարք։ Հեռացրեք դրանցից մեկը hestia-ի սարքերի ցանկից կամ զուգակցեք կոդով։"
-          }
-        },
-        "id": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "hestia sudah memiliki 5 perangkat yang dipasangkan. Hapus salah satunya dari daftar perangkat di hestia, atau pasangkan dengan kode."
-          }
-        },
-        "is": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nú þegar eru 5 tæki pöruð við hestia. Fjarlægðu eitt af tækjalistanum í hestia eða paraðu með kóða."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "hestia ha già 5 dispositivi abbinati. Rimuovine uno dall’elenco dei dispositivi in hestia oppure abbina con un codice."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "hestiaにはすでに5台のデバイスがペアリングされています。hestiaのデバイス一覧から1台削除するか、コードでペアリングしてください。"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "hestia에 이미 기기 5대가 페어링되어 있습니다. hestia의 기기 목록에서 하나를 제거하거나 코드로 페어링하십시오."
-          }
-        },
-        "lt": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Su hestia jau susieti 5 įrenginiai. Pašalinkite vieną iš hestia įrenginių sąrašo arba susiekite naudodami kodą."
-          }
-        },
-        "lv": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ar hestia jau ir savienotas pārī 5 ierīces. Noņemiet vienu no hestia ierīču saraksta vai savienojiet pārī ar kodu."
-          }
-        },
-        "ms": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "hestia sudah mempunyai 5 peranti yang dipasangkan. Alih keluar satu daripada senarai peranti dalam hestia, atau pasangkan dengan kod."
-          }
-        },
-        "my": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "hestia နှင့် တွဲချိတ်ထားသော စက်ပစ္စည်း 5 ခု ရှိပြီးဖြစ်သည်။ hestia ရှိ စက်ပစ္စည်းစာရင်းမှ တစ်ခုကို ဖယ်ရှားပါ သို့မဟုတ် ကုဒ်ဖြင့် တွဲချိတ်ပါ။"
-          }
-        },
-        "nb": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "hestia har allerede 5 sammenkoblede enheter. Fjern en fra enhetslisten i hestia, eller koble sammen med en kode."
-          }
-        },
-        "nl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "hestia heeft al 5 gekoppelde apparaten. Verwijder er een uit de apparatenlijst in hestia of koppel met een code."
-          }
-        },
-        "pl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Z hestią jest już sparowanych 5 urządzeń. Usuń jedno z listy urządzeń w hestii lub sparuj za pomocą kodu."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "O hestia já tem 5 dispositivos emparelhados. Remova um da lista de dispositivos no hestia ou emparelhe com um código."
-          }
-        },
-        "ro": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "hestia are deja 5 dispozitive asociate. Elimină unul din lista de dispozitive din hestia sau asociază folosind un cod."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "С hestia уже сопряжены 5 устройств. Удалите одно из списка устройств в hestia или создайте пару с помощью кода."
-          }
-        },
-        "sk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "hestia už má 5 spárovaných zariadení. Odstráňte jedno zo zoznamu zariadení v hestii alebo spárujte pomocou kódu."
-          }
-        },
-        "sq": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "hestia ka tashmë 5 pajisje të çiftuara. Hiqe njërën nga lista e pajisjeve në hestia ose çifto me një kod."
-          }
-        },
-        "sr-Latn": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "hestia već ima 5 uparenih uređaja. Ukloni jedan sa liste uređaja u hestiji ili upari pomoću koda."
-          }
-        },
-        "sv": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "hestia har redan 5 parkopplade enheter. Ta bort en från enhetslistan i hestia eller parkoppla med en kod."
-          }
-        },
-        "sw": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tayari kuna vifaa 5 vilivyooanishwa na hestia. Ondoa kimoja kwenye orodha ya vifaa katika hestia, au oanisha kwa kutumia msimbo."
-          }
-        },
-        "th": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "hestia มีอุปกรณ์ที่จับคู่แล้ว 5 เครื่อง ให้นำหนึ่งเครื่องออกจากรายการอุปกรณ์ใน hestia หรือจับคู่ด้วยรหัส"
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "hestia ile zaten 5 aygıt eşlenmiş. hestia’daki aygıt listesinden birini kaldırın veya kodla eşleyin."
-          }
-        },
-        "uk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "З hestia вже створено пари для 5 пристроїв. Видаліть один зі списку пристроїв у hestia або створіть пару за допомогою коду."
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "hestia đã có 5 thiết bị được ghép đôi. Hãy xóa một thiết bị khỏi danh sách thiết bị trong hestia hoặc ghép đôi bằng mã."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "hestia 已有 5 台已配对的设备。请在 hestia 的设备列表中移除一台，或使用配对码配对。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "hestia 已有 5 台已配對的裝置。請在 hestia 的裝置列表中移除一台，或使用配對碼配對。"
           }
         }
       }
@@ -79313,6 +77157,280 @@
           "stringUnit": {
             "state": "translated",
             "value": "找不到收據群組"
+          }
+        }
+      }
+    },
+    "Update Hestia to pair this iPhone.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "حدّث Hestia لإقران جهاز iPhone هذا."
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "এই iPhone পেয়ার করতে Hestia আপডেট করুন।"
+          }
+        },
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ažurirajte Hestiju da biste uparili ovaj iPhone."
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aktualizujte Hestii, abyste mohli spárovat tento iPhone."
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opdater Hestia for at parre denne iPhone."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aktualisiere Hestia, um dieses iPhone zu koppeln."
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ενημερώστε το Hestia για να ζευγοποιήσετε αυτό το iPhone."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Update Hestia to pair this iPhone."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Actualiza Hestia para enlazar este iPhone."
+          }
+        },
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "برای جفت کردن این iPhone، Hestia را به‌روزرسانی کنید."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Päivitä Hestia, jotta voit muodostaa laiteparin tämän iPhonen kanssa."
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "I-update ang Hestia para i-pair ang iPhone na ito."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mettez à jour Hestia pour jumeler cet iPhone."
+          }
+        },
+        "ga": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nuashonraigh Hestia chun an iPhone seo a phéireáil."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "יש לעדכן את Hestia כדי לקשר את ה-iPhone הזה."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "इस iPhone को पेयर करने के लिए Hestia अपडेट करें।"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ažurirajte Hestiju kako biste uparili ovaj iPhone."
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Frissítsd a Hestiát, hogy párosíthasd ezt az iPhone készüléket."
+          }
+        },
+        "hy": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Թարմացրեք Hestia-ն՝ այս iPhone-ը զուգակցելու համար։"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Perbarui Hestia untuk memasangkan iPhone ini."
+          }
+        },
+        "is": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uppfærðu Hestia til að para þennan iPhone."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aggiorna Hestia per abbinare questo iPhone."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このiPhoneをペアリングするには、Hestiaをアップデートしてください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 iPhone을 페어링하려면 Hestia를 업데이트하십시오."
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Atnaujinkite „Hestia“, kad galėtumėte susieti šį iPhone."
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Atjauniniet Hestia, lai savienotu šo iPhone pārī."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kemas kini Hestia untuk memasangkan iPhone ini."
+          }
+        },
+        "my": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ဤ iPhone ကို တွဲချိတ်ရန် Hestia ကို အပ်ဒိတ်လုပ်ပါ။"
+          }
+        },
+        "nb": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Oppdater Hestia for å koble sammen denne iPhonen."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Werk Hestia bij om deze iPhone te koppelen."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zaktualizuj Hestię, aby sparować tego iPhone’a."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Atualize a Hestia para emparelhar este iPhone."
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Actualizează Hestia pentru a asocia acest iPhone."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Обновите Hestia, чтобы создать пару с этим iPhone."
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aktualizujte Hestiu, aby ste mohli spárovať tento iPhone."
+          }
+        },
+        "sq": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Përditëso Hestia për të çiftuar këtë iPhone."
+          }
+        },
+        "sr-Latn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ažuriraj Hestiju za uparivanje ovog iPhone-a."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uppdatera Hestia för att parkoppla denna iPhone."
+          }
+        },
+        "sw": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sasisha Hestia ili uoanishe iPhone hii."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "อัปเดต Hestia เพื่อจับคู่ iPhone เครื่องนี้"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu iPhone’u eşlemek için Hestia’yı güncelleyin."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Оновіть Hestia, щоб створити пару з цим iPhone."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cập nhật Hestia để ghép đôi iPhone này."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请更新 Hestia 以配对这部 iPhone。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "請更新 Hestia 以配對這部 iPhone。"
           }
         }
       }

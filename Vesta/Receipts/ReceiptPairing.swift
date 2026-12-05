@@ -20,8 +20,7 @@ final class ReceiptPairing {
 
     private(set) var status: Status = .notPaired
     private(set) var revocationNotice: LocalizedStringResource?
-    /// Why the automatic pairing after login didn't pair this iPhone, when the
-    /// user has to act on it.
+    /// Why the last device exchange didn't pair this iPhone, when the user has to act on it.
     private(set) var pairingNotice: LocalizedStringResource?
     private(set) var requiresExchangeSignIn = false
     private(set) var showNewDeviceAlert = false
@@ -331,90 +330,6 @@ final class ReceiptPairing {
 
     /// The backend pairing requests go to right now.
     var server: URL { sessionStore?.currentSnapshot()?.origin ?? unauthenticatedOrigin ?? serverURL() }
-
-    func pair(code: ReceiptPairingCode, deviceName: String) async throws {
-        try await issue(provenance: .legacyCodeRedeem) { api, server in
-            try await api.redeem(code: code, deviceName: deviceName, server: server)
-        }
-    }
-
-    /// Pairs right after an admin login. The password is used for this one
-    /// request and never stored. It only goes over HTTPS, and only to the
-    /// server the login used; otherwise this does nothing.
-    func pair(username: String, password: String, deviceName: String, server expected: URL) async throws {
-        guard expected.scheme == "https" else { return }
-        let session = sessionStore?.currentSnapshot()
-        let actor = sessionStore == nil ? username : session?.actor
-        guard actor != nil else { return }
-        // No identity was recorded in 1.x. A password login without its old
-        // verified bearer cannot safely claim or rotate that device slot.
-        if let active = try store.load(), active.provenance == .legacyMigrated1x, active.actor == nil,
-           OriginMatcher.matches(active.server, expected) { return }
-        pairingNotice = nil
-        do {
-            try await issue(provenance: .legacyPasswordLogin, actor: actor, expecting: expected) { api, server in
-                try await api.login(username: username, password: password, deviceName: deviceName, server: server)
-            }
-        } catch DevicePairingError.deviceLimit {
-            // A late answer must not bring the notice back after sign-out or a server change.
-            if !pairingCancelled, OriginMatcher.matches(expected, server), session == sessionStore?.currentSnapshot() {
-                pairingNotice = DevicePairingError.deviceLimit.message
-            }
-            throw DevicePairingError.deviceLimit
-        }
-    }
-
-    private func issue(
-        provenance: DeviceTokenProvenance,
-        actor: String? = nil,
-        expecting expected: URL? = nil,
-        _ request: (any DevicePairingAPI, URL) async throws -> ReceiptDeviceToken
-    ) async throws {
-        guard !isBusy, status != .paired else { return }
-        let server = self.server
-        let session = sessionStore?.currentSnapshot()
-        let unauthenticatedOrigin = self.unauthenticatedOrigin
-        guard sessionStore == nil || session?.commitID != nil || unauthenticatedOrigin != nil else { return }
-        if let session, authorizationSession == session, publishedFeatures?.supports(.deviceExchange) == true { return }
-        if let expected, !OriginMatcher.matches(expected, server) { return }
-        isPairing = true
-        pairingCancelled = false
-        defer {
-            isPairing = false
-            if status == .paired { schedulePendingRevocationRetry() }
-        }
-        let token: ReceiptDeviceToken
-        do {
-            token = try await request(api, server)
-        } catch let error as DevicePairingError {
-            throw error
-        } catch {
-            throw DevicePairingError.redeemFailed
-        }
-        let stored = StoredReceiptDeviceToken(server: server, provenance: provenance, actor: actor,
-                                              sessionCommitID: provenance == .legacyCodeRedeem ? session?.commitID : nil,
-                                              credential: token)
-        guard !pairingCancelled, !Task.isCancelled, OriginMatcher.matches(server, self.server),
-              session == sessionStore?.currentSnapshot(), unauthenticatedOrigin == self.unauthenticatedOrigin else {
-            try await revokeDetached(stored)
-            throw CancellationError()
-        }
-        do {
-            if let old = try store.load(), !old.matchesDevice(stored), try !isReservedForRotation(old) {
-                if old.provenance == .exchanged, exchangeKnownUnavailable(at: old.server) {
-                    try moveToRollbackQuarantine(old)
-                } else {
-                    try store.addPendingRevocation(old, preservingExisting: true)
-                }
-            }
-            try store.save(stored)
-            status = .paired
-            pairingNotice = nil
-        } catch {
-            try await revokeDetached(stored)
-            throw DevicePairingError.storage
-        }
-    }
 
     func unpair() async throws {
         pairingCancelled = true

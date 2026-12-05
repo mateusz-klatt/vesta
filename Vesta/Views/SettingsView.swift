@@ -63,7 +63,7 @@ struct SettingsView: View {
                     Section("Receipts") {
                         if app.receiptPairing.status == .paired {
                             Text("Paired")
-                            if app.receiptsUseExchange && !app.receiptPairing.requiresExchangeSignIn {
+                            if app.receiptPairingAction == .pair {
                                 Button("Pair again") { pairingPresentation.present(in: app) }
                             }
                             Button("Unpair iPhone", role: .destructive) {
@@ -76,13 +76,17 @@ struct SettingsView: View {
                                     }
                                 }
                             }
-                        } else if !app.receiptPairing.requiresExchangeSignIn {
+                        } else if app.receiptPairingAction != .signIn {
                             Text("Not paired")
-                            Button {
-                                pairingPresentation.present(in: app)
-                            } label: {
-                                if app.receiptPairing.status == .pairAgain { Text("Pair again") }
-                                else { Text("Pair iPhone") }
+                            if app.receiptPairingAction == .updateServer {
+                                Text(AppState.updateServerToPairNotice).foregroundStyle(Theme.textSecondary)
+                            } else {
+                                Button {
+                                    pairingPresentation.present(in: app)
+                                } label: {
+                                    if app.receiptPairing.status == .pairAgain { Text("Pair again") }
+                                    else { Text("Pair iPhone") }
+                                }
                             }
                         }
                         if let notice = pairingMessage ?? app.receiptPairing.pairingNotice {
@@ -91,7 +95,7 @@ struct SettingsView: View {
                         if let notice = app.receiptPairing.revocationNotice {
                             Text(notice).foregroundStyle(Theme.textSecondary)
                         }
-                        if app.receiptsUseExchange && app.receiptPairing.requiresExchangeSignIn {
+                        if app.receiptPairingAction == .signIn {
                             Button("Sign in") { if app.signInAgainForDeviceExchange() { dismiss() } }
                         }
                         ReceiptDeviceLimitDetails(limit: app.receiptPairing.deviceLimit)
