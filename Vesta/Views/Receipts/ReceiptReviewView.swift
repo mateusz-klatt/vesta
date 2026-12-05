@@ -408,6 +408,7 @@ private struct ReceiptReviewDetailView: View {
                 }
             }
         }
+        .accessibilityIdentifier("receipts.detail")
         .navigationTitle(displayedShopName.map { Text(verbatim: $0) } ?? Text("Receipt"))
         .navigationBarTitleDisplayMode(.inline)
         .privacySensitive()

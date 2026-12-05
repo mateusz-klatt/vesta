@@ -62,6 +62,9 @@ final class VestaUATFlowTests: XCTestCase {
     /// connection failure for 03-connect-failed (no data written anywhere).
     private static let unreachableOrigin = "https://localhost:9"
 
+    /// Launch-environment key of the app's Debug-only UAT sign-in seam (`UATSignInSeam.environmentKey`).
+    private static let credentialsFileKey = "VESTA_UAT_CREDENTIALS_FILE"
+
     /// Synthetic receipt text for 28/29 (no real merchant, NIP or card data).
     private static let syntheticReceipt = """
         EXAMPLE MARKET
@@ -86,12 +89,16 @@ final class VestaUATFlowTests: XCTestCase {
         try FileManager.default.createDirectory(at: outDir, withIntermediateDirectories: true)
         defer { writeSkippedList() }
 
-        let credentials = try loadCredentials(path: env["UAT_CREDENTIALS_FILE"])
+        // Only the path travels: the Debug-only app seam reads the file and signs in itself,
+        // so no credential value ever passes through an XCTest action or this runner.
+        guard let credentialsPath = env["UAT_CREDENTIALS_FILE"], !credentialsPath.isEmpty else {
+            throw UATFailure(description: "UAT_CREDENTIALS_FILE is not set (see docs/UAT.md)")
+        }
 
         app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launch()
 
-        try connectAndSignIn(baseURL: baseURL, credentials: credentials)
+        try connectAndSignIn(baseURL: baseURL, credentialsPath: credentialsPath)
         homeSections()
         receiptReview()
         returnHome()
@@ -109,15 +116,14 @@ final class VestaUATFlowTests: XCTestCase {
 
     // MARK: - 01–07 Connect, sign in, Home
 
-    private func connectAndSignIn(baseURL: String, credentials: (user: String, password: String)) throws {
+    private func connectAndSignIn(baseURL: String, credentialsPath: String) throws {
         let serverField = app.textFields["connect.serverURL"]
         let settingsButton = app.buttons["Settings"]
         try require(waitForAny([serverField, settingsButton], timeout: 30), "App did not show Connect or Home after launch")
-        if settingsButton.exists && !serverField.exists {
-            log("A session survived from an earlier run; signing out to start fresh")
-            try signOutThroughSettings()
-            try require(serverField.waitForExistence(timeout: 20), "Sign-out did not return to Connect")
-        }
+        // The run owns its session and pairing: signing out a pre-existing session could revoke
+        // a pairing this run did not create, so refuse instead (scripts/uat.sh always resets first).
+        try require(!(settingsButton.exists && !serverField.exists),
+                    "A signed-in session already exists on this simulator; refusing to run (reset it first, docs/UAT.md)")
 
         settle()
         capture(.serverAddress)
@@ -150,20 +156,21 @@ final class VestaUATFlowTests: XCTestCase {
             throw UATFailure(description: "Login screen did not appear; check the dev stack, base URL and CA (docs/UAT.md)")
         }
         settle()
-        // Shot before any typing: the password field is guaranteed empty.
+        // Both fields are empty (and stay empty: the seam below never fills them).
         capture(.login)
         skip(.loginQRScanner, "Needs a camera")
         skip(.loginQRConfirm, "Needs a scanned sign-in QR code (camera)")
 
-        userField.tap()
-        userField.typeText(credentials.user)
-        let passwordField = app.secureTextFields["connect.password"]
-        passwordField.tap()
-        passwordField.typeText(credentials.password)
-        app.buttons["connect.signIn"].tap()
+        // Relaunch with the credentials file's path: the Debug-only seam
+        // (Vesta/Services/UATSignInSeam.swift) reads it and signs in once, so no value is
+        // typed here or shown in a field (element values are logged in test diagnostics).
+        app.terminate()
+        app.launchEnvironment[Self.credentialsFileKey] = credentialsPath
+        app.launch()
 
-        if !settingsButton.waitForExistence(timeout: 45) {
-            throw UATFailure(description: "Sign-in did not reach Home; visible: \(visibleSummary())")
+        if !settingsButton.waitForExistence(timeout: 60) {
+            throw UATFailure(description: "UAT sign-in did not reach Home (unreadable credentials file, "
+                             + "wrong credentials or server down; docs/UAT.md); visible: \(visibleSummary())")
         }
         dismissInterruptions()
         waitForSpinners()
@@ -221,31 +228,41 @@ final class VestaUATFlowTests: XCTestCase {
             return
         }
         let row = app.buttons["receipts.row"].firstMatch
-        _ = waitForAny([row, app.staticTexts["No receipts to review"]], timeout: 20)
-        waitForSpinners()
-        settle()
-        capture(.receiptsReview)
-
-        if row.exists && waitForEnabled(row) {
-            row.tap()
-            _ = row.waitForNonExistence(timeout: 10)
+        let detailScreens: [Screen] = [.receiptsReviewDetail, .receiptsTransactionPicker, .receiptsEvidenceConfirm, .receiptsGroup]
+        if waitForAny([row, app.staticTexts["No receipts to review"]], timeout: 20) {
             waitForSpinners()
             settle()
-            capture(.receiptsReviewDetail)
-            receiptDetailExtras()
-            goBack()
+            capture(.receiptsReview)
         } else {
-            [Screen.receiptsReviewDetail, .receiptsTransactionPicker, .receiptsEvidenceConfirm, .receiptsGroup]
-                .forEach { skip($0, "No receipt to open in the review list") }
+            skip(.receiptsReview, "Receipts list did not load; visible: \(visibleSummary())")
+        }
+
+        if row.exists && waitForEnabled(row) {
+            // The detail's title is the shop name, so its List identifier is the destination marker.
+            if drillDown(row, expecting: marker("receipts.detail")) {
+                waitForSpinners()
+                settle()
+                capture(.receiptsReviewDetail)
+                receiptDetailExtras()
+                goBack()
+            } else {
+                let visible = visibleSummary()
+                detailScreens.forEach { skip($0, "Receipt detail did not open; visible: \(visible)") }
+            }
+        } else {
+            detailScreens.forEach { skip($0, "No receipt to open in the review list") }
         }
 
         let groups = app.buttons["Receipt groups"]
         if groups.waitForExistence(timeout: 5), waitForEnabled(groups) {
             groups.tap()
-            _ = app.navigationBars["Receipt groups"].waitForExistence(timeout: 10)
-            waitForSpinners()
-            settle()
-            capture(.receiptsGroupsList)
+            if app.navigationBars["Receipt groups"].waitForExistence(timeout: 10) {
+                waitForSpinners()
+                settle()
+                capture(.receiptsGroupsList)
+            } else {
+                skip(.receiptsGroupsList, "Receipt groups page did not open")
+            }
             goBack()
         } else {
             skip(.receiptsGroupsList, "No Receipt groups entry (group discovery unavailable)")
@@ -352,12 +369,15 @@ final class VestaUATFlowTests: XCTestCase {
         scrollToTop()
         let category = app.buttons["budget.categoryRow"].firstMatch
         if scrollTo(category) {
-            category.tap()
-            _ = category.waitForNonExistence(timeout: 10)
-            waitForSpinners()
-            settle()
-            capture(.budgetCategory)
-            goBack()
+            // The page's title is the category name, so its scroll view identifier is the marker.
+            if drillDown(category, expecting: marker("budget.categoryDetail")) {
+                waitForSpinners()
+                settle()
+                capture(.budgetCategory)
+                goBack()
+            } else {
+                skip(.budgetCategory, "Category transactions did not open; visible: \(visibleSummary())")
+            }
         } else {
             skip(.budgetCategory, "No tappable budget category this month")
         }
@@ -545,6 +565,8 @@ final class VestaUATFlowTests: XCTestCase {
 
     private func relaunchPersisted() throws {
         app.terminate()
+        // No seam sign-in from here on: 38 must prove persistence and 37 must stay signed out.
+        app.launchEnvironment.removeValue(forKey: Self.credentialsFileKey)
         app.launch()
         let settingsButton = app.buttons["Settings"]
         if !waitForAny([settingsButton, app.textFields["connect.username"]], timeout: 30) {
@@ -568,25 +590,6 @@ final class VestaUATFlowTests: XCTestCase {
     }
 
     // MARK: - Helpers
-
-    private func loadCredentials(path: String?) throws -> (user: String, password: String) {
-        let generic = "UAT credentials file is missing or incomplete (see docs/UAT.md)"
-        guard let path, !path.isEmpty,
-              let text = try? String(contentsOfFile: path, encoding: .utf8) else {
-            throw UATFailure(description: generic)
-        }
-        var values: [String: String] = [:]
-        for line in text.split(whereSeparator: \.isNewline) {
-            guard let separator = line.firstIndex(of: "=") else { continue }
-            let key = line[..<separator].trimmingCharacters(in: .whitespaces)
-            values[key] = line[line.index(after: separator)...].trimmingCharacters(in: .whitespaces)
-        }
-        guard let user = values["HESTIA_USER"], !user.isEmpty,
-              let password = values["HESTIA_PASSWORD"], !password.isEmpty else {
-            throw UATFailure(description: generic)
-        }
-        return (user, password)
-    }
 
     private func signOutThroughSettings() throws {
         guard let open = toolbarButton("Settings") else { throw UATFailure(description: "Settings button not found") }
@@ -644,10 +647,32 @@ final class VestaUATFlowTests: XCTestCase {
         settle(1)
     }
 
+    /// Pops a pushed page with the system back button (never the first nav-bar button,
+    /// which could be a toolbar action). A miss is logged; `returnHome()` recovers later.
     private func goBack() {
-        let back = app.navigationBars.firstMatch.buttons.firstMatch
-        if back.waitForExistence(timeout: 5) { back.tap() }
+        let back = app.buttons["BackButton"].firstMatch
+        if back.waitForExistence(timeout: 5) && back.isHittable {
+            back.tap()
+        } else {
+            log("No back button to pop the current page")
+        }
         settle(1)
+    }
+
+    /// Taps a drill-down row and waits for its destination marker; retries once with a
+    /// coordinate tap (plain-style list buttons sometimes ignore the element tap).
+    private func drillDown(_ row: XCUIElement, expecting destination: XCUIElement) -> Bool {
+        row.tap()
+        if destination.waitForExistence(timeout: 6) { return true }
+        guard row.exists && row.isHittable else { return false }
+        log("Drill-down did not open on the first tap; retrying with a coordinate tap")
+        row.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5)).tap()
+        return destination.waitForExistence(timeout: 8)
+    }
+
+    /// A destination-specific accessibility identifier, whatever the element type.
+    private func marker(_ identifier: String) -> XCUIElement {
+        app.descendants(matching: .any).matching(identifier: identifier).firstMatch
     }
 
     /// Closes an open menu without choosing anything (tap above the content).
@@ -740,11 +765,12 @@ final class VestaUATFlowTests: XCTestCase {
 
     /// Labels of static texts, buttons and alerts only, never text-field values, so no secret can leak.
     private func visibleSummary() -> String {
+        let bars = app.navigationBars.allElementsBoundByIndex.map { "bar:\($0.identifier)" }
         let alerts = app.alerts.allElementsBoundByIndex.map { "alert:\($0.label)" }
         let sheets = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.allElementsBoundByIndex.map { "system:\($0.label)" }
         let texts = app.staticTexts.allElementsBoundByIndex.prefix(25).map(\.label)
         let buttons = app.buttons.allElementsBoundByIndex.prefix(15).map { "[\($0.identifier.isEmpty ? $0.label : $0.identifier)]" }
-        return (alerts + sheets + texts + buttons).filter { !$0.isEmpty }.joined(separator: " | ")
+        return (bars + alerts + sheets + texts + buttons).filter { !$0.isEmpty }.joined(separator: " | ")
     }
 
     private func settle(_ seconds: TimeInterval = 1.5) {

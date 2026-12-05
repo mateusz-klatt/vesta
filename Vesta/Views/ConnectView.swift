@@ -213,6 +213,14 @@ struct ConnectView: View {
                 Text(notice)
             }
         }
+        #if DEBUG
+        .onAppear {
+            // UAT only (docs/UAT.md): sign in once from the runner's credentials file, leaving the
+            // fields empty so no value reaches an XCTest action or the accessibility tree.
+            guard let credentials = UATSignInSeam.takeCredentials() else { return }
+            Task { await app.login(user: credentials.user, password: credentials.password) }
+        }
+        #endif
     }
 
     private func failureSection(_ error: APIError) -> some View {

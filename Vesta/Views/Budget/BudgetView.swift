@@ -512,6 +512,7 @@ private struct BudgetCategoryTransactionsView: View {
                     }
                     .padding()
                 }
+                .accessibilityIdentifier("budget.categoryDetail")
             }
         }
         .background(Theme.background)
