@@ -303,7 +303,8 @@ final class ReceiptReviewStore {
         await run(request) {
             do {
                 let (result, evidenceTarget) = try await self.loadSelectedReceiptDetail(
-                    for: receipt, request: request, evidenceAccess: evidenceAccess
+                    id: receipt.receiptId, previewsEvidence: receipt.isEditableInReview,
+                    request: request, evidenceAccess: evidenceAccess
                 )
                 guard self.isCurrent(request) else { return }
                 let summary = result.receipt.summary
@@ -924,19 +925,23 @@ final class ReceiptReviewStore {
         }
     }
 
+    /// Reads the selected receipt at 0.74 while evidence is usable, so hestia's suppression of weak or late-invoice
+    /// candidates in favour of `evidence_target` holds. Only an unsupported contract, a 403 for the evidence-aware read
+    /// (hestia 0.74 requires `budget.receipts.match` there, while the ordinary detail accepts the view grant alone) or
+    /// a change in evidence access falls back to the ordinary detail. Any other failure, including a 429 on the
+    /// shared device limit, is surfaced as is: the user retries after the limit's window and the retry stays at 0.74.
     private func loadSelectedReceiptDetail(
-        for receipt: ReceiptReviewSummary, request: Int, evidenceAccess: Int
+        id: String, previewsEvidence: Bool, request: Int, evidenceAccess: Int
     ) async throws -> (ReceiptDetailResult, ReceiptEvidenceTarget?) {
-        let id = receipt.receiptId
-        if isCurrentEvidence(request, evidenceAccess), receipt.isEditableInReview {
+        if isCurrentEvidence(request, evidenceAccess), previewsEvidence {
             do {
                 let preview = try await api.receiptDetailForEvidence(id: id, scope: scope)
                 if isCurrentEvidence(request, evidenceAccess) { return (preview, preview.evidenceTarget) }
             } catch ReceiptError.unsupportedContractVersion {
                 guard isCurrent(request) else { throw CancellationError() }
                 evidenceContractSupported = false
-            } catch ReceiptError.forbidden, ReceiptError.rateLimited {
-                // The ordinary detail remains available when evidence access or its shared limit blocks the preview.
+            } catch ReceiptError.forbidden {
+                // Plain review remains available when only evidence access is denied.
             } catch let error where APIError.isCancellation(error) && !isCurrentEvidence(request, evidenceAccess) {
                 // Keep the regular detail available if evidence access changed while it loaded.
             }
@@ -1070,8 +1075,12 @@ final class ReceiptReviewStore {
         }
         await performLoad(request)
         guard refreshDetail, isCurrent(request) else { return }
+        let evidenceAccess = evidenceAccessGeneration
         do {
-            let result = try await loadReceiptDetail(id: suggestion.sourceReceiptID, request: request)
+            // An evidence target is known here, so the re-read must not drop below 0.74.
+            let (result, _) = try await loadSelectedReceiptDetail(
+                id: suggestion.sourceReceiptID, previewsEvidence: true, request: request, evidenceAccess: evidenceAccess
+            )
             guard isCurrent(request) else { return }
             guard result.receipt.summary.receiptId == suggestion.sourceReceiptID else { throw ReceiptError.versionConflict }
             applySelectedDetail(result, listed: selectedReceipt)
