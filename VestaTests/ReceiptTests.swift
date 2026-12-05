@@ -1806,6 +1806,34 @@ final class ReceiptTests: XCTestCase {
         return (ReceiptFlow(api: api, scope: scope), transport)
     }
 
+    /// #62: like the web panel, a conflicting FX candidate stays visible but is never preselected or sent.
+    func testConflictingFXCandidateIsShownButNeverPreselectedOrSent() async throws {
+        let conflictingFX = #"{"source":"nbp","receipt_amount":"7.98","receipt_currency":"EUR","booked_amount":"34.00","booked_currency":"PLN","implied_rate":"4.2607","quote":null,"stated_rate":null,"explicit_fee":null,"conflicting":true}"#
+        let json = sampleParseJSON.replacingOccurrences(
+            of: #""candidate_token":"tok-1234567890123456789012345678901234567"}"#,
+            with: #""candidate_token":"tok-1234567890123456789012345678901234567","fx":\#(conflictingFX)}"#
+        )
+        XCTAssertNotEqual(json, sampleParseJSON, "fixture substitution must apply")
+        let parsed = try JSONDecoder().decode(ReceiptParseResult.self, from: Data(json.utf8))
+        let conflict = try XCTUnwrap(parsed.candidates.first)
+        XCTAssertTrue(conflict.isFXConflicting)
+
+        let api = MockReceiptsAPI(parseResult: parsed)
+        let flow = ReceiptFlow(api: api, janitor: ReceiptDraftJanitor())
+        flow.useText("Receipt text")
+        await flow.send()
+        XCTAssertEqual(flow.step, .review)
+        XCTAssertEqual(flow.candidates, [conflict], "still shown, like the web panel")
+        XCTAssertNil(flow.form.candidate, "a sole conflicting card match must not be preselected")
+
+        // Even if a selection were forced, it is never sent as a link.
+        flow.form.candidate = .init(conflict)
+        XCTAssertNil(flow.form.request(receiptID: parsed.receiptId, version: parsed.version, candidates: flow.candidates))
+        flow.form.candidate = nil
+        let unlinked = try XCTUnwrap(flow.form.request(receiptID: parsed.receiptId, version: parsed.version, candidates: flow.candidates))
+        XCTAssertNil(unlinked.link)
+    }
+
     func testMatchLossClearsOpenReviewCandidatesAndFormSelection() async throws {
         let api = MockReceiptsAPI()
         let matchGrant = MatchGrant()

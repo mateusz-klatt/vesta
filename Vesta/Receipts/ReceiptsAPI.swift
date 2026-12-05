@@ -8,6 +8,13 @@ typealias ReceiptLine = Components.Schemas.BudgetReceiptLine
 typealias ReceiptConfirmRequest = Components.Schemas.BudgetReceiptConfirmRequest
 typealias ReceiptSourceKind = Components.Schemas.BudgetReceiptParseTextRequest.SourceKindPayload
 
+extension ReceiptCandidate {
+    /// hestia: a conflicting FX source "requires resolution before the candidate can be linked".
+    /// Like the web panel, such a candidate is shown with a label but is never selectable,
+    /// preselected or sent as a link (owner decision 2026-12-05, #62).
+    var isFXConflicting: Bool { fx?.conflicting == true }
+}
+
 /// The device credential and ledger that a receipt operation was started with.
 /// A legacy code credential has no owner key, but still has a session actor
 /// when the backend requires sign-in.

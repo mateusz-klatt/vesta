@@ -382,8 +382,14 @@ private struct ReceiptReviewStep: View {
                         Picker("Bank transaction", selection: $flow.form.candidate) {
                             Text("Don’t link").tag(ReceiptForm.CandidateID?.none)
                             ForEach(flow.candidates, id: \.candidateToken) { candidate in
-                                Text(verbatim: Self.describe(candidate))
-                                    .tag(ReceiptForm.CandidateID?.some(.init(candidate)))
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(verbatim: Self.describe(candidate))
+                                    if candidate.isFXConflicting {
+                                        Text("Conflicting conversion evidence").font(.caption.bold())
+                                    }
+                                }
+                                .tag(ReceiptForm.CandidateID?.some(.init(candidate)))
+                                .selectionDisabled(candidate.isFXConflicting)
                             }
                         }
                         .pickerStyle(.inline)
