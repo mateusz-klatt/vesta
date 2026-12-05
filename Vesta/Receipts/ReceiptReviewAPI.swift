@@ -81,6 +81,41 @@ enum ReceiptRateLimit {
     static let maximumRetryAfter: TimeInterval = 120
 }
 
+/// The 0.74 detail cooldown after a 429, scoped to one device session. `AppState` owns it, so closing and reopening
+/// Receipts cannot retry before hestia's deadline. A different session scope (another sign-in, server or device
+/// credential, as after unpairing or re-pairing) never inherits it, and sign-out clears it.
+@MainActor
+final class ReceiptEvidenceDetailCooldown {
+    private var scope: ReceiptSessionScope?
+    private var deadline: ContinuousClock.Instant?
+
+    /// The time left before `scope` may request the 0.74 detail again, or nil when it may request it now.
+    func remaining(for scope: ReceiptSessionScope, now: ContinuousClock.Instant) -> TimeInterval? {
+        guard let deadline else { return nil }
+        let remaining = now.duration(to: deadline)
+        guard self.scope == scope, remaining > .zero else {
+            clear()
+            return nil
+        }
+        let parts = remaining.components
+        return TimeInterval(parts.seconds) + TimeInterval(parts.attoseconds) / 1e18
+    }
+
+    /// Records hestia's `Retry-After` (60 s when missing, at most 120 s) and returns the delay applied.
+    @discardableResult
+    func record(_ retryAfter: TimeInterval?, for scope: ReceiptSessionScope, now: ContinuousClock.Instant) -> TimeInterval {
+        let delay = min(max(0, retryAfter ?? ReceiptRateLimit.defaultRetryAfter), ReceiptRateLimit.maximumRetryAfter)
+        self.scope = scope
+        deadline = now.advanced(by: .seconds(delay))
+        return delay
+    }
+
+    func clear() {
+        scope = nil
+        deadline = nil
+    }
+}
+
 enum ReceiptReviewContract: String, Sendable {
     case legacy = "0.60.0"
     case fx = "0.70.0"

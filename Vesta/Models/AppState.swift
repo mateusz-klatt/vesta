@@ -95,6 +95,8 @@ final class AppState {
     private(set) var budgetDenialHandlingCount = 0
     private weak var activeReceiptReviewStore: ReceiptReviewStore?
     private var receiptReviewGeneration = 0
+    /// Outlives each review store so reopening Receipts honours hestia's 0.74 detail `Retry-After` for this session.
+    @ObservationIgnored let receiptEvidenceDetailCooldown = ReceiptEvidenceDetailCooldown()
     private var handledReceiptReviewDenialGeneration: Int?
     private weak var activeAgendaStore: AgendaStore?
 
@@ -378,7 +380,7 @@ final class AppState {
             ReceiptReviewGate.allowsGroupPayment(token, capabilities: self?.capabilities)
         }, isCurrent: { [weak self] in
             self?.isCurrentReceiptReviewAPI(session: session, token: token, generation: generation) == true
-        })
+        }, evidenceDetailCooldown: receiptEvidenceDetailCooldown)
         activeReceiptReviewStore = store
         return store
     }
@@ -808,6 +810,7 @@ final class AppState {
             }
         }
         sessionGeneration += 1
+        receiptEvidenceDetailCooldown.clear()
         needsSessionRestore = false
         retryMigrationCleanup = false
         rejectedLegacyBearer = false
