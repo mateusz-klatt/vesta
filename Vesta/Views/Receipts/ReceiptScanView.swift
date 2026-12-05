@@ -107,7 +107,7 @@ private struct ReceiptCaptureStep: View {
                 Label("Choose a photo", systemImage: "photo")
             }
             Button {
-                flow.useText(UIPasteboard.general.string ?? "")
+                flow.useText(pastedText())
             } label: {
                 Label("Paste text", systemImage: "doc.on.clipboard")
             }
@@ -117,6 +117,14 @@ private struct ReceiptCaptureStep: View {
         } footer: {
             Text("Text is read on this iPhone. Only the text is sent to your server, with card numbers removed. The photo is not saved or uploaded.")
         }
+    }
+
+    private func pastedText() -> String {
+        #if VESTA_UAT
+        // UAT build configuration only: the runner's synthetic receipt text, never the pasteboard.
+        if let fixture = UATSeam.receiptTextFixture { return fixture }
+        #endif
+        return UIPasteboard.general.string ?? ""
     }
 
     @ViewBuilder

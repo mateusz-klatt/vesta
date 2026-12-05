@@ -1,30 +1,49 @@
 #!/bin/bash
-# Opt-in UAT flow (VestaUATTests) against a LOCAL dev hestia. See docs/UAT.md.
+# Opt-in UAT flow (VestaUATTests, scheme VestaUAT, UAT build configuration) against the LOCAL
+# dev hestia (~/uat/vesta-dev devstack). See docs/UAT.md.
 #
-#   UAT_DEVICE_UDID       simulator UDID to run on (required; a concrete UDID, never a name).
-#                         The run owns it: Vesta is uninstalled and its keychain is reset first.
-#   UAT_CREDENTIALS_FILE  HESTIA_USER=… / HESTIA_PASSWORD=… lines (required): a regular file you
-#                         own with mode 0600. Only its PATH is passed on; the Debug-only app seam
-#                         reads it and signs in, so no value passes through an XCTest action or field.
-#   UAT_OUT_DIR           host directory for NN-<screen>-ios.png + skipped-ios.txt (required;
-#                         must not already hold iOS output, so old shots can't pass as new ones)
-#   UAT_BASE_URL          default https://localhost:8443. https to localhost or a loopback/private
-#                         IP literal; plain http only to a loopback IP literal.
-#   UAT_CA_CERT           optional local CA (e.g. the dev stack's ca.crt), added to the
-#                         simulator keychain so real ATS validates the local TLS terminator
+#   UAT_DEVICE_UDID       simulator UDID (required; a concrete UDID, never a name). It must be
+#                         Shutdown: the run erases it before and after, so use a dedicated one.
+#   UAT_CREDENTIALS_FILE  HESTIA_USER=… / HESTIA_PASSWORD=… lines of the devstack's synthetic
+#                         fixture account (required): a regular file you own, mode 0600. The run
+#                         snapshots it once into its private temp dir; only that path is passed on.
+#   UAT_OUT_DIR           host directory for NN-<screen>-ios.png + skipped-ios.txt (required; no
+#                         symlink anywhere in the path, and no iOS output in it yet). Files are
+#                         published there only after the credential scan passes.
+#   UAT_BASE_URL          default https://localhost:8443. Loopback only: https to localhost,
+#                         127.0.0.0/8 or ::1 (needs UAT_CA_CERT); http only to a loopback IP literal.
+#   UAT_CA_CERT           the devstack CA (~/uat/vesta-dev/data/tls/ca.crt); required for https.
+#                         The pre-flight probe trusts only this CA, and it is added to the simulator.
+#   UAT_RESULT_BUNDLE     optional NEW path (must not exist) to keep the .xcresult after a clean scan
 #   UAT_SCAN_CONTEXT      1: print the masked surroundings of a credential-scan hit (debugging)
-#   UAT_RESULT_BUNDLE     optional NEW path (must not exist) to keep the .xcresult. By default
-#                         the bundle stays in a run-owned temp dir that is deleted on exit.
 #
-# Fails closed: after the run the console log, the result bundle (raw and exported through
-# xcresulttool) and everything in UAT_OUT_DIR are scanned for the credential values. Any hit
-# fails the run and the hit is never printed.
+# Fails closed: the console log, the result bundle (raw, zstd-decompressed, and every xcresulttool
+# export it advertises) and the staged output are scanned for the credential values. Any hit, any
+# export/decompress/parse failure or an unreadable file fails the run, and nothing is published.
+set +x
 set -euo pipefail
 umask 077
 
+caller_pwd="$PWD"
 cd "$(dirname "$0")/.."
 
 die() { echo "uat: $*" >&2; exit 1; }
+abspath() { if [[ "$1" == /* ]]; then printf '%s\n' "$1"; else printf '%s\n' "$caller_pwd/$1"; fi; }
+# Refuses a symlink in any existing component of an absolute path.
+reject_symlinks() {
+  local path="$1" prefix="" part
+  local IFS=/
+  for part in $path; do
+    [[ -n "$part" ]] || continue
+    prefix="$prefix/$part"
+    [[ ! -L "$prefix" ]] || die "$2 must not contain a symlink ($prefix)"
+  done
+}
+
+# SHA-256 of the synthetic fixture user that ~/uat/vesta-dev/seed_budget.py seeds (TEST_USER);
+# the app's UAT seam checks the same digest (Vesta/Services/UATSeam.swift).
+FIXTURE_USER_SHA256="64f6e176f2fa663110c0a452387227222a25c46c9d8814fb915c18243f79fdd3"
+BUNDLE_ID="ie.klatt.vesta"
 
 UDID="${UAT_DEVICE_UDID:-}"
 CREDS="${UAT_CREDENTIALS_FILE:-}"
@@ -32,34 +51,49 @@ OUT="${UAT_OUT_DIR:-}"
 BASE_URL="${UAT_BASE_URL:-https://localhost:8443}"
 CA_CERT="${UAT_CA_CERT:-}"
 KEEP_BUNDLE="${UAT_RESULT_BUNDLE:-}"
-BUNDLE_ID="ie.klatt.vesta"
+SCAN_CONTEXT="${UAT_SCAN_CONTEXT:-0}"
 
 # --- Inputs -------------------------------------------------------------------------------
 
 [[ "$UDID" =~ ^[0-9A-Fa-f]{8}-([0-9A-Fa-f]{4}-){3}[0-9A-Fa-f]{12}$ ]] \
   || die "set UAT_DEVICE_UDID to a concrete simulator UDID (see 'xcrun simctl list devices')"
 [[ -z "${UAT_RESET:-}" || "${UAT_RESET}" == 1 ]] \
-  || die "UAT_RESET=0 is not supported: every run starts from a reset simulator (docs/UAT.md)"
+  || die "UAT_RESET=0 is not supported: every run erases its simulator (docs/UAT.md)"
+command -v zstd >/dev/null || die "zstd is required for the credential scan (brew install zstd)"
+command -v python3 >/dev/null || die "python3 is required"
 
 [[ -n "$CREDS" ]] || die "set UAT_CREDENTIALS_FILE"
+CREDS="$(abspath "$CREDS")"
 [[ -f "$CREDS" && ! -L "$CREDS" ]] || die "UAT_CREDENTIALS_FILE must be a regular file (not a symlink)"
 [[ "$(stat -f %u "$CREDS")" == "$(id -u)" ]] || die "UAT_CREDENTIALS_FILE must be owned by you"
 [[ "$(stat -f %Lp "$CREDS")" == 600 ]] || die "UAT_CREDENTIALS_FILE must have mode 0600"
-[[ -r "$CREDS" ]] || die "UAT_CREDENTIALS_FILE is not readable"
 
 [[ -n "$OUT" ]] || die "set UAT_OUT_DIR"
-[[ -z "$CA_CERT" || ( -f "$CA_CERT" && -r "$CA_CERT" ) ]] || die "UAT_CA_CERT is not a readable file"
+OUT="$(abspath "$OUT")"
+reject_symlinks "$OUT" UAT_OUT_DIR
+if [[ -e "$OUT" ]]; then
+  [[ -d "$OUT" ]] || die "UAT_OUT_DIR is not a directory"
+  if compgen -G "$OUT/*-ios.png" >/dev/null || [[ -e "$OUT/skipped-ios.txt" ]]; then
+    die "UAT_OUT_DIR already holds iOS output; use an empty directory"
+  fi
+fi
+
+if [[ -n "$CA_CERT" ]]; then
+  CA_CERT="$(abspath "$CA_CERT")"
+  [[ -f "$CA_CERT" && -r "$CA_CERT" ]] || die "UAT_CA_CERT is not a readable file"
+fi
 [[ -d Vesta.xcodeproj ]] || die "Vesta.xcodeproj missing; run 'make setup' (or use 'make uat')"
 
 if [[ -n "$KEEP_BUNDLE" ]]; then
+  KEEP_BUNDLE="$(abspath "$KEEP_BUNDLE")"
   [[ "$KEEP_BUNDLE" == *.xcresult ]] || die "UAT_RESULT_BUNDLE must end in .xcresult"
   [[ ! -e "$KEEP_BUNDLE" && ! -L "$KEEP_BUNDLE" ]] || die "UAT_RESULT_BUNDLE already exists; give a new path"
   [[ -d "$(dirname "$KEEP_BUNDLE")" ]] || die "UAT_RESULT_BUNDLE's parent directory does not exist"
+  reject_symlinks "$(dirname "$KEEP_BUNDLE")" UAT_RESULT_BUNDLE
 fi
 
-# Credentials only ever go to this machine or the private LAN. Parsed structurally: the host
-# must be exactly `localhost` or an IP literal in a loopback/private range (no DNS names).
-python3 -I - "$BASE_URL" <<'PY' || die "UAT_BASE_URL rejected (see docs/UAT.md, Credential rule)"
+# Credentials only ever go to this machine: the origin is parsed structurally and must be loopback.
+python3 -I - "$BASE_URL" "${CA_CERT:+ca}" <<'PY' || die "UAT_BASE_URL rejected (see docs/UAT.md, Credential rule)"
 import ipaddress, sys
 from urllib.parse import urlsplit
 
@@ -67,46 +101,36 @@ def reject(reason):
     print(f"uat: {reason}", file=sys.stderr)
     sys.exit(1)
 
-url = sys.argv[1]
+url, has_ca = sys.argv[1], sys.argv[2] == "ca"
 if any(ord(c) <= 0x20 or ord(c) == 0x7F for c in url):
     reject("UAT_BASE_URL contains whitespace or control characters")
 parts = urlsplit(url)
 if parts.scheme not in ("https", "http"):
     reject("UAT_BASE_URL must be https (or http to a loopback IP literal)")
-if "@" in parts.netloc or parts.username is not None or parts.password is not None:
-    reject("UAT_BASE_URL must not carry user info")
-if url != f"{parts.scheme}://{parts.netloc}":
-    reject("UAT_BASE_URL must be an origin (no path, query or fragment)")
+if url != f"{parts.scheme}://{parts.netloc}" or "@" in parts.netloc:
+    reject("UAT_BASE_URL must be an origin (no user info, path, query or fragment)")
 try:
     parts.port
 except ValueError:
     reject("UAT_BASE_URL has an invalid port")
 host = parts.hostname or ""
 if host == "localhost":
-    loopback_literal = False
+    literal = False
 else:
-    if "%" in host:
-        reject("UAT_BASE_URL must not use an IPv6 zone")
     try:
         ip = ipaddress.ip_address(host)
     except ValueError:
-        reject(f"UAT_BASE_URL host must be localhost or an IP literal (got '{host}')")
-    private = [ipaddress.ip_network(n) for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7")]
-    loopback_literal = ip.is_loopback
-    if not loopback_literal and not any(ip in net for net in private):
-        reject(f"UAT_BASE_URL host must be loopback or private (got '{host}')")
-if parts.scheme == "http" and not loopback_literal:
+        reject(f"UAT_BASE_URL host must be localhost or a loopback IP literal (got '{host}')")
+    if not ip.is_loopback:
+        reject(f"UAT_BASE_URL host must be loopback (got '{host}')")
+    literal = True
+if parts.scheme == "http" and not literal:
     reject("plain http is allowed only to a loopback IP literal (127.0.0.0/8 or ::1)")
+if parts.scheme == "https" and not has_ca:
+    reject("https needs UAT_CA_CERT (the devstack CA)")
 PY
 
-mkdir -p "$OUT"
-OUT="$(cd "$OUT" && pwd)"
-CREDS="$(cd "$(dirname "$CREDS")" && pwd)/$(basename "$CREDS")"
-if compgen -G "$OUT/*-ios.png" >/dev/null || [[ -e "$OUT/skipped-ios.txt" ]]; then
-  die "UAT_OUT_DIR already holds iOS output; use an empty directory"
-fi
-
-# --- Run-owned state: lock, temp dir, simulator ---------------------------------------------
+# --- Run-owned state: lock, temp dir, credential snapshot, simulator ------------------------
 
 lock_root="/tmp/vesta-uat-$(id -u)"
 mkdir -p "$lock_root"
@@ -117,8 +141,13 @@ tmp=""
 booted_here=0
 
 cleanup() {
-  if [[ "$booted_here" == 1 ]]; then xcrun simctl shutdown "$UDID" >/dev/null 2>&1 || true; fi
-  # Only the temp dir this run created; never a caller-supplied path.
+  set +e
+  if [[ "$booted_here" == 1 ]]; then
+    # Erase on the way out too, failed run or not: no session, keychain or app data survives.
+    xcrun simctl shutdown "$UDID" >/dev/null 2>&1
+    xcrun simctl erase "$UDID" >/dev/null 2>&1 || echo "uat: could not erase $UDID; erase it by hand" >&2
+  fi
+  # Only the temp dir this run created (snapshot, staged output, log, bundle); never a caller path.
   if [[ -n "$tmp" && -d "$tmp" ]]; then rm -rf "$tmp"; fi
   if [[ "$lock_owned" == 1 ]]; then rm -rf "$lock"; fi
 }
@@ -136,6 +165,25 @@ lock_owned=1
 echo "$$" > "$lock/pid"
 
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/vesta-uat.XXXXXX")"
+stage="$tmp/stage"
+mkdir "$stage"
+
+# One private snapshot of the credentials, used for both the sign-in and the scan.
+snapshot="$tmp/credentials"
+cp "$CREDS" "$snapshot"
+chmod 600 "$snapshot"
+python3 -I - "$snapshot" "$FIXTURE_USER_SHA256" <<'PY' \
+  || die "UAT_CREDENTIALS_FILE is not the devstack's synthetic fixture account (docs/UAT.md)"
+import hashlib, sys
+values = {}
+with open(sys.argv[1], encoding="utf-8") as fh:
+    for line in fh.read().splitlines():
+        key, sep, value = line.partition("=")
+        if sep:
+            values[key.strip()] = value.strip()
+user, password = values.get("HESTIA_USER", ""), values.get("HESTIA_PASSWORD", "")
+sys.exit(0 if user and password and hashlib.sha256(user.encode()).hexdigest() == sys.argv[2] else 1)
+PY
 
 state="$(xcrun simctl list devices -j | python3 -I -c '
 import json, sys
@@ -146,24 +194,28 @@ for devices in json.load(sys.stdin)["devices"].values():
             print(d["state"]); sys.exit(0)
 print("missing")' "$UDID")"
 case "$state" in
-  Shutdown)
-    # Shutdown ownership is claimed only after this run's own boot succeeds.
-    xcrun simctl boot "$UDID" || die "could not boot $UDID"
-    booted_here=1 ;;
-  Booted) echo "uat: $UDID is already booted; it is left running afterwards" ;;
+  Shutdown) ;;
   missing) die "no simulator with UDID $UDID" ;;
-  *) die "simulator $UDID is '$state'; retry when it is Shutdown or Booted" ;;
+  *) die "simulator $UDID is '$state'; the run erases its simulator, so give a dedicated, Shutdown one" ;;
 esac
+# Fresh device: no earlier app, session, keychain item or receipt pairing can be restored.
+xcrun simctl erase "$UDID" || die "could not erase $UDID"
+# Shutdown/erase ownership is claimed only after this run's own boot succeeds.
+xcrun simctl boot "$UDID" || die "could not boot $UDID"
+booted_here=1
 xcrun simctl bootstatus "$UDID" -b >/dev/null
-
-# The run owns its session and pairing: always start without Vesta and with an empty
-# keychain, so no earlier session (or receipt pairing) can be restored and later revoked.
-xcrun simctl terminate "$UDID" "$BUNDLE_ID" >/dev/null 2>&1 || true
-xcrun simctl uninstall "$UDID" "$BUNDLE_ID" >/dev/null 2>&1 || true
-xcrun simctl keychain "$UDID" reset
 if [[ -n "$CA_CERT" ]]; then
   xcrun simctl keychain "$UDID" add-root-cert "$CA_CERT"
 fi
+
+# Pre-flight: the origin answers hestia's public features probe, over TLS trusted only through
+# the devstack CA for https. The test repeats this probe from inside the simulator.
+curl_args=(-sS --fail --noproxy '*' --max-time 10)
+[[ -z "$CA_CERT" ]] || curl_args+=(--cacert "$CA_CERT")
+curl "${curl_args[@]}" "$BASE_URL/api/auth/features" | python3 -I -c '
+import json, sys
+sys.exit(0 if "auth_contract" in json.load(sys.stdin) else 1)' \
+  || die "$BASE_URL did not answer like the devstack (is it up? devstack.sh status)"
 
 # One xcodebuild at a time on this shared host.
 while pgrep -x xcodebuild >/dev/null; do
@@ -174,104 +226,132 @@ done
 result="$tmp/uat.xcresult"
 console="$tmp/console.log"
 
-echo "uat: running VestaUATTests on $UDID against $BASE_URL; screenshots -> $OUT"
-echo "uat: xcodebuild output is shown after the credential scan"
-# xcodebuild forwards TEST_RUNNER_-prefixed variables to the test runner without the prefix.
+echo "uat: running VestaUATTests on $UDID against $BASE_URL"
+echo "uat: xcodebuild output is shown after the credential scan; output is published to $OUT only then"
+# Allowlisted environment: nothing the caller exported (secrets, other TEST_RUNNER_*) reaches the
+# build or the runner. xcodebuild forwards TEST_RUNNER_* to the runner without the prefix.
 set +e
-TEST_RUNNER_UAT_BASE_URL="$BASE_URL" \
-TEST_RUNNER_UAT_CREDENTIALS_FILE="$CREDS" \
-TEST_RUNNER_UAT_OUT_DIR="$OUT" \
-xcodebuild test \
-  -project Vesta.xcodeproj -scheme VestaUAT \
-  -destination "platform=iOS Simulator,id=$UDID" \
-  -only-testing:VestaUATTests \
-  -resultBundlePath "$result" \
-  -skipPackagePluginValidation -disableAutomaticPackageResolution -onlyUsePackageVersionsFromResolvedFile \
-  >"$console" 2>&1
+env -i \
+  PATH="$PATH" HOME="$HOME" TMPDIR="${TMPDIR:-/tmp}" USER="${USER:-$(id -un)}" LOGNAME="${LOGNAME:-$(id -un)}" \
+  LANG=en_US.UTF-8 ${DEVELOPER_DIR:+"DEVELOPER_DIR=$DEVELOPER_DIR"} \
+  TEST_RUNNER_UAT_BASE_URL="$BASE_URL" \
+  TEST_RUNNER_UAT_CREDENTIALS_FILE="$snapshot" \
+  TEST_RUNNER_UAT_OUT_DIR="$stage" \
+  xcodebuild test \
+    -project Vesta.xcodeproj -scheme VestaUAT \
+    -destination "platform=iOS Simulator,id=$UDID" \
+    -only-testing:VestaUATTests \
+    -resultBundlePath "$result" \
+    -skipPackagePluginValidation -disableAutomaticPackageResolution -onlyUsePackageVersionsFromResolvedFile \
+    >"$console" 2>&1
 status=$?
 set -e
 
 # --- Fail-closed credential scan -------------------------------------------------------------
 
 scan="$tmp/scan"
-mkdir -p "$scan"
-export_failed=0
-if [[ -d "$result" ]]; then
-  xr() { xcrun xcresulttool "$@" --path "$result" 2>>"$scan/xcresulttool-errors.txt"; }
-  xr get test-results summary >"$scan/summary.json" || export_failed=1
-  xr get test-results tests >"$scan/tests.json" || export_failed=1
-  for type in action console build; do
-    xr get log --type "$type" >"$scan/log-$type.json" || true   # absent log types are not an error
-  done
-  xr export attachments --output-path "$scan/attachments" || export_failed=1
-  xr export diagnostics --output-path "$scan/diagnostics" || export_failed=1
-  while IFS= read -r test_id; do
-    [[ -n "$test_id" ]] || continue
-    safe="${test_id//[^A-Za-z0-9]/_}"
-    xr get test-results activities --test-id "$test_id" >"$scan/activities-$safe.json" || export_failed=1
-    xr get test-results test-details --test-id "$test_id" >"$scan/details-$safe.json" || export_failed=1
-  done < <(python3 -I -c '
+mkdir -p "$scan/raw"
+scan_errors=()
+xr() { xcrun xcresulttool "$@" --path "$result" 2>>"$scan/xcresulttool-errors.txt"; }
+
+if [[ ! -d "$result" ]]; then
+  scan_errors+=("no result bundle")
+else
+  if ! xr get content-availability >"$scan/availability.json"; then
+    scan_errors+=("content-availability export failed")
+  elif ! python3 -I - "$scan/availability.json" >"$scan/logs.txt" <<'PY'; then
 import json, sys
+info = json.load(open(sys.argv[1]))
+if not info.get("hasTestResults") or not info.get("hasDiagnostics"):
+    sys.exit(1)
+for log in info.get("logs", []):
+    print(log)
+PY
+    scan_errors+=("result bundle lacks test results or diagnostics")
+  else
+    while IFS= read -r type; do
+      xr get log --type "$type" >"$scan/log-$type.json" || scan_errors+=("$type log export failed")
+    done <"$scan/logs.txt"
+  fi
+  xr get test-results summary >"$scan/summary.json" || scan_errors+=("summary export failed")
+  xr get test-results tests >"$scan/tests.json" || scan_errors+=("tests export failed")
+  xr export attachments --output-path "$scan/attachments" >/dev/null || scan_errors+=("attachments export failed")
+  xr export diagnostics --output-path "$scan/diagnostics" >/dev/null || scan_errors+=("diagnostics export failed")
+  if python3 -I - "$scan/tests.json" >"$scan/test-ids.txt" <<'PY'; then
+import json, sys
+ids = []
 def walk(nodes):
     for n in nodes:
         if n.get("nodeType") == "Test Case" and n.get("nodeIdentifier"):
-            print(n["nodeIdentifier"])
+            ids.append(n["nodeIdentifier"])
         walk(n.get("children", []))
-try:
-    walk(json.load(open(sys.argv[1])).get("testNodes", []))
-except Exception:
-    sys.exit(1)' "$scan/tests.json" || echo "")
-  # The bundle's object store is zstd-compressed; scan it decompressed as well as raw.
-  if command -v zstd >/dev/null; then
-    mkdir -p "$scan/raw"
-    find "$result" -type f -name 'data.*' -print0 | while IFS= read -r -d '' f; do
-      zstd -q -d -c "$f" >"$scan/raw/$(basename "$f")" 2>/dev/null || rm -f "$scan/raw/$(basename "$f")"
-    done
+walk(json.load(open(sys.argv[1])).get("testNodes", []))
+if not ids:
+    sys.exit(1)
+print("\n".join(ids))
+PY
+    n=0
+    while IFS= read -r test_id; do
+      n=$((n + 1))
+      xr get test-results activities --test-id "$test_id" >"$scan/activities-$n.json" || scan_errors+=("activities export failed")
+      xr get test-results test-details --test-id "$test_id" >"$scan/details-$n.json" || scan_errors+=("test details export failed")
+    done <"$scan/test-ids.txt"
+  else
+    scan_errors+=("no test case in the result bundle")
   fi
+  # The object store is zstd-compressed: every zstd frame must decompress (others are scanned raw).
+  while IFS= read -r -d '' f; do
+    if [[ "$(head -c 4 "$f" | xxd -p)" == "28b52ffd" ]]; then
+      zstd -q -d -c "$f" >"$scan/raw/$(basename "$f")" || scan_errors+=("zstd failed on $(basename "$f")")
+    fi
+  done < <(find "$result" -type f -print0)
+fi
+# Staged output must be plain files only.
+if [[ -n "$(find "$stage" -mindepth 1 \( ! -type f -o -type l \) -print -quit)" ]]; then
+  scan_errors+=("staged output holds something other than plain files")
 fi
 
 set +e
-python3 -I - "$CREDS" "$console" "$result" "$scan" "$OUT" <<'PY'
+UAT_SCAN_CONTEXT="$SCAN_CONTEXT" python3 -I - "$snapshot" "$console" "$result" "$scan" "$stage" <<'PY'
 import html, json, os, sys
 from urllib.parse import quote
 
-creds_path, *roots = sys.argv[1:]
+snapshot, *roots = sys.argv[1:]
 values = {}
-with open(creds_path, encoding="utf-8") as fh:
+with open(snapshot, encoding="utf-8") as fh:
     for line in fh.read().splitlines():
         key, sep, value = line.partition("=")
         if sep and key.strip() in ("HESTIA_USER", "HESTIA_PASSWORD") and value.strip():
             values[key.strip()] = value.strip()
 if len(values) != 2:
-    print("uat: credentials file is incomplete; cannot verify the run", file=sys.stderr)
+    print("uat: credential snapshot is incomplete; cannot verify the run", file=sys.stderr)
     sys.exit(2)
 
 needles = []
 for key, value in values.items():
-    forms = {value, json.dumps(value)[1:-1], html.escape(value), quote(value, safe="")}
-    for form in forms:
+    for form in {value, json.dumps(value)[1:-1], html.escape(value), quote(value, safe="")}:
         for encoding in ("utf-8", "utf-16-le", "utf-16-be"):
             needles.append((key, form.encode(encoding)))
+pad = max(len(n) for _, n in needles)
 
-hits = set()
+hits, errors, scanned = set(), [], 0
 def scan(path):
+    global scanned
     try:
         with open(path, "rb") as fh:
             data = fh.read()
-    except OSError:
-        print(f"uat: could not read {path} for the credential scan", file=sys.stderr)
-        hits.add((path, "unreadable"))
+    except OSError as error:
+        errors.append(f"{path}: {error.strerror}")
         return
+    scanned += 1
     for key, needle in needles:
         at = data.find(needle)
         if at < 0:
             continue
         hits.add((path, key))
         if os.environ.get("UAT_SCAN_CONTEXT") == "1":
-            # Masked surroundings of the first hit, to find what wrote it; values never print.
-            # The window is widened by the longest needle, masked, then trimmed by the same
-            # amount, so no value cut at a window edge can survive partially.
-            pad = max(len(n) for _, n in needles)
+            # Widen by the longest needle, mask, then trim the same amount: no value cut at a
+            # window edge can survive partially.
             window = data[max(0, at - 120 - pad):at + len(needle) + 120 + pad]
             for _, other in sorted(needles, key=lambda kn: -len(kn[1])):
                 window = window.replace(other, b"<masked>")
@@ -279,39 +359,47 @@ def scan(path):
             text = window.decode("utf-8", "replace").encode("unicode_escape").decode("ascii")
             print(f"uat:   context: {text}", file=sys.stderr)
 
+def walk_error(error):
+    errors.append(f"{error.filename}: {error.strerror}")
+
 for root in roots:
     if os.path.isfile(root):
         scan(root)
     elif os.path.isdir(root):
-        for dirpath, _, files in os.walk(root):
+        for dirpath, _, files in os.walk(root, onerror=walk_error):
             for name in files:
                 scan(os.path.join(dirpath, name))
+    else:
+        errors.append(f"{root}: missing")
 
-out_root = os.path.realpath(roots[-1]) + os.sep
+for message in errors:
+    print(f"uat: scan could not read {message}", file=sys.stderr)
 for path, key in sorted(hits):
     print(f"uat: CREDENTIAL LEAK ({key}) in {path}", file=sys.stderr)
-    # A leaking file in the output dir is removed (only files this scan found there).
-    if os.path.realpath(path).startswith(out_root) and os.path.isfile(path):
-        os.remove(path)
-        print(f"uat: removed {path}", file=sys.stderr)
-sys.exit(1 if hits else 0)
+sys.exit(1 if hits or errors or scanned == 0 else 0)
 PY
 scan_status=$?
 set -e
 
-if [[ "$scan_status" != 0 || "$export_failed" != 0 ]]; then
-  [[ "$export_failed" == 0 ]] || echo "uat: could not export the result bundle for the credential scan" >&2
-  # The temp dir (console log, result bundle, exports) is deleted on exit.
-  echo "uat: FAILED the credential scan; the console log and result bundle were deleted unseen" >&2
+if [[ "$scan_status" != 0 || ${#scan_errors[@]} -gt 0 ]]; then
+  for reason in "${scan_errors[@]+"${scan_errors[@]}"}"; do echo "uat: scan incomplete: $reason" >&2; done
+  echo "uat: FAILED the credential scan; nothing was published, and the log, bundle and staged" >&2
+  echo "uat: output are deleted unseen" >&2
   exit 3
 fi
-echo "uat: credential scan clean (console log, result bundle, $OUT)"
+echo "uat: credential scan clean (console log, result bundle, staged output)"
 
 grep -E '^UAT: |error:|\*\* TEST|Test Case .*(passed|failed)|Executed [0-9]+ test' "$console" || true
 if [[ "$status" != 0 ]]; then
   echo "uat: xcodebuild failed ($status); last lines:"
   tail -n 60 "$console"
 fi
+
+# Publish only verified output.
+reject_symlinks "$OUT" UAT_OUT_DIR
+mkdir -p "$OUT"
+reject_symlinks "$OUT" UAT_OUT_DIR
+find "$stage" -mindepth 1 -maxdepth 1 -type f -exec mv -n {} "$OUT/" \;
 
 if [[ -n "$KEEP_BUNDLE" && -d "$result" ]]; then
   mv "$result" "$KEEP_BUNDLE"
@@ -321,6 +409,6 @@ fi
 captured="$(find "$OUT" -maxdepth 1 -type f -name '[0-9][0-9]-*-ios.png' | wc -l | tr -d ' ')"
 skipped=0
 if [[ -s "$OUT/skipped-ios.txt" ]]; then skipped="$(wc -l <"$OUT/skipped-ios.txt" | tr -d ' ')"; fi
-echo "uat: captured $captured, skipped $skipped (see $OUT/skipped-ios.txt)"
+echo "uat: captured $captured, skipped $skipped (published to $OUT)"
 if [[ -s "$OUT/skipped-ios.txt" ]]; then cat "$OUT/skipped-ios.txt"; fi
 exit "$status"

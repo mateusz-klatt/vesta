@@ -62,8 +62,10 @@ final class VestaUATFlowTests: XCTestCase {
     /// connection failure for 03-connect-failed (no data written anywhere).
     private static let unreachableOrigin = "https://localhost:9"
 
-    /// Launch-environment key of the app's Debug-only UAT sign-in seam (`UATSignInSeam.environmentKey`).
+    /// Launch-environment keys of the app's UAT-configuration seams (`Vesta/Services/UATSeam.swift`).
     private static let credentialsFileKey = "VESTA_UAT_CREDENTIALS_FILE"
+    private static let originKey = "VESTA_UAT_ORIGIN"
+    private static let receiptTextKey = "VESTA_UAT_RECEIPT_TEXT"
 
     /// Synthetic receipt text for 28/29 (no real merchant, NIP or card data).
     private static let syntheticReceipt = """
@@ -81,21 +83,41 @@ final class VestaUATFlowTests: XCTestCase {
     private var outDir = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("vesta-uat")
     private var skipped: [(Screen, String)] = []
     private var captured: Set<Screen> = []
+    /// Set once this run's sign-in may have succeeded, cleared by the final sign-out; the
+    /// teardown signs out whenever it is still set, so a failed run leaves no session or pairing.
+    private var mayBeSignedIn = false
 
-    func testUATFlow() throws {
+    func testUATFlow() async throws {
+        try await runFlow()
+    }
+
+    private func runFlow() async throws {
         let env = ProcessInfo.processInfo.environment
         let baseURL = env["UAT_BASE_URL"].flatMap { $0.isEmpty ? nil : $0 } ?? "https://localhost:8443"
-        if let dir = env["UAT_OUT_DIR"], !dir.isEmpty { outDir = URL(fileURLWithPath: dir, isDirectory: true) }
+        guard let dir = env["UAT_OUT_DIR"], !dir.isEmpty else {
+            throw UATFailure(description: "UAT_OUT_DIR is not set; run through scripts/uat.sh (docs/UAT.md)")
+        }
+        outDir = URL(fileURLWithPath: dir, isDirectory: true)
         try FileManager.default.createDirectory(at: outDir, withIntermediateDirectories: true)
         defer { writeSkippedList() }
+        addTeardownBlock { @MainActor [weak self] in self?.signOutIfStillSignedIn() }
 
-        // Only the path travels: the Debug-only app seam reads the file and signs in itself,
+        // Confinement is enforced here too, not only in scripts/uat.sh, so a direct scheme run
+        // refuses on its own: loopback origin, and a reachable hestia there (an https devstack is
+        // reachable only when its CA is in this simulator's keychain), all before any credential
+        // path is handed to the app. The app seam then also checks the origin and the account.
+        try require(Self.isLoopbackOrigin(baseURL), "UAT_BASE_URL must be a loopback origin (docs/UAT.md)")
+        try await requireDevstack(baseURL)
+
+        // Only the path travels: the UAT-configuration app seam reads the file and signs in itself,
         // so no credential value ever passes through an XCTest action or this runner.
         guard let credentialsPath = env["UAT_CREDENTIALS_FILE"], !credentialsPath.isEmpty else {
             throw UATFailure(description: "UAT_CREDENTIALS_FILE is not set (see docs/UAT.md)")
         }
 
         app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        // "Paste text" gets this synthetic text from the UAT seam; the pasteboard is never read.
+        app.launchEnvironment[Self.receiptTextKey] = Self.syntheticReceipt
         app.launch()
 
         try connectAndSignIn(baseURL: baseURL, credentialsPath: credentialsPath)
@@ -161,11 +183,13 @@ final class VestaUATFlowTests: XCTestCase {
         skip(.loginQRScanner, "Needs a camera")
         skip(.loginQRConfirm, "Needs a scanned sign-in QR code (camera)")
 
-        // Relaunch with the credentials file's path: the Debug-only seam
-        // (Vesta/Services/UATSignInSeam.swift) reads it and signs in once, so no value is
+        // Relaunch with the credentials file's path: the UAT-configuration seam
+        // (Vesta/Services/UATSeam.swift) reads it and signs in once, so no value is
         // typed here or shown in a field (element values are logged in test diagnostics).
         app.terminate()
         app.launchEnvironment[Self.credentialsFileKey] = credentialsPath
+        app.launchEnvironment[Self.originKey] = baseURL
+        mayBeSignedIn = true
         app.launch()
 
         if !settingsButton.waitForExistence(timeout: 60) {
@@ -458,15 +482,13 @@ final class VestaUATFlowTests: XCTestCase {
             return
         }
         paste.tap()
-        dismissPastePrompt()
-        let editor = app.textViews.firstMatch
-        guard app.staticTexts["Recognised text"].waitForExistence(timeout: 10), editor.exists else {
+        // The UAT seam fills the editor with the synthetic receipt (no pasteboard, no typing).
+        guard app.staticTexts["Recognised text"].waitForExistence(timeout: 10), app.textViews.firstMatch.exists else {
             skip(.addReceiptText, "Recognised text step did not open")
             skip(.addReceiptReview, "Recognised text step unavailable")
             closeSheet(button: "Cancel")
             return
         }
-        replaceText(in: editor, with: Self.syntheticReceipt)
         settle()
         capture(.addReceiptText)
 
@@ -567,6 +589,7 @@ final class VestaUATFlowTests: XCTestCase {
         app.terminate()
         // No seam sign-in from here on: 38 must prove persistence and 37 must stay signed out.
         app.launchEnvironment.removeValue(forKey: Self.credentialsFileKey)
+        app.launchEnvironment.removeValue(forKey: Self.originKey)
         app.launch()
         let settingsButton = app.buttons["Settings"]
         if !waitForAny([settingsButton, app.textFields["connect.username"]], timeout: 30) {
@@ -585,8 +608,76 @@ final class VestaUATFlowTests: XCTestCase {
         try require(waitForAny([app.textFields["connect.username"], app.textFields["connect.serverURL"]], timeout: 20),
                     "Login/server screen did not return after sign-out")
         try require(!app.buttons["Settings"].exists, "Home still visible after sign-out")
+        mayBeSignedIn = false
         settle()
         capture(.signedOut)
+    }
+
+    /// Teardown after a failed run: relaunch without the sign-in seam and sign out if a session
+    /// survived, which also revokes the receipt device this run paired (AppState.signOut).
+    private func signOutIfStillSignedIn() {
+        guard mayBeSignedIn else { return }
+        log("Run did not finish; signing out to revoke this run's session and pairing")
+        app.terminate()
+        app.launchEnvironment.removeValue(forKey: Self.credentialsFileKey)
+        app.launchEnvironment.removeValue(forKey: Self.originKey)
+        app.launch()
+        let settingsButton = app.buttons["Settings"]
+        guard waitForAny([settingsButton, app.textFields["connect.username"], app.textFields["connect.serverURL"]],
+                         timeout: 30), settingsButton.exists else { return }
+        returnHome()
+        do {
+            try signOutThroughSettings()
+            if waitForAny([app.textFields["connect.username"], app.textFields["connect.serverURL"]], timeout: 20) {
+                mayBeSignedIn = false
+                log("Signed out in teardown")
+            }
+        } catch {
+            log("Teardown sign-out failed: \(error)")
+        }
+        // Give the scheduled revoke/logout requests time to reach the server.
+        settle(3)
+    }
+
+    /// Loopback only: `localhost`, a numeric IPv4 literal in 127.0.0.0/8, or `::1`
+    /// (mirrors `UATSeam.isLoopbackOrigin` in the app).
+    static func isLoopbackOrigin(_ origin: String) -> Bool {
+        guard let url = URL(string: origin), let scheme = url.scheme?.lowercased(),
+              scheme == "https" || scheme == "http", url.user == nil, url.password == nil,
+              url.query == nil, url.fragment == nil, url.path.isEmpty || url.path == "/",
+              var host = url.host?.lowercased() else { return false }
+        if host.hasPrefix("["), host.hasSuffix("]") { host = String(host.dropFirst().dropLast()) }
+        if host == "localhost" || host == "::1" { return true }
+        let octets = host.split(separator: ".", omittingEmptySubsequences: false)
+        let values = octets.compactMap { octet -> Int? in
+            guard !octet.isEmpty, octet.count <= 3, octet.allSatisfy({ $0.isASCII && $0.isNumber }),
+                  octet == "0" || !octet.hasPrefix("0"), let value = Int(octet), value <= 255 else { return nil }
+            return value
+        }
+        return octets.count == 4 && values.count == 4 && values[0] == 127
+    }
+
+    /// The origin must answer hestia's public features probe (`auth_contract`) from this simulator.
+    private func requireDevstack(_ origin: String) async throws {
+        guard let url = URL(string: origin)?.appendingPathComponent("api/auth/features") else {
+            throw UATFailure(description: "UAT_BASE_URL is not a URL")
+        }
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.connectionProxyDictionary = [:]
+        configuration.timeoutIntervalForRequest = 15
+        let session = URLSession(configuration: configuration)
+        defer { session.invalidateAndCancel() }
+        do {
+            let (data, response) = try await session.data(from: url)
+            let object = try JSONSerialization.jsonObject(with: data) as? [String: Any]
+            try require((response as? HTTPURLResponse)?.statusCode == 200 && object?["auth_contract"] != nil,
+                        "UAT_BASE_URL did not answer like a hestia devstack")
+        } catch let error as UATFailure {
+            throw error
+        } catch {
+            throw UATFailure(description: "Devstack probe failed (server down, or its CA missing from this simulator): "
+                             + "\(error.localizedDescription)")
+        }
     }
 
     // MARK: - Helpers
@@ -723,20 +814,6 @@ final class VestaUATFlowTests: XCTestCase {
 
     private func waitForSpinners(timeout: TimeInterval = 15) {
         _ = app.activityIndicators.firstMatch.waitForNonExistence(timeout: timeout)
-    }
-
-    /// Reading the pasteboard may raise the system paste prompt; decline it so
-    /// nothing from the host clipboard reaches the app.
-    private func dismissPastePrompt() {
-        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-        for source in [app, springboard] {
-            let deny = source.buttons["Don’t Allow Paste"]
-            if deny.waitForExistence(timeout: 2) {
-                deny.tap()
-                settle(0.5)
-                return
-            }
-        }
     }
 
     /// In-app alerts (e.g. the receipt "paired as a new device" notice) and the

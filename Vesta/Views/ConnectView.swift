@@ -213,11 +213,11 @@ struct ConnectView: View {
                 Text(notice)
             }
         }
-        #if DEBUG
+        #if VESTA_UAT
         .onAppear {
-            // UAT only (docs/UAT.md): sign in once from the runner's credentials file, leaving the
-            // fields empty so no value reaches an XCTest action or the accessibility tree.
-            guard let credentials = UATSignInSeam.takeCredentials() else { return }
+            // UAT build configuration only (docs/UAT.md): sign in once from the runner's credentials
+            // file, only against the loopback origin it named; the fields stay empty.
+            guard let credentials = UATSeam.takeCredentials(activeOrigin: app.backendURLString) else { return }
             Task { await app.login(user: credentials.user, password: credentials.password) }
         }
         #endif

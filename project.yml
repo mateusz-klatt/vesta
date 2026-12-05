@@ -1,4 +1,11 @@
 name: Vesta
+# UAT is a Debug-type configuration used only by the VestaUAT scheme (`make uat`, docs/UAT.md):
+# it adds VESTA_UAT, which compiles in the UAT sign-in and receipt-text seams.
+configs:
+  Debug: debug
+  Release: release
+  UAT: debug
+
 options:
   deploymentTarget:
     iOS: "26.0"
@@ -135,6 +142,9 @@ targets:
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         CODE_SIGN_STYLE: Automatic
         TARGETED_DEVICE_FAMILY: "1"
+      configs:
+        UAT:
+          SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) VESTA_UAT"
     scheme:
       testTargets:
         - VestaTests
@@ -204,9 +214,9 @@ schemes:
         Vesta: all
         VestaUATTests: [test]
     run:
-      config: Debug
+      config: UAT
     test:
-      config: Debug
+      config: UAT
       gatherCoverageData: false
       targets:
         - VestaUATTests
