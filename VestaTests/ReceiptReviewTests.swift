@@ -1455,17 +1455,101 @@ final class ReceiptTransactionPickerStoreTests: XCTestCase {
         await store.searchTransactions("Shop")
         let errors: [ReceiptError] = [
             .from(status: 400, code: "invalid_request"), .from(status: 403, code: nil), .from(status: 404, code: nil),
-            .from(status: 409, code: "budget_receipt_conflict"), .from(status: 409, code: "budget_receipt_tx_already_linked"),
+            .from(status: 409, code: "budget_receipt_conflict"),
         ]
         for error in errors {
             await api.setConfirmError(ReviewFixtures.ids[0], error)
             await store.confirmTransaction(transaction)
             XCTAssertEqual(store.transactionConfirmError, error)
             XCTAssertEqual(store.transactionSearchState, .results([transaction]))
+            XCTAssertTrue(store.canConfirmTransaction(transaction))
             XCTAssertNil(store.confirmedReceiptID)
             XCTAssertNil(store.failure)
         }
-        XCTAssertEqual(store.transactionConfirmError, .alreadyLinked)
+        XCTAssertEqual(store.transactionConfirmError, .versionConflict)
+    }
+
+    func testTakenOrStaleRefusalDropsTheRowAndNoSecondConfirmCanTargetIt() async {
+        let other = BudgetReceiptTransactionSearchItemWire(
+            id: "receipt-scoped-other", date: "2026-11-26", amount: "12.34", currency: "PLN", accountLabel: "Test account"
+        )
+        for code in ["budget_receipt_tx_already_linked", "budget_receipt_stale_source"] {
+            let error = ReceiptError.from(status: 409, code: code)
+            let (store, api) = await makeStore()
+            await api.setTransactionPage(.success(.init(items: [transaction, other], nextCursor: "next")))
+            await api.setTransactionPage(.success(.init(items: [transaction, other])), cursor: "next")
+            await api.setConfirmError(ReviewFixtures.ids[0], error)
+            await store.searchTransactions("Shop")
+            await store.confirmTransaction(transaction)
+
+            XCTAssertEqual(store.transactionConfirmError, error, code)
+            XCTAssertEqual(store.transactionConfirmError?.reviewCode, code)
+            XCTAssertEqual(store.transactionSearchState, .results([other]), code)
+            XCTAssertFalse(store.canConfirmTransaction(transaction), code)
+            XCTAssertTrue(store.canConfirmTransaction(other), code)
+            XCTAssertNil(store.confirmedReceiptID)
+            XCTAssertNil(store.failure)
+
+            await store.confirmTransaction(transaction)
+            // A later page or a new search for the same receipt doesn't bring the refused row back.
+            await store.loadMoreTransactions()
+            XCTAssertEqual(store.transactionSearchState, .results([other]), code)
+            await api.setTransactionPage(.success(.init(items: [transaction, other])))
+            await store.searchTransactions("12.34")
+            XCTAssertEqual(store.transactionSearchState, .results([other]), code)
+            await store.confirmTransaction(transaction)
+            let confirms = await api.confirms
+            XCTAssertEqual(confirms.map(\.link?.transactionId), [transaction.id], code)
+        }
+    }
+
+    func testRefusalThatOutlivesItsResultSetDoesNotPruneTheNextSearch() async throws {
+        for code in ["budget_receipt_tx_already_linked", "budget_receipt_stale_source"] {
+            let (store, api) = await makeStore()
+            let gate = ReviewResponseGate()
+            await api.setTransactionPage(.success(.init(items: [transaction])))
+            await api.setConfirmError(ReviewFixtures.ids[0], .from(status: 409, code: code))
+            await api.holdConfirm(ReviewFixtures.ids[0], gate: gate)
+            await store.searchTransactions("Shop")
+            let pending = Task { await store.confirmTransaction(transaction) }
+            do {
+                try await waitUntil("the picked transaction's confirm is held") { await gate.isWaiting }
+            } catch {
+                await gate.release()
+                await pending.value
+                throw error
+            }
+            // The picker closes while the confirm is in flight; its answer belongs to the old result set.
+            store.cancelTransactionSearch()
+            await gate.release()
+            await pending.value
+
+            await api.setConfirmError(ReviewFixtures.ids[0], nil)
+            await store.searchTransactions("Shop")
+            XCTAssertEqual(store.transactionSearchState, .results([transaction]), code)
+            XCTAssertTrue(store.canConfirmTransaction(transaction), code)
+        }
+    }
+
+    func testRefusedRowsResetWhenTheReceiptChanges() async {
+        let (store, api) = await makeStore()
+        await api.setTransactionPage(.success(.init(items: [transaction])))
+        await api.setConfirmError(ReviewFixtures.ids[0], .alreadyLinked)
+        await store.searchTransactions("Shop")
+        await store.confirmTransaction(transaction)
+        XCTAssertEqual(store.transactionSearchState, .results([]))
+
+        await store.select(ReviewFixtures.summary(1))
+        XCTAssertEqual(store.detailID, ReviewFixtures.ids[1])
+        await store.searchTransactions("Shop")
+        XCTAssertEqual(store.transactionSearchState, .results([transaction]))
+        XCTAssertTrue(store.canConfirmTransaction(transaction))
+
+        await store.select(ReviewFixtures.summary(0))
+        XCTAssertEqual(store.detailID, ReviewFixtures.ids[0])
+        await store.searchTransactions("Shop")
+        XCTAssertEqual(store.transactionSearchState, .results([transaction]))
+        XCTAssertTrue(store.canConfirmTransaction(transaction))
     }
 
     func testAlreadySubmittedDoesNotClaimTheChosenTransactionWasLinked() async {
