@@ -56,9 +56,9 @@ Paper capture can also use a device token from legacy pairing.
 
 If your hestia server has receipts turned on, an account with receipt access can
 add a paper receipt from Vesta. Receipt review uses the exchanged device token
-from the pairing above. Paper capture can also use a device token from legacy
-pairing, such as a pairing code or password sign-in. That traffic goes only to
-the paired server.
+from the pairing above. Paper capture can also use a device token that an earlier
+version of Vesta saved from a pairing code or password sign-in. That traffic goes
+only to the paired server.
 
 - **Receipt review.** Vesta can list receipts that need action, open one
   receipt, and confirm an import, including a link to a transaction the server
