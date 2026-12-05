@@ -621,7 +621,7 @@ final class VestaUATFlowTests: XCTestCase {
             let back = app.buttons["BackButton"].firstMatch
             if back.exists && back.isHittable {
                 back.tap()
-            } else if let close = ["Done", "Cancel", "Close"].lazy.map({ bar.buttons[$0].exists ? bar.buttons[$0] : app.navigationBars.buttons[$0].firstMatch })
+            } else if let close = ["Done", "Cancel", "Close"].lazy.map({ bar.buttons[$0].exists ? bar.buttons[$0] : self.app.navigationBars.buttons[$0].firstMatch })
                         .first(where: { $0.exists && $0.isHittable }) {
                 close.tap()
             } else if home.exists && home.isHittable {
