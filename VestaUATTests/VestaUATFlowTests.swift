@@ -617,10 +617,12 @@ final class VestaUATFlowTests: XCTestCase {
         for _ in 0..<6 {
             let bar = app.navigationBars.firstMatch
             // A pushed page (e.g. Receipt groups) keeps Home's toolbar visible, so pop it first.
-            let back = bar.buttons["BackButton"]
+            // The pushed page's back button need not sit in the first navigation bar (Home's "Rooms" bar can come first).
+            let back = app.buttons["BackButton"].firstMatch
             if back.exists && back.isHittable {
                 back.tap()
-            } else if let close = ["Done", "Cancel", "Close"].lazy.map({ bar.buttons[$0] }).first(where: { $0.exists && $0.isHittable }) {
+            } else if let close = ["Done", "Cancel", "Close"].lazy.map({ bar.buttons[$0].exists ? bar.buttons[$0] : app.navigationBars.buttons[$0].firstMatch })
+                        .first(where: { $0.exists && $0.isHittable }) {
                 close.tap()
             } else if home.exists && home.isHittable {
                 return
