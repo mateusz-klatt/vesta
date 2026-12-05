@@ -137,7 +137,6 @@ final class AppState {
     }
 
     private struct LoginCommit {
-        let session: BoundSession
         let hydration: CapabilityRefresh?
         let cleanup: Task<Void, Never>?
     }
@@ -705,7 +704,7 @@ final class AppState {
         let cleanupTask = logout != nil || detached != nil
             ? scheduleCleanup(.init(oldSession: logout, detachedDevice: detached)) : nil
         let hydration = beginCapabilityRefresh(source: .initialAuth, preloadedProbe: preloadedProbe)
-        return LoginCommit(session: committed, hydration: hydration, cleanup: cleanupTask)
+        return LoginCommit(hydration: hydration, cleanup: cleanupTask)
     }
 
     private func prepareInitialAuth(features: ServerFeatures?) {
