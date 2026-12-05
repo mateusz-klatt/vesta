@@ -94,10 +94,14 @@ final class VestaUATFlowTests: XCTestCase {
         try connectAndSignIn(baseURL: baseURL, credentials: credentials)
         homeSections()
         receiptReview()
+        returnHome()
         budget()
         pairing()
+        returnHome()
         addReceipt()
+        returnHome()
         calendar()
+        returnHome()
         settings()
         try relaunchPersisted()
         try signOut()
@@ -312,7 +316,8 @@ final class VestaUATFlowTests: XCTestCase {
         open.tap()
         let previousMonth = app.buttons["Previous month"]
         guard previousMonth.waitForExistence(timeout: 30) else {
-            screens.forEach { skip($0, "Budget did not load (error or access denied)") }
+            let visible = visibleSummary()
+            screens.forEach { skip($0, "Budget did not load (error or access denied); visible: \(visible)") }
             closeSheet()
             return
         }
@@ -405,7 +410,7 @@ final class VestaUATFlowTests: XCTestCase {
         }
         open.tap()
         guard app.navigationBars["Add receipt"].waitForExistence(timeout: 10) else {
-            skip(.addReceipt, "Add receipt sheet did not open")
+            skip(.addReceipt, "Add receipt sheet did not open; visible: \(visibleSummary())")
             later.forEach { skip($0, "Add receipt unavailable") }
             return
         }
@@ -473,7 +478,7 @@ final class VestaUATFlowTests: XCTestCase {
         }
         open.tap()
         guard app.navigationBars["Agenda"].waitForExistence(timeout: 15) else {
-            [Screen.calendar, .calendarGroupMenu, .calendarEmpty].forEach { skip($0, "Agenda sheet did not open") }
+            [Screen.calendar, .calendarGroupMenu, .calendarEmpty].forEach { skip($0, "Agenda sheet did not open; visible: \(visibleSummary())") }
             closeSheet()
             return
         }
@@ -508,7 +513,7 @@ final class VestaUATFlowTests: XCTestCase {
         }
         open.tap()
         guard app.navigationBars["Settings"].waitForExistence(timeout: 10) else {
-            [Screen.settings, .settingsLanguage, .settingsUnpair].forEach { skip($0, "Settings sheet did not open") }
+            [Screen.settings, .settingsLanguage, .settingsUnpair].forEach { skip($0, "Settings sheet did not open; visible: \(visibleSummary())") }
             return
         }
         settle()
@@ -603,6 +608,24 @@ final class VestaUATFlowTests: XCTestCase {
             dismissMenu()
         }
         return nil
+    }
+
+    /// Closes whatever a previous section left open (sheets, pushed pages, menus) until Home's
+    /// Settings toolbar button is hittable again, so one stuck sheet can't skip every later section.
+    private func returnHome() {
+        let home = app.navigationBars.buttons["Settings"]
+        for _ in 0..<5 {
+            if home.exists && home.isHittable { return }
+            let bar = app.navigationBars.firstMatch
+            if let close = ["Done", "Cancel", "Close"].lazy.map({ bar.buttons[$0] }).first(where: { $0.exists && $0.isHittable }) {
+                close.tap()
+            } else if bar.buttons.firstMatch.exists, bar.buttons.firstMatch.isHittable, !home.exists {
+                bar.buttons.firstMatch.tap()
+            } else {
+                app.swipeDown(velocity: .fast)
+            }
+            settle(1)
+        }
     }
 
     private func closeSheet(button: String = "Done") {
