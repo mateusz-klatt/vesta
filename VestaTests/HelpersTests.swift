@@ -105,6 +105,24 @@ final class ControlMathTests: XCTestCase {
         XCTAssertNil(Control.klimaSliderRange(temps: []))
     }
 
+    func testKlimaTargetStaysOnALearnedSetpoint() {
+        // A refresh that shrinks the selected mode to one setpoint must not keep sending the old value.
+        XCTAssertEqual(Control.klimaTarget(temps: [22], current: 20), 22)
+        XCTAssertEqual(Control.klimaTarget(temps: [22, 22], current: 22), 22)
+        XCTAssertEqual(Control.klimaTarget(temps: [18, 24], current: 21), 21)
+        XCTAssertEqual(Control.klimaTarget(temps: [18, 24], current: 30), 18)
+        XCTAssertEqual(Control.klimaTarget(temps: [18, 24], current: 0), 18)
+        XCTAssertNil(Control.klimaTarget(temps: [], current: 22))
+    }
+
+    func testTemperatureSliderBoundsRejectEmptySpans() {
+        XCTAssertEqual(TemperatureSlider.sliderBounds(4...28), 4.0...28.0)
+        XCTAssertNil(TemperatureSlider.sliderBounds(22...22))
+        // Adjacent integers beyond 2^53 collapse to one Double; the guard must catch that too.
+        let huge = 1 << 60
+        XCTAssertNil(TemperatureSlider.sliderBounds(huge...(huge + 1)))
+    }
+
     func testIsReadOnly() {
         XCTAssertTrue(Control.isReadOnly(role: "viewer"))
         XCTAssertFalse(Control.isReadOnly(role: "operator"))

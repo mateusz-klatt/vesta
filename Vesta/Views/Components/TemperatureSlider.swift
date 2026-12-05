@@ -10,18 +10,25 @@ struct TemperatureSlider: View {
 
     var body: some View {
         // `Slider` traps when its bounds are equal; callers hide the slider then, this is a last guard.
-        if range.lowerBound < range.upperBound {
-            slider
+        if let bounds = Self.sliderBounds(range) {
+            slider(bounds)
         }
     }
 
-    private var slider: some View {
+    /// The `Double` bounds handed to `Slider`, or `nil` when they would not form a non-empty span.
+    /// Checked after conversion, since distinct huge `Int`s can round to the same `Double`.
+    nonisolated static func sliderBounds(_ range: ClosedRange<Int>) -> ClosedRange<Double>? {
+        let low = Double(range.lowerBound), high = Double(range.upperBound)
+        return low < high ? low...high : nil
+    }
+
+    private func slider(_ bounds: ClosedRange<Double>) -> some View {
         Slider(
             value: Binding(
                 get: { Double(celsius) },
                 set: { celsius = Int($0.rounded()) }
             ),
-            in: Double(range.lowerBound)...Double(range.upperBound),
+            in: bounds,
             step: 1
         ) { editing in
             if !editing { onCommit(celsius) }

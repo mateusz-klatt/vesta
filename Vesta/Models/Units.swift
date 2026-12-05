@@ -70,6 +70,14 @@ enum Control {
         return low...high
     }
 
+    /// The setpoint the A/C card shows and sends: the sole learned value when there is only one,
+    /// the current value while it stays inside the learned span, otherwise the lowest learned value;
+    /// `nil` when the mode has no learned setpoints (nothing valid to send).
+    static func klimaTarget(temps: [Int], current: Int) -> Int? {
+        guard let low = temps.min(), let high = temps.max() else { return nil }
+        return (low...high).contains(current) && low < high ? current : low
+    }
+
     /// Legacy role mapping for callers that do not have a capability snapshot.
     static func isReadOnly(role: String?) -> Bool {
         !Capabilities.fromLegacyRole(role: role, user: nil).canControlIOC

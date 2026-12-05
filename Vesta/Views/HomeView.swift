@@ -279,6 +279,7 @@ private struct KlimaCard: View {
     private var modes: [String] { programs.keys.sorted() }
     private var temps: [Int] { (programs[mode] ?? []).sorted() }
     private var tempRange: ClosedRange<Int>? { Control.klimaSliderRange(temps: temps) }
+    private var target: Int? { Control.klimaTarget(temps: temps, current: temp) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -294,15 +295,19 @@ private struct KlimaCard: View {
             HStack {
                 Text("Temperature").font(.subheadline).foregroundStyle(Theme.textSecondary)
                 Spacer()
-                Text(verbatim: app.formatSetpoint(temp)).foregroundStyle(Theme.textPrimary)
+                Text(verbatim: app.formatSetpoint(target ?? temp)).foregroundStyle(Theme.textPrimary)
             }
             if let tempRange {
                 TemperatureSlider(celsius: $temp, range: tempRange)
             }
             HStack {
                 Spacer()
-                Button("Set") { Task { await app.klimaSet(mode: mode, temp: temp) } }
-                    .buttonStyle(.borderedProminent)
+                Button("Set") {
+                    guard let target else { return }
+                    Task { await app.klimaSet(mode: mode, temp: target) }
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(target == nil)
                 Button("Turn off") { Task { await app.klimaOff() } }
                     .buttonStyle(.bordered)
             }
@@ -315,6 +320,10 @@ private struct KlimaCard: View {
         }
         .onChange(of: mode) { _, _ in
             if !temps.contains(temp), let first = temps.first { temp = first }
+        }
+        .onChange(of: temps) { _, _ in
+            // A refresh can shrink the learned setpoints of the selected mode; keep `temp` valid.
+            if let target, target != temp { temp = target }
         }
     }
 
