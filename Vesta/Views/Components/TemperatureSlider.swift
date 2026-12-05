@@ -9,6 +9,13 @@ struct TemperatureSlider: View {
     var onCommit: (Int) -> Void = { _ in /* no callback unless a caller opts in */ }
 
     var body: some View {
+        // `Slider` traps when its bounds are equal; callers hide the slider then, this is a last guard.
+        if range.lowerBound < range.upperBound {
+            slider
+        }
+    }
+
+    private var slider: some View {
         Slider(
             value: Binding(
                 get: { Double(celsius) },
