@@ -45,13 +45,17 @@ final class ReceiptPairing {
     private var pairingCancelled = false
     private var detachedRevocations: [StoredReceiptDeviceToken] = []
     private var pendingExchangeWrites: [ExchangeWrite] = []
+    /// Hestia's 0.74 receipt detail cooldown for this device session.
+    @ObservationIgnored let evidenceDetailCooldown: ReceiptEvidenceDetailCooldown
 
     init(api: any DevicePairingAPI = GeneratedDevicePairingAPI(),
          store: any DeviceTokenStoring = KeychainDeviceTokenStore(),
-         serverURL: @escaping @MainActor () -> URL = { AppConfig.serverURL }) {
+         serverURL: @escaping @MainActor () -> URL = { AppConfig.serverURL },
+         evidenceDetailCooldown: ReceiptEvidenceDetailCooldown? = nil) {
         self.api = api
         self.store = store
         self.serverURL = serverURL
+        self.evidenceDetailCooldown = evidenceDetailCooldown ?? ReceiptEvidenceDetailCooldown()
         refreshDisplayedStatus()
         updateRevocationNotice()
     }
@@ -331,8 +335,14 @@ final class ReceiptPairing {
     /// The backend pairing requests go to right now.
     var server: URL { sessionStore?.currentSnapshot()?.origin ?? unauthenticatedOrigin ?? serverURL() }
 
+    /// Called where a 429 on the 0.74 receipt detail is first mapped, before any screen can discard it.
+    func recordEvidenceDetailRateLimit(_ retryAfter: TimeInterval?, for scope: ReceiptSessionScope) {
+        evidenceDetailCooldown.record(retryAfter, for: scope)
+    }
+
     func unpair() async throws {
         pairingCancelled = true
+        evidenceDetailCooldown.clear()
         guard !isRevoking else { return }
         isRevoking = true
         defer { isRevoking = false }

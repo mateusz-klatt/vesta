@@ -148,6 +148,8 @@ private actor MockReceiptReviewAPI: ReceiptReviewAPI {
     private var details: [String: Result<ReceiptDetailResult, ReceiptError>] = [:]
     private var evidenceDetail: ReceiptDetailResult?
     private var evidenceError: ReceiptError?
+    /// Stands in for the API boundary, which records a 0.74 429 in the paired device's cooldown.
+    private var evidenceRateLimitPairing: ReceiptPairing?
     private var groupDetail: Result<ReceiptDeviceGroupDetail, ReceiptError> = .failure(.notFound)
     private var groupGate: ReviewResponseGate?
     private var transactionPages: [String: Result<Components.Schemas.BudgetReceiptTransactionSearchResult, ReceiptError>] = [:]
@@ -169,7 +171,10 @@ private actor MockReceiptReviewAPI: ReceiptReviewAPI {
     }
 
     func setEvidenceDetail(_ detail: ReceiptDetailResult) { evidenceDetail = detail }
-    func setEvidenceError(_ error: ReceiptError?) { evidenceError = error }
+    func setEvidenceError(_ error: ReceiptError?, recordingIn pairing: ReceiptPairing? = nil) {
+        evidenceError = error
+        evidenceRateLimitPairing = pairing
+    }
     func setGroupDetail(_ detail: Result<ReceiptDeviceGroupDetail, ReceiptError>, gate: ReviewResponseGate? = nil) {
         groupDetail = detail
         groupGate = gate
@@ -211,7 +216,12 @@ private actor MockReceiptReviewAPI: ReceiptReviewAPI {
 
     func receiptDetailForEvidence(id: String, scope: ReceiptSessionScope) async throws -> ReceiptDetailResult {
         calls.append(.evidenceDetail(id))
-        if let evidenceError { throw evidenceError }
+        if let evidenceError {
+            if case .rateLimited(let retryAfter) = evidenceError {
+                await evidenceRateLimitPairing?.recordEvidenceDetailRateLimit(retryAfter, for: scope)
+            }
+            throw evidenceError
+        }
         guard let evidenceDetail else { throw ReceiptError.notFound }
         return evidenceDetail
     }
@@ -1833,7 +1843,7 @@ final class ReceiptReviewGateTests: XCTestCase {
         let scope = ReceiptSessionScope(origin: session.origin, actor: session.actor, ownerKey: token.ownerKey,
                                         credential: token.credential)
         let source = ReviewFixtures.detail()
-        await fixture.review.setEvidenceError(.rateLimited(retryAfter: 30))
+        await fixture.review.setEvidenceError(.rateLimited(retryAfter: 30), recordingIn: fixture.pairing)
         let first = try XCTUnwrap(fixture.app.makeReceiptReviewStore())
         await first.load()
         await first.select(source.summary)
@@ -1848,10 +1858,10 @@ final class ReceiptReviewGateTests: XCTestCase {
         let calls = await fixture.review.calls
         XCTAssertEqual(calls.filter { $0 == .evidenceDetail(source.summary.receiptId) }.count, 1)
         XCTAssertFalse(calls.contains(.detail(source.summary.receiptId)))
-        XCTAssertNotNil(fixture.app.receiptEvidenceDetailCooldown.remaining(for: scope, now: .now))
+        XCTAssertNotNil(fixture.pairing.evidenceDetailCooldown.remaining(for: scope))
 
         await fixture.app.signOut()
-        XCTAssertNil(fixture.app.receiptEvidenceDetailCooldown.remaining(for: scope, now: .now))
+        XCTAssertNil(fixture.pairing.evidenceDetailCooldown.remaining(for: scope))
     }
 
     func testWithdrawnDeviceEvidenceStopsAttachWhilePermissionRefreshIsPending() async throws {

@@ -221,6 +221,13 @@ struct BearerAuthMiddleware: ClientMiddleware {
         let (response, responseBody) = try await next(request, body, baseURL)
         let status = response.status.code
         guard status != 200 else { return (response, responseBody) }
+        let retryAfter = status == 429 ? HTTPRetryAfter.delay(
+            response.headerFields[Self.retryAfterHeader], now: Date(), maximum: ReceiptRateLimit.maximumRetryAfter
+        ) : nil
+        if status == 429, previewsEvidence, let receiptScope {
+            // Record the device's deadline before a closed screen or a cancellation can discard this 429.
+            await receiptPairing?.recordEvidenceDetailRateLimit(retryAfter, for: receiptScope)
+        }
 
         // Accept both the pinned flat error and the nested v2 error envelope.
         let code = await Self.errorCode(in: responseBody)
@@ -228,12 +235,8 @@ struct BearerAuthMiddleware: ClientMiddleware {
             throw DeviceRevocationError.http(status: status, code: code)
         }
         var error = ReceiptError.from(status: status, code: code)
-        if case .rateLimited = error {
-            // Keep the server's deadline so a retry waits for it instead of spending the shared quota.
-            error = .rateLimited(retryAfter: HTTPRetryAfter.delay(
-                response.headerFields[Self.retryAfterHeader], now: Date(), maximum: ReceiptRateLimit.maximumRetryAfter
-            ))
-        }
+        // Keep the server's deadline so a retry waits for it instead of spending the shared quota.
+        if case .rateLimited = error { error = .rateLimited(retryAfter: retryAfter) }
         // Keep an unrecognized attachment conflict distinct from a rejected (400) request.
         if attachesEvidence, status == 409, !error.requiresEvidenceConflictRefresh {
             throw ReceiptError.api(.http(status))

@@ -146,8 +146,8 @@ final class ReceiptReviewStore {
     private var evidenceAccessGeneration = 0
     private var offeredEvidence: ReceiptEvidenceSuggestion?
     private var evidenceResult: EvidenceState = .idle
-    private let now: @MainActor () -> ContinuousClock.Instant
-    /// Hestia's 0.74 detail cooldown for this device session; it outlives the store (see `AppState`).
+    /// Hestia's 0.74 detail cooldown for this device session. It outlives the store and is recorded at the API
+    /// boundary (see `ReceiptPairing`); the store only reads it.
     private let evidenceDetailCooldown: ReceiptEvidenceDetailCooldown
     private var receiptGroupGeneration = 0
     private var receiptGroupTask: Task<ReceiptDeviceGroupDetail, any Error>?
@@ -266,7 +266,6 @@ final class ReceiptReviewStore {
          allowsGroupPayment: @escaping @MainActor () -> Bool = { false },
          isCurrent: @escaping @MainActor () -> Bool = { true },
          transactionSearchDebounce: Duration = .milliseconds(350),
-         now: @escaping @MainActor () -> ContinuousClock.Instant = { .now },
          evidenceDetailCooldown: ReceiptEvidenceDetailCooldown? = nil) {
         self.api = api
         self.scope = scope
@@ -278,7 +277,6 @@ final class ReceiptReviewStore {
         self.allowsGroupPayment = allowsGroupPayment
         self.isCurrent = isCurrent
         self.transactionSearchDebounce = transactionSearchDebounce
-        self.now = now
         self.evidenceDetailCooldown = evidenceDetailCooldown ?? ReceiptEvidenceDetailCooldown()
     }
 
@@ -974,30 +972,26 @@ final class ReceiptReviewStore {
     /// falls back to the ordinary detail, and only while the evidence access captured before the read is still current.
     /// An answer from an older evidence access is dropped, unless evidence has since become unusable for a plain
     /// select; with `requiresEvidence` (a target is already known) it is always dropped. Any other failure is surfaced
-    /// as is. A 429 records hestia's `Retry-After` in the session's cooldown, and until it passes no 0.74 detail is
-    /// requested: the rate-limit failure is surfaced again instead, and the first retry after it stays at 0.74.
+    /// as is, including a 429, whose `Retry-After` the API boundary has already recorded in the session's cooldown:
+    /// until it passes no 0.74 detail is requested, the rate-limit failure is surfaced again instead, and the first
+    /// retry after it stays at 0.74. The ordinary read is rechecked after its await like the 0.74 one.
     private func loadSelectedReceiptDetail(
         id: String, previewsEvidence: Bool, requiresEvidence: Bool = false, request: Int, evidenceAccess: Int
     ) async throws -> (ReceiptDetailResult, ReceiptEvidenceTarget?) {
         if isCurrentEvidence(request, evidenceAccess), previewsEvidence {
             var fallsBack = false
-            if let remaining = evidenceDetailCooldown.remaining(for: scope, now: now()) {
+            if let remaining = evidenceDetailCooldown.remaining(for: scope) {
                 throw ReceiptError.rateLimited(retryAfter: remaining)
             }
             do {
                 let preview = try await api.receiptDetailForEvidence(id: id, scope: scope)
-                if isCurrentEvidence(request, evidenceAccess) { return (preview, preview.evidenceTarget) }
+                if isCurrentEvidence(request, evidenceAccess), detailID == id { return (preview, preview.evidenceTarget) }
             } catch ReceiptError.unsupportedContractVersion where isCurrentEvidence(request, evidenceAccess) {
                 evidenceContractSupported = false
                 fallsBack = true
             } catch ReceiptError.forbidden where isCurrentEvidence(request, evidenceAccess) {
                 // Plain review remains available when only evidence access is denied.
                 fallsBack = true
-            } catch ReceiptError.rateLimited(let retryAfter) {
-                // The device is limited whether or not this request is still current.
-                let delay = evidenceDetailCooldown.record(retryAfter, for: scope, now: now())
-                guard isCurrent(request) else { throw CancellationError() }
-                throw ReceiptError.rateLimited(retryAfter: delay)
             } catch let error where Self.isEvidenceFallback(error) && !isCurrentEvidence(request, evidenceAccess) {
                 // Evidence access moved while the 0.74 read was in flight: decided below, never from this answer.
             }
@@ -1008,7 +1002,14 @@ final class ReceiptReviewStore {
             throw CancellationError()
         }
         guard isCurrent(request) else { throw CancellationError() }
-        return (try await loadReceiptDetail(id: id, request: request), nil)
+        // Captured before the ordinary read's first await and rechecked after it: evidence that became usable (or a
+        // new evidence access) meanwhile may suppress these candidates, and the selection may have moved on.
+        let ordinaryAccess = evidenceAccessGeneration
+        let ordinaryUsesEvidence = canUseEvidence
+        let result = try await loadReceiptDetail(id: id, request: request)
+        guard isCurrent(request), detailID == id, ordinaryAccess == evidenceAccessGeneration,
+              ordinaryUsesEvidence == canUseEvidence else { throw CancellationError() }
+        return (result, nil)
     }
 
     private func loadEvidenceSuggestion(
