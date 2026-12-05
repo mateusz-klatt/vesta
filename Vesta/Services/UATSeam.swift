@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import Security
 
 /// Seams for the opt-in UAT flow (`make uat`, docs/UAT.md): sign-in and the receipt-text fixture.
 ///
@@ -7,7 +8,8 @@ import Foundation
 /// app's launch environment; the app reads the file itself and signs in once, without putting
 /// either value into a text field. So no value passes through an XCTest action (`typeText` is
 /// recorded in the result bundle) or the accessibility tree (element values are logged in test
-/// diagnostics). It signs in only to a loopback origin and only as the devstack's synthetic
+/// diagnostics). It signs in only over https to a literal loopback IP, with TLS trusted only
+/// through the devstack CA (`UATTrust`) and no proxy, and only as the devstack's synthetic
 /// fixture account (matched by SHA-256, so the name is not in the source).
 ///
 /// Only the side-effect-free checks below are in every build, so they stay unit-tested. The hooks
@@ -19,6 +21,32 @@ enum UATSeam {
     static let credentialsFileKey = "VESTA_UAT_CREDENTIALS_FILE"
     static let originKey = "VESTA_UAT_ORIGIN"
     static let receiptTextKey = "VESTA_UAT_RECEIPT_TEXT"
+    /// Path of the devstack CA (DER) that UAT builds pin every TLS connection to.
+    static let caCertKey = "VESTA_UAT_CA_CERT"
+    /// The one-time run token scripts/uat.sh creates, and the 0600 handshake file that holds it.
+    static let runTokenKey = "VESTA_UAT_RUN_TOKEN"
+    static let handshakeFileKey = "VESTA_UAT_HANDSHAKE_FILE"
+    /// Set by the test on its first launch only: clear any saved session and origin first.
+    static let resetKey = "VESTA_UAT_RESET"
+
+    /// Whether this launch comes from a scripts/uat.sh run: a well-formed run token (64 hex
+    /// characters) in the launch environment that equals the `token=` line of the handshake file.
+    static func handshakeIsValid(environment: [String: String], read: (String) -> String?) -> Bool {
+        guard let token = environment[runTokenKey], token.count == 64,
+              token.allSatisfy({ $0.isASCII && $0.isHexDigit }),
+              let path = environment[handshakeFileKey], !path.isEmpty,
+              let text = read(path) else { return false }
+        return handshakeValue("token", in: text) == token
+    }
+
+    /// The value of a `key=value` line of the handshake file.
+    static func handshakeValue(_ key: String, in text: String) -> String? {
+        for line in text.split(whereSeparator: \.isNewline) {
+            let parts = line.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
+            if parts.count == 2, parts[0] == key { return String(parts[1]) }
+        }
+        return nil
+    }
 
     /// SHA-256 of the user name `~/uat/vesta-dev/seed_budget.py` seeds (`TEST_USER`); scripts/uat.sh
     /// checks the same digest.
@@ -30,12 +58,12 @@ enum UATSeam {
     }
 
     /// The credentials file to sign in with, or `nil` unless the runner asked for a UAT sign-in
-    /// against exactly the app's active origin and that origin is loopback.
+    /// against exactly the app's active origin and that origin is pinned (`isPinnedLoopbackOrigin`).
     static func credentialsPath(environment: [String: String], activeOrigin: String) -> String? {
         guard let path = environment[credentialsFileKey], !path.isEmpty,
               let expected = environment[originKey].flatMap(URL.init(string:)),
               let active = URL(string: activeOrigin),
-              isLoopbackOrigin(expected), isLoopbackOrigin(active),
+              isPinnedLoopbackOrigin(expected), isPinnedLoopbackOrigin(active),
               OriginMatcher.matches(expected, active) else { return nil }
         return path
     }
@@ -60,19 +88,26 @@ enum UATSeam {
         SHA256.hash(data: Data(text.utf8)).map { String(format: "%02x", $0) }.joined()
     }
 
-    /// An http(s) origin (no user info, path, query or fragment) whose host is `localhost`,
-    /// a numeric IPv4 literal in 127.0.0.0/8, or `::1`.
-    static func isLoopbackOrigin(_ url: URL) -> Bool {
-        guard let scheme = url.scheme?.lowercased(), scheme == "https" || scheme == "http",
+    /// An https origin (no user info, path, query or fragment) whose host is a literal loopback
+    /// IP (`isLoopbackIPLiteral`); the name `localhost` and plain http are refused.
+    static func isPinnedLoopbackOrigin(_ url: URL) -> Bool {
+        guard url.scheme?.lowercased() == "https",
               url.user == nil, url.password == nil, url.query == nil, url.fragment == nil,
               url.path.isEmpty || url.path == "/",
-              var host = url.host?.lowercased() else { return false }
+              let host = url.host else { return false }
+        return isLoopbackIPLiteral(host)
+    }
+
+    /// A numeric IPv4 literal in 127.0.0.0/8 (four decimal octets, no leading zeros) or `::1`
+    /// (brackets allowed). Names, including `localhost`, are refused.
+    static func isLoopbackIPLiteral(_ rawHost: String) -> Bool {
+        var host = rawHost.lowercased()
         if host.hasPrefix("["), host.hasSuffix("]") { host = String(host.dropFirst().dropLast()) }
-        if host == "localhost" || host == "::1" || host == "0:0:0:0:0:0:0:1" { return true }
+        if host == "::1" || host == "0:0:0:0:0:0:0:1" { return true }
         let octets = host.split(separator: ".", omittingEmptySubsequences: false)
         guard octets.count == 4 else { return false }
         let values = octets.compactMap { octet -> Int? in
-            guard !octet.isEmpty, octet.count <= 3, octet.allSatisfy(\.isASCII), octet.allSatisfy(\.isNumber),
+            guard !octet.isEmpty, octet.count <= 3, octet.allSatisfy({ $0.isASCII && $0.isNumber }),
                   octet == "0" || !octet.hasPrefix("0"), let value = Int(octet), value <= 255 else { return nil }
             return value
         }
@@ -97,20 +132,57 @@ enum UATSeam {
 extension UATSeam {
     @MainActor private static var consumed = false
 
+    /// Runs before AppState exists (VestaApp.init). A UAT build launched outside scripts/uat.sh
+    /// (no valid run token) stops here, before it could restore a session or contact any backend.
+    /// The test's first launch also clears any saved session and origin.
+    static func enforceHandshake() {
+        let environment = ProcessInfo.processInfo.environment
+        guard handshakeIsValid(environment: environment, read: { try? String(contentsOfFile: $0, encoding: .utf8) })
+        else { fatalError("UAT build launched without the scripts/uat.sh run token (docs/UAT.md)") }
+        guard environment[resetKey] == "1" else { return }
+        if let domain = Bundle.main.bundleIdentifier { UserDefaults.standard.removePersistentDomain(forName: domain) }
+        for itemClass in [kSecClassGenericPassword, kSecClassInternetPassword] {
+            SecItemDelete([kSecClass as String: itemClass] as CFDictionary)
+        }
+    }
+
     /// This launch's single UAT sign-in: returned at most once per process, so a failed
     /// attempt is not retried every time the sign-in form reappears.
     @MainActor
     static func takeCredentials(activeOrigin: String) -> Credentials? {
-        guard !consumed, let credentials = credentials(
+        // No pinned CA, no sign-in: credentials only travel over a devstack-pinned connection.
+        guard !consumed, UATTrust.anchor != nil, let credentials = credentials(
             environment: ProcessInfo.processInfo.environment, activeOrigin: activeOrigin,
             read: { try? String(contentsOfFile: $0, encoding: .utf8) }) else { return nil }
         consumed = true
         return credentials
     }
 
-    /// Synthetic receipt text the runner injects for "Paste text", so UAT never reads the pasteboard.
+    /// Synthetic receipt text the runner injects for "Paste text"; UAT builds never read the pasteboard.
     static var receiptTextFixture: String? {
         ProcessInfo.processInfo.environment[receiptTextKey].flatMap { $0.isEmpty ? nil : $0 }
+    }
+}
+
+/// UAT builds trust a TLS server only through the devstack CA named by `VESTA_UAT_CA_CERT`, and
+/// only at a literal loopback IP. Every hestia URLSession delegate routes server-trust challenges
+/// here (HTTPSession.swift, DevicePairingAPI.swift); anything else is cancelled.
+enum UATTrust {
+    static let anchor: SecCertificate? = {
+        guard let path = ProcessInfo.processInfo.environment[UATSeam.caCertKey], !path.isEmpty,
+              let data = FileManager.default.contents(atPath: path) else { return nil }
+        return SecCertificateCreateWithData(nil, data as CFData)
+    }()
+
+    static func disposition(for challenge: URLAuthenticationChallenge)
+        -> (URLSession.AuthChallengeDisposition, URLCredential?)? {
+        guard challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodServerTrust else { return nil }
+        guard let anchor, let trust = challenge.protectionSpace.serverTrust,
+              UATSeam.isLoopbackIPLiteral(challenge.protectionSpace.host),
+              SecTrustSetAnchorCertificates(trust, [anchor] as CFArray) == errSecSuccess,
+              SecTrustSetAnchorCertificatesOnly(trust, true) == errSecSuccess,
+              SecTrustEvaluateWithError(trust, nil) else { return (.cancelAuthenticationChallenge, nil) }
+        return (.useCredential, URLCredential(trust: trust))
     }
 }
 #endif

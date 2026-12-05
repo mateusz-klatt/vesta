@@ -4,10 +4,10 @@ import XCTest
 ///
 /// Run only through `scripts/uat.sh` / `make uat`; the Vesta scheme (and so
 /// `make test` and CI) never includes this target. Every captured step writes
-/// `NN-<screen>-ios.png` to `UAT_OUT_DIR` and attaches the same image to the
+/// `NN-<screen>-ios.png` to the wrapper's staging dir (published to `UAT_OUT_DIR` after its scan) and attaches the same image to the
 /// result. A screen the seed can't reach (or that needs a camera, a second
 /// account, a forced error or a data write) is skipped with a logged reason and
-/// listed in `UAT_OUT_DIR/skipped-ios.txt`. Android mirrors the NN names.
+/// listed in `skipped-ios.txt` next to them. Android mirrors the NN names.
 @MainActor
 final class VestaUATFlowTests: XCTestCase {
 
@@ -60,12 +60,49 @@ final class VestaUATFlowTests: XCTestCase {
 
     /// Loopback port with nothing listening: a deterministic, local-only
     /// connection failure for 03-connect-failed (no data written anywhere).
-    private static let unreachableOrigin = "https://localhost:9"
+    private static let unreachableOrigin = "https://127.0.0.1:9"
 
     /// Launch-environment keys of the app's UAT-configuration seams (`Vesta/Services/UATSeam.swift`).
     private static let credentialsFileKey = "VESTA_UAT_CREDENTIALS_FILE"
     private static let originKey = "VESTA_UAT_ORIGIN"
     private static let receiptTextKey = "VESTA_UAT_RECEIPT_TEXT"
+    private static let caCertKey = "VESTA_UAT_CA_CERT"
+    private static let runTokenKey = "VESTA_UAT_RUN_TOKEN"
+    private static let handshakeFileKey = "VESTA_UAT_HANDSHAKE_FILE"
+    private static let resetKey = "VESTA_UAT_RESET"
+
+    struct Handshake {
+        let file: String
+        let token: String
+        let baseURL: String
+        let stage: String
+        let credentials: String
+        let caCert: String
+    }
+
+    /// The scripts/uat.sh handshake: `UAT_RUN_TOKEN` (64 hex) must equal the `token=` line of
+    /// `UAT_HANDSHAKE_FILE`, a regular 0600 file owned by this user; every path comes from it.
+    static func readHandshake(environment: [String: String]) throws -> Handshake {
+        let refuse = UATFailure(description: "No valid scripts/uat.sh handshake; run `make uat` (docs/UAT.md)")
+        guard let token = environment["UAT_RUN_TOKEN"], token.count == 64,
+              token.allSatisfy({ $0.isASCII && $0.isHexDigit }),
+              let file = environment["UAT_HANDSHAKE_FILE"], !file.isEmpty,
+              let attributes = try? FileManager.default.attributesOfItem(atPath: file),
+              attributes[.type] as? FileAttributeType == .typeRegular,
+              (attributes[.posixPermissions] as? NSNumber)?.intValue == 0o600,
+              (attributes[.ownerAccountID] as? NSNumber)?.uint32Value == getuid(),
+              let text = try? String(contentsOfFile: file, encoding: .utf8) else { throw refuse }
+        var values: [String: String] = [:]
+        for line in text.split(whereSeparator: \.isNewline) {
+            let parts = line.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
+            if parts.count == 2 { values[String(parts[0])] = String(parts[1]) }
+        }
+        guard values["token"] == token, let baseURL = values["base_url"], let stage = values["stage"],
+              let credentials = values["credentials"], let caCert = values["ca"],
+              ![baseURL, stage, credentials, caCert].contains(where: \.isEmpty) else { throw refuse }
+        return Handshake(file: file, token: token, baseURL: baseURL, stage: stage,
+                         credentials: credentials, caCert: caCert)
+    }
 
     /// Synthetic receipt text for 28/29 (no real merchant, NIP or card data).
     private static let syntheticReceipt = """
@@ -92,33 +129,47 @@ final class VestaUATFlowTests: XCTestCase {
     }
 
     private func runFlow() async throws {
+        // Handshake first, before anything is written or launched: only scripts/uat.sh can start a
+        // run. It creates a one-time token, passes it in the environment, and writes it with every
+        // path this run may use into a 0600 handshake file in its private temp dir. A direct scheme
+        // run (Xcode, plain xcodebuild) has neither and stops here.
         let env = ProcessInfo.processInfo.environment
-        let baseURL = env["UAT_BASE_URL"].flatMap { $0.isEmpty ? nil : $0 } ?? "https://localhost:8443"
-        guard let dir = env["UAT_OUT_DIR"], !dir.isEmpty else {
-            throw UATFailure(description: "UAT_OUT_DIR is not set; run through scripts/uat.sh (docs/UAT.md)")
-        }
-        outDir = URL(fileURLWithPath: dir, isDirectory: true)
-        try FileManager.default.createDirectory(at: outDir, withIntermediateDirectories: true)
+        let handshake = try Self.readHandshake(environment: env)
+        let baseURL = handshake.baseURL
+        // Output goes only to the wrapper's private staging dir, which it scans before publishing.
+        outDir = URL(fileURLWithPath: handshake.stage, isDirectory: true)
+        var isDirectory: ObjCBool = false
+        try require(FileManager.default.fileExists(atPath: handshake.stage, isDirectory: &isDirectory)
+                    && isDirectory.boolValue, "The handshake's staging dir does not exist")
         defer { writeSkippedList() }
         addTeardownBlock { @MainActor [weak self] in self?.signOutIfStillSignedIn() }
 
-        // Confinement is enforced here too, not only in scripts/uat.sh, so a direct scheme run
-        // refuses on its own: loopback origin, and a reachable hestia there (an https devstack is
-        // reachable only when its CA is in this simulator's keychain), all before any credential
-        // path is handed to the app. The app seam then also checks the origin and the account.
-        try require(Self.isLoopbackOrigin(baseURL), "UAT_BASE_URL must be a loopback origin (docs/UAT.md)")
-        try await requireDevstack(baseURL)
-
+        // Confinement is checked here too: https to a literal loopback IP, and the devstack there,
+        // reached over TLS trusted only through the devstack CA (whose key only the devstack holds),
+        // with no proxy and no redirect, all before the app is launched.
+        try require(Self.isPinnedLoopbackOrigin(baseURL),
+                    "The base URL must be https to a literal loopback IP, e.g. https://127.0.0.1:8443 (docs/UAT.md)")
+        guard let caData = FileManager.default.contents(atPath: handshake.caCert),
+              let anchor = SecCertificateCreateWithData(nil, caData as CFData) else {
+            throw UATFailure(description: "The devstack CA (DER) named by the handshake is unreadable")
+        }
+        try await requireDevstack(baseURL, anchor: anchor)
         // Only the path travels: the UAT-configuration app seam reads the file and signs in itself,
         // so no credential value ever passes through an XCTest action or this runner.
-        guard let credentialsPath = env["UAT_CREDENTIALS_FILE"], !credentialsPath.isEmpty else {
-            throw UATFailure(description: "UAT_CREDENTIALS_FILE is not set (see docs/UAT.md)")
-        }
+        let credentialsPath = handshake.credentials
 
         app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        // The app checks the same token before it does anything (UATSeam.enforceHandshake).
+        app.launchEnvironment[Self.runTokenKey] = handshake.token
+        app.launchEnvironment[Self.handshakeFileKey] = handshake.file
         // "Paste text" gets this synthetic text from the UAT seam; the pasteboard is never read.
         app.launchEnvironment[Self.receiptTextKey] = Self.syntheticReceipt
+        // Every TLS connection the app makes is pinned to this CA (UATTrust); only the path travels.
+        app.launchEnvironment[Self.caCertKey] = handshake.caCert
+        // First launch only: the app clears any saved session and origin before starting.
+        app.launchEnvironment[Self.resetKey] = "1"
         app.launch()
+        app.launchEnvironment.removeValue(forKey: Self.resetKey)
 
         try connectAndSignIn(baseURL: baseURL, credentialsPath: credentialsPath)
         homeSections()
@@ -489,6 +540,15 @@ final class VestaUATFlowTests: XCTestCase {
             closeSheet(button: "Cancel")
             return
         }
+        // Exactly the fixture, so nothing else (e.g. the pasteboard) can have filled the editor.
+        let editorText = app.textViews.firstMatch.value as? String
+        guard editorText == Self.syntheticReceipt else {
+            XCTFail("The receipt editor does not hold exactly the synthetic fixture")
+            skip(.addReceiptText, "Editor text is not the synthetic fixture")
+            skip(.addReceiptReview, "Recognised text step unavailable")
+            closeSheet(button: "Cancel")
+            return
+        }
         settle()
         capture(.addReceiptText)
 
@@ -639,15 +699,14 @@ final class VestaUATFlowTests: XCTestCase {
         settle(3)
     }
 
-    /// Loopback only: `localhost`, a numeric IPv4 literal in 127.0.0.0/8, or `::1`
-    /// (mirrors `UATSeam.isLoopbackOrigin` in the app).
-    static func isLoopbackOrigin(_ origin: String) -> Bool {
-        guard let url = URL(string: origin), let scheme = url.scheme?.lowercased(),
-              scheme == "https" || scheme == "http", url.user == nil, url.password == nil,
-              url.query == nil, url.fragment == nil, url.path.isEmpty || url.path == "/",
+    /// https to a literal loopback IP only: a numeric IPv4 literal in 127.0.0.0/8 or `::1`; never the
+    /// name `localhost` or plain http (mirrors `UATSeam.isPinnedLoopbackOrigin` in the app).
+    static func isPinnedLoopbackOrigin(_ origin: String) -> Bool {
+        guard let url = URL(string: origin), url.scheme?.lowercased() == "https", url.user == nil,
+              url.password == nil, url.query == nil, url.fragment == nil, url.path.isEmpty || url.path == "/",
               var host = url.host?.lowercased() else { return false }
         if host.hasPrefix("["), host.hasSuffix("]") { host = String(host.dropFirst().dropLast()) }
-        if host == "localhost" || host == "::1" { return true }
+        if host == "::1" { return true }
         let octets = host.split(separator: ".", omittingEmptySubsequences: false)
         let values = octets.compactMap { octet -> Int? in
             guard !octet.isEmpty, octet.count <= 3, octet.allSatisfy({ $0.isASCII && $0.isNumber }),
@@ -657,25 +716,27 @@ final class VestaUATFlowTests: XCTestCase {
         return octets.count == 4 && values.count == 4 && values[0] == 127
     }
 
-    /// The origin must answer hestia's public features probe (`auth_contract`) from this simulator.
-    private func requireDevstack(_ origin: String) async throws {
+    /// The origin must answer hestia's public features probe (`auth_contract`) from this simulator,
+    /// over TLS trusted only through the devstack CA, with no proxy and no redirect followed.
+    private func requireDevstack(_ origin: String, anchor: SecCertificate) async throws {
         guard let url = URL(string: origin)?.appendingPathComponent("api/auth/features") else {
             throw UATFailure(description: "UAT_BASE_URL is not a URL")
         }
         let configuration = URLSessionConfiguration.ephemeral
         configuration.connectionProxyDictionary = [:]
         configuration.timeoutIntervalForRequest = 15
-        let session = URLSession(configuration: configuration)
+        let session = URLSession(configuration: configuration, delegate: PinnedProbeDelegate(anchor: anchor),
+                                 delegateQueue: nil)
         defer { session.invalidateAndCancel() }
         do {
             let (data, response) = try await session.data(from: url)
             let object = try JSONSerialization.jsonObject(with: data) as? [String: Any]
             try require((response as? HTTPURLResponse)?.statusCode == 200 && object?["auth_contract"] != nil,
-                        "UAT_BASE_URL did not answer like a hestia devstack")
+                        "UAT_BASE_URL did not answer like a hestia devstack (redirects are refused)")
         } catch let error as UATFailure {
             throw error
         } catch {
-            throw UATFailure(description: "Devstack probe failed (server down, or its CA missing from this simulator): "
+            throw UATFailure(description: "Devstack probe failed (server down, or not trusted through UAT_CA_CERT): "
                              + "\(error.localizedDescription)")
         }
     }
@@ -885,7 +946,11 @@ final class VestaUATFlowTests: XCTestCase {
         let ordered = skipped.sorted { $0.0.rawValue < $1.0.rawValue }
         let text = ordered.map { "\($0.0.rawValue)\t\($0.1)\n" }.joined()
         let file = outDir.appendingPathComponent("skipped-ios.txt")
-        try? text.write(to: file, atomically: true, encoding: .utf8)
+        do {
+            try text.write(to: file, atomically: true, encoding: .utf8)
+        } catch {
+            XCTFail("Could not write skipped-ios.txt: \(error.localizedDescription)")
+        }
     }
 
     private func require(_ condition: Bool, _ message: String) throws {
@@ -894,5 +959,28 @@ final class VestaUATFlowTests: XCTestCase {
 
     private func log(_ message: String) {
         print("UAT: \(message)")
+    }
+}
+
+/// Probe-only delegate: trusts the server only through the devstack CA and follows no redirect.
+private final class PinnedProbeDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+    private let anchor: SecCertificate
+
+    init(anchor: SecCertificate) { self.anchor = anchor }
+
+    func urlSession(
+        _ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest
+    ) async -> URLRequest? { nil }
+
+    func urlSession(
+        _ session: URLSession, didReceive challenge: URLAuthenticationChallenge
+    ) async -> (URLSession.AuthChallengeDisposition, URLCredential?) {
+        guard challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodServerTrust,
+              let trust = challenge.protectionSpace.serverTrust,
+              SecTrustSetAnchorCertificates(trust, [anchor] as CFArray) == errSecSuccess,
+              SecTrustSetAnchorCertificatesOnly(trust, true) == errSecSuccess,
+              SecTrustEvaluateWithError(trust, nil) else { return (.cancelAuthenticationChallenge, nil) }
+        return (.useCredential, URLCredential(trust: trust))
     }
 }

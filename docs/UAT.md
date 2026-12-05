@@ -15,20 +15,22 @@ them; only the seams' side-effect-free checks are in every build, for unit tests
 
 - The local dev stack is running and seeded: `~/uat/vesta-dev/devstack.sh up`
   (`seed` creates the synthetic fixture account and writes its credentials file).
-- For HTTPS (the default), the local TLS terminator is up: `~/uat/vesta-dev/devstack.sh tls-up`.
-  It serves `https://localhost:8443` and writes its CA to `~/uat/vesta-dev/data/tls/ca.crt`.
-  The script adds that CA to the simulator keychain, so the app goes through real ATS.
-  Plain `http://127.0.0.1:8927` also works as a fallback (no CA needed).
+- The local TLS terminator is up: `~/uat/vesta-dev/devstack.sh tls-up`. It serves
+  `https://127.0.0.1:8443` (its certificate carries `127.0.0.1` and `::1` SANs) and
+  writes its CA to `~/uat/vesta-dev/data/tls/ca.crt`. HTTPS through that CA is the only
+  supported transport; plain http and the name `localhost` are refused.
 - A dedicated, **Shutdown** simulator, given by its concrete UDID (`xcrun simctl list devices`).
   The script takes a per-device lock (`/tmp/vesta-uat-<uid>/<udid>.lock`), **erases** the
   simulator, boots it, and on exit (failed run or not) shuts it down and erases it again.
   A booted simulator is refused, and there is no opt-out (`UAT_RESET=0` is refused).
-- `zstd` installed (the credential scan needs it), and `xcodegen` (`make uat` runs
+- `zstd`, `openssl`, `curl` and `python3` installed, and `xcodegen` (`make uat` runs
   `make setup` first). Only one `xcodebuild` runs at a time on the host; the script
   waits for any running one.
 - If the devstack's receipt-device slots are full, Review receipts disappears from
   Home. Revoke the devstack's stale device tokens first (devstack database only;
   see the devstack notes).
+- Read access to the devstack database (`UAT_DEVSTACK_DB`). After the run, the script
+  opens it read-only to confirm the run's receipt device token was revoked.
 
 ## Run
 
@@ -45,16 +47,35 @@ make uat
 | `UAT_DEVICE_UDID` | Concrete UDID of a dedicated, Shutdown simulator (required; names are refused) |
 | `UAT_CREDENTIALS_FILE` | The devstack's credentials file (required): `HESTIA_USER=…` / `HESTIA_PASSWORD=…` of the **synthetic fixture account**, a regular file you own, mode `0600` |
 | `UAT_OUT_DIR` | Host directory for the output (required; no symlink anywhere in the path; must not already hold `*-ios.png` or `skipped-ios.txt`) |
-| `UAT_BASE_URL` | Default `https://localhost:8443`. A loopback origin only: `https` to `localhost`, `127.0.0.0/8` or `::1`; plain `http` only to a loopback IP literal |
-| `UAT_CA_CERT` | The devstack CA; required for `https`. The pre-flight probe trusts only it, and it is added to the simulator keychain |
+| `UAT_CA_CERT` | The devstack CA (required). The probe, the test and the app trust TLS only through it; it is also added to the simulator keychain |
+| `UAT_BASE_URL` | Default `https://127.0.0.1:8443`. `https` to a literal loopback IP only (`127.0.0.0/8` or `::1`) |
+| `UAT_DEVSTACK_DB` | Default `~/uat/vesta-dev/data/hestia.db`, opened read-only for the revocation check |
 | `UAT_RESULT_BUNDLE` | Optional **new** path (must not exist, ends in `.xcresult`) to keep the result bundle; kept only after a clean credential scan |
 | `UAT_SCAN_CONTEXT` | `1` prints the masked surroundings of a credential-scan hit (debugging) |
 
-xcodebuild runs under `env -i` with an allowlist (`PATH`, `HOME`, `TMPDIR`, `USER`,
-`LOGNAME`, `LANG`, `DEVELOPER_DIR` and the three `TEST_RUNNER_UAT_*` values it needs;
-xcodebuild hands those to the runner without the prefix), so nothing else the caller
-exported reaches the build or the runner. Its output is captured and printed (as a
-summary) only after the credential scan below passes.
+xcodebuild runs under `env -i` with an allowlist: `PATH`, `HOME`, `TMPDIR`, `USER`,
+`LOGNAME`, `LANG`, `DEVELOPER_DIR`, and two runner values (xcodebuild passes them on
+without the `TEST_RUNNER_` prefix). Those two are the one-time run token and the
+path of the handshake file. Nothing else the caller exported reaches the build or the
+runner. Its output is captured and printed (as a summary) only after the credential
+scan below passes.
+
+### Run handshake (no direct runs)
+
+The scheme can't usefully run outside `scripts/uat.sh`. The script creates a
+one-time 256-bit run token and a handshake file in its private temp dir (mode
+`0600`). The file holds the token, the base URL and every path the run may use:
+the staging dir, the credential snapshot and the CA. The runner gets only the
+token and the file's path.
+
+- The test checks, before writing anything or launching the app, that the file is
+  a regular 0600 file it owns and that its token matches. It then takes every path
+  from the file, so it writes only into the wrapper's staging dir.
+- The app checks, in UAT builds and before anything else (`VestaApp.init`), that its
+  launch environment holds the same token as the file. Otherwise it stops with a
+  fatal error, before it could restore a session or contact any backend.
+- On the test's first launch the app also clears its saved settings and keychain
+  items, so no earlier session or origin is used.
 
 ## Output
 
@@ -76,7 +97,7 @@ Budget, Add receipt or Pair iPhone, Calendar, Settings):
 |---|---|---|
 | 01 | server-address | Fresh launch, onboarding |
 | 02 | what-is-hestia | "What is this?" sheet |
-| 03 | connect-failed | Failure card, from an unreachable loopback port (`https://localhost:9`) |
+| 03 | connect-failed | Failure card, from an unreachable loopback port (`https://127.0.0.1:9`) |
 | 04 | login | Empty fields; the run then relaunches and the UAT seam signs in |
 | 05 | login-qr-scanner | Skipped: needs a camera |
 | 06 | login-qr-confirm | Skipped: needs a scanned code |
@@ -138,27 +159,42 @@ session is already on screen at launch instead of signing it out.
 
 If the run fails after signing in, the test's teardown relaunches the app and
 signs out through Settings, revoking this run's session and pairing on the
-server. The wrapper then erases the simulator whatever happened. Only if the
-runner itself dies (killed or crashed) before teardown can a devstack token
-outlive the run; it belongs to the synthetic fixture account on the local
-devstack and is cleared by revoking the devstack's stale device tokens.
+server.
+
+Before the simulator is erased, the script confirms the revocation on the server.
+It opens the devstack database read-only and counts the fixture account's receipt
+device tokens created since the run started that are still unrevoked. Any count
+other than zero, or an unreadable database, fails the run with `cleanup
+UNCONFIRMED` (exit 4). This applies on every exit path, including an interrupted
+run. Bearer sessions aren't stored in the devstack database, so the check covers
+the device token; the app also logs its session out on sign-out.
+
+The device counts as owned by the run from the moment it is confirmed Shutdown.
+From then on, the exit trap shuts it down and erases it. A failed erase is fatal
+(exit 5) and keeps the lock, so nobody reuses a device that wasn't cleaned. The
+lock is released last.
 
 ## Credential rule
 
-- Sign in only to the local devstack over loopback (`localhost`, `127.0.0.0/8`,
-  `::1`). Never through a tunnel, a LAN host or a public host. This is checked in
-  three places, so running the scheme directly (Xcode, plain `xcodebuild`) refuses
-  on its own:
-  1. `scripts/uat.sh` parses `UAT_BASE_URL` structurally, and requires the devstack
-     CA for https. Before the run it probes `/api/auth/features` trusting only that CA,
-     and checks that the credentials file holds the synthetic fixture account (by
-     SHA-256 of the user name, the one `seed_budget.py` seeds; the name never prints).
-  2. Before handing the app anything, the test requires a loopback `UAT_BASE_URL` and
-     repeats the features probe from inside the simulator. An https devstack answers
-     only if its CA is in that simulator's keychain.
-  3. The app seam signs in only if the app's active origin is loopback and equals the
-     origin the test named, and only if the file's user is the fixture account (same
-     digest). Otherwise it does nothing.
+- Sign in only to the local devstack, over https to a literal loopback IP, with TLS
+  trusted only through the devstack CA. Never `localhost` by name, plain http, a
+  tunnel, a LAN host or a public host. This is checked in three places, and a direct
+  scheme run is refused outright (see Run handshake):
+  1. `scripts/uat.sh` parses `UAT_BASE_URL` structurally. Before the run it probes
+     `/api/auth/features` with curl: https only, trusting only the devstack CA, no
+     proxy, no redirect, and expecting a 200 hestia answer. That CA's key exists only
+     in the devstack, so a server trusted through it is the devstack; that is the
+     devstack-only marker. The script also checks that the credentials file holds the
+     synthetic fixture account, by SHA-256 of the user name `seed_budget.py` seeds;
+     the name never prints.
+  2. The test, before launching the app, repeats that origin check and the probe from
+     inside the simulator: pinned to the CA, no proxy, and redirects refused.
+  3. The app (UAT builds) pins every TLS connection to the CA named in its launch
+     environment and to a literal loopback IP (`UATTrust`, used by every hestia
+     URLSession delegate), and uses no proxy. It signs in only if its active origin
+     equals the origin the test named and is pinned this way, only with the pinned CA
+     loaded, and only if the file's user is the fixture account (same digest).
+     Otherwise it does nothing.
 - Never print, log, commit or attach the credentials file or its values. The script
   snapshots the file once into its private temp dir (mode `0600`, deleted on exit) and
   uses that snapshot for both the sign-in and the scan. Only the snapshot's path is
@@ -168,20 +204,29 @@ devstack and is cleared by revoking the devstack's stale device tokens.
   value, and no field holds one, so none can enter an XCTest activity or the
   accessibility snapshots XCTest logs into its diagnostics.
 - The receipt text for 28/29 is synthetic and comes from the launch environment
-  (`VESTA_UAT_RECEIPT_TEXT`). In the UAT configuration "Paste text" uses it instead
-  of the pasteboard, so the host or simulator pasteboard is never read.
+  (`VESTA_UAT_RECEIPT_TEXT`). In the UAT configuration "Paste text" uses only that
+  fixture and does nothing without it, so the pasteboard is never read. The test
+  checks that the editor holds exactly the fixture.
 - The wrapper fails closed. After the run it scans the xcodebuild console log, the
   result bundle and the staged output for the user name and password (also JSON-,
   HTML-, URL-escaped and UTF-16 forms). The bundle is scanned raw, with every zstd
   frame of its object store decompressed, and through `xcresulttool` exports of the
   summary, tests, activities and test details per test, every log the bundle
   advertises, attachments and diagnostics. A hit fails the run with exit code 3 and
-  names the file but never the value. So does a missing bundle, a failed export,
-  decompression or parse, or an unreadable file. To find what wrote a hit, rerun
+  names the file but never the value. So does any of these:
+  - a missing bundle;
+  - missing availability metadata or a missing action log;
+  - a missing, empty or unparseable export, or an attachments export without a
+    manifest;
+  - a failed decompression, `find` or read;
+  - a category with nothing scanned (console log, bundle, exports, staged output);
+  - no staged screenshot. To find what wrote a hit, rerun
   with `UAT_SCAN_CONTEXT=1`, which prints the surrounding text with every credential
   form masked.
 - Screenshots and the skip report are written to a private staging dir and moved to
-  `UAT_OUT_DIR` only after a clean scan. A failed scan publishes nothing.
+  `UAT_OUT_DIR` only after a clean scan. A failed scan publishes nothing. At publish
+  time the destination is checked again: no symlink in its path, a directory you
+  own, still without iOS output. Every move is no-clobber and checked.
 - The result bundle, log, staging dir and snapshot live in a run-owned temp dir that is
   deleted on exit; only that dir is ever removed. If you keep a bundle with
   `UAT_RESULT_BUNDLE`, treat it as sensitive and don't share it.
