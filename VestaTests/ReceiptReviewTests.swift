@@ -1437,7 +1437,7 @@ final class ReceiptTransactionPickerStoreTests: XCTestCase {
         let (store, api) = await makeStore()
         let errors: [ReceiptError] = [
             .from(status: 400, code: "invalid_request"), .from(status: 403, code: nil),
-            .from(status: 404, code: nil), .from(status: 409, code: "budget_requires_sqlite_users"),
+            .from(status: 409, code: "budget_requires_sqlite_users"),
         ]
         for error in errors {
             await api.setTransactionPage(.failure(error))
@@ -1447,6 +1447,32 @@ final class ReceiptTransactionPickerStoreTests: XCTestCase {
             XCTAssertEqual(store.detailID, ReviewFixtures.ids[0])
             XCTAssertNil(store.failure)
         }
+    }
+
+    func testSearchNotFoundInvalidatesTheCachedDetailAndRereadsIt() async throws {
+        let (store, api) = await makeStore()
+        let id = ReviewFixtures.ids[0]
+        let gate = ReviewResponseGate()
+        await api.holdDetail(id, gate: gate)
+        defer { Task { await gate.release() } }
+        await api.setTransactionPage(.failure(.notFound))
+        await store.searchTransactions("Shop")
+        try await waitUntil("the re-read detail is held") { await gate.isWaiting }
+
+        // Hestia no longer has the receipt as loaded: nothing cached stays actionable while it is re-read.
+        XCTAssertNil(store.detail)
+        XCTAssertTrue(store.candidates.isEmpty)
+        XCTAssertFalse(store.canPickTransaction)
+        XCTAssertFalse(store.canConfirmSelected)
+        XCTAssertEqual(store.transactionSearchState, .idle)
+        XCTAssertEqual(store.detailID, id)
+
+        await gate.release()
+        try await waitUntil("the re-read to finish") { !store.isBusy }
+        XCTAssertEqual(store.detail?.summary.receiptId, id)
+        XCTAssertTrue(store.canPickTransaction)
+        let calls = await api.calls
+        XCTAssertEqual(calls.filter { $0 == .detail(id) }.count, 2)
     }
 
     func testConfirmErrorsKeepResultsAvailableToChooseAnotherTransaction() async {

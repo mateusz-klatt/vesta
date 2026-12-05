@@ -1056,17 +1056,21 @@ private func body(_ s: String) -> Data { Data(s.utf8) }
 final class CapturingTransport: ClientTransport, @unchecked Sendable {
     private let status: Int
     private let response: String
+    private let headers: [String: String]
     private let lock = NSLock()
     private var captured: (request: HTTPRequest, body: Data)?
     var last: (request: HTTPRequest, body: Data)? { lock.withLock { captured } }
 
-    init(status: Int, body: String) { (self.status, self.response) = (status, body) }
+    init(status: Int, body: String, headers: [String: String] = [:]) {
+        (self.status, self.response, self.headers) = (status, body, headers)
+    }
 
     func send(_ request: HTTPRequest, body: HTTPBody?, baseURL: URL, operationID: String) async throws -> (HTTPResponse, HTTPBody?) {
         let data = if let body { try await Data(collecting: body, upTo: 1 << 20) } else { Data() }
         lock.withLock { captured = (request, data) }
         var response = HTTPResponse(status: .init(code: status))
         response.headerFields[.contentType] = "application/json"
+        for (name, value) in headers { response.headerFields[HTTPField.Name(name)!] = value }
         return (response, HTTPBody(self.response))
     }
 }
@@ -1381,7 +1385,7 @@ final class ReceiptsClientTests: XCTestCase {
         let store = MemoryDeviceTokenStore(.init(server: AppConfig.serverURL, credential: fakeDeviceToken))
         let pairing = ReceiptPairing(store: store)
         let api = APIClient(transport: StubTransport { _ in (429, nil) }, receiptPairing: pairing)
-        await assertReceiptError(try await api.parseReceiptText("x", source: .paste), .rateLimited)
+        await assertReceiptError(try await api.parseReceiptText("x", source: .paste), .rateLimited(retryAfter: nil))
         XCTAssertEqual(pairing.status, .paired)
         XCTAssertNotNil(store.load())
     }

@@ -75,6 +75,12 @@ enum ReceiptDeviceEvidenceContract {
     static let version = "0.74.0"
 }
 
+/// Hestia's device read limit is 30 requests per minute, so its `Retry-After` never exceeds the one-minute window.
+enum ReceiptRateLimit {
+    static let defaultRetryAfter: TimeInterval = 60
+    static let maximumRetryAfter: TimeInterval = 120
+}
+
 enum ReceiptReviewContract: String, Sendable {
     case legacy = "0.60.0"
     case fx = "0.70.0"

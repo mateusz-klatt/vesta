@@ -146,6 +146,9 @@ final class ReceiptReviewStore {
     private var evidenceAccessGeneration = 0
     private var offeredEvidence: ReceiptEvidenceSuggestion?
     private var evidenceResult: EvidenceState = .idle
+    private let now: @MainActor () -> ContinuousClock.Instant
+    /// Until this instant hestia refused the 0.74 detail with a 429; no evidence-aware detail is requested before it.
+    private var evidenceDetailRetryDeadline: ContinuousClock.Instant?
     private var receiptGroupGeneration = 0
     private var receiptGroupTask: Task<ReceiptDeviceGroupDetail, any Error>?
     private var groupPaymentGeneration = 0
@@ -262,7 +265,8 @@ final class ReceiptReviewStore {
          allowsGroupDetail: @escaping @MainActor () -> Bool = { false },
          allowsGroupPayment: @escaping @MainActor () -> Bool = { false },
          isCurrent: @escaping @MainActor () -> Bool = { true },
-         transactionSearchDebounce: Duration = .milliseconds(350)) {
+         transactionSearchDebounce: Duration = .milliseconds(350),
+         now: @escaping @MainActor () -> ContinuousClock.Instant = { .now }) {
         self.api = api
         self.scope = scope
         self.allowsMatching = allowsMatching
@@ -273,6 +277,7 @@ final class ReceiptReviewStore {
         self.allowsGroupPayment = allowsGroupPayment
         self.isCurrent = isCurrent
         self.transactionSearchDebounce = transactionSearchDebounce
+        self.now = now
     }
 
     func load() async {
@@ -301,22 +306,52 @@ final class ReceiptReviewStore {
         failure = nil
         let evidenceAccess = evidenceAccessGeneration
         await run(request) {
-            do {
-                let (result, evidenceTarget) = try await self.loadSelectedReceiptDetail(
-                    id: receipt.receiptId, previewsEvidence: receipt.isEditableInReview,
-                    request: request, evidenceAccess: evidenceAccess
+            await self.performSelect(receipt, request: request, evidenceAccess: evidenceAccess)
+        }
+    }
+
+    private func performSelect(
+        _ receipt: ReceiptReviewSummary, request: Int, evidenceAccess: Int, requiresEvidence: Bool = false
+    ) async {
+        do {
+            let (result, evidenceTarget) = try await loadSelectedReceiptDetail(
+                id: receipt.receiptId, previewsEvidence: receipt.isEditableInReview,
+                requiresEvidence: requiresEvidence, request: request, evidenceAccess: evidenceAccess
+            )
+            guard isCurrent(request) else { return }
+            let summary = result.receipt.summary
+            guard try canReview(summary, for: receipt, selectingDetail: true) else { return }
+            applySelectedDetail(result, listed: receipt)
+            if canEditSelectedReceipt, let evidenceTarget, result.candidates?.isEmpty != false {
+                await loadEvidenceSuggestion(
+                    evidenceTarget, source: summary, request: request, evidenceAccess: evidenceAccess
                 )
-                guard self.isCurrent(request) else { return }
-                let summary = result.receipt.summary
-                guard try self.canReview(summary, for: receipt, selectingDetail: true) else { return }
-                self.applySelectedDetail(result, listed: receipt)
-                if self.canEditSelectedReceipt, let evidenceTarget, result.candidates?.isEmpty != false {
-                    await self.loadEvidenceSuggestion(
-                        evidenceTarget, source: summary, request: request, evidenceAccess: evidenceAccess
-                    )
-                }
-            } catch {
-                self.publish(error, request: request)
+            }
+        } catch {
+            publish(error, request: request)
+        }
+    }
+
+    /// A transaction-search 404 means hestia no longer has the selected receipt as it was loaded. The cached detail is
+    /// dropped at once so its candidates and picker stop being actionable, then re-read the way `select` reads it: at
+    /// 0.74 while evidence is usable, and never below 0.74 while an evidence target was on offer. The re-read runs on
+    /// its own task, so closing the picker that saw the 404 cannot cancel it.
+    private func reloadSelectedDetailAfterNotFound(request review: Int) {
+        guard isCurrent(review), let receipt = selectedReceipt, detail != nil else { return }
+        let requiresEvidence = evidenceSuggestion != nil
+        detail = nil
+        clearLinkChoices()
+        clearEvidence()
+        guard let request = reserve() else {
+            publish(ReceiptError.notFound, request: review)
+            return
+        }
+        // Captured before the first await of the re-read and rechecked by it after every suspension.
+        let evidenceAccess = evidenceAccessGeneration
+        Task { @MainActor in
+            await self.run(request) {
+                await self.performSelect(receipt, request: request, evidenceAccess: evidenceAccess,
+                                         requiresEvidence: requiresEvidence)
             }
         }
     }
@@ -563,13 +598,15 @@ final class ReceiptReviewStore {
 
     func attachEvidence(_ suggestion: ReceiptEvidenceSuggestion) async {
         guard !Task.isCancelled, canAttachEvidence, suggestion == evidenceSuggestion, let operation = reserve() else { return }
+        // Captured before the first await: the conflict refresh below may only re-read under this evidence access.
+        let evidenceAccess = evidenceAccessGeneration
         evidenceResult = .attaching
         defer {
             if generation == operation, evidenceResult == .attaching { evidenceResult = .idle }
         }
         await run(operation) {
             guard self.evidenceSuggestion == suggestion else { return }
-            await self.performAttachEvidence(suggestion, request: operation)
+            await self.performAttachEvidence(suggestion, request: operation, evidenceAccess: evidenceAccess)
         }
     }
 
@@ -801,6 +838,7 @@ final class ReceiptReviewStore {
             guard isCurrentSearch(reviewGeneration, searchGeneration), !APIError.isCancellation(error) else { return }
             let wrapped = ReceiptError.wrap(error)
             if wrapped.isAccessDenial && wrapped != .forbidden { publish(wrapped, request: reviewGeneration) }
+            else if wrapped == .notFound { reloadSelectedDetailAfterNotFound(request: reviewGeneration) }
             else if items == nil { transactionSearchState = .failed(wrapped) }
             else { transactionPaginationError = wrapped }
         }
@@ -926,26 +964,38 @@ final class ReceiptReviewStore {
     }
 
     /// Reads the selected receipt at 0.74 while evidence is usable, so hestia's suppression of weak or late-invoice
-    /// candidates in favour of `evidence_target` holds. Only an unsupported contract, a 403 for the evidence-aware read
-    /// (hestia 0.74 requires `budget.receipts.match` there, while the ordinary detail accepts the view grant alone) or
-    /// a change in evidence access falls back to the ordinary detail. Any other failure, including a 429 on the
-    /// shared device limit, is surfaced as is: the user retries after the limit's window and the retry stays at 0.74.
+    /// candidates in favour of `evidence_target` holds. Only an unsupported contract or a 403 for the evidence-aware
+    /// read (hestia 0.74 requires `budget.receipts.match` there, while the ordinary detail accepts the view grant alone)
+    /// falls back to the ordinary detail; so does a change in evidence access, unless `requiresEvidence` says a target
+    /// is already known, in which case the read is dropped. Any other failure is surfaced as is. A 429 also records
+    /// hestia's `Retry-After`, and until it passes no 0.74 detail is requested: the rate-limit failure is surfaced
+    /// again instead, and the first retry after it stays at 0.74.
     private func loadSelectedReceiptDetail(
-        id: String, previewsEvidence: Bool, request: Int, evidenceAccess: Int
+        id: String, previewsEvidence: Bool, requiresEvidence: Bool = false, request: Int, evidenceAccess: Int
     ) async throws -> (ReceiptDetailResult, ReceiptEvidenceTarget?) {
+        var evidenceUnavailable = false
         if isCurrentEvidence(request, evidenceAccess), previewsEvidence {
+            if let remaining = evidenceDetailRetryDelay() { throw ReceiptError.rateLimited(retryAfter: remaining) }
             do {
                 let preview = try await api.receiptDetailForEvidence(id: id, scope: scope)
                 if isCurrentEvidence(request, evidenceAccess) { return (preview, preview.evidenceTarget) }
             } catch ReceiptError.unsupportedContractVersion {
                 guard isCurrent(request) else { throw CancellationError() }
                 evidenceContractSupported = false
+                evidenceUnavailable = true
             } catch ReceiptError.forbidden {
                 // Plain review remains available when only evidence access is denied.
+                evidenceUnavailable = true
+            } catch ReceiptError.rateLimited(let retryAfter) {
+                guard isCurrent(request) else { throw CancellationError() }
+                let delay = min(retryAfter ?? ReceiptRateLimit.defaultRetryAfter, ReceiptRateLimit.maximumRetryAfter)
+                evidenceDetailRetryDeadline = now().advanced(by: .seconds(delay))
+                throw ReceiptError.rateLimited(retryAfter: delay)
             } catch let error where APIError.isCancellation(error) && !isCurrentEvidence(request, evidenceAccess) {
                 // Keep the regular detail available if evidence access changed while it loaded.
             }
         }
+        if requiresEvidence && !evidenceUnavailable { throw CancellationError() }
         guard isCurrent(request) else { throw CancellationError() }
         return (try await loadReceiptDetail(id: id, request: request), nil)
     }
@@ -1031,7 +1081,9 @@ final class ReceiptReviewStore {
         }
     }
 
-    private func performAttachEvidence(_ suggestion: ReceiptEvidenceSuggestion, request: Int) async {
+    private func performAttachEvidence(
+        _ suggestion: ReceiptEvidenceSuggestion, request: Int, evidenceAccess: Int
+    ) async {
         var refreshDetail = false
         do {
             let attached = try await api.attachReceiptEvidence(suggestion.request, scope: scope)
@@ -1075,11 +1127,12 @@ final class ReceiptReviewStore {
         }
         await performLoad(request)
         guard refreshDetail, isCurrent(request) else { return }
-        let evidenceAccess = evidenceAccessGeneration
         do {
-            // An evidence target is known here, so the re-read must not drop below 0.74.
+            // An evidence target is known here, so the re-read must not drop below 0.74: if evidence access changed
+            // since the attachment started, the re-read is dropped instead.
             let (result, _) = try await loadSelectedReceiptDetail(
-                id: suggestion.sourceReceiptID, previewsEvidence: true, request: request, evidenceAccess: evidenceAccess
+                id: suggestion.sourceReceiptID, previewsEvidence: true, requiresEvidence: true,
+                request: request, evidenceAccess: evidenceAccess
             )
             guard isCurrent(request) else { return }
             guard result.receipt.summary.receiptId == suggestion.sourceReceiptID else { throw ReceiptError.versionConflict }
@@ -1179,6 +1232,17 @@ final class ReceiptReviewStore {
         request == generation && !isCleared && !Task.isCancelled && isCurrent()
     }
 
+    private func evidenceDetailRetryDelay() -> TimeInterval? {
+        guard let deadline = evidenceDetailRetryDeadline else { return nil }
+        let remaining = now().duration(to: deadline)
+        guard remaining > .zero else {
+            evidenceDetailRetryDeadline = nil
+            return nil
+        }
+        let parts = remaining.components
+        return TimeInterval(parts.seconds) + TimeInterval(parts.attoseconds) / 1e18
+    }
+
     private func isCurrentEvidence(_ request: Int, _ access: Int) -> Bool {
         access == evidenceAccessGeneration && isCurrent(request) && canUseEvidence
     }
@@ -1190,6 +1254,7 @@ final class ReceiptReviewStore {
         listFilter = .needsAction
         receiptContract = .fx
         evidenceContractSupported = true
+        evidenceDetailRetryDeadline = nil
         transactionPickerV2ContractSupported = true
         receipts = []
         detail = nil

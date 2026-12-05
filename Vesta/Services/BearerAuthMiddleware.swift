@@ -61,6 +61,7 @@ struct BearerAuthMiddleware: ClientMiddleware {
         ReceiptDeviceGroupContract.operationID,
     ]
     private static let contractHeader = HTTPField.Name("X-Hestia-Contract-Version")!
+    private static let retryAfterHeader = HTTPField.Name("Retry-After")!
     private static let browserTransactionSearchPath = "/api/budget/receipts/transaction-search"
     private static let deviceTransactionSearchPath = "/api/budget/receipts/device-token/transaction-search"
     private static let attachEvidencePath = "/api/budget/receipts/attach-evidence"
@@ -226,7 +227,13 @@ struct BearerAuthMiddleware: ClientMiddleware {
         if operationID == Operations.RevokeBudgetReceiptDevice.id, revoking != nil {
             throw DeviceRevocationError.http(status: status, code: code)
         }
-        let error = ReceiptError.from(status: status, code: code)
+        var error = ReceiptError.from(status: status, code: code)
+        if case .rateLimited = error {
+            // Keep the server's deadline so a retry waits for it instead of spending the shared quota.
+            error = .rateLimited(retryAfter: HTTPRetryAfter.delay(
+                response.headerFields[Self.retryAfterHeader], now: Date(), maximum: ReceiptRateLimit.maximumRetryAfter
+            ))
+        }
         // Keep an unrecognized attachment conflict distinct from a rejected (400) request.
         if attachesEvidence, status == 409, !error.requiresEvidenceConflictRefresh {
             throw ReceiptError.api(.http(status))
