@@ -159,7 +159,7 @@ final class VestaUATFlowTests: XCTestCase {
         app.buttons["connect.signIn"].tap()
 
         if !settingsButton.waitForExistence(timeout: 45) {
-            throw UATFailure(description: "Sign-in did not reach Home")
+            throw UATFailure(description: "Sign-in did not reach Home; visible: \(visibleSummary())")
         }
         dismissInterruptions()
         waitForSpinners()
@@ -705,6 +705,15 @@ final class VestaUATFlowTests: XCTestCase {
             }
             return
         }
+    }
+
+    /// Labels of static texts, buttons and alerts only, never text-field values, so no secret can leak.
+    private func visibleSummary() -> String {
+        let alerts = app.alerts.allElementsBoundByIndex.map { "alert:\($0.label)" }
+        let sheets = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.allElementsBoundByIndex.map { "system:\($0.label)" }
+        let texts = app.staticTexts.allElementsBoundByIndex.prefix(25).map(\.label)
+        let buttons = app.buttons.allElementsBoundByIndex.prefix(15).map { "[\($0.identifier.isEmpty ? $0.label : $0.identifier)]" }
+        return (alerts + sheets + texts + buttons).filter { !$0.isEmpty }.joined(separator: " | ")
     }
 
     private func settle(_ seconds: TimeInterval = 1.5) {
