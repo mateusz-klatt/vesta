@@ -134,6 +134,8 @@ final class ReceiptReviewStore {
     private var listFilter: ReceiptReviewListFilter = .needsAction
     private var receiptContract: ReceiptReviewContract = .fx
     private var staleCandidates: Set<ReceiptForm.CandidateID> = []
+    /// Picker rows Hestia refused as taken or stale for the selected receipt; reset with the link choices.
+    private var refusedTransactionIDs: Set<String> = []
     private var transactionPickerV2ContractSupported = true
     private var transactionSearchGeneration = 0
     private var transactionSearchTask: Task<Components.Schemas.BudgetReceiptTransactionSearchResult, any Error>?
@@ -533,7 +535,7 @@ final class ReceiptReviewStore {
 
     func canConfirmTransaction(_ transaction: BudgetReceiptTransactionSearchItemWire) -> Bool {
         guard !isBusy, !isLoadingMoreTransactions, canPickTransaction, transactionSearchUsesCurrentContract,
-              transaction.linkedTo == nil,
+              transaction.linkedTo == nil, !refusedTransactionIDs.contains(transaction.id),
               transactionCurrencyMatches(transaction), case .results(let items) = transactionSearchState else {
             return false
         }
@@ -542,6 +544,8 @@ final class ReceiptReviewStore {
 
     func confirmTransaction(_ transaction: BudgetReceiptTransactionSearchItemWire) async {
         guard !Task.isCancelled, canConfirmTransaction(transaction), let detail, let summary = selectedReceipt else { return }
+        // Captured before the first await: a refusal may only prune the result set it was picked from.
+        let search = transactionSearchGeneration
         do {
             let confirmation = try Self.confirmation(for: detail, link: .transaction(.init(transactionId: transaction.id)))
             guard let request = reserve(keepingTransactionResults: true) else { return }
@@ -549,7 +553,7 @@ final class ReceiptReviewStore {
             await run(request) {
                 guard self.canPickTransaction else { return }
                 await self.performConfirm(confirmation, summary: summary, request: request, clearDetail: true,
-                                          transaction: transaction)
+                                          transaction: transaction, transactionSearch: search)
             }
         } catch {
             transactionConfirmError = error
@@ -787,7 +791,7 @@ final class ReceiptReviewStore {
                 cursor.isEmpty || transactionUsedCursors.contains(cursor) ? nil : cursor
             }
             let previous = items ?? []
-            var seen = Set(previous.map(\.id))
+            var seen = Set(previous.map(\.id)).union(refusedTransactionIDs)
             let visible = page.items.filter { item in
                 (request.includeLinked == true || item.linkedTo == nil) && seen.insert(item.id).inserted
             }
@@ -987,7 +991,7 @@ final class ReceiptReviewStore {
     private func performConfirm(
         _ confirmation: Confirmation, summary: ReceiptReviewSummary, request: Int, clearDetail: Bool,
         candidate: ReceiptCandidate? = nil,
-        transaction: BudgetReceiptTransactionSearchItemWire? = nil
+        transaction: BudgetReceiptTransactionSearchItemWire? = nil, transactionSearch: Int? = nil
     ) async {
         do {
             let confirmed: ReceiptDetail
@@ -1015,10 +1019,9 @@ final class ReceiptReviewStore {
                     hasLinkChoice = false
                 }
                 recordFailure(error, summary: summary, request: request)
-            } else if isCurrent(request), !APIError.isCancellation(error) {
-                let wrapped = ReceiptError.wrap(error)
-                if wrapped.isAccessDenial && wrapped != .forbidden { publish(wrapped, request: request) }
-                else if canPickTransaction { transactionConfirmError = wrapped }
+            } else if let transaction {
+                transactionConfirmFailed(error, transaction: transaction, receiptID: summary.receiptId,
+                                         request: request, search: transactionSearch)
             }
         }
     }
@@ -1075,6 +1078,27 @@ final class ReceiptReviewStore {
         } catch {
             publish(error, request: request)
         }
+    }
+
+    private func transactionConfirmFailed(
+        _ error: any Error, transaction: BudgetReceiptTransactionSearchItemWire, receiptID: String,
+        request: Int, search: Int?
+    ) {
+        guard isCurrent(request), !APIError.isCancellation(error) else { return }
+        let wrapped = ReceiptError.wrap(error)
+        if wrapped.isAccessDenial && wrapped != .forbidden {
+            publish(wrapped, request: request)
+            return
+        }
+        guard canPickTransaction else { return }
+        transactionConfirmError = wrapped
+        // Hestia saved nothing: drop the refused row so it can't be picked again while the receipt stays open.
+        // A refusal that outlived its result set (a new search or a closed picker) prunes nothing.
+        guard wrapped == .alreadyLinked || wrapped == .staleCandidate,
+              search == transactionSearchGeneration, detailID == receiptID else { return }
+        refusedTransactionIDs.insert(transaction.id)
+        guard case .results(let items) = transactionSearchState else { return }
+        transactionSearchState = .results(items.filter { $0.id != transaction.id })
     }
 
     private static func transactionOutcome(
@@ -1171,6 +1195,7 @@ final class ReceiptReviewStore {
         selectedCandidate = nil
         hasLinkChoice = false
         staleCandidates = []
+        refusedTransactionIDs = []
     }
 
     private func clearEvidence() {
