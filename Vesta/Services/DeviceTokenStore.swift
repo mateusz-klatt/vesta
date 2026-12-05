@@ -220,10 +220,17 @@ struct KeychainDeviceTokenStore: DeviceTokenStoring {
 
     func save(_ token: StoredReceiptDeviceToken) throws {
         try saveData(JSONEncoder().encode(token), query: query)
+        recordForUAT([token])
+    }
+
+    /// UAT build configuration only: hand every device token this store persists (current, pending
+    /// revocation, rotation journal, quarantine, untrusted exchange) to scripts/uat.sh, which checks
+    /// after the run that hestia reports each one revoked and scans its artifacts for them. A token
+    /// that only reaches a side list (e.g. a rotation finishing during sign-out) is still recorded,
+    /// so cleanup fails closed instead of missing it.
+    private func recordForUAT(_ tokens: [StoredReceiptDeviceToken]) {
         #if VESTA_UAT
-        // UAT build configuration only: hand the run's device token to scripts/uat.sh, which checks
-        // after the run that hestia rejects it (revoked) and scans its artifacts for it.
-        UATSeam.recordDeviceToken(token.credential.token)
+        for token in tokens { UATSeam.recordDeviceToken(token.credential.token) }
         #endif
     }
 
@@ -242,6 +249,7 @@ struct KeychainDeviceTokenStore: DeviceTokenStoring {
             return
         }
         try saveData(JSONEncoder().encode(tokens), query: pendingQuery)
+        recordForUAT(tokens)
     }
 
     func hasPendingRevocationOverflow() throws -> Bool {
@@ -253,13 +261,22 @@ struct KeychainDeviceTokenStore: DeviceTokenStoring {
     }
 
     func loadRotationJournal() throws -> [RotationJournalRecord] { try loadRecords("rotation-journal") }
-    func saveRotationJournal(_ records: [RotationJournalRecord]) throws { try saveRecords(records, "rotation-journal") }
+    func saveRotationJournal(_ records: [RotationJournalRecord]) throws {
+        try saveRecords(records, "rotation-journal")
+        recordForUAT(records.flatMap { [$0.priorToken] + ($0.replacement.map { [$0] } ?? []) })
+    }
 
     func loadRollbackQuarantine() throws -> [StoredReceiptDeviceToken] { try loadRecords("rollback-quarantine") }
-    func saveRollbackQuarantine(_ tokens: [StoredReceiptDeviceToken]) throws { try saveRecords(tokens, "rollback-quarantine") }
+    func saveRollbackQuarantine(_ tokens: [StoredReceiptDeviceToken]) throws {
+        try saveRecords(tokens, "rollback-quarantine")
+        recordForUAT(tokens)
+    }
 
     func loadUntrustedExchangeTokens() throws -> [StoredReceiptDeviceToken] { try loadRecords("untrusted-exchanges") }
-    func saveUntrustedExchangeTokens(_ tokens: [StoredReceiptDeviceToken]) throws { try saveRecords(tokens, "untrusted-exchanges") }
+    func saveUntrustedExchangeTokens(_ tokens: [StoredReceiptDeviceToken]) throws {
+        try saveRecords(tokens, "untrusted-exchanges")
+        recordForUAT(tokens)
+    }
 
     func loadDeviceExchangeLimits() throws -> [DeviceExchangeLimit] { try loadRecords("exchange-limits") }
     func saveDeviceExchangeLimits(_ limits: [DeviceExchangeLimit]) throws { try saveRecords(limits, "exchange-limits") }

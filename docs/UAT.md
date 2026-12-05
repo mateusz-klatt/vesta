@@ -161,13 +161,18 @@ server.
 Before the simulator is erased, the script confirms the revocation with the hestia
 that served the run:
 
-- In the UAT configuration, the app appends every receipt device token it is issued
+- In the UAT configuration, the app appends every receipt device token it stores
   to `device-tokens` (mode `0600`) next to the handshake file, in the script's
-  private temp dir. It does this only with a valid run token, and never logs them.
+  private temp dir. That covers the current token and every side list (pending
+  revocations, rotation journal, rollback quarantine, untrusted exchanges), so a
+  token that a rotation parks during sign-out is still checked. It does this only
+  with a valid run token, and never logs them.
 - The script sends `POST /api/budget/receipts/list` with each token, over https to
   the pinned loopback origin, trusting only the devstack CA, with no proxy and no
-  redirect. Each request must get a `401`. That route accepted the token during the
-  run (it loads Review receipts, screen 12).
+  redirect. Each request must get a `401` whose hestia error code is
+  `device_token_revoked`. Only that token-specific answer proves revocation; a
+  generic `401` (another server or proxy, an unknown token) does not. That route
+  accepted the token during the run (it loads Review receipts, screen 12).
 - A token is passed only in the request header, never in argv or output. The tokens
   are added to the credential scan's secrets, and the file is deleted with the temp
   dir.

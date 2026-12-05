@@ -142,7 +142,7 @@ revocation_checked=0
 # redirect followed. A token goes only into the request header, never into argv or output.
 verify_revoked() {
   python3 -I - "$tmp/device-tokens" "$BASE_URL" "$CA_CERT" <<'PY'
-import http.client, os, ssl, stat, sys
+import http.client, json, os, ssl, stat, sys
 from urllib.parse import urlsplit
 path, base, ca = sys.argv[1:]
 
@@ -167,13 +167,33 @@ for index, token in enumerate(tokens, 1):
         connection = http.client.HTTPSConnection(parts.hostname, parts.port or 443, context=context, timeout=15)
         connection.request("POST", "/api/budget/receipts/list", body="{}",
                            headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"})
-        status = connection.getresponse().status
+        response = connection.getresponse()
+        status = response.status
+        raw = response.read(16 * 1024)
         connection.close()
     except (OSError, ssl.SSLError, http.client.HTTPException) as error:
         unconfirmed(f"device token {index}: request failed ({type(error).__name__})")
     if status != 401:
         unconfirmed(f"device token {index}: hestia answered {status}, not 401")
-print(f"uat: cleanup confirmed: hestia rejects all {len(tokens)} device token(s) of this run (401)")
+    # Only hestia's own token-specific answer proves revocation: a generic 401 (another proxy or
+    # server, an unknown token) does not. Accept hestia's flat {"error": "<code>"}, a top-level
+    # "code", and the nested v2 {"error": {"code": ...}} envelope.
+    try:
+        payload = json.loads(raw)
+    except ValueError:
+        payload = None
+    code = None
+    if isinstance(payload, dict):
+        error = payload.get("error")
+        if isinstance(error, str):
+            code = error
+        elif isinstance(error, dict):
+            code = error.get("code")
+        if code is None:
+            code = payload.get("code")
+    if code != "device_token_revoked":
+        unconfirmed(f"device token {index}: 401 without device_token_revoked")
+print(f"uat: cleanup confirmed: hestia reports all {len(tokens)} device token(s) of this run revoked")
 PY
 }
 
