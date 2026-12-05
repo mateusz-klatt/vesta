@@ -70,8 +70,6 @@ final class MemoryDeviceTokenStore: DeviceTokenStoring {
 
 private actor MockDevicePairingAPI: DevicePairingAPI {
     enum Call: Equatable {
-        case redeem(ReceiptPairingCode, String, URL)
-        case login(String, String, String, URL)
         case revoke(ReceiptDeviceToken, URL)
         case exchange(BoundSession, String, ReceiptDeviceToken?)
     }
@@ -81,18 +79,14 @@ private actor MockDevicePairingAPI: DevicePairingAPI {
 
     private(set) var calls: [Call] = []
     private var revokeBehavior: RevokeBehavior
-    private var holdRedeem: Bool
-    private var loginError: DevicePairingError?
-    private var redeemGate: CheckedContinuation<Void, Never>?
     private var exchangeResults: [Result<ExchangedDeviceToken, any Error>] = []
     private var holdExchange = false
     private var exchangeGate: CheckedContinuation<Void, Never>?
     private var holdRevoke = false
     private var revokeGate: CheckedContinuation<Void, Never>?
 
-    init(failRevoke: Bool = false, holdRedeem: Bool = false) {
+    init(failRevoke: Bool = false) {
         revokeBehavior = failRevoke ? .offline : .success
-        self.holdRedeem = holdRedeem
     }
 
     func setRevokeBehavior(_ behavior: RevokeBehavior) {
@@ -106,33 +100,6 @@ private actor MockDevicePairingAPI: DevicePairingAPI {
     func releaseRevoke() {
         revokeGate?.resume()
         revokeGate = nil
-    }
-
-    func failLogin(with error: DevicePairingError) {
-        loginError = error
-    }
-
-    func login(username: String, password: String, deviceName: String, server: URL) async throws -> ReceiptDeviceToken {
-        calls.append(.login(username, password, deviceName, server))
-        if holdRedeem {
-            await withCheckedContinuation { redeemGate = $0 }
-        }
-        if let loginError { throw loginError }
-        return fakeDeviceToken
-    }
-
-    func redeem(code: ReceiptPairingCode, deviceName: String, server: URL) async throws -> ReceiptDeviceToken {
-        calls.append(.redeem(code, deviceName, server))
-        if holdRedeem {
-            await withCheckedContinuation { redeemGate = $0 }
-        }
-        return fakeDeviceToken
-    }
-
-    func releaseRedeem() {
-        holdRedeem = false
-        redeemGate?.resume()
-        redeemGate = nil
     }
 
     func setExchangeResults(_ results: [Result<ExchangedDeviceToken, any Error>], holdFirst: Bool = false) {
@@ -178,10 +145,6 @@ private actor MockDevicePairingAPI: DevicePairingAPI {
 }
 
 private final class DevicePairingURLProtocol: URLProtocol, @unchecked Sendable {
-    static let rateLimitedCode = "23456789"
-    static let rejectedPassword = "fake-wrong-password"
-    static let limitPassword = "fake-limit-password"
-
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
 
@@ -206,32 +169,8 @@ private final class DevicePairingURLProtocol: URLProtocol, @unchecked Sendable {
             let json = try XCTUnwrap(body as? [String: String])
             let responseBody: String
             let status: Int
-            var headers = ["Content-Type": "application/json"]
+            let headers = ["Content-Type": "application/json"]
             switch url.path {
-            case "/api/budget/receipts/device-token/redeem":
-                XCTAssertNil(request.value(forHTTPHeaderField: "Authorization"))
-                if json["code"] == Self.rateLimitedCode {
-                    responseBody = #"{"ok":false,"error":"device_token_rejected"}"#
-                    status = 429
-                    headers["Retry-After"] = "60"
-                } else {
-                    XCTAssertEqual(json, ["code": "ABCD2345", "device_name": "iPhone"])
-                    responseBody = #"{"token":"fake-device-token","token_id":"fake-token-id","scope":"receipts","expires_at":"2027-02-21T18:00:00.125+00:00"}"#
-                    status = 200
-                }
-            case "/api/budget/receipts/device-token/login":
-                XCTAssertNil(request.value(forHTTPHeaderField: "Authorization"))
-                if json["password"] == Self.rejectedPassword {
-                    responseBody = #"{"ok":false,"error":"device_token_rejected"}"#
-                    status = 401
-                } else if json["password"] == Self.limitPassword {
-                    responseBody = #"{"ok":false,"error":"device_token_limit_reached"}"#
-                    status = 409
-                } else {
-                    XCTAssertEqual(json, ["username": "owner", "password": "fake-password", "device_name": "iPhone 1A2B"])
-                    responseBody = #"{"token":"fake-device-token","token_id":"fake-token-id","scope":"receipts","expires_at":"2027-02-21T18:00:00.125+00:00"}"#
-                    status = 200
-                }
             case "/api/budget/receipts/device-token/revoke":
                 XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer fake-device-token")
                 XCTAssertEqual(json, ["token_id": "fake-token-id"])
@@ -454,80 +393,17 @@ final class DevicePairingTests: XCTestCase {
         }
     }
 
-    func testTypedCodeIsCrockfordBase32AndNormalizesLikeHestia() {
-        for input in ["ABCD2345", "abcd2345", " ab cd-23 45 "] {
-            XCTAssertEqual(ReceiptPairingCode(input)?.value, "ABCD2345")
-        }
-        XCTAssertEqual(ReceiptPairingCode("0189XYZ7")?.value, "0189XYZ7")
-        XCTAssertEqual(ReceiptPairingCode("oIlL-89AB")?.value, "011189AB")   // O→0, I/L→1
-        for input in ["ABCD234", "ABCD23456", "ABCU2345", "ABCİ2345", "ABCD234ß", "ABCD2345!", ""] {
-            XCTAssertNil(ReceiptPairingCode(input))
-        }
-    }
-
-    func testQRRequiresExactPrefixAndNormalizesOnlyTheCode() {
-        XCTAssertEqual(ReceiptPairingCode(qrPayload: "hestia-pair:ABCD2345")?.value, "ABCD2345")
-        XCTAssertEqual(ReceiptPairingCode(qrPayload: "hestia-pair:ab cd-23 45")?.value, "ABCD2345")
-        for input in ["ABCD2345", "other:ABCD2345", "HESTIA-pair:ABCD2345",
-                      " hestia-pair:ABCD2345", "hestia-pair://ABCD2345",
-                      "hestia-pair:ABCD234", "hestia-pair:ABCD23450", "hestia-pair:ABCDU123"] {
-            XCTAssertNil(ReceiptPairingCode(qrPayload: input))
-        }
-    }
-
-    func testGeneratedRedeemAndRevokeWireRequests() async throws {
+    func testGeneratedRevokeWireRequest() async throws {
         let configuration = HTTPSession.configuration
         configuration.protocolClasses = [DevicePairingURLProtocol.self]
         let session = URLSession(configuration: configuration)
         defer { session.invalidateAndCancel() }
         let api = GeneratedDevicePairingAPI(session: session)
-        let code = try XCTUnwrap(ReceiptPairingCode("abcd-2345"))
-        let token = try await api.redeem(code: code, deviceName: "iPhone", server: fakeServer)
-        XCTAssertEqual(token.token, fakeDeviceToken.token)
-        XCTAssertEqual(token.tokenID, fakeDeviceToken.tokenID)
-        XCTAssertEqual(token.expiresAt, .string("2027-02-21T18:00:00.125Z"))
-        try await api.revoke(token, server: fakeServer)
+        try await api.revoke(fakeDeviceToken, server: fakeServer)
     }
 
-    func testGeneratedLoginSendsCredentialsWithoutCookieOrAuthorization() async throws {
-        let configuration = HTTPSession.configuration
-        configuration.protocolClasses = [DevicePairingURLProtocol.self]
-        let session = URLSession(configuration: configuration)
-        defer { session.invalidateAndCancel() }
-        let api = GeneratedDevicePairingAPI(session: session)
-        let token = try await api.login(username: "owner", password: "fake-password",
-                                        deviceName: "iPhone 1A2B", server: fakeServer)
-        XCTAssertEqual(token.token, fakeDeviceToken.token)
-        XCTAssertEqual(token.tokenID, fakeDeviceToken.tokenID)
-        do {
-            _ = try await api.login(username: "owner", password: DevicePairingURLProtocol.rejectedPassword,
-                                    deviceName: "iPhone 1A2B", server: fakeServer)
-            XCTFail("Expected rejected credentials")
-        } catch let error as DevicePairingError {
-            guard case .redeemFailed = error else { return XCTFail("Expected a generic pairing failure") }
-        }
-    }
-
-    func testAdminLoginPairsReceiptsWithTheSameCredentials() async throws {
-        let api = MockDevicePairingAPI()
-        let store = MemoryDeviceTokenStore()
-        let pairing = ReceiptPairing(api: api, store: store, serverURL: { fakeServer })
-        let hestia = MockHestiaAPI()
-        await hestia.setWhoami(role: "admin")
-        let app = AppState(api: hestia, receiptPairing: pairing, events: noEvents)
-
-        await app.login(user: "owner", password: "fake-password")
-
-        let calls = await api.calls
-        XCTAssertEqual(calls, [.login("owner", "fake-password", try ReceiptPairing.deviceName, fakeServer)])
-        XCTAssertEqual(pairing.status, .paired)
-        XCTAssertEqual(store.load()?.credential, fakeDeviceToken)
-        XCTAssertEqual(store.load()?.provenance, .legacyPasswordLogin)
-        XCTAssertEqual(store.load()?.actor, "owner")
-    }
-
-    func testLoginSkipsAutoPairingForNonAdminsAndPairedDevices() async throws {
-        for (role, stored) in [("operator", nil), ("viewer", nil),
+    func testPasswordLoginNeverRequestsALegacyDeviceTokenAndKeepsAStoredOne() async throws {
+        for (role, stored) in [("operator", nil), ("viewer", nil), ("admin", nil),
                                ("admin", StoredReceiptDeviceToken(server: fakeServer, provenance: .legacyPasswordLogin,
                                                                  actor: "owner", credential: fakeDeviceToken))] {
             let api = MockDevicePairingAPI()
@@ -562,137 +438,12 @@ final class DevicePairingTests: XCTestCase {
         XCTAssertTrue(calls.isEmpty)
     }
 
-    func testFailedAutoPairingLeavesTheCodeFlow() async throws {
-        for error in [DevicePairingError.redeemFailed, .rateLimited, .receipts(.disabled)] {
-            let api = MockDevicePairingAPI()
-            await api.failLogin(with: error)
-            let store = MemoryDeviceTokenStore()
-            let pairing = ReceiptPairing(api: api, store: store, serverURL: { fakeServer })
-            let hestia = MockHestiaAPI()
-            await hestia.setWhoami(role: "admin")
-            let app = AppState(api: hestia, receiptPairing: pairing, events: noEvents)
-
-            await app.login(user: "owner", password: "fake-password")
-
-            XCTAssertEqual(pairing.status, .notPaired)
-            XCTAssertNil(store.load())
-            let code = try XCTUnwrap(ReceiptPairingCode("ABCD2345"))
-            try await pairing.pair(code: code, deviceName: "iPhone")
-            XCTAssertEqual(pairing.status, .paired)
-        }
-    }
-
-    func testAutoPairingOnlyUsesHTTPSAndTheLoginServer() async throws {
-        let api = MockDevicePairingAPI()
-        let pairing = ReceiptPairing(api: api, store: MemoryDeviceTokenStore(), serverURL: { fakeServer })
-        try await pairing.pair(username: "owner", password: "fake-password", deviceName: "iPhone",
-                               server: URL(string: "https://other.example")!)
-        let http = URL(string: "http://192.168.1.10:8080")!
-        let lan = ReceiptPairing(api: api, store: MemoryDeviceTokenStore(), serverURL: { http })
-        try await lan.pair(username: "owner", password: "fake-password", deviceName: "iPhone", server: http)
-        let calls = await api.calls
-        XCTAssertEqual(calls, [])
-        XCTAssertEqual(pairing.status, .notPaired)
-        XCTAssertEqual(lan.status, .notPaired)
-    }
-
-    func testSignOutDuringLoginStopsAutoPairing() async throws {
-        let api = MockDevicePairingAPI()
-        let pairing = ReceiptPairing(api: api, store: MemoryDeviceTokenStore(), serverURL: { fakeServer })
-        let hestia = MockHestiaAPI()
-        await hestia.setWhoami(role: "admin")
-        await hestia.setHoldLogin()
-        let app = AppState(api: hestia, receiptPairing: pairing, events: noEvents)
-
-        let login = Task { await app.login(user: "owner", password: "fake-password") }
-        while await hestia.calls.isEmpty { await Task.yield() }
-        await app.signOut()
-        await hestia.releaseLogin()
-        await login.value
-
-        let calls = await api.calls
-        XCTAssertEqual(calls, [])
-        XCTAssertEqual(pairing.status, .notPaired)
-        XCTAssertEqual(app.phase, .needsAuth)
-    }
-
-    func testDeviceLimitOnLoginIsReportedAndClearedByCodePairing() async throws {
-        let configuration = HTTPSession.configuration
-        configuration.protocolClasses = [DevicePairingURLProtocol.self]
-        let session = URLSession(configuration: configuration)
-        defer { session.invalidateAndCancel() }
-        do {
-            _ = try await GeneratedDevicePairingAPI(session: session).login(
-                username: "owner", password: DevicePairingURLProtocol.limitPassword,
-                deviceName: "iPhone 1A2B", server: fakeServer)
-            XCTFail("Expected the device limit")
-        } catch let error as DevicePairingError {
-            guard case .deviceLimit = error else { return XCTFail("Expected the device limit") }
-        }
-        XCTAssertEqual(ReceiptError.from(status: 409, code: "device_token_limit_reached"), .deviceLimit)
-
-        let api = MockDevicePairingAPI()
-        await api.failLogin(with: .deviceLimit)
-        let pairing = ReceiptPairing(api: api, store: MemoryDeviceTokenStore(), serverURL: { fakeServer })
-        let hestia = MockHestiaAPI()
-        await hestia.setWhoami(role: "admin")
-        let app = AppState(api: hestia, receiptPairing: pairing, events: noEvents)
-
-        await app.login(user: "owner", password: "fake-password")
-
-        XCTAssertEqual(pairing.status, .notPaired)
-        XCTAssertEqual(pairing.pairingNotice?.key,
-                       "hestia already has 5 paired devices. Remove one in hestia’s device list, or pair with a code.")
-        let loginCalls = await api.calls
-        XCTAssertEqual(loginCalls.count, 1, "no retry at the limit")
-
-        try await pairing.pair(code: try XCTUnwrap(ReceiptPairingCode("ABCD2345")), deviceName: "iPhone")
-        XCTAssertEqual(pairing.status, .paired)
-        XCTAssertNil(pairing.pairingNotice)
-    }
-
-    func testLateDeviceLimitAfterUnpairLeavesNoNotice() async throws {
-        let api = MockDevicePairingAPI(holdRedeem: true)
-        await api.failLogin(with: .deviceLimit)
-        let pairing = ReceiptPairing(api: api, store: MemoryDeviceTokenStore(), serverURL: { fakeServer })
-        let login = Task {
-            try await pairing.pair(username: "owner", password: "fake-password", deviceName: "iPhone", server: fakeServer)
-        }
-        while await api.calls.isEmpty { await Task.yield() }
-        try await pairing.unpair()
-        await api.releaseRedeem()
-        _ = try? await login.value
-        XCTAssertNil(pairing.pairingNotice)
-        XCTAssertEqual(pairing.status, .notPaired)
-    }
-
     func testDeviceNameIsStableAndFitsHestiasLimit() throws {
         let name = try ReceiptPairing.deviceName
         XCTAssertEqual(name, try ReceiptPairing.deviceName)
         XCTAssertFalse(name.isEmpty)
         XCTAssertLessThanOrEqual(name.count, 64)
         XCTAssertTrue(name.unicodeScalars.allSatisfy { $0.isASCII && !CharacterSet.controlCharacters.contains($0) })
-    }
-
-    func testRateLimitedRedeemAsksTheUserToWait() async throws {
-        let configuration = HTTPSession.configuration
-        configuration.protocolClasses = [DevicePairingURLProtocol.self]
-        let session = URLSession(configuration: configuration)
-        defer { session.invalidateAndCancel() }
-        let pairing = ReceiptPairing(api: GeneratedDevicePairingAPI(session: session),
-                                     store: MemoryDeviceTokenStore(), serverURL: { fakeServer })
-        let code = try XCTUnwrap(ReceiptPairingCode(DevicePairingURLProtocol.rateLimitedCode))
-
-        do {
-            try await pairing.pair(code: code, deviceName: "iPhone")
-            XCTFail("Expected the redeem request to be rate limited")
-        } catch let error as DevicePairingError {
-            guard case .rateLimited = error else {
-                return XCTFail("Expected a pairing rate limit")
-            }
-            XCTAssertEqual(error.message.key, "Too many pairing attempts. Try again in a minute.")
-        }
-        XCTAssertEqual(pairing.status, .notPaired)
     }
 
     func testKeychainRoundTripReplacesAndRemovesCredential() throws {
@@ -760,20 +511,10 @@ final class DevicePairingTests: XCTestCase {
         XCTAssertEqual(store.pending, [pending])
     }
 
-    func testPairPersistsAndRestoresCredentialOnlyForItsServer() async throws {
+    func testStoredCodeCredentialRestoresOnlyForItsServer() async throws {
         let api = MockDevicePairingAPI()
-        let store = MemoryDeviceTokenStore()
-        let pairing = ReceiptPairing(api: api, store: store, serverURL: { fakeServer })
-        let code = try XCTUnwrap(ReceiptPairingCode("abcd-2345"))
-        XCTAssertEqual(pairing.status, .notPaired)
-
-        try await pairing.pair(code: code, deviceName: "iPhone")
-        let calls = await api.calls
-        XCTAssertEqual(calls, [.redeem(code, "iPhone", fakeServer)])
-        XCTAssertEqual(pairing.status, .paired)
-        XCTAssertEqual(store.load()?.provenance, .legacyCodeRedeem)
-        XCTAssertNil(store.load()?.actor)
-        XCTAssertNil(store.load()?.owner)
+        // An install upgraded from a build that still paired with a one-time code.
+        let store = MemoryDeviceTokenStore(.init(server: fakeServer, provenance: .legacyCodeRedeem, credential: fakeDeviceToken))
         let restored = ReceiptPairing(api: api, store: store, serverURL: { fakeServer })
         XCTAssertEqual(restored.status, .paired)
         XCTAssertEqual(restored.credential(for: fakeServer)?.credential, fakeDeviceToken)
@@ -783,9 +524,11 @@ final class DevicePairingTests: XCTestCase {
         XCTAssertEqual(other.status, .notPaired)
         XCTAssertNil(other.credential(for: otherServer))
         XCTAssertNil(other.credential(for: fakeServer))
+        let calls = await api.calls
+        XCTAssertTrue(calls.isEmpty)
     }
 
-    func testCodeRedeemKeepsUnverifiedIdentityAcrossRelaunchAndRejectsSameOriginAccountSwitch() async throws {
+    func testStoredCodeCredentialKeepsUnverifiedIdentityAcrossRelaunchAndRejectsSameOriginAccountSwitch() async throws {
         let suite = "device-pairing-\(UUID())"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -793,10 +536,9 @@ final class DevicePairingTests: XCTestCase {
         let keychain = TestSessionKeychain()
         let session = CredentialSessionStore(backendURLStore: backend, keychain: keychain)
         let old = try session.commitAuthoritative(origin: fakeServer, actor: "first", token: "old-session")
-        let store = MemoryDeviceTokenStore()
-        let pairing = ReceiptPairing(api: MockDevicePairingAPI(), store: store, serverURL: { fakeServer })
-        pairing.bindSessionStore(session)
-        try await pairing.pair(code: try XCTUnwrap(ReceiptPairingCode("ABCD2345")), deviceName: "iPhone")
+        // A code-redeemed credential saved by an earlier build is bound to the session that redeemed it.
+        let store = MemoryDeviceTokenStore(.init(server: fakeServer, provenance: .legacyCodeRedeem,
+                                                 sessionCommitID: old.commitID, credential: fakeDeviceToken))
 
         let original = try XCTUnwrap(store.load())
         XCTAssertEqual(original.provenance, .legacyCodeRedeem)
@@ -881,31 +623,6 @@ final class DevicePairingTests: XCTestCase {
         XCTAssertNotNil(app.receiptPairing.revocationNotice)
     }
 
-    func testSignOutRevokesLateRedeemWithoutRestoringPairing() async throws {
-        let api = MockDevicePairingAPI(holdRedeem: true)
-        let store = MemoryDeviceTokenStore()
-        let pairing = ReceiptPairing(api: api, store: store, serverURL: { fakeServer })
-        let hestia = MockHestiaAPI()
-        await hestia.setAuthOff()
-        let app = AppState(api: hestia, receiptPairing: pairing, events: noEvents)
-        await app.connect()
-        let code = try XCTUnwrap(ReceiptPairingCode("ABCD2345"))
-        let redeem = Task { try await pairing.pair(code: code, deviceName: "iPhone") }
-        while await api.calls.isEmpty { await Task.yield() }
-
-        await app.signOut()
-        await api.releaseRedeem()
-        do {
-            try await redeem.value
-            XCTFail("Expected the pairing to be canceled")
-        } catch is CancellationError {}
-
-        let calls = await api.calls
-        XCTAssertEqual(calls, [.redeem(code, "iPhone", fakeServer), .revoke(fakeDeviceToken, fakeServer)])
-        XCTAssertNil(store.load())
-        XCTAssertEqual(pairing.status, .notPaired)
-    }
-
     func testKeychainPendingRevocationIsSeparateFromCredential() throws {
         let store = KeychainDeviceTokenStore(account: "test-\(UUID())")
         defer {
@@ -946,33 +663,6 @@ final class DevicePairingTests: XCTestCase {
 
         try await pairing.revokeDetached(detached)
         XCTAssertEqual(store.pending, pending)
-    }
-
-    func testManagedPairingRequiresAPublishedSessionAndKeepsStableDeviceIDOnReplacement() async throws {
-        let suite = "device-pairing-\(UUID())"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
-        let session = CredentialSessionStore(backendURLStore: BackendURLStore(userDefaults: defaults),
-                                             keychain: TestSessionKeychain())
-        let old = StoredReceiptDeviceToken(server: fakeServer, provenance: .legacyPasswordLogin, actor: "first",
-            credential: .init(token: "retired-device-token", tokenID: fakeDeviceToken.tokenID, expiresAt: .string("expiry")))
-        let api = MockDevicePairingAPI()
-        let store = MemoryDeviceTokenStore(old)
-        let pairing = ReceiptPairing(api: api, store: store, serverURL: { fakeServer })
-        pairing.bindSessionStore(session)
-        let code = try XCTUnwrap(ReceiptPairingCode("ABCD2345"))
-
-        try await pairing.pair(code: code, deviceName: "iPhone")
-        let signedOutCalls = await api.calls
-        XCTAssertTrue(signedOutCalls.isEmpty)
-        XCTAssertEqual(store.load(), old)
-
-        try session.commitAuthoritative(origin: fakeServer, actor: "second", token: "session-token")
-        try await pairing.pair(code: code, deviceName: "iPhone")
-        let calls = await api.calls
-        XCTAssertEqual(calls, [.redeem(code, "iPhone", fakeServer)])
-        XCTAssertEqual(pairing.credential(for: fakeServer)?.credential, fakeDeviceToken)
-        XCTAssertTrue(store.pending.isEmpty)
     }
 
     func testRefreshRetriesAndClearsPendingRevocationOnTerminalResults() async throws {
@@ -1064,72 +754,6 @@ final class DevicePairingTests: XCTestCase {
 
         XCTAssertEqual(store.pending.count, 5)
         XCTAssertEqual(store.pending.map(\.credential.tokenID), ["id-1", "id-2", "id-3", "id-4", "id-5"])
-    }
-
-    func testPendingRevocationDoesNotBlockNewPairing() async throws {
-        let old = StoredReceiptDeviceToken(
-            server: fakeServer,
-            credential: .init(token: "old-token", tokenID: "old-id", expiresAt: .string("old-expiry"))
-        )
-        let store = MemoryDeviceTokenStore()
-        try store.addPendingRevocation(old)
-        let api = MockDevicePairingAPI(failRevoke: true)
-        let pairing = ReceiptPairing(api: api, store: store, serverURL: { fakeServer })
-        XCTAssertFalse(pairing.isBusy)
-
-        let code = try XCTUnwrap(ReceiptPairingCode("ABCD2345"))
-        try await pairing.pair(code: code, deviceName: "iPhone")
-        await waitForRevokeCount(1, api: api)
-
-        XCTAssertEqual(pairing.status, .paired)
-        XCTAssertEqual(store.load()?.credential, fakeDeviceToken)
-        XCTAssertEqual(store.pending, [old])
-        XCTAssertNotNil(pairing.revocationNotice)
-    }
-
-    func testLateRedeemRevokeFailureLeavesPendingRevocation() async throws {
-        let api = MockDevicePairingAPI(failRevoke: true, holdRedeem: true)
-        let store = MemoryDeviceTokenStore()
-        let pairing = ReceiptPairing(api: api, store: store, serverURL: { fakeServer })
-        let hestia = MockHestiaAPI()
-        await hestia.setAuthOff()
-        let app = AppState(api: hestia, receiptPairing: pairing, events: noEvents)
-        await app.connect()
-        let code = try XCTUnwrap(ReceiptPairingCode("ABCD2345"))
-        let redeem = Task { try await pairing.pair(code: code, deviceName: "iPhone") }
-        while await api.calls.isEmpty { await Task.yield() }
-
-        await app.signOut()
-        await api.releaseRedeem()
-        do {
-            try await redeem.value
-            XCTFail("Expected the pairing to be canceled")
-        } catch is CancellationError {}
-
-        XCTAssertNil(store.load())
-        XCTAssertEqual(store.pending, [.init(server: fakeServer, provenance: .legacyCodeRedeem,
-                                              credential: fakeDeviceToken)])
-        XCTAssertEqual(pairing.status, .notPaired)
-        XCTAssertNotNil(pairing.revocationNotice)
-    }
-
-    func testStorageFailureRevokeFailureLeavesPendingRevocation() async throws {
-        let api = MockDevicePairingAPI(failRevoke: true)
-        let store = MemoryDeviceTokenStore()
-        store.failNextSave()
-        let pairing = ReceiptPairing(api: api, store: store, serverURL: { fakeServer })
-        let code = try XCTUnwrap(ReceiptPairingCode("ABCD2345"))
-
-        do {
-            try await pairing.pair(code: code, deviceName: "iPhone")
-            XCTFail("Expected credential storage to fail")
-        } catch DevicePairingError.storage {}
-
-        XCTAssertNil(store.load())
-        XCTAssertEqual(store.pending, [.init(server: fakeServer, provenance: .legacyCodeRedeem,
-                                              credential: fakeDeviceToken)])
-        XCTAssertEqual(pairing.status, .notPaired)
-        XCTAssertNotNil(pairing.revocationNotice)
     }
 
     func testLateUnauthorizedResponseDoesNotClearReplacementCredential() throws {
@@ -1858,7 +1482,7 @@ extension DevicePairingTests {
         XCTAssertEqual(calls, [f.proofCall, f.proofCall])
     }
 
-    func testRollbackQuarantineSeparatesPR3TokenFromLegacySlot() async throws {
+    func testRollbackQuarantinesExchangedTokenAndLeavesTheSlotEmpty() async throws {
         for probeFirst in [true, false] {
             let f = try ExchangeFixture(provenance: .exchanged)
             defer { f.cleanUp() }
@@ -1878,12 +1502,10 @@ extension DevicePairingTests {
             XCTAssertNil(f.store.load())
 
             let restarted = f.pairing(features: ExchangeFixture.rolledBack)
-            let code = try XCTUnwrap(ReceiptPairingCode("ABCD2345"))
-            try await restarted.pair(code: code, deviceName: ExchangeFixture.deviceName)
-            XCTAssertEqual(restarted.credential(for: fakeServer)?.provenance, .legacyCodeRedeem)
+            XCTAssertNil(restarted.credential(for: fakeServer))
             XCTAssertEqual(f.store.loadRollbackQuarantine(), [exchanged])
             let calls = await f.api.calls
-            XCTAssertEqual(calls, [.redeem(code, ExchangeFixture.deviceName, fakeServer)])
+            XCTAssertTrue(calls.isEmpty)
         }
     }
 
@@ -2044,9 +1666,8 @@ extension DevicePairingTests {
         defer { f.cleanUp() }
         let rolledBackSlot = ExchangeFixture.exchanged(tokenID: "old-exchanged-slot")
         try f.store.save(rolledBackSlot)
-        let pairing = f.pairing()
         let grants = ExchangeFixture.owner()
-        pairing.setServerFeatures(ExchangeFixture.rolledBack, capabilities: grants)
+        f.pairing().setServerFeatures(ExchangeFixture.rolledBack, capabilities: grants)
         XCTAssertEqual(f.store.loadRollbackQuarantine(), [rolledBackSlot])
 
         let otherOrigin = try XCTUnwrap(URL(string: "https://hestia.example:8443"))
@@ -2067,8 +1688,10 @@ extension DevicePairingTests {
         f.store.saveRollbackQuarantine(retained + [superseded])
         try f.store.saveRotationJournal(journals)
 
-        let code = try XCTUnwrap(ReceiptPairingCode("ABCD2345"))
-        try await pairing.pair(code: code, deviceName: ExchangeFixture.deviceName)
+        // The install still holds a code-redeemed credential for the superseded slot from an earlier build.
+        try f.store.save(.init(server: fakeServer, provenance: .legacyCodeRedeem,
+                               sessionCommitID: f.session.commitID, credential: fakeDeviceToken))
+        let pairing = f.pairing(features: ExchangeFixture.rolledBack)
         let legacy = try XCTUnwrap(pairing.credential(for: fakeServer))
         XCTAssertEqual(legacy.provenance, .legacyCodeRedeem)
         XCTAssertNotEqual(legacy.credential.tokenID, rolledBackSlot.credential.tokenID)
@@ -2109,7 +1732,7 @@ extension DevicePairingTests {
         XCTAssertEqual(f.store.loadRotationJournal(), Array(journals.dropLast()))
         XCTAssertTrue(f.store.pending.isEmpty)
         let calls = await f.api.calls
-        XCTAssertEqual(calls, [.redeem(code, ExchangeFixture.deviceName, fakeServer), f.proofCall])
+        XCTAssertEqual(calls, [f.proofCall])
     }
 
     func testCapabilities401OnExchangeServerRetainsCodeTokenForSameActorReloginAndRotation() async throws {
@@ -2384,13 +2007,51 @@ extension DevicePairingTests {
             await refresh?.value
             try await waitUntil("the rollback capabilities are published") { app.serverFeatures == ExchangeFixture.rolledBack }
 
-            let code = try XCTUnwrap(ReceiptPairingCode("ABCD2345"))
-            try await pairing.pair(code: code, deviceName: ExchangeFixture.deviceName)
+            // Without device_exchange there is no way to pair, so the app asks for a server update.
+            XCTAssertEqual(app.receiptPairingAction, .updateServer)
+            try await app.pairReceiptsByExchange()
             let calls = await f.api.calls
-            XCTAssertEqual(calls, [.redeem(code, ExchangeFixture.deviceName, fakeServer)])
-            XCTAssertEqual(pairing.credential(for: fakeServer)?.provenance, .legacyCodeRedeem)
+            XCTAssertTrue(calls.isEmpty)
+            XCTAssertNil(pairing.credential(for: fakeServer))
             XCTAssertEqual(f.store.loadRollbackQuarantine(), [prior])
         }
+    }
+
+    func testPairingActionUsesOnlyTheDeviceExchangeAndAsksForAHestiaUpdateWithoutIt() async throws {
+        let f = try ExchangeFixture(provenance: nil)
+        defer { f.cleanUp() }
+        let api = MockHestiaAPI()
+        await api.setFeatures(ExchangeFixture.supported)
+        await api.setCapabilities(ExchangeFixture.owner())
+        await f.api.setExchangeResults([
+            .failure(DeviceExchangeError.http(status: 503, code: nil)),
+            .failure(DeviceExchangeError.http(status: 401, code: nil)),
+        ])
+        let pairing = ReceiptPairing(api: f.api, store: f.store, serverURL: { fakeServer })
+        let app = AppState(api: api, receiptPairing: pairing, sessionStore: f.sessionStore, events: noEvents)
+
+        await app.bootstrap()
+        XCTAssertEqual(app.phase, .ready)
+        XCTAssertNotNil(app.receiptsAPI)
+        XCTAssertEqual(pairing.status, .notPaired)
+        XCTAssertEqual(app.receiptPairingAction, .pair)
+
+        await app.refresh()
+        XCTAssertTrue(pairing.requiresExchangeSignIn)
+        XCTAssertEqual(app.receiptPairingAction, .signIn)
+
+        await api.setFeatures(ExchangeFixture.rolledBack)
+        await app.refresh()
+        XCTAssertEqual(app.serverFeatures, ExchangeFixture.rolledBack)
+        XCTAssertNotNil(app.receiptsAPI)
+        XCTAssertEqual(app.receiptPairingAction, .updateServer)
+        XCTAssertEqual(AppState.updateServerToPairNotice.key, "Update Hestia to pair this iPhone.")
+        try await app.pairReceiptsByExchange()
+        XCTAssertEqual(pairing.status, .notPaired)
+        XCTAssertNil(f.store.load())
+        let calls = await f.api.calls
+        XCTAssertEqual(calls, [.exchange(f.session, try ReceiptPairing.deviceName, nil),
+                               .exchange(f.session, try ReceiptPairing.deviceName, nil)])
     }
 
     func testFeature403UpgradesOnlyTheDeniedLedgerAndDoesNotLoop() async throws {

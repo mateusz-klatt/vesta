@@ -137,7 +137,6 @@ final class AppState {
     }
 
     private struct LoginCommit {
-        let session: BoundSession
         let hydration: CapabilityRefresh?
         let cleanup: Task<Void, Never>?
     }
@@ -187,6 +186,23 @@ final class AppState {
     }
 
     var receiptsUseExchange: Bool { serverFeatures?.supports(.deviceExchange) == true }
+
+    enum ReceiptPairingAction: Equatable {
+        /// The server exchanges the signed-in session for a device token.
+        case pair
+        /// The exchange rejected the session, so the user has to sign in again first.
+        case signIn
+        /// The server doesn't offer `device_exchange`, so this iPhone can't pair with it.
+        case updateServer
+    }
+
+    /// What the pairing UI offers. Pairing only uses the device exchange.
+    var receiptPairingAction: ReceiptPairingAction {
+        guard receiptsUseExchange else { return .updateServer }
+        return receiptPairing.requiresExchangeSignIn ? .signIn : .pair
+    }
+
+    static let updateServerToPairNotice: LocalizedStringResource = "Update Hestia to pair this iPhone."
 
     private var currentReceiptScope: ReceiptSessionScope {
         let session = sessionStore.currentSnapshot()
@@ -612,8 +628,6 @@ final class AppState {
         }
         await finishInitialAuth(using: commit.hydration)
         await commit.cleanup?.value
-        guard attempt.id == authAttempt, sessionStore.currentSnapshot() == commit.session, !Task.isCancelled else { return }
-        await pairReceiptsAfterLogin(user: user, password: password, server: commit.session.origin)
     }
 
     func signIn(with payload: QRLoginPayload) async throws {
@@ -690,7 +704,7 @@ final class AppState {
         let cleanupTask = logout != nil || detached != nil
             ? scheduleCleanup(.init(oldSession: logout, detachedDevice: detached)) : nil
         let hydration = beginCapabilityRefresh(source: .initialAuth, preloadedProbe: preloadedProbe)
-        return LoginCommit(session: committed, hydration: hydration, cleanup: cleanupTask)
+        return LoginCommit(hydration: hydration, cleanup: cleanupTask)
     }
 
     private func prepareInitialAuth(features: ServerFeatures?) {
@@ -713,14 +727,6 @@ final class AppState {
         }
         guard isCurrent(fence), matchesRefresh(refreshSnapshot) else { return }
         try? await exchangeDeviceToken(reason: .automatic)
-    }
-
-    /// Admins get a receipts device token from the same credentials, so they
-    /// don't have to copy a pairing code. Any failure leaves the code flow.
-    private func pairReceiptsAfterLogin(user: String, password: String, server: URL) async {
-        guard !receiptsUseExchange, capabilities?.canUseReceipts == true, receiptPairing.status != .paired else { return }
-        try? await receiptPairing.pair(username: user, password: password,
-                                       deviceName: ReceiptPairing.deviceName, server: server)
     }
 
     func pairReceiptsByExchange() async throws {

@@ -1555,14 +1555,6 @@ private actor ReviewPairingStub: DevicePairingAPI {
                      ])
     }
 
-    func redeem(code: ReceiptPairingCode, deviceName: String, server: URL) async throws -> ReceiptDeviceToken {
-        throw DevicePairingError.redeemFailed
-    }
-
-    func login(username: String, password: String, deviceName: String, server: URL) async throws -> ReceiptDeviceToken {
-        throw DevicePairingError.redeemFailed
-    }
-
     func revoke(_ token: ReceiptDeviceToken, server: URL) async throws {}
 }
 

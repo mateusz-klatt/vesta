@@ -371,14 +371,6 @@ private actor RecordingPairingAPI: DevicePairingAPI {
         self.revokeError = revokeError
     }
 
-    func login(username: String, password: String, deviceName: String, server: URL) async throws -> ReceiptDeviceToken {
-        throw DevicePairingError.redeemFailed
-    }
-
-    func redeem(code: ReceiptPairingCode, deviceName: String, server: URL) async throws -> ReceiptDeviceToken {
-        fakeDeviceToken
-    }
-
     func revoke(_ token: ReceiptDeviceToken, server: URL) async throws {
         revocations.append(.init(token: token, origin: server))
         if let revokeError { throw revokeError }
@@ -1519,7 +1511,7 @@ final class AppStateTests: XCTestCase {
     private struct CodePairingFixture {
         let origin = URL(string: "https://hestia.example")!
         let keychain = TestSessionKeychain()
-        let devices = MemoryDeviceTokenStore()
+        let devices: MemoryDeviceTokenStore
         let pairingAPI = RecordingPairingAPI(revokeError: nil)
         let mock = MockHestiaAPI()
         let store: CredentialSessionStore
@@ -1530,12 +1522,14 @@ final class AppStateTests: XCTestCase {
             let defaults = try XCTUnwrap(UserDefaults(suiteName: "AppStateTests.\(UUID())"))
             store = CredentialSessionStore(backendURLStore: BackendURLStore(userDefaults: defaults), keychain: keychain)
             oldSession = try store.commitAuthoritative(origin: origin, actor: "owner", token: "old-session")
+            // A code-redeemed credential that an earlier build saved for this session.
+            devices = MemoryDeviceTokenStore(.init(server: origin, provenance: .legacyCodeRedeem,
+                                                   sessionCommitID: oldSession.commitID, credential: fakeDeviceToken))
             let pairing = ReceiptPairing(api: pairingAPI, store: devices, serverURL: { [origin] in origin })
             app = AppState(api: mock, receiptPairing: pairing, sessionStore: store, events: AppStateTests.noEvents)
             await mock.setCapabilities(Self.capabilities(for: "owner"))
             await app.bootstrap()
             XCTAssertEqual(app.phase, .ready)
-            try await pairing.pair(code: try XCTUnwrap(ReceiptPairingCode("ABCD2345")), deviceName: "iPhone")
             XCTAssertEqual(pairing.status, .paired)
             XCTAssertEqual(pairing.credential(for: origin)?.provenance, .legacyCodeRedeem)
         }

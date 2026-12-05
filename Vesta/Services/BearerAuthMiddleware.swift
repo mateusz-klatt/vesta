@@ -133,8 +133,6 @@ struct BearerAuthMiddleware: ClientMiddleware {
                     ? Self.receiptMultiStatusContractVersion : reviewContract.rawValue
             }
         }
-        let issuesDeviceToken = operationID == Operations.RedeemBudgetReceiptDevice.id
-            || operationID == Operations.LoginBudgetReceiptDevice.id
         if operationID == Operations.ExchangeNativeSession.id {
             request.headerFields[.cookie] = nil
             request.headerFields[.authorization] = nil
@@ -179,7 +177,7 @@ struct BearerAuthMiddleware: ClientMiddleware {
             }
             return (response, responseBody)
         }
-        guard requiresDevice || issuesDeviceToken else {
+        guard requiresDevice else {
             request.headerFields[.authorization] = nil
             if let path = request.path, path == "/api/budget" || path.hasPrefix("/api/budget/") {
                 request.headerFields[.cookie] = nil
@@ -192,33 +190,31 @@ struct BearerAuthMiddleware: ClientMiddleware {
         request.headerFields[.cookie] = nil
         request.headerFields[.authorization] = nil
         var pairedDevice: StoredReceiptDeviceToken?
-        if requiresDevice {
-            if operationID == Operations.RevokeBudgetReceiptDevice.id, let revoking {
-                guard OriginMatcher.matches(baseURL, revoking.origin) else { throw ReceiptError.pairAgain }
-                request.headerFields[.authorization] = "Bearer \(revoking.credential.token)"
+        if operationID == Operations.RevokeBudgetReceiptDevice.id, let revoking {
+            guard OriginMatcher.matches(baseURL, revoking.origin) else { throw ReceiptError.pairAgain }
+            request.headerFields[.authorization] = "Bearer \(revoking.credential.token)"
+        } else {
+            let device: StoredReceiptDeviceToken?
+            if reviewOperation {
+                device = await receiptPairing?.receiptReviewCredential(
+                    for: baseURL, session: session, enabled: receiptReviewEnabled(), requiresMatch: reviewRequiresMatch,
+                    requiresTransactionSearch: reviewTransactionPicker, requiresTransactionPickerV2: usesPickerV2,
+                    requiresEvidence: usesEvidence, requiresGroupDetail: readsGroup || listsGroups
+                )
+                guard receiptReviewEnabled(), device != nil else { throw CancellationError() }
             } else {
-                let device: StoredReceiptDeviceToken?
-                if reviewOperation {
-                    device = await receiptPairing?.receiptReviewCredential(
-                        for: baseURL, session: session, enabled: receiptReviewEnabled(), requiresMatch: reviewRequiresMatch,
-                        requiresTransactionSearch: reviewTransactionPicker, requiresTransactionPickerV2: usesPickerV2,
-                        requiresEvidence: usesEvidence, requiresGroupDetail: readsGroup || listsGroups
-                    )
-                    guard receiptReviewEnabled(), device != nil else { throw CancellationError() }
-                } else {
-                    device = await receiptPairing?.credential(for: baseURL, session: session)
-                }
-                guard let device else { throw ReceiptError.pairAgain }
-                if let receiptScope {
-                    try Task.checkCancellation()
-                    guard OriginMatcher.matches(baseURL, receiptScope.origin),
-                          receiptScope.matches(device, actor: session?.actor ?? device.actor) else {
-                        throw CancellationError()
-                    }
-                }
-                pairedDevice = device
-                request.headerFields[.authorization] = "Bearer \(device.credential.token)"
+                device = await receiptPairing?.credential(for: baseURL, session: session)
             }
+            guard let device else { throw ReceiptError.pairAgain }
+            if let receiptScope {
+                try Task.checkCancellation()
+                guard OriginMatcher.matches(baseURL, receiptScope.origin),
+                      receiptScope.matches(device, actor: session?.actor ?? device.actor) else {
+                    throw CancellationError()
+                }
+            }
+            pairedDevice = device
+            request.headerFields[.authorization] = "Bearer \(device.credential.token)"
         }
 
         let (response, responseBody) = try await next(request, body, baseURL)

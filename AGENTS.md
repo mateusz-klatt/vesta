@@ -51,7 +51,7 @@ If `AGENTS.local.md` exists in the repository root, read it before anything else
 ## Privacy, Test Data & Secrets
 
 - **Synthetic test data only:** Never include real personal/household data, tokens, pairing codes, passwords, or real hostnames in code, tests, logs, or PR text. Use `https://hestia.example` (or `hestia.example`) as the placeholder origin.
-- **No secrets anywhere:** Never commit or log credentials, pairing codes, or tokens (`scripts/e2e-receipts.sh` reads codes with `stty -echo`). Keep `PRIVACY.md` accurate to on-device Vision OCR, PAN redaction, and device-only Keychain storage.
+- **No secrets anywhere:** Never commit or log credentials, pairing codes, or tokens. Keep `PRIVACY.md` accurate to on-device Vision OCR, PAN redaction, and device-only Keychain storage.
 
 ## Releases
 
