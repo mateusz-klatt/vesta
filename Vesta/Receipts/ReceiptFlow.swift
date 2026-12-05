@@ -330,6 +330,13 @@ final class ReceiptFlow {
         }
     }
 
+    /// The bank-transaction picker's only write path: a conflicting FX candidate can't be chosen,
+    /// whatever the row's disabled state did with the tap (#62).
+    func chooseCandidate(_ id: ReceiptForm.CandidateID?) {
+        if let id, candidates.first(where: { ReceiptForm.CandidateID($0) == id })?.isFXConflicting != false { return }
+        form.candidate = id
+    }
+
     func updateMatchAccess() {
         guard !canMatchReceipts else { return }
         parsed?.candidates = []

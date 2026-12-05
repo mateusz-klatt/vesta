@@ -1826,12 +1826,23 @@ final class ReceiptTests: XCTestCase {
         XCTAssertEqual(flow.candidates, [conflict], "still shown, like the web panel")
         XCTAssertNil(flow.form.candidate, "a sole conflicting card match must not be preselected")
 
-        // Even if a selection were forced, it is never sent as a link.
+        // The picker's write path refuses it.
+        flow.chooseCandidate(.init(conflict))
+        XCTAssertNil(flow.form.candidate)
+
+        // Even if a selection were forced past the picker, Save never sends it.
         flow.form.candidate = .init(conflict)
-        XCTAssertNil(flow.form.request(receiptID: parsed.receiptId, version: parsed.version, candidates: flow.candidates))
-        flow.form.candidate = nil
-        let unlinked = try XCTUnwrap(flow.form.request(receiptID: parsed.receiptId, version: parsed.version, candidates: flow.candidates))
-        XCTAssertNil(unlinked.link)
+        await flow.confirm()
+        var calls = await api.calls
+        XCTAssertFalse(calls.contains { if case .confirm = $0 { true } else { false } })
+
+        // Clearing the selection saves the receipt unlinked, exactly once.
+        flow.chooseCandidate(nil)
+        await flow.confirm()
+        calls = await api.calls
+        XCTAssertEqual(calls.filter { if case .confirm = $0 { true } else { false } }, [.confirm(nil)])
+        let sent = await api.confirmRequest
+        XCTAssertNil(sent?.link)
     }
 
     func testMatchLossClearsOpenReviewCandidatesAndFormSelection() async throws {
