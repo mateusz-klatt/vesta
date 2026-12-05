@@ -614,13 +614,16 @@ final class VestaUATFlowTests: XCTestCase {
     /// Settings toolbar button is hittable again, so one stuck sheet can't skip every later section.
     private func returnHome() {
         let home = app.navigationBars.buttons["Settings"]
-        for _ in 0..<5 {
-            if home.exists && home.isHittable { return }
+        for _ in 0..<6 {
             let bar = app.navigationBars.firstMatch
-            if let close = ["Done", "Cancel", "Close"].lazy.map({ bar.buttons[$0] }).first(where: { $0.exists && $0.isHittable }) {
+            // A pushed page (e.g. Receipt groups) keeps Home's toolbar visible, so pop it first.
+            let back = bar.buttons["BackButton"]
+            if back.exists && back.isHittable {
+                back.tap()
+            } else if let close = ["Done", "Cancel", "Close"].lazy.map({ bar.buttons[$0] }).first(where: { $0.exists && $0.isHittable }) {
                 close.tap()
-            } else if bar.buttons.firstMatch.exists, bar.buttons.firstMatch.isHittable, !home.exists {
-                bar.buttons.firstMatch.tap()
+            } else if home.exists && home.isHittable {
+                return
             } else {
                 app.swipeDown(velocity: .fast)
             }
