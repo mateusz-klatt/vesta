@@ -179,6 +179,7 @@ struct ConnectView: View {
                 .autocorrectionDisabled()
                 .keyboardType(.URL)
                 .textContentType(.URL)
+                .accessibilityIdentifier("connect.serverURL")
             if urlInvalid {
                 Text("Enter just the origin, e.g. https://hestia.example (no path). Plain http is allowed for a LAN address.")
                     .font(.footnote)
@@ -188,6 +189,7 @@ struct ConnectView: View {
                 urlInvalid = !app.saveAndConnect(urlText) && app.sessionStorageError == nil
             }
             .disabled(urlText.isEmpty)
+            .accessibilityIdentifier("connect.saveServer")
         }
     }
 
@@ -196,11 +198,14 @@ struct ConnectView: View {
             TextField("Username", text: $user)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
+                .accessibilityIdentifier("connect.username")
             SecureField("Password", text: $password)
+                .accessibilityIdentifier("connect.password")
             Button("Sign in") {
                 Task { await app.login(user: user, password: password) }
             }
             .disabled(user.isEmpty || password.isEmpty)
+            .accessibilityIdentifier("connect.signIn")
         } header: {
             Text("Sign in")
         } footer: {
@@ -208,6 +213,14 @@ struct ConnectView: View {
                 Text(notice)
             }
         }
+        #if VESTA_UAT
+        .onAppear {
+            // UAT build configuration only (docs/UAT.md): sign in once from the runner's credentials
+            // file, only against the loopback origin it named; the fields stay empty.
+            guard let credentials = UATSeam.takeCredentials(activeOrigin: app.backendURLString) else { return }
+            Task { await app.login(user: credentials.user, password: credentials.password) }
+        }
+        #endif
     }
 
     private func failureSection(_ error: APIError) -> some View {

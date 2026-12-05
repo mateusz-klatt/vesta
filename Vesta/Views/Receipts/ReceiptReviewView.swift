@@ -94,6 +94,7 @@ struct ReceiptReviewView: View {
                                 .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
+                        .accessibilityIdentifier("receipts.row")
                         .disabled(store.isBusy)
                     }
                 } header: {
@@ -407,6 +408,7 @@ private struct ReceiptReviewDetailView: View {
                 }
             }
         }
+        .accessibilityIdentifier("receipts.detail")
         .navigationTitle(displayedShopName.map { Text(verbatim: $0) } ?? Text("Receipt"))
         .navigationBarTitleDisplayMode(.inline)
         .privacySensitive()

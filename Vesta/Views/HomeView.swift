@@ -434,6 +434,7 @@ private struct RoomCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(verbatim: room.name(locale: locale)).font(.headline)
+                .accessibilityIdentifier("home.roomName")
             ForEach(room.devices) { item in
                 DeviceRow(item: item)
             }
