@@ -29,8 +29,6 @@ them; only the seams' side-effect-free checks are in every build, for unit tests
 - If the devstack's receipt-device slots are full, Review receipts disappears from
   Home. Revoke the devstack's stale device tokens first (devstack database only;
   see the devstack notes).
-- Read access to the devstack database (`UAT_DEVSTACK_DB`). After the run, the script
-  opens it read-only to confirm the run's receipt device token was revoked.
 
 ## Run
 
@@ -49,7 +47,6 @@ make uat
 | `UAT_OUT_DIR` | Host directory for the output (required; no symlink anywhere in the path; must not already hold `*-ios.png` or `skipped-ios.txt`) |
 | `UAT_CA_CERT` | The devstack CA (required). The probe, the test and the app trust TLS only through it; it is also added to the simulator keychain |
 | `UAT_BASE_URL` | Default `https://127.0.0.1:8443`. `https` to a literal loopback IP only (`127.0.0.0/8` or `::1`) |
-| `UAT_DEVSTACK_DB` | Default `~/uat/vesta-dev/data/hestia.db`, opened read-only for the revocation check |
 | `UAT_RESULT_BUNDLE` | Optional **new** path (must not exist, ends in `.xcresult`) to keep the result bundle; kept only after a clean credential scan |
 | `UAT_SCAN_CONTEXT` | `1` prints the masked surroundings of a credential-scan hit (debugging) |
 
@@ -161,13 +158,24 @@ If the run fails after signing in, the test's teardown relaunches the app and
 signs out through Settings, revoking this run's session and pairing on the
 server.
 
-Before the simulator is erased, the script confirms the revocation on the server.
-It opens the devstack database read-only and counts the fixture account's receipt
-device tokens created since the run started that are still unrevoked. Any count
-other than zero, or an unreadable database, fails the run with `cleanup
-UNCONFIRMED` (exit 4). This applies on every exit path, including an interrupted
-run. Bearer sessions aren't stored in the devstack database, so the check covers
-the device token; the app also logs its session out on sign-out.
+Before the simulator is erased, the script confirms the revocation with the hestia
+that served the run:
+
+- In the UAT configuration, the app appends every receipt device token it is issued
+  to `device-tokens` (mode `0600`) next to the handshake file, in the script's
+  private temp dir. It does this only with a valid run token, and never logs them.
+- The script sends `POST /api/budget/receipts/list` with each token, over https to
+  the pinned loopback origin, trusting only the devstack CA, with no proxy and no
+  redirect. Each request must get a `401`. That route accepted the token during the
+  run (it loads Review receipts, screen 12).
+- A token is passed only in the request header, never in argv or output. The tokens
+  are added to the credential scan's secrets, and the file is deleted with the temp
+  dir.
+- No token file, a file that isn't private, a failed request or any other status
+  fails the run with `cleanup UNCONFIRMED` (exit 4). This applies on every exit
+  path, including an interrupted run.
+- The check covers the device tokens; the app also logs its bearer session out on
+  sign-out.
 
 The device counts as owned by the run from the moment it is confirmed Shutdown.
 From then on, the exit trap shuts it down and erases it. A failed erase is fatal
@@ -216,11 +224,16 @@ lock is released last.
   names the file but never the value. So does any of these:
   - a missing bundle;
   - missing availability metadata or a missing action log;
-  - a missing, empty or unparseable export, or an attachments export without a
-    manifest;
+  - an export that is missing or unparseable, or lacks the fields it always has: the
+    summary's result and at least one test, the test list, this run's test
+    identifier and runs in activities and test details, a non-empty log object;
+  - an attachments manifest that lists no file, or lists one that wasn't exported;
+  - a compression header that can't be read;
   - a failed decompression, `find` or read;
   - a category with nothing scanned (console log, bundle, exports, staged output);
-  - no staged screenshot. To find what wrote a hit, rerun
+  - no staged screenshot, or no staged (non-empty) skip report.
+
+  To find what wrote a hit, rerun
   with `UAT_SCAN_CONTEXT=1`, which prints the surrounding text with every credential
   form masked.
 - Screenshots and the skip report are written to a private staging dir and moved to

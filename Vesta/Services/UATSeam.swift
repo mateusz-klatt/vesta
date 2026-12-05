@@ -158,6 +158,26 @@ extension UATSeam {
         return credentials
     }
 
+    /// Appends a receipt device token this run was issued to `device-tokens` (mode 0600) next to
+    /// the handshake file, in the wrapper's private temp dir. Nothing is logged; without a valid
+    /// handshake nothing is written. The wrapper deletes the file on exit.
+    static func recordDeviceToken(_ token: String) {
+        let environment = ProcessInfo.processInfo.environment
+        let read: (String) -> String? = { try? String(contentsOfFile: $0, encoding: .utf8) }
+        guard !token.isEmpty, !token.contains(where: \.isNewline),
+              handshakeIsValid(environment: environment, read: read),
+              let handshake = environment[handshakeFileKey] else { return }
+        let path = (handshake as NSString).deletingLastPathComponent + "/device-tokens"
+        let manager = FileManager.default
+        if !manager.fileExists(atPath: path) {
+            guard manager.createFile(atPath: path, contents: nil, attributes: [.posixPermissions: 0o600]) else { return }
+        }
+        guard let handle = FileHandle(forWritingAtPath: path) else { return }
+        defer { try? handle.close() }
+        _ = try? handle.seekToEnd()
+        try? handle.write(contentsOf: Data((token + "\n").utf8))
+    }
+
     /// Synthetic receipt text the runner injects for "Paste text"; UAT builds never read the pasteboard.
     static var receiptTextFixture: String? {
         ProcessInfo.processInfo.environment[receiptTextKey].flatMap { $0.isEmpty ? nil : $0 }

@@ -220,6 +220,11 @@ struct KeychainDeviceTokenStore: DeviceTokenStoring {
 
     func save(_ token: StoredReceiptDeviceToken) throws {
         try saveData(JSONEncoder().encode(token), query: query)
+        #if VESTA_UAT
+        // UAT build configuration only: hand the run's device token to scripts/uat.sh, which checks
+        // after the run that hestia rejects it (revoked) and scans its artifacts for it.
+        UATSeam.recordDeviceToken(token.credential.token)
+        #endif
     }
 
     func clear() throws {

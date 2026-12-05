@@ -14,8 +14,6 @@
 #                         the test and the app trust TLS only through it.
 #   UAT_BASE_URL          default https://127.0.0.1:8443: https to a literal loopback IP only
 #                         (127.0.0.0/8 or ::1); never `localhost`, never plain http.
-#   UAT_DEVSTACK_DB       default ~/uat/vesta-dev/data/hestia.db: read (read-only) after the run to
-#                         confirm this run's receipt device token was revoked.
 #   UAT_RESULT_BUNDLE     optional NEW path (must not exist) to keep the .xcresult after a clean scan
 #   UAT_SCAN_CONTEXT      1: print the masked surroundings of a credential-scan hit (debugging)
 #
@@ -52,7 +50,6 @@ CREDS="${UAT_CREDENTIALS_FILE:-}"
 OUT="${UAT_OUT_DIR:-}"
 BASE_URL="${UAT_BASE_URL:-https://127.0.0.1:8443}"
 CA_CERT="${UAT_CA_CERT:-}"
-DEVSTACK_DB="${UAT_DEVSTACK_DB:-$HOME/uat/vesta-dev/data/hestia.db}"
 KEEP_BUNDLE="${UAT_RESULT_BUNDLE:-}"
 SCAN_CONTEXT="${UAT_SCAN_CONTEXT:-0}"
 
@@ -85,8 +82,6 @@ fi
 [[ -n "$CA_CERT" ]] || die "set UAT_CA_CERT to the devstack CA"
 CA_CERT="$(abspath "$CA_CERT")"
 [[ -f "$CA_CERT" && -r "$CA_CERT" ]] || die "UAT_CA_CERT is not a readable file"
-DEVSTACK_DB="$(abspath "$DEVSTACK_DB")"
-[[ -f "$DEVSTACK_DB" && -r "$DEVSTACK_DB" ]] || die "UAT_DEVSTACK_DB is not a readable file"
 [[ -d Vesta.xcodeproj ]] || die "Vesta.xcodeproj missing; run 'make setup' (or use 'make uat')"
 
 if [[ -n "$KEEP_BUNDLE" ]]; then
@@ -140,27 +135,45 @@ device_owned=0
 run_started=""
 revocation_checked=0
 
-# Read-only: no unrevoked receipt device token of the fixture account created since this run
-# started may remain on the devstack. Prints only a count.
+# Backend-side revocation check: the app (UAT configuration) appends every receipt device token
+# it is issued to "$tmp/device-tokens" (0600). Each must now be rejected with 401 by the hestia
+# serving this run, on the read route that accepted it during the run (Review receipts, 12):
+# https to the pinned loopback origin, TLS trusted only through the devstack CA, no proxy, no
+# redirect followed. A token goes only into the request header, never into argv or output.
 verify_revoked() {
-  python3 -I - "$DEVSTACK_DB" "$FIXTURE_USER_SHA256" "$run_started" <<'PY'
-import hashlib, sqlite3, sys
-from urllib.parse import quote
-db, digest, started = sys.argv[1], sys.argv[2], float(sys.argv[3])
+  python3 -I - "$tmp/device-tokens" "$BASE_URL" "$CA_CERT" <<'PY'
+import http.client, os, ssl, stat, sys
+from urllib.parse import urlsplit
+path, base, ca = sys.argv[1:]
+
+def unconfirmed(reason):
+    print(f"uat: cleanup UNCONFIRMED: {reason}", file=sys.stderr)
+    sys.exit(1)
+
 try:
-    con = sqlite3.connect(f"file:{quote(db)}?mode=ro", uri=True)
-    rows = con.execute(
-        "SELECT owner FROM budget_receipt_device_tokens WHERE revoked_at IS NULL AND created_at >= ?",
-        (started - 5,)).fetchall()
-    con.close()
-except sqlite3.Error as error:
-    print(f"uat: cleanup UNCONFIRMED: devstack database not readable ({error})", file=sys.stderr)
-    sys.exit(1)
-left = sum(1 for (owner,) in rows if hashlib.sha256(owner.encode()).hexdigest() == digest)
-if left:
-    print(f"uat: cleanup UNCONFIRMED: {left} receipt device token(s) of this run are still active", file=sys.stderr)
-    sys.exit(1)
-print("uat: cleanup confirmed: no receipt device token of this run is active on the devstack")
+    info = os.lstat(path)
+except OSError:
+    unconfirmed("the app handed out no receipt device token")
+if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) != 0o600:
+    unconfirmed("the device-token handoff file is not a private regular file")
+with open(path, encoding="utf-8") as fh:
+    tokens = sorted({line.strip() for line in fh if line.strip()})
+if not tokens:
+    unconfirmed("the app handed out no receipt device token")
+parts = urlsplit(base)
+context = ssl.create_default_context(cafile=ca)
+for index, token in enumerate(tokens, 1):
+    try:
+        connection = http.client.HTTPSConnection(parts.hostname, parts.port or 443, context=context, timeout=15)
+        connection.request("POST", "/api/budget/receipts/list", body="{}",
+                           headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"})
+        status = connection.getresponse().status
+        connection.close()
+    except (OSError, ssl.SSLError, http.client.HTTPException) as error:
+        unconfirmed(f"device token {index}: request failed ({type(error).__name__})")
+    if status != 401:
+        unconfirmed(f"device token {index}: hestia answered {status}, not 401")
+print(f"uat: cleanup confirmed: hestia rejects all {len(tokens)} device token(s) of this run (401)")
 PY
 }
 
@@ -303,10 +316,31 @@ scan="$tmp/scan"
 mkdir -p "$scan/raw"
 scan_errors=()
 xr() { xcrun xcresulttool "$@" --path "$result" 2>>"$scan/xcresulttool-errors.txt"; }
-# A JSON export must exist, be non-empty and parse.
+# An export must exist, parse, and carry the fields its kind always has, so `null` or `{}` fail:
+# summary: a result and >= 1 test; tests: test nodes; activities / test-details: this run's test
+# identifier and its runs; content-availability: test results, diagnostics and the action log;
+# anything else (logs): a non-empty object.
 require_json() {
-  [[ -s "$1" ]] && python3 -I -c 'import json, sys; json.load(open(sys.argv[1]))' "$1" 2>/dev/null \
-    || scan_errors+=("$2 export missing, empty or not JSON")
+  python3 -I - "$1" "$2" "${3:-}" 2>/dev/null <<'PY' || scan_errors+=("$2 export missing, empty or incomplete")
+import json, sys
+path, kind, test_id = sys.argv[1:]
+with open(path) as fh:
+    data = json.load(fh)
+ok = isinstance(data, dict) and bool(data)
+if kind == "summary":
+    ok = ok and isinstance(data.get("result"), str) and bool(data["result"]) \
+        and isinstance(data.get("totalTestCount"), int) and data["totalTestCount"] >= 1
+elif kind in ("activities", "test-details"):
+    ok = ok and data.get("testIdentifier") == test_id and isinstance(data.get("testRuns"), list) \
+        and bool(data["testRuns"])
+elif kind == "content-availability":
+    logs = data.get("logs")
+    ok = ok and data.get("hasTestResults") is True and data.get("hasDiagnostics") is True \
+        and isinstance(logs, list) and "action" in logs
+elif kind == "tests":
+    ok = ok and isinstance(data.get("testNodes"), list) and bool(data["testNodes"])
+sys.exit(0 if ok else 1)
+PY
 }
 
 if [[ ! -d "$result" ]]; then
@@ -343,9 +377,30 @@ PY
       scan_errors+=("$what export failed")
     fi
   done
+  # Every attachment the manifest lists must have been exported (and so is scanned), and the
+  # run must have at least one (its screenshots).
   if ! xr export attachments --output-path "$scan/attachments" >/dev/null \
-      || [[ ! -s "$scan/attachments/manifest.json" ]]; then
-    scan_errors+=("attachments export failed or has no manifest")
+      || ! python3 -I - "$scan/attachments" <<'PY'; then
+import json, os, sys
+root = sys.argv[1]
+names = []
+def walk(node):
+    if isinstance(node, dict):
+        for key, value in node.items():
+            if key == "exportedFileName" and isinstance(value, str):
+                names.append(value)
+            else:
+                walk(value)
+    elif isinstance(node, list):
+        for value in node:
+            walk(value)
+with open(os.path.join(root, "manifest.json")) as fh:
+    walk(json.load(fh))
+ok = bool(names) and all("/" not in n and os.path.isfile(os.path.join(root, n))
+                         and not os.path.islink(os.path.join(root, n)) for n in names)
+sys.exit(0 if ok else 1)
+PY
+    scan_errors+=("attachments export failed, lists none, or lists files that were not exported")
   fi
   if ! xr export diagnostics --output-path "$scan/diagnostics" >/dev/null \
       || [[ -z "$(find "$scan/diagnostics" -type f -print -quit)" ]]; then
@@ -369,7 +424,7 @@ PY
       n=$((n + 1))
       for what in activities test-details; do
         if xr get test-results "$what" --test-id "$test_id" >"$scan/$what-$n.json"; then
-          require_json "$scan/$what-$n.json" "$what"
+          require_json "$scan/$what-$n.json" "$what" "$test_id"
         else
           scan_errors+=("$what export failed")
         fi
@@ -381,7 +436,9 @@ PY
   # The object store is zstd-compressed: every zstd frame must decompress (others are scanned raw).
   if find "$result" -type f -print0 >"$scan/bundle-files"; then
     while IFS= read -r -d '' f; do
-      if [[ "$(head -c 4 "$f" | xxd -p)" == "28b52ffd" ]]; then
+      if ! header="$(head -c 4 "$f" | xxd -p)"; then
+        scan_errors+=("could not read the header of $(basename "$f")")
+      elif [[ "$header" == "28b52ffd" ]]; then
         zstd -q -d -c "$f" >"$scan/raw/$(basename "$f")" || scan_errors+=("zstd failed on $(basename "$f")")
       fi
     done <"$scan/bundle-files"
@@ -396,13 +453,15 @@ elif [[ -n "$stage_odd" ]]; then
   scan_errors+=("staged output holds something other than plain files")
 fi
 compgen -G "$stage/[0-9][0-9]-*-ios.png" >/dev/null || scan_errors+=("no screenshot was staged")
+[[ -f "$stage/skipped-ios.txt" && ! -L "$stage/skipped-ios.txt" && -s "$stage/skipped-ios.txt" ]] \
+  || scan_errors+=("no skip report was staged")
 
 set +e
-UAT_SCAN_CONTEXT="$SCAN_CONTEXT" python3 -I - "$snapshot" "$console" "$result" "$scan" "$stage" <<'PY'
+UAT_SCAN_CONTEXT="$SCAN_CONTEXT" python3 -I - "$snapshot" "$tmp/device-tokens" "$console" "$result" "$scan" "$stage" <<'PY'
 import html, json, os, sys
 from urllib.parse import quote
 
-snapshot, *roots = sys.argv[1:]
+snapshot, device_tokens, *roots = sys.argv[1:]
 values = {}
 with open(snapshot, encoding="utf-8") as fh:
     for line in fh.read().splitlines():
@@ -412,6 +471,10 @@ with open(snapshot, encoding="utf-8") as fh:
 if len(values) != 2:
     print("uat: credential snapshot is incomplete; cannot verify the run", file=sys.stderr)
     sys.exit(2)
+# The run's receipt device tokens are secrets too (verify_revoked already required the file).
+with open(device_tokens, encoding="utf-8") as fh:
+    for index, token in enumerate(sorted({line.strip() for line in fh if line.strip()}), 1):
+        values[f"DEVICE_TOKEN_{index}"] = token
 
 needles = []
 for key, value in values.items():
