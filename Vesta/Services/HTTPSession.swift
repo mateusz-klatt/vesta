@@ -34,6 +34,10 @@ enum HTTPSession {
         configuration.httpCookieAcceptPolicy = .never
         configuration.httpCookieStorage = nil
         configuration.urlCache = nil
+        #if VESTA_UAT
+        // UAT builds talk to the local devstack directly, never through a system proxy.
+        configuration.connectionProxyDictionary = [:]
+        #endif
         return configuration
     }
 }
@@ -53,13 +57,20 @@ final class UnauthenticatedAuthDelegate: NSObject, URLSessionTaskDelegate {
     func urlSession(
         _ session: URLSession, didReceive challenge: URLAuthenticationChallenge
     ) async -> (URLSession.AuthChallengeDisposition, URLCredential?) {
-        (disposition(for: challenge), nil)
+        respond(to: challenge)
     }
 
     func urlSession(
         _ session: URLSession, task: URLSessionTask, didReceive challenge: URLAuthenticationChallenge
     ) async -> (URLSession.AuthChallengeDisposition, URLCredential?) {
-        (disposition(for: challenge), nil)
+        respond(to: challenge)
+    }
+
+    private func respond(to challenge: URLAuthenticationChallenge) -> (URLSession.AuthChallengeDisposition, URLCredential?) {
+        #if VESTA_UAT
+        if let pinned = UATTrust.disposition(for: challenge) { return pinned }
+        #endif
+        return (disposition(for: challenge), nil)
     }
 
     private func disposition(for challenge: URLAuthenticationChallenge) -> URLSession.AuthChallengeDisposition {
@@ -117,3 +128,13 @@ final class HestiaRedirectDelegate: NSObject, URLSessionTaskDelegate {
         return normalized == "/api/budget" || normalized.hasPrefix("/api/budget/")
     }
 }
+
+#if VESTA_UAT
+extension HestiaRedirectDelegate {
+    func urlSession(
+        _ session: URLSession, didReceive challenge: URLAuthenticationChallenge
+    ) async -> (URLSession.AuthChallengeDisposition, URLCredential?) {
+        UATTrust.disposition(for: challenge) ?? (.performDefaultHandling, nil)
+    }
+}
+#endif

@@ -134,6 +134,7 @@ struct BudgetView: View {
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .accessibilityIdentifier("budget.categoryRow")
                 }
             }
         }
@@ -511,6 +512,7 @@ private struct BudgetCategoryTransactionsView: View {
                     }
                     .padding()
                 }
+                .accessibilityIdentifier("budget.categoryDetail")
             }
         }
         .background(Theme.background)

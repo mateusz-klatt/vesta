@@ -2,8 +2,16 @@ import SwiftUI
 
 @main
 struct VestaApp: App {
-    @State private var app = AppState()
+    @State private var app: AppState
     @Environment(\.scenePhase) private var scenePhase
+
+    init() {
+        #if VESTA_UAT
+        // UAT build configuration only: refuse to start outside scripts/uat.sh (docs/UAT.md).
+        UATSeam.enforceHandshake()
+        #endif
+        _app = State(initialValue: AppState())
+    }
 
     var body: some Scene {
         WindowGroup {

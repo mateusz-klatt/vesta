@@ -167,4 +167,12 @@ private final class PairingRedirectDelegate: NSObject, URLSessionTaskDelegate {
         _ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
         newRequest request: URLRequest
     ) async -> URLRequest? { nil }
+
+    #if VESTA_UAT
+    func urlSession(
+        _ session: URLSession, didReceive challenge: URLAuthenticationChallenge
+    ) async -> (URLSession.AuthChallengeDisposition, URLCredential?) {
+        UATTrust.disposition(for: challenge) ?? (.performDefaultHandling, nil)
+    }
+    #endif
 }
