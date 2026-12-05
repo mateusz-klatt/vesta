@@ -129,6 +129,9 @@ struct BudgetView: View {
                         Task { await store.selectCategory(category.id) }
                     } label: {
                         BudgetCategoryRow(category: category, currency: overview.currency)
+                            // The whole row is the tap target, not just its text: a plain-style
+                            // button only hit-tests its label, so the Spacer would be a dead zone.
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                 }

@@ -89,6 +89,9 @@ struct ReceiptReviewView: View {
                             Task { await store.select(receipt) }
                         } label: {
                             ReceiptReviewRow(receipt: receipt)
+                                // The whole row is the tap target, not just its text: a plain-style
+                                // button only hit-tests its label, so the Spacer would be a dead zone.
+                                .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                         .disabled(store.isBusy)
@@ -149,6 +152,9 @@ private struct ConfirmedReceiptGroupsView: View {
                             else { Text("Unknown merchant") }
                             ReceiptReviewRow(receipt: receipt)
                         }
+                        // The whole row is the tap target, not just its text: a plain-style
+                        // button only hit-tests its label, so the Spacer would be a dead zone.
+                        .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .disabled(store.isBusy || store.isRefreshingConfirmedGroups)
@@ -461,6 +467,9 @@ private struct ReceiptReviewDetailView: View {
                                 Image(systemName: "checkmark").foregroundStyle(Theme.accent)
                             }
                         }
+                        // The whole row is the tap target, not just its text: a plain-style
+                        // button only hit-tests its label, so the Spacer would be a dead zone.
+                        .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .disabled(!store.canSelectCandidate(candidate))
@@ -740,6 +749,9 @@ private struct ReceiptTransactionPickerView: View {
                             Task { await store.confirmTransaction(transaction) }
                         } label: {
                             transactionRow(transaction)
+                                // The whole row is the tap target, not just its text: a plain-style
+                                // button only hit-tests its label, so the Spacer would be a dead zone.
+                                .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                         .disabled(!store.canConfirmTransaction(transaction))
