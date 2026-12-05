@@ -379,11 +379,17 @@ private struct ReceiptReviewStep: View {
                         Text("Shop or NIP changed, so these matches no longer apply. Save without a link, or go back and read the text again.")
                             .font(.footnote).foregroundStyle(Theme.textSecondary)
                     } else {
-                        Picker("Bank transaction", selection: $flow.form.candidate) {
+                        Picker("Bank transaction", selection: Binding(get: { flow.form.candidate }, set: { flow.chooseCandidate($0) })) {
                             Text("Don’t link").tag(ReceiptForm.CandidateID?.none)
                             ForEach(flow.candidates, id: \.candidateToken) { candidate in
-                                Text(verbatim: Self.describe(candidate))
-                                    .tag(ReceiptForm.CandidateID?.some(.init(candidate)))
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(verbatim: Self.describe(candidate))
+                                    if candidate.isFXConflicting {
+                                        Text("Conflicting conversion evidence").font(.caption.bold())
+                                    }
+                                }
+                                .tag(ReceiptForm.CandidateID?.some(.init(candidate)))
+                                .selectionDisabled(candidate.isFXConflicting)
                             }
                         }
                         .pickerStyle(.inline)

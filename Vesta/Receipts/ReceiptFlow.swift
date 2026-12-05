@@ -100,7 +100,7 @@ struct ReceiptForm: Equatable {
         // Pre-select only an unambiguous match: exactly one candidate on a
         // card/BLIK payment. Otherwise the owner picks (or saves unlinked).
         if !draft.hasUnknownReviewMetadata, candidates.count == 1,
-           let match = candidates.first, match.matchStrength != .unknown,
+           let match = candidates.first, match.matchStrength != .unknown, !match.isFXConflicting,
            payment == .card || payment == .blik {
             candidate = CandidateID(match)
         }
@@ -165,6 +165,8 @@ struct ReceiptForm: Equatable {
         guard hasValidHeader, let day, let total = normalizedTotal,
               case .success(let plan) = linePlan(total: total) else { return nil }
         let chosen = canLink && !matchFieldsEdited ? candidates.first { CandidateID($0) == candidate } : nil
+        // A conflicting FX candidate can't be linked; refuse rather than silently save unlinked.
+        if chosen?.isFXConflicting == true { return nil }
         // Free text leaves the phone too: the same card redaction applies.
         let shop = outgoingShopName
         let requestLines = ReceiptConfirmLines.linesForRequest(
@@ -326,6 +328,13 @@ final class ReceiptFlow {
         default:
             nil
         }
+    }
+
+    /// The bank-transaction picker's only write path: a conflicting FX candidate can't be chosen,
+    /// whatever the row's disabled state did with the tap (#62).
+    func chooseCandidate(_ id: ReceiptForm.CandidateID?) {
+        if let id, candidates.first(where: { ReceiptForm.CandidateID($0) == id })?.isFXConflicting != false { return }
+        form.candidate = id
     }
 
     func updateMatchAccess() {

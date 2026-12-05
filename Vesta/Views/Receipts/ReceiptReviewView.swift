@@ -449,7 +449,7 @@ private struct ReceiptReviewDetailView: View {
                                     ReceiptFXBreakdown(fx: fx)
                                     if fx.conflicting {
                                         Text("Conflicting conversion evidence")
-                                            .font(.caption).foregroundStyle(Theme.textSecondary)
+                                            .font(.caption.bold()).foregroundStyle(Theme.textSecondary)
                                     }
                                 } else {
                                     Text(verbatim: "\(candidate.displayAmount) \(candidate.currency)")

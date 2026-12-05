@@ -165,6 +165,14 @@ final class ReceiptFXStoreTests: XCTestCase {
         XCTAssertTrue(confirms.isEmpty)
     }
 
+    func testSoleConflictingFXCandidateIsShownButNeverPreselected() async throws {
+        let conflict = FXReviewFixture.candidate(try FXReviewFixture.fx(conflicting: true), strength: .id)
+        let store = await openStore(FXReviewStub([conflict]))
+        XCTAssertEqual(store.candidates, [conflict])
+        XCTAssertNil(store.selectedCandidate)
+        XCTAssertFalse(store.canSelectCandidate(conflict))
+    }
+
     func testDetailDowngradePersistsAcrossRefreshAndConfirmAndResetsForNewStore() async throws {
         let api = FXReviewStub([FXReviewFixture.candidate(try FXReviewFixture.fx())], rejectsFXDetail: true)
         let store = await openStore(api)

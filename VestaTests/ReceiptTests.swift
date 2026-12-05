@@ -1806,6 +1806,45 @@ final class ReceiptTests: XCTestCase {
         return (ReceiptFlow(api: api, scope: scope), transport)
     }
 
+    /// #62: like the web panel, a conflicting FX candidate stays visible but is never preselected or sent.
+    func testConflictingFXCandidateIsShownButNeverPreselectedOrSent() async throws {
+        let conflictingFX = #"{"source":"nbp","receipt_amount":"7.98","receipt_currency":"EUR","booked_amount":"34.00","booked_currency":"PLN","implied_rate":"4.2607","quote":null,"stated_rate":null,"explicit_fee":null,"conflicting":true}"#
+        let json = sampleParseJSON.replacingOccurrences(
+            of: #""candidate_token":"tok-1234567890123456789012345678901234567"}"#,
+            with: #""candidate_token":"tok-1234567890123456789012345678901234567","fx":\#(conflictingFX)}"#
+        )
+        XCTAssertNotEqual(json, sampleParseJSON, "fixture substitution must apply")
+        let parsed = try JSONDecoder().decode(ReceiptParseResult.self, from: Data(json.utf8))
+        let conflict = try XCTUnwrap(parsed.candidates.first)
+        XCTAssertTrue(conflict.isFXConflicting)
+
+        let api = MockReceiptsAPI(parseResult: parsed)
+        let flow = ReceiptFlow(api: api, janitor: ReceiptDraftJanitor())
+        flow.useText("Receipt text")
+        await flow.send()
+        XCTAssertEqual(flow.step, .review)
+        XCTAssertEqual(flow.candidates, [conflict], "still shown, like the web panel")
+        XCTAssertNil(flow.form.candidate, "a sole conflicting card match must not be preselected")
+
+        // The picker's write path refuses it.
+        flow.chooseCandidate(.init(conflict))
+        XCTAssertNil(flow.form.candidate)
+
+        // Even if a selection were forced past the picker, Save never sends it.
+        flow.form.candidate = .init(conflict)
+        await flow.confirm()
+        var calls = await api.calls
+        XCTAssertFalse(calls.contains { if case .confirm = $0 { true } else { false } })
+
+        // Clearing the selection saves the receipt unlinked, exactly once.
+        flow.chooseCandidate(nil)
+        await flow.confirm()
+        calls = await api.calls
+        XCTAssertEqual(calls.filter { if case .confirm = $0 { true } else { false } }, [.confirm(nil)])
+        let sent = await api.confirmRequest
+        XCTAssertNil(sent?.link)
+    }
+
     func testMatchLossClearsOpenReviewCandidatesAndFormSelection() async throws {
         let api = MockReceiptsAPI()
         let matchGrant = MatchGrant()
