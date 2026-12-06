@@ -2,7 +2,8 @@
 # Opt-in live receipts E2E (VestaTests/LiveReceiptsE2ETests) against the LOCAL dev hestia
 # (~/uat/vesta-dev devstack). See docs/UAT.md.
 #
-#   E2E_DEVICE_UDID       concrete simulator UDID (required; never a name). Shut down after the run.
+#   E2E_DEVICE_UDID       simulator UDID (required; a concrete UDID, never a name). It must be
+#                         Shutdown: the run erases it before and after, so use a dedicated one.
 #   E2E_CREDENTIALS_FILE  HESTIA_USER=… / HESTIA_PASSWORD=… of the devstack's synthetic fixture
 #                         account (required): a regular file you own, mode 0600, never prompted or
 #                         echoed. Snapshotted once into a private temp dir; only that path is passed.
@@ -14,6 +15,8 @@
 # Fails closed: the console log and result bundle (raw, zstd-decompressed and every xcresulttool
 # export) are scanned for the credential values. Any hit, missing/unparseable export, or read/
 # decompression failure fails the run (exit 3), and nothing from the run is printed or kept.
+# Also fails unless xcresult reports exactly 1 passed test and 0 skipped for
+# LiveReceiptsE2ETests/testDeviceExchangeParseConfirmDeleteUnpairLogout.
 set +x
 set -euo pipefail
 umask 077
@@ -23,6 +26,10 @@ cd "$(dirname "$0")/.."
 
 die() { echo "e2e-receipts: $*" >&2; exit 1; }
 abspath() { if [[ "$1" == /* ]]; then printf '%s\n' "$1"; else printf '%s\n' "$caller_pwd/$1"; fi; }
+
+# SHA-256 of the synthetic fixture user that ~/uat/vesta-dev/seed_budget.py seeds (TEST_USER);
+# LiveReceiptsE2ETests checks the same digest via UATSeam.isFixtureUser.
+FIXTURE_USER_SHA256="64f6e176f2fa663110c0a452387227222a25c46c9d8814fb915c18243f79fdd3"
 
 UDID="${E2E_DEVICE_UDID:-}"
 CREDS="${E2E_CREDENTIALS_FILE:-}"
@@ -34,6 +41,8 @@ SCAN_CONTEXT="${E2E_SCAN_CONTEXT:-0}"
 
 [[ "$UDID" =~ ^[0-9A-Fa-f]{8}-([0-9A-Fa-f]{4}-){3}[0-9A-Fa-f]{12}$ ]] \
   || die "set E2E_DEVICE_UDID to a concrete simulator UDID (see 'xcrun simctl list devices')"
+[[ -z "${E2E_RESET:-}" || "${E2E_RESET}" == 1 ]] \
+  || die "E2E_RESET=0 is not supported: every run erases its simulator (docs/UAT.md)"
 for tool in zstd python3 openssl curl xxd xcodebuild; do
   command -v "$tool" >/dev/null || die "$tool is required"
 done
@@ -79,16 +88,6 @@ if not ip.is_loopback:
     reject(f"E2E_BASE_URL host must be loopback (got '{parts.hostname}')")
 PY
 
-state="$(xcrun simctl list devices -j | python3 -I -c '
-import json, sys
-udid = sys.argv[1].upper()
-for devices in json.load(sys.stdin)["devices"].values():
-    for d in devices:
-        if d["udid"].upper() == udid:
-            print(d["state"]); sys.exit(0)
-print("missing")' "$UDID")"
-[[ "$state" != "missing" ]] || die "no simulator with UDID $UDID"
-
 # --- Run-owned state: lock, temp dir, snapshot, CA, probe ---------------------------------
 
 lock_root="/tmp/vesta-e2e-$(id -u)"
@@ -97,16 +96,23 @@ mkdir -p "$lock_root"
 lock="$lock_root/$UDID.lock"
 lock_owned=0
 tmp=""
-should_shutdown=0
+device_owned=0
 
 cleanup() {
-  local rc=$?
+  local rc=$? keep_lock=0
   set +e
-  if [[ "$should_shutdown" == 1 ]]; then
-    xcrun simctl shutdown "$UDID" >/dev/null 2>&1 || true
+  if [[ "$device_owned" == 1 ]]; then
+    # Erase on the way out, failed run or not: no session, keychain or app data survives.
+    xcrun simctl shutdown "$UDID" >/dev/null 2>&1
+    if ! xcrun simctl erase "$UDID"; then
+      echo "e2e-receipts: could NOT erase $UDID; erase it by hand, then remove $lock" >&2
+      rc=5
+      keep_lock=1
+    fi
   fi
   if [[ -n "$tmp" && -d "$tmp" ]]; then rm -rf "$tmp"; fi
-  if [[ "$lock_owned" == 1 ]]; then rm -rf "$lock"; fi
+  # The lock goes last, and stays if the simulator could not be erased.
+  if [[ "$lock_owned" == 1 && "$keep_lock" == 0 ]]; then rm -rf "$lock"; fi
   exit "$rc"
 }
 trap cleanup EXIT
@@ -128,9 +134,9 @@ tmp="$(mktemp -d "${TMPDIR:-/tmp}/vesta-e2e.XXXXXX")"
 snapshot="$tmp/credentials"
 cp "$CREDS" "$snapshot"
 chmod 600 "$snapshot"
-python3 -I - "$snapshot" <<'PY' \
-  || die "E2E_CREDENTIALS_FILE must define non-empty HESTIA_USER= and HESTIA_PASSWORD="
-import sys
+python3 -I - "$snapshot" "$FIXTURE_USER_SHA256" <<'PY' \
+  || die "E2E_CREDENTIALS_FILE is not the devstack's synthetic fixture account (docs/UAT.md)"
+import hashlib, sys
 values = {}
 with open(sys.argv[1], encoding="utf-8") as fh:
     for line in fh.read().splitlines():
@@ -138,7 +144,7 @@ with open(sys.argv[1], encoding="utf-8") as fh:
         if sep:
             values[key.strip()] = value.strip()
 user, password = values.get("HESTIA_USER", ""), values.get("HESTIA_PASSWORD", "")
-sys.exit(0 if user and password else 1)
+sys.exit(0 if user and password and hashlib.sha256(user.encode()).hexdigest() == sys.argv[2] else 1)
 PY
 
 ca_der="$tmp/ca.der"
@@ -160,14 +166,33 @@ ok = "auth_contract" in data and isinstance(features, list) and "device_exchange
 sys.exit(0 if ok else 1)
 ' "$probe" || die "$BASE_URL did not answer like a devstack with device_exchange"
 
-# --- Host-wide xcodebuild lock & test run -------------------------------------------------
+# --- Host-wide xcodebuild lock, simulator erase/boot & test run ---------------------------
 
 while pgrep -x xcodebuild >/dev/null; do
   echo "e2e-receipts: waiting for another xcodebuild to finish…"
   sleep 20
 done
 
-should_shutdown=1
+state="$(xcrun simctl list devices -j | python3 -I -c '
+import json, sys
+udid = sys.argv[1].upper()
+for devices in json.load(sys.stdin)["devices"].values():
+    for d in devices:
+        if d["udid"].upper() == udid:
+            print(d["state"]); sys.exit(0)
+print("missing")' "$UDID")"
+case "$state" in
+  Shutdown) ;;
+  missing) die "no simulator with UDID $UDID" ;;
+  *) die "simulator $UDID is '$state'; the run erases its simulator, so give a dedicated, Shutdown one" ;;
+esac
+
+# The device was Shutdown and is now this run's: from here the trap shuts it down and erases it.
+device_owned=1
+xcrun simctl erase "$UDID" || die "could not erase $UDID"
+xcrun simctl boot "$UDID" || die "could not boot $UDID"
+xcrun simctl bootstatus "$UDID" -b >/dev/null
+
 result="$tmp/e2e-receipts.xcresult"
 console="$tmp/console.log"
 
@@ -405,9 +430,62 @@ if [[ "$scan_status" != 0 || ${#scan_errors[@]} -gt 0 ]]; then
 fi
 echo "e2e-receipts: credential scan clean (console log, result bundle, exports)"
 
-grep -E 'error:|\*\* TEST|Test Case .*(passed|failed|skipped)|Executed [0-9]+ test|LiveReceiptsE2ETests' "$console" || true
-if [[ "$status" != 0 ]]; then
-  echo "e2e-receipts: xcodebuild failed ($status); last lines:"
-  tail -n 60 "$console"
+# Verify from xcresult that the exact E2E test passed (passed=1, skipped=0, failed=0).
+set +e
+python3 -I - "$scan/summary.json" "$scan/tests.json" "$scan/test-details-1.json" <<'PY'
+import json, sys
+
+summary_path, tests_path, details_path = sys.argv[1:]
+expected_test = "LiveReceiptsE2ETests/testDeviceExchangeParseConfirmDeleteUnpairLogout"
+
+with open(summary_path) as fh:
+    summary = json.load(fh)
+with open(tests_path) as fh:
+    tests = json.load(fh)
+with open(details_path) as fh:
+    details = json.load(fh)
+
+cases = []
+def walk(nodes):
+    for node in nodes:
+        if node.get("nodeType") == "Test Case":
+            cases.append((node.get("nodeIdentifier", ""), node.get("result")))
+        walk(node.get("children", []))
+walk(tests.get("testNodes", []))
+
+errors = []
+if summary.get("result") != "Passed":
+    errors.append(f"summary result={summary.get('result')!r}")
+if summary.get("totalTestCount") != 1:
+    errors.append(f"totalTestCount={summary.get('totalTestCount')!r}")
+if summary.get("passedTests") != 1:
+    errors.append(f"passedTests={summary.get('passedTests')!r}")
+if summary.get("skippedTests") != 0:
+    errors.append(f"skippedTests={summary.get('skippedTests')!r}")
+if summary.get("failedTests") != 0:
+    errors.append(f"failedTests={summary.get('failedTests')!r}")
+if summary.get("expectedFailures") != 0:
+    errors.append(f"expectedFailures={summary.get('expectedFailures')!r}")
+
+if len(cases) != 1 or cases[0][0].rstrip("()") != expected_test or cases[0][1] != "Passed":
+    errors.append(f"testNodes={cases!r}")
+if details.get("testIdentifier", "").rstrip("()") != expected_test or details.get("testResult") != "Passed":
+    errors.append(f"testDetails=({details.get('testIdentifier')!r}, {details.get('testResult')!r})")
+
+if errors:
+    print("e2e-receipts: FAILED result check: " + "; ".join(errors), file=sys.stderr)
+    sys.exit(1)
+PY
+result_status=$?
+set -e
+
+if ! grep -E 'error:|\*\* TEST|Test Case .*(passed|failed|skipped)|Executed [0-9]+ test|LiveReceiptsE2ETests' "$console"; then
+  echo "e2e-receipts: no summary lines matched in console log" >&2
+  result_status=1
 fi
-exit "$status"
+if [[ "$status" != 0 || "$result_status" != 0 ]]; then
+  echo "e2e-receipts: test run failed (xcodebuild=$status, xcresult=$result_status); last lines:" >&2
+  tail -n 60 "$console" >&2
+  if [[ "$status" != 0 ]]; then exit "$status"; fi
+  exit 1
+fi

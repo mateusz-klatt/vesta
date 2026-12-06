@@ -81,6 +81,7 @@ final class LiveReceiptsE2ETests: XCTestCase {
         )
 
         cleanup.api = api
+        cleanup.pairingAPI = pairingAPI
         cleanup.pairing = pairing
         cleanup.tokenStore = tokenStore
         cleanup.app = app
@@ -92,6 +93,7 @@ final class LiveReceiptsE2ETests: XCTestCase {
         let session = try XCTUnwrap(sessionStore.currentSnapshot(), "session must be stored after login")
         cleanup.fallbackSession = session
         let features = try XCTUnwrap(app.serverFeatures, "server features must be probed during login")
+        cleanup.features = features
         XCTAssertTrue(features.supports(.deviceExchange), "devstack must advertise device_exchange")
         let capabilities = try XCTUnwrap(app.capabilities, "capabilities must be loaded during login")
         XCTAssertTrue(capabilities.canUseReceipts, "fixture account must have receipt access")
@@ -140,7 +142,7 @@ final class LiveReceiptsE2ETests: XCTestCase {
         XCTAssertEqual(confirmed.summary.status, .confirmed)
         XCTAssertGreaterThan(confirmed.summary.version, parsed.version)
 
-        // 5. Delete the confirmed receipt so nothing persists.
+        // 5. Delete the confirmed receipt so nothing persists; keep cleanup.receipt armed until delete succeeds.
         try await receipts.deleteReceipt(id: confirmed.summary.receiptId, expectedVersion: confirmed.summary.version)
         cleanup.receipt = nil
 
@@ -166,10 +168,9 @@ final class LiveReceiptsE2ETests: XCTestCase {
             XCTAssertEqual(error, .revokedDeviceToken)
         }
 
-        // 7. Log out the session and verify the server revoked the session bearer.
+        // 7. Log out the session and drop fallbackSession only after the server confirms unauthorized.
         let signedOut = await app.signOut()
         XCTAssertTrue(signedOut)
-        cleanup.fallbackSession = nil
         XCTAssertEqual(app.phase, .needsAuth)
         XCTAssertTrue(sessionStore.currentSnapshot() == nil, "session must be cleared after logout")
 
@@ -178,6 +179,9 @@ final class LiveReceiptsE2ETests: XCTestCase {
             XCTFail("Logged-out session bearer must be rejected by the server")
         } catch let error as APIError {
             XCTAssertEqual(error, .unauthorized)
+            if error == .unauthorized {
+                cleanup.fallbackSession = nil
+            }
         }
     }
 
@@ -200,6 +204,9 @@ final class LiveReceiptsE2ETests: XCTestCase {
               let parsed = UATSeam.parse(text) else {
             throw E2EFixtureError.invalidCredentialsFile
         }
+        guard UATSeam.isFixtureUser(parsed.user) else {
+            throw E2EFixtureError.nonFixtureUser
+        }
         return parsed
     }
 }
@@ -207,15 +214,24 @@ final class LiveReceiptsE2ETests: XCTestCase {
 private enum E2EFixtureError: Error {
     case invalidCACertificate
     case invalidCredentialsFile
+    case nonFixtureUser
 }
 
 @MainActor
 private final class E2ECleanup {
+    private struct TokenKey: Hashable {
+        let server: String
+        let tokenID: String
+        let token: String
+    }
+
     var api: APIClient?
+    var pairingAPI: GeneratedDevicePairingAPI?
     var pairing: ReceiptPairing?
     var tokenStore: MemoryDeviceTokenStore?
     var app: AppState?
     var sessionStore: CredentialSessionStore?
+    var features: ServerFeatures?
     var pinnedSession: URLSession?
     var suiteName: String?
     var receipt: (id: String, version: Int)?
@@ -223,29 +239,140 @@ private final class E2ECleanup {
 
     func deleteReceiptIfNeeded() async {
         guard let receipt, let api else { return }
-        self.receipt = nil
-        try? await api.deleteReceipt(id: receipt.id, expectedVersion: receipt.version)
+        do {
+            try await api.deleteReceipt(id: receipt.id, expectedVersion: receipt.version)
+            self.receipt = nil
+        } catch ReceiptError.notFound {
+            self.receipt = nil
+        } catch ReceiptError.versionConflict {
+            await deleteCurrentReceiptVersion(id: receipt.id, api: api)
+        } catch {
+            XCTFail("Teardown failed to delete receipt: \(error)")
+        }
+    }
+
+    private func deleteCurrentReceiptVersion(id: String, api: APIClient) async {
+        guard let scope = await api.currentReceiptReviewScope() else {
+            XCTFail("Teardown hit 409 conflict deleting receipt and has no receipt review scope to re-read version")
+            return
+        }
+        do {
+            let detail = try await api.receiptDetail(id: id, scope: scope, contract: .legacy)
+            let currentVersion = detail.receipt.summary.version
+            receipt = (id: id, version: currentVersion)
+            try await api.deleteReceipt(id: id, expectedVersion: currentVersion)
+            receipt = nil
+        } catch ReceiptError.notFound {
+            receipt = nil
+        } catch {
+            XCTFail("Teardown failed to delete receipt after 409 re-read: \(error)")
+        }
     }
 
     func unpairIfNeeded() async {
-        guard let pairing, let tokenStore else { return }
+        guard let pairing, let tokenStore, let pairingAPI else { return }
         if tokenStore.load() != nil {
             try? await pairing.unpair()
         }
-        for pending in tokenStore.loadPendingRevocations() {
-            try? await pairing.revokeDetached(pending)
+
+        var seen: Set<TokenKey> = []
+        var candidates: [StoredReceiptDeviceToken] = []
+        func appendUnique(_ tokens: [StoredReceiptDeviceToken]) {
+            for token in tokens {
+                let key = TokenKey(
+                    server: token.server.absoluteString,
+                    tokenID: token.credential.tokenID,
+                    token: token.credential.token
+                )
+                if seen.insert(key).inserted {
+                    candidates.append(token)
+                }
+            }
+        }
+
+        appendUnique(tokenStore.loadPendingRevocations())
+        appendUnique(tokenStore.loadRollbackQuarantine())
+        appendUnique(tokenStore.loadUntrustedExchangeTokens())
+        appendUnique(tokenStore.loadRotationJournal().flatMap { record in
+            [record.priorToken] + (record.replacement.map { [$0] } ?? [])
+        })
+
+        var unrevoked: [StoredReceiptDeviceToken] = []
+        for token in candidates {
+            if !(await revokeToken(token, using: pairingAPI)) {
+                unrevoked.append(token)
+            }
+        }
+
+        let stillPending = tokenStore.loadPendingRevocations().filter { token in
+            unrevoked.contains(where: { $0.matchesBearer(token) })
+        }
+        try? tokenStore.savePendingRevocations(stillPending)
+
+        let stillRollback = tokenStore.loadRollbackQuarantine().filter { token in
+            unrevoked.contains(where: { $0.matchesBearer(token) })
+        }
+        tokenStore.saveRollbackQuarantine(stillRollback)
+
+        let stillUntrusted = tokenStore.loadUntrustedExchangeTokens().filter { token in
+            unrevoked.contains(where: { $0.matchesBearer(token) })
+        }
+        tokenStore.saveUntrustedExchangeTokens(stillUntrusted)
+
+        let stillJournal = tokenStore.loadRotationJournal().filter { record in
+            unrevoked.contains(where: { $0.matchesBearer(record.priorToken) })
+                || record.replacement.map { replacement in unrevoked.contains(where: { $0.matchesBearer(replacement) }) } == true
+        }
+        try? tokenStore.saveRotationJournal(stillJournal)
+
+        if !unrevoked.isEmpty {
+            XCTFail("Teardown failed to revoke \(unrevoked.count) device token(s) on the server")
+        }
+    }
+
+    private func revokeToken(_ token: StoredReceiptDeviceToken, using pairingAPI: GeneratedDevicePairingAPI) async -> Bool {
+        do {
+            try await pairingAPI.revoke(token.credential, server: token.server)
+            return true
+        } catch DeviceRevocationError.http(401, "device_token_expired"),
+                DeviceRevocationError.http(401, "device_token_revoked") {
+            return true
+        } catch {
+            return false
         }
     }
 
     func logOutIfNeeded() async {
-        if let app, sessionStore?.currentSnapshot() != nil {
-            fallbackSession = nil
-            _ = await app.signOut()
-            return
+        guard let api else { return }
+        let activeSession = sessionStore?.currentSnapshot()
+        guard let session = activeSession ?? fallbackSession else { return }
+        fallbackSession = session
+
+        if let app, activeSession != nil {
+            let signedOut = await app.signOut()
+            if signedOut, await isSessionUnauthorizedOnServer(session, api: api) {
+                fallbackSession = nil
+                return
+            }
         }
-        if let session = fallbackSession, let api {
+
+        await api.remoteLogout(token: session.token, origin: session.origin)
+        if await isSessionUnauthorizedOnServer(session, api: api) {
             fallbackSession = nil
-            await api.remoteLogout(token: session.token, origin: session.origin)
+        } else {
+            XCTFail("Teardown failed to revoke session bearer on the server")
+        }
+    }
+
+    private func isSessionUnauthorizedOnServer(_ session: BoundSession, api: APIClient) async -> Bool {
+        let probeFeatures = features ?? app?.serverFeatures ?? .legacy
+        do {
+            _ = try await api.verifyLegacySession(session, features: probeFeatures)
+            return false
+        } catch let error as APIError {
+            return error == .unauthorized
+        } catch {
+            return false
         }
     }
 

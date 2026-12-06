@@ -274,26 +274,32 @@ make e2e-receipts
 
 | Variable | Meaning |
 |---|---|
-| `E2E_DEVICE_UDID` | Concrete UDID of a simulator (`xcrun simctl list devices`); shut down on exit |
-| `E2E_CREDENTIALS_FILE` | `0600` regular file you own containing `HESTIA_USER=…` / `HESTIA_PASSWORD=…` of the synthetic fixture account; never prompted or echoed |
+| `E2E_DEVICE_UDID` | Concrete UDID of a dedicated, **Shutdown** simulator (`xcrun simctl list devices`); erased before boot and erased again on every exit path |
+| `E2E_CREDENTIALS_FILE` | `0600` regular file you own containing `HESTIA_USER=…` / `HESTIA_PASSWORD=…` of the synthetic fixture account (`FIXTURE_USER_SHA256` verified by script and `UATSeam.isFixtureUser`); never prompted or echoed |
 | `E2E_CA_CERT` | Devstack CA PEM (`~/uat/vesta-dev/data/tls/ca.crt`), converted to DER and pinned in the test's `URLSession` delegate |
 | `E2E_BASE_URL` | Default `https://127.0.0.1:8443` (`https` to a literal loopback IP only) |
 | `E2E_SCAN_CONTEXT` | `1` prints masked surroundings of any credential-scan hit |
 
 ### Credentials and what it writes and deletes
 
-- `scripts/e2e-receipts.sh` copies `E2E_CREDENTIALS_FILE` once into a private (`0700`)
-  temp directory (deleted on exit) and passes only the snapshot path and DER CA path via
-  `TEST_RUNNER_*` env vars under `env -i`. After `xcodebuild` finishes (and shuts down the
-  simulator), it scans the console log and `.xcresult` bundle (raw, zstd-decompressed, and
-  `xcresulttool` exports) fail-closed before displaying summary lines.
+- `scripts/e2e-receipts.sh` takes a per-UDID lock (`/tmp/vesta-e2e-<uid>/<udid>.lock`),
+  verifies the simulator is `Shutdown`, erases it before booting, copies
+  `E2E_CREDENTIALS_FILE` once into a private (`0700`) temp directory (deleted on exit), and
+  passes only the snapshot path and DER CA path via `TEST_RUNNER_*` env vars under `env -i`.
+  After `xcodebuild` finishes, it shuts down and erases the simulator (keeping the lock and
+  exiting non-zero if erase fails), scans the console log and `.xcresult` bundle (raw,
+  zstd-decompressed, and `xcresulttool` exports) fail-closed, and requires `xcresulttool`
+  to report `passedTests=1` and `skippedTests=0` for
+  `LiveReceiptsE2ETests/testDeviceExchangeParseConfirmDeleteUnpairLogout`.
 - On the devstack, the test logs in with the fixture credentials, pairs via
   `device_exchange` (into an in-memory token store), parses a synthetic receipt text (with
   PAN-redaction assertion), confirms the unlinked draft, immediately deletes the confirmed
   receipt, unpairs and asserts the server rejects the revoked device token, and logs out
   the session (asserting the session bearer is revoked). Teardown blocks perform
-  best-effort delete, unpair, and logout if any step fails midway.
+  resilient cleanup if any step fails midway (re-reading on 409 delete conflicts, revoking
+  any active, pending, quarantined, or journaled device tokens, and falling back to
+  `remoteLogout` until the server returns `401`).
 - Locally on the simulator, `ReceiptPairing.deviceName` stores only a random 32-hex
-  install suffix (`receipts-device-name`) in the simulator Keychain; session tokens,
-  device tokens, and URL overrides stay in memory or an ephemeral `UserDefaults` suite
-  that teardown deletes.
+  install suffix (`receipts-device-name`) in the simulator Keychain while the test runs, and
+  `scripts/e2e-receipts.sh` erases the simulator on exit so no session, Keychain item, or
+  app data survives.
