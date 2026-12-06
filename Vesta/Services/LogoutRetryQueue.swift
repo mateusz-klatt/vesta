@@ -7,7 +7,8 @@ enum LogoutOutcome: Equatable, Sendable {
     case revoked
     /// Any other non-retryable answer, such as a 4xx. Retrying would not help.
     case rejected
-    /// 503 (`logout_unavailable`, hestia#408 fails closed) or a network failure. The bearer may still be valid.
+    /// 408, 429, 502, 503 (`logout_unavailable`, hestia#408 fails closed), 504 or a network failure.
+    /// The bearer may still be valid.
     case retry
 }
 
@@ -103,8 +104,8 @@ struct KeychainPendingLogoutStore: PendingLogoutStore {
 
 /// Retries the logout of signed-out bearers that Hestia could not revoke yet.
 ///
-/// A sign-out records its bearer here before the first logout, so a 503 or a network
-/// failure is retried on the next launch, foreground or sign-in, with backoff. A bearer
+/// A sign-out records its bearer here before the first logout, so a 408, 429, 502, 503,
+/// 504 or a network failure is retried on the next launch, foreground or sign-in, with backoff. A bearer
 /// leaves the queue on 200 or 401, and on any other non-retryable answer. A bearer the
 /// current session uses is never sent and is dropped instead. Tokens are never logged.
 actor LogoutRetryQueue {

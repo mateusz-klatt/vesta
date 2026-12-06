@@ -340,7 +340,7 @@ actor APIClient: HestiaAPI {
     }
 
     /// Logs a signed-out bearer out on the origin it was issued for. Never throws.
-    /// Only 503 (hestia#408 `logout_unavailable`) and network failures are worth a retry.
+    /// Only 408, 429, 502, 503 (hestia#408 `logout_unavailable`), 504 and network failures are worth a retry.
     @discardableResult
     func remoteLogout(token: String, origin: URL) async -> LogoutOutcome {
         let session = BoundSession(origin: origin, actor: nil, token: token)

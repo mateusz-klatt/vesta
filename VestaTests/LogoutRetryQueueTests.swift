@@ -319,6 +319,45 @@ final class LogoutRetryQueueTests: XCTestCase {
         XCTAssertEqual(sent.count, 1)
     }
 
+    func testBearerThatBecomesLiveDuringTheSendIsDroppedOnRetry() async throws {
+        let clock = TestLogoutClock()
+        let store = MemoryPendingLogoutStore([.init(origin: origin, token: "old-token", attempts: 1, notBefore: clock.now)])
+        let live = OSAllocatedUnfairLock<String?>(initialState: nil)
+        let sender = LogoutSender([.retry])
+        await sender.holdNext()
+        let queue = makeQueue(store: store, clock: clock, sender: sender, live: { token in live.withLock { $0 == token } })
+
+        let pass = Task { await queue.retryDue() }
+        try await waitUntil("the held logout") { await sender.isHeld }
+        // A sign-in commits the same bearer while its logout is in flight.
+        live.withLock { $0 = "old-token" }
+        await sender.release()
+        await pass.value
+
+        XCTAssertTrue(store.entries.isEmpty, "a live bearer is never kept for a later logout")
+        let sent = await sender.sent
+        XCTAssertEqual(sent.count, 1)
+    }
+
+    func testRetryKeepsTheEntryWhenADifferentBearerBecomesLive() async throws {
+        let clock = TestLogoutClock()
+        let store = MemoryPendingLogoutStore([.init(origin: origin, token: "old-token", attempts: 1, notBefore: clock.now)])
+        let live = OSAllocatedUnfairLock<String?>(initialState: nil)
+        let sender = LogoutSender([.retry])
+        await sender.holdNext()
+        let queue = makeQueue(store: store, clock: clock, sender: sender, live: { token in live.withLock { $0 == token } })
+
+        let pass = Task { await queue.retryDue() }
+        try await waitUntil("the held logout") { await sender.isHeld }
+        live.withLock { $0 = "new-token" }
+        await sender.release()
+        await pass.value
+
+        XCTAssertEqual(store.entries.map(\.token), ["old-token"])
+        XCTAssertEqual(store.entries.first?.attempts, 2)
+        XCTAssertEqual(store.entries.first?.notBefore, clock.now.addingTimeInterval(60))
+    }
+
     func testConcurrentPassesSendEachBearerOnce() async throws {
         let clock = TestLogoutClock()
         let store = MemoryPendingLogoutStore([.init(origin: origin, token: "old-token", attempts: 1, notBefore: clock.now)])
