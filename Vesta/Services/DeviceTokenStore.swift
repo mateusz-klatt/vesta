@@ -230,7 +230,9 @@ struct KeychainDeviceTokenStore: DeviceTokenStoring {
     /// so cleanup fails closed instead of missing it.
     private func recordForUAT(_ tokens: [StoredReceiptDeviceToken]) {
         #if VESTA_UAT
-        for token in tokens { UATSeam.recordDeviceToken(token.credential.token) }
+        for token in tokens {
+            UATSeam.recordDeviceToken(token.credential.token, tokenID: token.credential.tokenID)
+        }
         #endif
     }
 

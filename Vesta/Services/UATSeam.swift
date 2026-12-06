@@ -126,6 +126,77 @@ enum UATSeam {
               let password = values["HESTIA_PASSWORD"], !password.isEmpty else { return nil }
         return Credentials(user: user, password: password)
     }
+
+    /// Formats `<tokenID>\t<token>\n` for the UAT `device-tokens` handoff file, or `nil` when
+    /// either value is empty or contains whitespace/newlines.
+    static func deviceTokenRecord(tokenID: String, token: String) -> String? {
+        guard !tokenID.isEmpty, !tokenID.contains(where: \.isWhitespace),
+              !token.isEmpty, !token.contains(where: \.isWhitespace) else { return nil }
+        return "\(tokenID)\t\(token)\n"
+    }
+
+    static let sessionJTIBytes = 16
+    static let sessionJTILength = 22
+
+    private struct V2SessionPayload: Decodable {
+        let jti: String?
+    }
+
+    /// Whether `value` is a canonical 22-character unpadded base64url encoding of 16 bytes
+    /// (matching hestia's `is_session_jti` and `auth_session_revocations.jti`).
+    static func isSessionJTI(_ value: String) -> Bool {
+        value.count == sessionJTILength && decodeUnpaddedBase64URL(value)?.count == sessionJTIBytes
+    }
+
+    /// Extracts and validates `jti` from a hestia v2 session envelope (`v2.<payload>.<mac>`), or
+    /// returns `nil` for legacy/v1/malformed tokens. Does not verify the HMAC (no client secret).
+    static func sessionJTI(from token: String) -> String? {
+        let parts = token.split(separator: ".", omittingEmptySubsequences: false)
+        guard parts.count == 3, parts[0] == "v2",
+              !parts[2].isEmpty, parts[2].utf8.allSatisfy(isBase64URLByte),
+              let payload = decodeUnpaddedBase64URL(String(parts[1])),
+              let decoded = try? JSONDecoder().decode(V2SessionPayload.self, from: payload),
+              let jti = decoded.jti, isSessionJTI(jti) else { return nil }
+        return jti
+    }
+
+    /// Formats `<jti>\n` for the UAT `session-jtis` handoff file, or `nil` when `token`
+    /// carries no valid v2 `jti`. Never includes the session token itself.
+    static func sessionJTIRecord(from token: String) -> String? {
+        sessionJTI(from: token).map { "\($0)\n" }
+    }
+
+    static func encodeUnpaddedBase64URL(_ data: Data) -> String {
+        data.base64EncodedString()
+            .replacingOccurrences(of: "+", with: "-")
+            .replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "=", with: "")
+    }
+
+    static func decodeUnpaddedBase64URL(_ text: String) -> Data? {
+        guard !text.isEmpty, text.utf8.allSatisfy(isBase64URLByte) else { return nil }
+        let remainder = text.count % 4
+        guard remainder != 1 else { return nil }
+        let padding = remainder == 0 ? "" : String(repeating: "=", count: 4 - remainder)
+        let standard = text
+            .replacingOccurrences(of: "-", with: "+")
+            .replacingOccurrences(of: "_", with: "/") + padding
+        guard let data = Data(base64Encoded: standard),
+              encodeUnpaddedBase64URL(data) == text else { return nil }
+        return data
+    }
+
+    private static func isBase64URLByte(_ byte: UInt8) -> Bool {
+        switch byte {
+        case UInt8(ascii: "A")...UInt8(ascii: "Z"),
+             UInt8(ascii: "a")...UInt8(ascii: "z"),
+             UInt8(ascii: "0")...UInt8(ascii: "9"),
+             UInt8(ascii: "-"), UInt8(ascii: "_"):
+            true
+        default:
+            false
+        }
+    }
 }
 
 #if VESTA_UAT
@@ -158,16 +229,28 @@ extension UATSeam {
         return credentials
     }
 
-    /// Appends a receipt device token this run was issued to `device-tokens` (mode 0600) next to
-    /// the handshake file, in the wrapper's private temp dir. Nothing is logged; without a valid
-    /// handshake nothing is written. The wrapper deletes the file on exit.
-    static func recordDeviceToken(_ token: String) {
+    /// Appends a receipt device token (ID and bearer) this run was issued to `device-tokens`
+    /// (mode 0600) next to the handshake file, in the wrapper's private temp dir. Nothing is
+    /// logged; without a valid handshake nothing is written. The wrapper deletes the file on exit.
+    static func recordDeviceToken(_ token: String, tokenID: String) {
+        guard let record = deviceTokenRecord(tokenID: tokenID, token: token) else { return }
+        appendUATRecord(record, filename: "device-tokens")
+    }
+
+    /// Appends this run's session `jti` (the id only, never the session token) to `session-jtis`
+    /// (mode 0600) next to the handshake file, in the wrapper's private temp dir. Nothing is
+    /// logged; without a valid handshake nothing is written. The wrapper deletes the file on exit.
+    static func recordSessionJTI(for token: String) {
+        guard let record = sessionJTIRecord(from: token) else { return }
+        appendUATRecord(record, filename: "session-jtis")
+    }
+
+    private static func appendUATRecord(_ record: String, filename: String) {
         let environment = ProcessInfo.processInfo.environment
         let read: (String) -> String? = { try? String(contentsOfFile: $0, encoding: .utf8) }
-        guard !token.isEmpty, !token.contains(where: \.isNewline),
-              handshakeIsValid(environment: environment, read: read),
+        guard handshakeIsValid(environment: environment, read: read),
               let handshake = environment[handshakeFileKey] else { return }
-        let path = (handshake as NSString).deletingLastPathComponent + "/device-tokens"
+        let path = (handshake as NSString).deletingLastPathComponent + "/" + filename
         let manager = FileManager.default
         if !manager.fileExists(atPath: path) {
             guard manager.createFile(atPath: path, contents: nil, attributes: [.posixPermissions: 0o600]) else { return }
@@ -175,7 +258,7 @@ extension UATSeam {
         guard let handle = FileHandle(forWritingAtPath: path) else { return }
         defer { try? handle.close() }
         _ = try? handle.seekToEnd()
-        try? handle.write(contentsOf: Data((token + "\n").utf8))
+        try? handle.write(contentsOf: Data(record.utf8))
     }
 
     /// Synthetic receipt text the runner injects for "Paste text"; UAT builds never read the pasteboard.

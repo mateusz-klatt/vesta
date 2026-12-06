@@ -731,6 +731,9 @@ final class AppState {
         let committed = try sessionStore.commitAuthoritative(origin: origin, actor: actor, token: token) { replacement in
             stagedDevice = try receiptPairing.prepareForLogin(from: oldSession, to: replacement)
         }
+        #if VESTA_UAT
+        UATSeam.recordSessionJTI(for: committed.token)
+        #endif
         sessionGeneration += 1
         sessionStorageError = nil
         needsSessionRestore = false
