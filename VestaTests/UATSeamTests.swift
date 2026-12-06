@@ -108,4 +108,79 @@ final class UATSeamTests: XCTestCase {
         XCTAssertNil(UATSeam.deviceTokenRecord(tokenID: id, token: "\(token)\t"))
         XCTAssertNil(UATSeam.deviceTokenRecord(tokenID: id, token: "bad token"))
     }
+
+    func testSessionJTIRecordExtractsOnlyJTIWithoutToken() throws {
+        let jti = UATSeam.encodeUnpaddedBase64URL(Data(0..<16))
+        XCTAssertEqual(jti.count, UATSeam.sessionJTILength)
+        XCTAssertTrue(UATSeam.isSessionJTI(jti))
+
+        let payload = try JSONSerialization.data(withJSONObject: [
+            "username": "uat-user",
+            "expiry": 1_800_000_000,
+            "generation": 0,
+            "purpose": "native",
+            "jti": jti,
+            "extra_future_field": true,
+        ])
+        let token = "v2.\(UATSeam.encodeUnpaddedBase64URL(payload)).example-mac_01"
+
+        XCTAssertEqual(UATSeam.sessionJTI(from: token), jti)
+        let record = try XCTUnwrap(UATSeam.sessionJTIRecord(from: token))
+        XCTAssertEqual(record, "\(jti)\n")
+        XCTAssertFalse(record.contains(token))
+        XCTAssertFalse(record.contains("v2."))
+    }
+
+    func testSessionJTIRecordRejectsLegacyInvalidAndNonCanonicalValues() throws {
+        let validJTI = UATSeam.encodeUnpaddedBase64URL(Data(repeating: 0xAB, count: 16))
+        let validPayload = try JSONSerialization.data(withJSONObject: ["jti": validJTI])
+        let validPayloadB64 = UATSeam.encodeUnpaddedBase64URL(validPayload)
+
+        // Legacy v1, wrong version, wrong segment counts, bad MAC segment.
+        for badToken in [
+            "",
+            "\(validPayloadB64).sig",
+            "v1.\(validPayloadB64).mac",
+            "v3.\(validPayloadB64).mac",
+            "v2.\(validPayloadB64)",
+            "v2.\(validPayloadB64).",
+            "v2.\(validPayloadB64).mac.extra",
+            "v2.\(validPayloadB64).bad mac",
+            "v2.\(validPayloadB64).mac=",
+            "v2.\(validPayloadB64)=.mac",
+            "v2.not-json.mac",
+            "v2.\(UATSeam.encodeUnpaddedBase64URL(Data("[]".utf8))).mac",
+        ] {
+            XCTAssertNil(UATSeam.sessionJTI(from: badToken), badToken)
+            XCTAssertNil(UATSeam.sessionJTIRecord(from: badToken), badToken)
+        }
+
+        // Missing, non-string, wrong-length, padded, non-canonical, or unsafe JTIs.
+        let invalidPayloads: [Data] = [
+            try JSONSerialization.data(withJSONObject: ["username": "uat-user"]),
+            try JSONSerialization.data(withJSONObject: ["jti": 123]),
+            try JSONSerialization.data(withJSONObject: ["jti": true]),
+            try JSONSerialization.data(withJSONObject: ["jti": NSNull()]),
+            try JSONSerialization.data(withJSONObject: ["jti": ""]),
+            try JSONSerialization.data(withJSONObject: ["jti": String(validJTI.dropLast())]),
+            try JSONSerialization.data(withJSONObject: ["jti": validJTI + "A"]),
+            try JSONSerialization.data(withJSONObject: ["jti": validJTI + "=="]),
+            // Last base64url char 'B' (index 1) has non-zero unused trailing bits for 16 bytes.
+            try JSONSerialization.data(withJSONObject: ["jti": String(validJTI.dropLast()) + "B"]),
+            try JSONSerialization.data(withJSONObject: ["jti": String(validJTI.dropLast()) + " "]),
+            try JSONSerialization.data(withJSONObject: ["jti": String(validJTI.dropLast()) + "'"]),
+        ]
+        for payload in invalidPayloads {
+            let token = "v2.\(UATSeam.encodeUnpaddedBase64URL(payload)).mac"
+            XCTAssertNil(UATSeam.sessionJTI(from: token))
+            XCTAssertNil(UATSeam.sessionJTIRecord(from: token))
+        }
+
+        XCTAssertFalse(UATSeam.isSessionJTI("a"))
+        XCTAssertFalse(UATSeam.isSessionJTI(String(validJTI.dropLast()) + "B"))
+        XCTAssertNil(UATSeam.decodeUnpaddedBase64URL("a"))
+        XCTAssertNil(UATSeam.decodeUnpaddedBase64URL("ab"))
+        XCTAssertEqual(UATSeam.decodeUnpaddedBase64URL("aQ"), Data([0x69]))
+        XCTAssertNil(UATSeam.decodeUnpaddedBase64URL("aQ=="))
+    }
 }

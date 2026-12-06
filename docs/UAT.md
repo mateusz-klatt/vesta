@@ -7,8 +7,9 @@ not part of `make test`, the `Vesta` scheme or CI. It runs only through
 
 The `UAT` configuration is a Debug-type configuration that adds the `VESTA_UAT`
 compilation condition. Only it compiles in the app's UAT seams
-(`Vesta/Services/UATSeam.swift`: the sign-in hook in `ConnectView` and the
-receipt-text fixture in `ReceiptScanView`). Debug and Release builds don't contain
+(`Vesta/Services/UATSeam.swift`: the sign-in hook in `ConnectView`, the
+receipt-text fixture in `ReceiptScanView`, and the `device-tokens` /
+`session-jtis` handoff recorders). Debug and Release builds don't contain
 them; only the seams' side-effect-free checks are in every build, for unit tests.
 
 ## Prerequisites
@@ -192,16 +193,27 @@ interrupted run):
      `cleanup UNCONFIRMED` (exit 4).
 
 2. **Server-side session revocation (`UAT_DEVSTACK_DB`):**
+   - In the UAT configuration, when login establishes a session (`AppState.commitLogin`),
+     the app extracts only the session `jti` from the hestia v2 session envelope (never
+     the session token itself) and appends it to `session-jtis` (mode `0600`) next to
+     the handshake file in the script's private temp dir. It does this only with a
+     valid run token and never logs the id or token.
    - Before starting `xcodebuild`, the script records the wall-clock start timestamp.
-   - After the run, it opens `UAT_DEVSTACK_DB` (default `$HOME/uat/vesta-dev/data/hestia.db`,
-     re-checked for no symlinks, regular file, owned by you) strictly **read-only**
-     (`sqlite3` URI `mode=ro`; never writes to the database) and checks
-     `auth_session_revocations` for at least one row matching the snapshotted fixture
-     username (`HESTIA_USER`, compared inside Python and never printed) with
-     `revoked_at >= start - 5` (5-second skew allowance).
-   - If no matching row exists or the `auth_session_revocations` table is missing (an
-     older hestia), the script fails with
-     `cleanup UNCONFIRMED: session revocation not recorded` (exit 4).
+   - After the run, `verify_session_revoked` reads `session-jtis` (requiring a private
+     `0600` regular file owned by you, at least one recorded `jti`, and every line
+     matching `[A-Za-z0-9_-]{22}`), opens `UAT_DEVSTACK_DB` (default
+     `$HOME/uat/vesta-dev/data/hestia.db`, re-checked for no symlinks, regular file,
+     owned by you) strictly **read-only** (`sqlite3` URI `mode=ro`; never writes to
+     the database), and checks `auth_session_revocations` via a parameterised query
+     for a row matching `jti = ?`, the snapshotted fixture username (`HESTIA_USER`,
+     compared inside Python and never printed), and `revoked_at >= start - 5`
+     (5-second skew allowance) for every recorded `jti` of this run.
+   - If `session-jtis` is missing, empty, non-private, or holds an invalid `jti`, if
+     no matching row exists for this run's `jti`, or if the `auth_session_revocations`
+     table is missing (an older hestia), the script fails closed with
+     `cleanup UNCONFIRMED: ...` (exit 4). Another session's logout for the same
+     fixture user cannot satisfy this check. (`scripts/test-uat-session-revocation.sh`
+     self-tests `verify_session_revoked` against synthetic SQLite databases.)
 
 The device counts as owned by the run from the moment it is confirmed Shutdown.
 From then on, the exit trap shuts it down and erases it. A failed erase is fatal
@@ -215,7 +227,7 @@ lock is released last.
 | `0` | `VestaUATTests` passed, device-token and session revocations confirmed, credential scan clean, and output published to `UAT_OUT_DIR` |
 | `1` | Invalid inputs/preconditions, devstack probe failed, simulator lock/prep failed, or publish failed |
 | `3` | Credential scan failed or incomplete; nothing published and temp artifacts deleted |
-| `4` | Post-run `cleanup UNCONFIRMED` (app left device token(s) unrevoked — even if wrapper revoked them — wrapper revoke failed, or `auth_session_revocations` row missing); simulator still erased |
+| `4` | Post-run `cleanup UNCONFIRMED` (app left device token(s) unrevoked — even if wrapper revoked them — wrapper revoke failed, or this run's `jti` / `auth_session_revocations` row missing); simulator still erased |
 | `5` | Simulator erase failed; lock retained so the uncleaned device is not reused |
 | Other non-zero | `xcodebuild` test failure after cleanup confirmation and clean credential scan (or `130` on `INT`/`TERM`/`HUP` when cleanup and erase both succeeded) |
 

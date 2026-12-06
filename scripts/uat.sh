@@ -28,9 +28,6 @@ set +x
 set -euo pipefail
 umask 077
 
-caller_pwd="$PWD"
-cd "$(dirname "$0")/.."
-
 die() { echo "uat: $*" >&2; exit 1; }
 abspath() { if [[ "$1" == /* ]]; then printf '%s\n' "$1"; else printf '%s\n' "$caller_pwd/$1"; fi; }
 # Refuses a symlink in any existing component of an absolute path. The path is split literally
@@ -43,106 +40,6 @@ reject_symlinks() {
     [[ ! -L "$prefix" ]] || die "$2 must not contain a symlink ($prefix)"
   done < <(printf '%s/' "${1#/}")
 }
-
-# SHA-256 of the synthetic fixture user that ~/uat/vesta-dev/seed_budget.py seeds (TEST_USER);
-# the app's UAT seam checks the same digest (Vesta/Services/UATSeam.swift).
-FIXTURE_USER_SHA256="64f6e176f2fa663110c0a452387227222a25c46c9d8814fb915c18243f79fdd3"
-
-UDID="${UAT_DEVICE_UDID:-}"
-CREDS="${UAT_CREDENTIALS_FILE:-}"
-OUT="${UAT_OUT_DIR:-}"
-BASE_URL="${UAT_BASE_URL:-https://127.0.0.1:8443}"
-CA_CERT="${UAT_CA_CERT:-}"
-DEVSTACK_DB="${UAT_DEVSTACK_DB:-$HOME/uat/vesta-dev/data/hestia.db}"
-KEEP_BUNDLE="${UAT_RESULT_BUNDLE:-}"
-SCAN_CONTEXT="${UAT_SCAN_CONTEXT:-0}"
-
-# --- Inputs -------------------------------------------------------------------------------
-
-[[ "$UDID" =~ ^[0-9A-Fa-f]{8}-([0-9A-Fa-f]{4}-){3}[0-9A-Fa-f]{12}$ ]] \
-  || die "set UAT_DEVICE_UDID to a concrete simulator UDID (see 'xcrun simctl list devices')"
-[[ -z "${UAT_RESET:-}" || "${UAT_RESET}" == 1 ]] \
-  || die "UAT_RESET=0 is not supported: every run erases its simulator (docs/UAT.md)"
-for tool in zstd python3 openssl curl xxd; do
-  command -v "$tool" >/dev/null || die "$tool is required"
-done
-
-[[ -n "$CREDS" ]] || die "set UAT_CREDENTIALS_FILE"
-CREDS="$(abspath "$CREDS")"
-[[ -f "$CREDS" && ! -L "$CREDS" ]] || die "UAT_CREDENTIALS_FILE must be a regular file (not a symlink)"
-[[ "$(stat -f %u "$CREDS")" == "$(id -u)" ]] || die "UAT_CREDENTIALS_FILE must be owned by you"
-[[ "$(stat -f %Lp "$CREDS")" == 600 ]] || die "UAT_CREDENTIALS_FILE must have mode 0600"
-
-[[ -n "$OUT" ]] || die "set UAT_OUT_DIR"
-OUT="$(abspath "$OUT")"
-reject_symlinks "$OUT" UAT_OUT_DIR
-if [[ -e "$OUT" ]]; then
-  [[ -d "$OUT" && -O "$OUT" ]] || die "UAT_OUT_DIR must be a directory you own"
-  if compgen -G "$OUT/*-ios.png" >/dev/null || [[ -e "$OUT/skipped-ios.txt" ]]; then
-    die "UAT_OUT_DIR already holds iOS output; use an empty directory"
-  fi
-fi
-
-[[ -n "$CA_CERT" ]] || die "set UAT_CA_CERT to the devstack CA"
-CA_CERT="$(abspath "$CA_CERT")"
-[[ -f "$CA_CERT" && -r "$CA_CERT" ]] || die "UAT_CA_CERT is not a readable file"
-DEVSTACK_DB="$(abspath "$DEVSTACK_DB")"
-reject_symlinks "$DEVSTACK_DB" UAT_DEVSTACK_DB
-[[ -f "$DEVSTACK_DB" && ! -L "$DEVSTACK_DB" ]] || die "UAT_DEVSTACK_DB must be a regular file (not a symlink)"
-[[ "$(stat -f %u "$DEVSTACK_DB")" == "$(id -u)" ]] || die "UAT_DEVSTACK_DB must be owned by you"
-[[ -r "$DEVSTACK_DB" ]] || die "UAT_DEVSTACK_DB is not readable"
-[[ -d Vesta.xcodeproj ]] || die "Vesta.xcodeproj missing; run 'make setup' (or use 'make uat')"
-
-if [[ -n "$KEEP_BUNDLE" ]]; then
-  KEEP_BUNDLE="$(abspath "$KEEP_BUNDLE")"
-  [[ "$KEEP_BUNDLE" == *.xcresult ]] || die "UAT_RESULT_BUNDLE must end in .xcresult"
-  [[ ! -e "$KEEP_BUNDLE" && ! -L "$KEEP_BUNDLE" ]] || die "UAT_RESULT_BUNDLE already exists; give a new path"
-  [[ -d "$(dirname "$KEEP_BUNDLE")" && -O "$(dirname "$KEEP_BUNDLE")" ]] \
-    || die "UAT_RESULT_BUNDLE's parent must be an existing directory you own"
-  reject_symlinks "$(dirname "$KEEP_BUNDLE")" UAT_RESULT_BUNDLE
-fi
-
-# Credentials only ever go to this machine, over TLS pinned to the devstack CA: https to a
-# literal loopback IP (the devstack's certificate carries 127.0.0.1 and ::1 SANs).
-python3 -I - "$BASE_URL" <<'PY' || die "UAT_BASE_URL rejected (see docs/UAT.md, Credential rule)"
-import ipaddress, sys
-from urllib.parse import urlsplit
-
-def reject(reason):
-    print(f"uat: {reason}", file=sys.stderr)
-    sys.exit(1)
-
-url = sys.argv[1]
-if any(ord(c) <= 0x20 or ord(c) == 0x7F for c in url):
-    reject("UAT_BASE_URL contains whitespace or control characters")
-parts = urlsplit(url)
-if parts.scheme != "https":
-    reject("UAT_BASE_URL must be https")
-if url != f"{parts.scheme}://{parts.netloc}" or "@" in parts.netloc:
-    reject("UAT_BASE_URL must be an origin (no user info, path, query or fragment)")
-try:
-    parts.port
-except ValueError:
-    reject("UAT_BASE_URL has an invalid port")
-try:
-    ip = ipaddress.ip_address(parts.hostname or "")
-except ValueError:
-    reject(f"UAT_BASE_URL host must be a literal loopback IP, not a name (got '{parts.hostname}')")
-if not ip.is_loopback:
-    reject(f"UAT_BASE_URL host must be loopback (got '{parts.hostname}')")
-PY
-
-# --- Run-owned state: lock, temp dir, snapshot, handshake, simulator ------------------------
-
-lock_root="/tmp/vesta-uat-$(id -u)"
-mkdir -p "$lock_root"
-[[ -O "$lock_root" && ! -L "$lock_root" ]] || die "$lock_root is not a directory owned by you"
-lock="$lock_root/$UDID.lock"
-lock_owned=0
-tmp=""
-device_owned=0
-run_started=""
-revocation_checked=0
 
 # Backend-side revocation check: the app (UAT configuration) appends every receipt device token
 # (token ID and bearer) it stores to "$tmp/device-tokens" (0600). Each must now be rejected with
@@ -267,13 +164,17 @@ PY
 }
 
 # Server-side session revocation check: hestia persists a row in auth_session_revocations when
-# /api/logout revokes a session. Open the devstack DB strictly read-only and confirm at least one
-# row exists for the fixture user with revoked_at >= run_started - 5s. Never prints the username
-# and never writes to the DB.
+# /api/logout revokes a v2 session. In the UAT build the app records this run's session jti(s)
+# (the id only, never the session token) to "$tmp/session-jtis" (0600). Validate every jti
+# against the strict 22-char base64url charset, open the devstack DB strictly read-only, and
+# confirm a row exists matching jti = ?, username = ?, and revoked_at >= run_started - 5s for
+# every recorded session of this run. Never prints the username or any token and never writes
+# to the DB.
 verify_session_revoked() {
-  python3 -I - "$snapshot" "$DEVSTACK_DB" "$run_started" <<'PY'
-import math, os, pathlib, sqlite3, stat, sys
-creds_path, db_path, start_raw = sys.argv[1:]
+  python3 -I - "$tmp/session-jtis" "$snapshot" "$DEVSTACK_DB" "$run_started" <<'PY'
+import math, os, pathlib, re, sqlite3, stat, sys
+jti_path, creds_path, db_path, start_raw = sys.argv[1:]
+JTI_RE = re.compile(r"\A[A-Za-z0-9_-]{22}\Z")
 
 def unconfirmed(reason):
     print(f"uat: cleanup UNCONFIRMED: {reason}", file=sys.stderr)
@@ -287,6 +188,31 @@ if not math.isfinite(start):
     unconfirmed("session revocation not recorded")
 
 try:
+    jti_info = os.lstat(jti_path)
+except OSError:
+    unconfirmed("the app recorded no session jti")
+if not stat.S_ISREG(jti_info.st_mode) or jti_info.st_uid != os.getuid() or stat.S_IMODE(jti_info.st_mode) != 0o600:
+    unconfirmed("the session jti handoff file is not a private regular file")
+
+jtis = []
+seen_jtis = set()
+try:
+    with open(jti_path, encoding="utf-8") as fh:
+        for raw_line in fh:
+            line = raw_line.rstrip("\r\n")
+            if not line:
+                continue
+            if not JTI_RE.fullmatch(line):
+                unconfirmed("the session jti handoff file contains an invalid jti")
+            if line not in seen_jtis:
+                seen_jtis.add(line)
+                jtis.append(line)
+except (OSError, UnicodeDecodeError):
+    unconfirmed("the session jti handoff file is unreadable")
+if not jtis:
+    unconfirmed("the app recorded no session jti")
+
+try:
     creds_info = os.lstat(creds_path)
 except OSError:
     unconfirmed("session revocation not recorded")
@@ -294,11 +220,14 @@ if not stat.S_ISREG(creds_info.st_mode) or creds_info.st_uid != os.getuid() or s
     unconfirmed("session revocation not recorded")
 
 values = {}
-with open(creds_path, encoding="utf-8") as fh:
-    for line in fh.read().splitlines():
-        key, sep, value = line.partition("=")
-        if sep:
-            values[key.strip()] = value.strip()
+try:
+    with open(creds_path, encoding="utf-8") as fh:
+        for line in fh.read().splitlines():
+            key, sep, value = line.partition("=")
+            if sep:
+                values[key.strip()] = value.strip()
+except (OSError, UnicodeDecodeError):
+    unconfirmed("session revocation not recorded")
 user = values.get("HESTIA_USER", "")
 if not user:
     unconfirmed("session revocation not recorded")
@@ -325,18 +254,19 @@ uri = pathlib.Path(db_path).as_uri() + "?mode=ro"
 conn = None
 try:
     conn = sqlite3.connect(uri, uri=True, timeout=5.0)
-    row = conn.execute(
-        "SELECT 1 FROM auth_session_revocations WHERE username = ? AND revoked_at >= ? LIMIT 1",
-        (user, start - 5.0),
-    ).fetchone()
+    for jti in jtis:
+        row = conn.execute(
+            "SELECT 1 FROM auth_session_revocations WHERE jti = ? AND username = ? AND revoked_at >= ? LIMIT 1",
+            (jti, user, start - 5.0),
+        ).fetchone()
+        if row is None:
+            unconfirmed("session revocation not recorded for this run's jti")
 except sqlite3.Error:
     unconfirmed("session revocation not recorded")
 finally:
     if conn is not None:
         conn.close()
-if row is None:
-    unconfirmed("session revocation not recorded")
-print("uat: cleanup confirmed: hestia recorded session revocation for this run")
+print(f"uat: cleanup confirmed: hestia recorded jti-bound session revocation for {len(jtis)} session(s) of this run")
 PY
 }
 
@@ -346,6 +276,113 @@ verify_cleanup() {
   verify_session_revoked || ok=1
   return "$ok"
 }
+
+if [[ -n "${BASH_SOURCE[0]:-}" && "${BASH_SOURCE[0]}" != "$0" ]]; then
+  return 0
+fi
+
+caller_pwd="$PWD"
+cd "$(dirname "$0")/.."
+
+# SHA-256 of the synthetic fixture user that ~/uat/vesta-dev/seed_budget.py seeds (TEST_USER);
+# the app's UAT seam checks the same digest (Vesta/Services/UATSeam.swift).
+FIXTURE_USER_SHA256="64f6e176f2fa663110c0a452387227222a25c46c9d8814fb915c18243f79fdd3"
+
+UDID="${UAT_DEVICE_UDID:-}"
+CREDS="${UAT_CREDENTIALS_FILE:-}"
+OUT="${UAT_OUT_DIR:-}"
+BASE_URL="${UAT_BASE_URL:-https://127.0.0.1:8443}"
+CA_CERT="${UAT_CA_CERT:-}"
+DEVSTACK_DB="${UAT_DEVSTACK_DB:-$HOME/uat/vesta-dev/data/hestia.db}"
+KEEP_BUNDLE="${UAT_RESULT_BUNDLE:-}"
+SCAN_CONTEXT="${UAT_SCAN_CONTEXT:-0}"
+
+# --- Inputs -------------------------------------------------------------------------------
+
+[[ "$UDID" =~ ^[0-9A-Fa-f]{8}-([0-9A-Fa-f]{4}-){3}[0-9A-Fa-f]{12}$ ]] \
+  || die "set UAT_DEVICE_UDID to a concrete simulator UDID (see 'xcrun simctl list devices')"
+[[ -z "${UAT_RESET:-}" || "${UAT_RESET}" == 1 ]] \
+  || die "UAT_RESET=0 is not supported: every run erases its simulator (docs/UAT.md)"
+for tool in zstd python3 openssl curl xxd; do
+  command -v "$tool" >/dev/null || die "$tool is required"
+done
+
+[[ -n "$CREDS" ]] || die "set UAT_CREDENTIALS_FILE"
+CREDS="$(abspath "$CREDS")"
+[[ -f "$CREDS" && ! -L "$CREDS" ]] || die "UAT_CREDENTIALS_FILE must be a regular file (not a symlink)"
+[[ "$(stat -f %u "$CREDS")" == "$(id -u)" ]] || die "UAT_CREDENTIALS_FILE must be owned by you"
+[[ "$(stat -f %Lp "$CREDS")" == 600 ]] || die "UAT_CREDENTIALS_FILE must have mode 0600"
+
+[[ -n "$OUT" ]] || die "set UAT_OUT_DIR"
+OUT="$(abspath "$OUT")"
+reject_symlinks "$OUT" UAT_OUT_DIR
+if [[ -e "$OUT" ]]; then
+  [[ -d "$OUT" && -O "$OUT" ]] || die "UAT_OUT_DIR must be a directory you own"
+  if compgen -G "$OUT/*-ios.png" >/dev/null || [[ -e "$OUT/skipped-ios.txt" ]]; then
+    die "UAT_OUT_DIR already holds iOS output; use an empty directory"
+  fi
+fi
+
+[[ -n "$CA_CERT" ]] || die "set UAT_CA_CERT to the devstack CA"
+CA_CERT="$(abspath "$CA_CERT")"
+[[ -f "$CA_CERT" && -r "$CA_CERT" ]] || die "UAT_CA_CERT is not a readable file"
+DEVSTACK_DB="$(abspath "$DEVSTACK_DB")"
+reject_symlinks "$DEVSTACK_DB" UAT_DEVSTACK_DB
+[[ -f "$DEVSTACK_DB" && ! -L "$DEVSTACK_DB" ]] || die "UAT_DEVSTACK_DB must be a regular file (not a symlink)"
+[[ "$(stat -f %u "$DEVSTACK_DB")" == "$(id -u)" ]] || die "UAT_DEVSTACK_DB must be owned by you"
+[[ -r "$DEVSTACK_DB" ]] || die "UAT_DEVSTACK_DB is not readable"
+[[ -d Vesta.xcodeproj ]] || die "Vesta.xcodeproj missing; run 'make setup' (or use 'make uat')"
+
+if [[ -n "$KEEP_BUNDLE" ]]; then
+  KEEP_BUNDLE="$(abspath "$KEEP_BUNDLE")"
+  [[ "$KEEP_BUNDLE" == *.xcresult ]] || die "UAT_RESULT_BUNDLE must end in .xcresult"
+  [[ ! -e "$KEEP_BUNDLE" && ! -L "$KEEP_BUNDLE" ]] || die "UAT_RESULT_BUNDLE already exists; give a new path"
+  [[ -d "$(dirname "$KEEP_BUNDLE")" && -O "$(dirname "$KEEP_BUNDLE")" ]] \
+    || die "UAT_RESULT_BUNDLE's parent must be an existing directory you own"
+  reject_symlinks "$(dirname "$KEEP_BUNDLE")" UAT_RESULT_BUNDLE
+fi
+
+# Credentials only ever go to this machine, over TLS pinned to the devstack CA: https to a
+# literal loopback IP (the devstack's certificate carries 127.0.0.1 and ::1 SANs).
+python3 -I - "$BASE_URL" <<'PY' || die "UAT_BASE_URL rejected (see docs/UAT.md, Credential rule)"
+import ipaddress, sys
+from urllib.parse import urlsplit
+
+def reject(reason):
+    print(f"uat: {reason}", file=sys.stderr)
+    sys.exit(1)
+
+url = sys.argv[1]
+if any(ord(c) <= 0x20 or ord(c) == 0x7F for c in url):
+    reject("UAT_BASE_URL contains whitespace or control characters")
+parts = urlsplit(url)
+if parts.scheme != "https":
+    reject("UAT_BASE_URL must be https")
+if url != f"{parts.scheme}://{parts.netloc}" or "@" in parts.netloc:
+    reject("UAT_BASE_URL must be an origin (no user info, path, query or fragment)")
+try:
+    parts.port
+except ValueError:
+    reject("UAT_BASE_URL has an invalid port")
+try:
+    ip = ipaddress.ip_address(parts.hostname or "")
+except ValueError:
+    reject(f"UAT_BASE_URL host must be a literal loopback IP, not a name (got '{parts.hostname}')")
+if not ip.is_loopback:
+    reject(f"UAT_BASE_URL host must be loopback (got '{parts.hostname}')")
+PY
+
+# --- Run-owned state: lock, temp dir, snapshot, handshake, simulator ------------------------
+
+lock_root="/tmp/vesta-uat-$(id -u)"
+mkdir -p "$lock_root"
+[[ -O "$lock_root" && ! -L "$lock_root" ]] || die "$lock_root is not a directory owned by you"
+lock="$lock_root/$UDID.lock"
+lock_owned=0
+tmp=""
+device_owned=0
+run_started=""
+revocation_checked=0
 
 cleanup() {
   local rc=$? keep_lock=0
