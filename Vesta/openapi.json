@@ -374,6 +374,18 @@
             "title": "Account Id",
             "type": "string"
           },
+          "account_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Masked last four characters of the account identifier, from 0.82.0. Never a full identifier or an account holder name.",
+            "title": "Account Label"
+          },
           "amount": {
             "title": "Amount",
             "type": "string"

@@ -313,6 +313,7 @@ final class ReceiptFlow {
 
     var canMatchReceipts: Bool { isScopeCurrent(scope) && allowsMatching() }
     var candidates: [ReceiptCandidate] { canMatchReceipts ? parsed?.candidates ?? [] : [] }
+    var candidateRows: [ReceiptCandidateLabels.Row] { ReceiptCandidateLabels.scanRows(for: candidates) }
     var overlapReviewMessage: LocalizedStringResource? {
         switch overlapReview {
         case .textAlignment:

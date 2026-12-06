@@ -392,15 +392,15 @@ private struct ReceiptReviewStep: View {
                     } else {
                         Picker("Bank transaction", selection: Binding(get: { flow.form.candidate }, set: { flow.chooseCandidate($0) })) {
                             Text("Don’t link").tag(ReceiptForm.CandidateID?.none)
-                            ForEach(flow.candidates, id: \.candidateToken) { candidate in
+                            ForEach(flow.candidateRows, id: \.candidate.candidateToken) { row in
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text(verbatim: Self.describe(candidate))
-                                    if candidate.isFXConflicting {
+                                    Text(verbatim: row.headline)
+                                    if row.candidate.isFXConflicting {
                                         Text("Conflicting conversion evidence").font(.caption.bold())
                                     }
                                 }
-                                .tag(ReceiptForm.CandidateID?.some(.init(candidate)))
-                                .selectionDisabled(candidate.isFXConflicting)
+                                .tag(ReceiptForm.CandidateID?.some(.init(row.candidate)))
+                                .selectionDisabled(row.candidate.isFXConflicting)
                             }
                         }
                         .pickerStyle(.inline)
@@ -432,12 +432,6 @@ private struct ReceiptReviewStep: View {
             get: { flow.form.day?.date ?? .now },
             set: { flow.form.day = ReceiptDay(date: $0) }
         )
-    }
-
-    private static func describe(_ candidate: ReceiptCandidate) -> String {
-        let display = candidate.scanDisplay
-        let merchant = candidate.merchantTokenHit ? " ✓" : ""
-        return "\(display.date) · \(display.amount)\(merchant)"
     }
 }
 

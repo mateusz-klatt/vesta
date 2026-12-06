@@ -186,6 +186,7 @@ final class ReceiptReviewStore {
     var groups: [ReceiptMerchantGroup] { ReceiptMerchantGroup.group(receipts) }
     var isDenied: Bool { state == .unauthorized || state == .forbidden }
     var canMatchReceipts: Bool { !isCleared && isCurrent() && allowsMatching() }
+    var candidateRows: [ReceiptCandidateLabels.Row] { ReceiptCandidateLabels.reviewRows(for: candidates) }
     var canEditSelectedReceipt: Bool {
         !isShowingConfirmedGroupReceipt && selectedReceipt?.isEditableInReview == true
             && detail?.summary.isEditableInReview == true

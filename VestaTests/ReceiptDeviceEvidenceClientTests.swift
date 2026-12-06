@@ -69,7 +69,10 @@ final class ReceiptDeviceEvidenceClientTests: XCTestCase {
                 XCTAssertEqual(detail.evidenceTarget?.version, 3)
             }
             let sent = try XCTUnwrap(transport.last)
-            assertEvidenceRequest(sent.request, method: .get, path: "/api/budget/receipts/detail?receipt_id=\(receiptID)")
+            assertEvidenceRequest(
+                sent.request, method: .get, path: "/api/budget/receipts/detail?receipt_id=\(receiptID)",
+                contract: ReceiptDeviceEvidenceContract.accountLabelVersion
+            )
             XCTAssertTrue(sent.body.isEmpty)
         }
     }
@@ -200,7 +203,11 @@ final class ReceiptDeviceEvidenceClientTests: XCTestCase {
         XCTAssertNil(store.failure)
         XCTAssertEqual(store.detail?.summary.receiptId, receiptID)
         XCTAssertEqual(transport.requests, 2)
-        XCTAssertEqual(transport.lastContract, ReceiptDeviceEvidenceContract.version)
+        XCTAssertEqual(transport.lastContract, ReceiptDeviceEvidenceContract.accountLabelVersion)
+        XCTAssertEqual(transport.contracts, [
+            ReceiptDeviceEvidenceContract.accountLabelVersion,
+            ReceiptDeviceEvidenceContract.accountLabelVersion,
+        ])
     }
 
     func testLateRateLimitFromASupersededLoginLandsUnderItsOwnKey() async throws {
@@ -288,23 +295,194 @@ final class ReceiptDeviceEvidenceClientTests: XCTestCase {
         return (api, pairing, session)
     }
 
+    func testUnsupported0820EvidenceDetailFallsBackTo0740Once() async throws {
+        var candidate = candidateObject()
+        candidate["account_label"] = "•• 1234"
+        let evidenceBody = try jsonBody([
+            "receipt": try receiptObject(),
+            "candidates": [candidate],
+            "evidence_target": [
+                "receipt_id": targetID, "version": 3, "raw_shop_name": "Shop", "receipt_date": "2026-11-24",
+            ] as [String: Any],
+        ])
+        let unsupported = (400, #"{"ok":false,"error":"budget_receipt_contract_version_invalid"}"#)
+
+        // Hestia 0.74.0–0.81.0 rejects 0.82.0 and succeeds on the single 0.74.0 retry.
+        let fallbackTransport = ScriptedEvidenceTransport([.init(unsupported.0, unsupported.1), .init(200, evidenceBody)])
+        let fallbackDetail = try await client(fallbackTransport).receiptDetailForEvidence(id: receiptID, scope: scope)
+        XCTAssertEqual(fallbackTransport.contracts, ["0.82.0", "0.74.0"])
+        XCTAssertEqual(fallbackDetail.evidenceTarget?.receiptId, targetID)
+        XCTAssertEqual(fallbackDetail.candidates?.count, 1)
+
+        // Hestia < 0.74.0 rejects 0.82.0, retries 0.74.0 once, then propagates unsupportedContractVersion to the store chain.
+        let legacyTransport = ScriptedEvidenceTransport([
+            .init(unsupported.0, unsupported.1),
+            .init(unsupported.0, unsupported.1),
+            .init(200, try jsonBody(["receipt": try receiptObject(), "candidates": [candidateObject()]])),
+        ])
+        let legacyAPI = try await client(legacyTransport)
+        let store = ReceiptReviewStore(api: legacyAPI, scope: scope, allowsEvidence: { true })
+        let summary = ReceiptReviewSummary(receiptId: receiptID, version: 2)
+        await store.select(summary)
+        XCTAssertEqual(legacyTransport.contracts, ["0.82.0", "0.74.0", "0.70.0"])
+        XCTAssertEqual(store.detail?.summary.receiptId, receiptID)
+        XCTAssertNil(store.evidenceSuggestion)
+
+        // Once evidence is marked unsupported, a subsequent select skips directly to 0.70.0.
+        legacyTransport.enqueue(.init(200, try jsonBody(["receipt": try receiptObject()])))
+        await store.select(summary)
+        XCTAssertEqual(legacyTransport.contracts, ["0.82.0", "0.74.0", "0.70.0", "0.70.0"])
+    }
+
+    func testRateLimitOn0820NeverFallsBackTo0740AndRecordsCooldown() async throws {
+        let clock = EvidenceTestClock()
+        let cooldown = ReceiptEvidenceDetailCooldown(now: { clock.now })
+        let body = try jsonBody([
+            "receipt": try receiptObject(),
+            "evidence_target": [
+                "receipt_id": targetID, "version": 3, "raw_shop_name": "Shop", "receipt_date": "2026-11-24",
+            ] as [String: Any],
+        ])
+        let transport = HeldRateLimitTransport(retryAfter: "45", body: body)
+        let (api, _, session) = try await pairedClient(transport, cooldown: cooldown)
+        let commitID = try XCTUnwrap(session.currentSnapshot()?.commitID)
+        transport.release()
+
+        await assertReceiptError(
+            try await api.receiptDetailForEvidence(id: receiptID, scope: scope),
+            .rateLimited(retryAfter: 45)
+        )
+        XCTAssertEqual(transport.contracts, ["0.82.0"])
+        XCTAssertEqual(cooldown.remaining(for: scope, sessionCommitID: commitID), 45)
+
+        let store = ReceiptReviewStore(api: api, scope: scope, allowsEvidence: { true },
+                                       evidenceDetailCooldown: cooldown, sessionCommitID: commitID)
+        let summary = ReceiptReviewSummary(receiptId: receiptID, version: 2)
+        clock.advance(by: .seconds(44))
+        await store.select(summary)
+        XCTAssertEqual(store.failure, .rateLimited(retryAfter: 1))
+        XCTAssertEqual(transport.contracts, ["0.82.0"])
+
+        clock.advance(by: .seconds(1))
+        await store.select(summary)
+        XCTAssertNil(store.failure)
+        XCTAssertEqual(transport.contracts, ["0.82.0", "0.82.0"])
+
+        // When 0.82.0 is unsupported and the 0.74.0 retry returns 429, cooldown is still recorded and the next try starts at 0.82.0.
+        let olderTransport = ScriptedEvidenceTransport([
+            .init(400, #"{"ok":false,"error":"budget_receipt_contract_version_invalid"}"#),
+            .init(429, #"{"ok":false,"error":"device_token_rate_limited"}"#, headers: ["Retry-After": "30"]),
+            .init(200, body),
+        ])
+        let olderCooldown = ReceiptEvidenceDetailCooldown(now: { clock.now })
+        let (olderAPI, _, olderSession) = try await pairedClient(olderTransport, cooldown: olderCooldown)
+        let olderCommit = try XCTUnwrap(olderSession.currentSnapshot()?.commitID)
+        await assertReceiptError(
+            try await olderAPI.receiptDetailForEvidence(id: receiptID, scope: scope),
+            .rateLimited(retryAfter: 30)
+        )
+        XCTAssertEqual(olderTransport.contracts, ["0.82.0", "0.74.0"])
+        XCTAssertEqual(olderCooldown.remaining(for: scope, sessionCommitID: olderCommit), 30)
+
+        let olderStore = ReceiptReviewStore(api: olderAPI, scope: scope, allowsEvidence: { true },
+                                            evidenceDetailCooldown: olderCooldown, sessionCommitID: olderCommit)
+        clock.advance(by: .seconds(30))
+        await olderStore.select(summary)
+        XCTAssertNil(olderStore.failure)
+        XCTAssertEqual(olderTransport.contracts, ["0.82.0", "0.74.0", "0.82.0"])
+    }
+
+    func testCancelled0820UnsupportedDoesNotSend0740Fallback() async throws {
+        let transport = HeldUnsupportedTransport()
+        let api = try await client(transport)
+        let read = Task { [scope, receiptID] in
+            try await api.receiptDetailForEvidence(id: receiptID, scope: scope)
+        }
+        defer {
+            read.cancel()
+            transport.release()
+        }
+        try await waitUntil("the held 0.82.0 unsupported response") { transport.isHolding }
+        read.cancel()
+        transport.release()
+        do {
+            _ = try await read.value
+            XCTFail("Expected CancellationError")
+        } catch is CancellationError {}
+        XCTAssertEqual(transport.contracts, ["0.82.0"])
+    }
+
+    func testAttachEvidenceRejects0820AndStaysAt0740() async throws {
+        let transport = CapturingTransport(status: 200, body: "{}")
+        let (_, pairing, session) = try await pairedClient(transport)
+        let client = Client(
+            serverURL: origin,
+            transport: transport,
+            middlewares: [
+                BearerAuthMiddleware(
+                    session: session.currentSnapshot(),
+                    receiptPairing: pairing,
+                    receiptScope: scope,
+                    receiptReviewEnabled: { true },
+                    reviewScoped: true,
+                    reviewEvidence: true
+                ),
+            ]
+        )
+        do {
+            _ = try await client.attachBudgetReceiptEvidence(.init(
+                headers: .init(xHestiaContractVersion: ReceiptDeviceEvidenceContract.accountLabelVersion),
+                body: .json(request)
+            ))
+            XCTFail("Expected 0.82.0 attach to be rejected")
+        } catch {
+            XCTAssertEqual(ReceiptError.wrap(error), .forbidden)
+        }
+        XCTAssertNil(transport.last)
+    }
+
+    func testEvidenceDetailDecodesCandidateWithAndWithoutAccountLabel() async throws {
+        var labelled = candidateObject()
+        labelled["account_label"] = "•• 1234"
+        var plain = candidateObject()
+        plain["entry_reference"] = String(repeating: "b", count: 64)
+        let transport = try transport(body: ["receipt": try receiptObject(), "candidates": [labelled, plain]])
+        let detail = try await client(transport).receiptDetailForEvidence(id: receiptID, scope: scope)
+        XCTAssertEqual(detail.candidates?.map(\.accountLabel), ["•• 1234", nil])
+        XCTAssertEqual(transport.last?.request.headerFields[Self.contractHeader], "0.82.0")
+    }
+
     private func receiptObject() throws -> [String: Any] {
         let receipt = ReceiptDetail(summary: .init(receiptId: receiptID, version: 2), lines: [])
         let object = try JSONSerialization.jsonObject(with: JSONEncoder().encode(receipt))
         return try XCTUnwrap(object as? [String: Any])
     }
 
+    private func candidateObject() -> [String: Any] {
+        [
+            "account_id": "test-account", "entry_reference": String(repeating: "a", count: 64), "amount": "12.34",
+            "currency": "PLN", "credit_debit_indicator": "DBIT", "transaction_date": NSNull(),
+            "booking_date": "2026-11-24", "value_date": NSNull(), "merchant_token_hit": true,
+            "match_strength": "id", "date_distance": 0, "candidate_token": "test-token",
+        ]
+    }
+
+    private func jsonBody(_ object: [String: Any]) throws -> String {
+        String(decoding: try JSONSerialization.data(withJSONObject: object), as: UTF8.self)
+    }
+
     private func transport(body: [String: Any]) throws -> CapturingTransport {
-        CapturingTransport(status: 200, body: String(decoding: try JSONSerialization.data(withJSONObject: body), as: UTF8.self))
+        CapturingTransport(status: 200, body: try jsonBody(body))
     }
 
     private func assertEvidenceRequest(
         _ request: HTTPRequest, method: HTTPRequest.Method, path: String,
+        contract: String = ReceiptDeviceEvidenceContract.version,
         file: StaticString = #filePath, line: UInt = #line
     ) {
         XCTAssertEqual(request.method, method, file: file, line: line)
         XCTAssertEqual(request.path, path, file: file, line: line)
-        XCTAssertEqual(request.headerFields[Self.contractHeader], "0.74.0", file: file, line: line)
+        XCTAssertEqual(request.headerFields[Self.contractHeader], contract, file: file, line: line)
         XCTAssertEqual(request.headerFields[.authorization], "Bearer \(fakeDeviceToken.token)", file: file, line: line)
         XCTAssertNil(request.headerFields[.cookie], file: file, line: line)
     }
@@ -324,10 +502,11 @@ private final class HeldRateLimitTransport: ClientTransport, @unchecked Sendable
     private var gate: CheckedContinuation<Void, Never>?
     private var released = false
     private var count = 0
-    private var contract: String?
+    private var sentContracts: [String?] = []
     var isHolding: Bool { lock.withLock { gate != nil } }
     var requests: Int { lock.withLock { count } }
-    var lastContract: String? { lock.withLock { contract } }
+    var lastContract: String? { lock.withLock { sentContracts.last ?? nil } }
+    var contracts: [String?] { lock.withLock { sentContracts } }
 
     init(retryAfter: String, body: String) { (self.retryAfter, self.body) = (retryAfter, body) }
 
@@ -343,7 +522,7 @@ private final class HeldRateLimitTransport: ClientTransport, @unchecked Sendable
     func send(_ request: HTTPRequest, body: HTTPBody?, baseURL: URL, operationID: String) async throws -> (HTTPResponse, HTTPBody?) {
         let first: Bool = lock.withLock {
             count += 1
-            contract = request.headerFields[HTTPField.Name("X-Hestia-Contract-Version")!]
+            sentContracts.append(request.headerFields[HTTPField.Name("X-Hestia-Contract-Version")!])
             return count == 1
         }
         if first {
@@ -363,5 +542,76 @@ private final class HeldRateLimitTransport: ClientTransport, @unchecked Sendable
         var response = HTTPResponse(status: .ok)
         response.headerFields[.contentType] = "application/json"
         return (response, HTTPBody(self.body))
+    }
+}
+
+private final class ScriptedEvidenceTransport: ClientTransport, @unchecked Sendable {
+    struct Reply: Sendable {
+        let status: Int
+        let body: String
+        var headers: [String: String] = [:]
+
+        init(_ status: Int, _ body: String, headers: [String: String] = [:]) {
+            self.status = status
+            self.body = body
+            self.headers = headers
+        }
+    }
+
+    private let lock = NSLock()
+    private var replies: [Reply]
+    private var sentContracts: [String?] = []
+    var contracts: [String?] { lock.withLock { sentContracts } }
+
+    init(_ replies: [Reply]) {
+        self.replies = replies
+    }
+
+    func enqueue(_ reply: Reply) {
+        lock.withLock { replies.append(reply) }
+    }
+
+    func send(_ request: HTTPRequest, body: HTTPBody?, baseURL: URL, operationID: String) async throws -> (HTTPResponse, HTTPBody?) {
+        let next: Reply = lock.withLock {
+            sentContracts.append(request.headerFields[HTTPField.Name("X-Hestia-Contract-Version")!])
+            return replies.removeFirst()
+        }
+        var response = HTTPResponse(status: .init(code: next.status))
+        response.headerFields[.contentType] = "application/json"
+        for (name, value) in next.headers { response.headerFields[HTTPField.Name(name)!] = value }
+        return (response, HTTPBody(next.body))
+    }
+}
+
+private final class HeldUnsupportedTransport: ClientTransport, @unchecked Sendable {
+    private let lock = NSLock()
+    private var gate: CheckedContinuation<Void, Never>?
+    private var released = false
+    private var sentContracts: [String?] = []
+    var isHolding: Bool { lock.withLock { gate != nil } }
+    var contracts: [String?] { lock.withLock { sentContracts } }
+
+    func release() {
+        let pending: CheckedContinuation<Void, Never>? = lock.withLock {
+            released = true
+            defer { gate = nil }
+            return gate
+        }
+        pending?.resume()
+    }
+
+    func send(_ request: HTTPRequest, body: HTTPBody?, baseURL: URL, operationID: String) async throws -> (HTTPResponse, HTTPBody?) {
+        lock.withLock { sentContracts.append(request.headerFields[HTTPField.Name("X-Hestia-Contract-Version")!]) }
+        await withCheckedContinuation { continuation in
+            let resumeNow: Bool = lock.withLock {
+                if released { return true }
+                gate = continuation
+                return false
+            }
+            if resumeNow { continuation.resume() }
+        }
+        var response = HTTPResponse(status: .init(code: 400))
+        response.headerFields[.contentType] = "application/json"
+        return (response, HTTPBody(#"{"ok":false,"error":"budget_receipt_contract_version_invalid"}"#))
     }
 }
