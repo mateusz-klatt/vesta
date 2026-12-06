@@ -229,7 +229,6 @@ private struct GlobalsHeader: View {
 private struct HomeOverviewCard: View {
     @Environment(AppState.self) private var app
     let overview: HomeOverview
-    @State private var isRefreshing = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -240,17 +239,10 @@ private struct HomeOverviewCard: View {
             if let mode = overview.mode {
                 Text("Mode: \(mode)")
             }
-            Button("Refresh") {
-                // One refresh at a time: a double tap must not start a second load.
-                guard !isRefreshing else { return }
-                isRefreshing = true
-                Task {
-                    await app.refresh()
-                    isRefreshing = false
-                }
-            }
-            .buttonStyle(.bordered)
-            .disabled(isRefreshing)
+            // AppState keeps refreshes single-flight (shared with pull-to-refresh).
+            Button("Refresh") { Task { await app.refresh() } }
+                .buttonStyle(.bordered)
+                .disabled(app.isRefreshing)
             .padding(.top, 4)
         }
         .font(.subheadline)

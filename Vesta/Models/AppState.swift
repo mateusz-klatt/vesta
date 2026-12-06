@@ -37,6 +37,9 @@ final class AppState {
     private(set) var summary: Summary?
     /// Hestia's mode from the last discovery snapshot (e.g. "standalone").
     private(set) var homeMode: String?
+    /// A user refresh (pull-to-refresh or the Home overview button) is in flight. It stays set until
+    /// the latest one finishes, so a superseded refresh can't clear it early.
+    private(set) var isRefreshing = false
     var homeOverview: HomeOverview? { HomeOverview(summary: summary, mode: homeMode) }
     private(set) var globals: Globals?
     private(set) var klima: Components.Schemas.Klima?
@@ -86,6 +89,8 @@ final class AppState {
     private var capabilitiesGeneration = 0
     private var discoveryGeneration = 0
     private var refreshRevision = 0
+    /// Bumped when a user refresh starts or the session resets; only the latest refresh may clear `isRefreshing`.
+    private var userRefreshToken = 0
     private var activeCapabilitiesRefresh: CapabilityRefresh?
     @ObservationIgnored private weak var openReceiptFlow: ReceiptFlow?
     /// A new login waits for cleanup and the current backend switch's connection.
@@ -881,6 +886,7 @@ final class AppState {
 
     private func clearAuthorization(keeping features: ServerFeatures?) {
         cancelCapabilityRefresh()
+        endUserRefresh()
         publishAuthorization(features: features, capabilities: nil)
         notice = nil
     }
@@ -1125,14 +1131,24 @@ final class AppState {
         stopEvents()
     }
 
+    /// The latest user refresh wins: it supersedes an older one (whose probe may be stuck),
+    /// and the refresh revision fences the older one's discovery so it can't overwrite newer state.
     func refresh() async {
+        userRefreshToken += 1
+        let token = userRefreshToken
+        isRefreshing = true
+        defer {
+            if userRefreshToken == token { isRefreshing = false }
+        }
         guard let refresh = beginCapabilityRefresh(source: .userPull), let fence = await refresh.task.value,
               isCurrent(fence), matchesRefresh(refresh.snapshot) else { return }
         if !canViewIOC {
             try? await exchangeDeviceToken(reason: .refresh)
             return
         }
-        guard await loadDiscovery() == .loaded, isCurrentDiscovery(fence.discovery) else { return }
+        // Fenced by the refresh revision too: a newer refresh supersedes this snapshot.
+        guard await loadDiscovery(failingOnTransient: false, refreshSnapshot: refresh.snapshot) == .loaded,
+              isCurrentDiscovery(fence.discovery) else { return }
         switch eventStage {
         case nil, .backingOff:
             startEvents(after: fence.discovery)
@@ -1181,6 +1197,12 @@ final class AppState {
                 return .transientFailure
             }
         }
+    }
+
+    /// Releases the single-flight guard, superseding any user refresh still in flight.
+    private func endUserRefresh() {
+        userRefreshToken += 1
+        isRefreshing = false
     }
 
     private func matchesRefresh(_ snapshot: RefreshSnapshot?) -> Bool {

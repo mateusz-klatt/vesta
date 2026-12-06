@@ -320,8 +320,11 @@ final class HomeOverviewTests: XCTestCase {
         let polish = Locale(identifier: "pl")
         XCTAssertEqual(String(localized: LocalizedStringResource("Home overview", locale: polish)), "Stan domu")
         XCTAssertEqual(String(localized: LocalizedStringResource("Devices: \(3)", locale: polish)), "Urządzenia: 3")
+        XCTAssertEqual(String(localized: LocalizedStringResource("Confirmed: \(2)", locale: polish)), "Potwierdzone: 2")
+        XCTAssertEqual(String(localized: LocalizedStringResource("Unknown: \(1)", locale: polish)), "Nieznane: 1")
         XCTAssertEqual(String(localized: LocalizedStringResource("Mode: \("standalone")", locale: polish)),
                        "Tryb: standalone")
+        XCTAssertEqual(String(localized: LocalizedStringResource("Refresh", locale: polish)), "Odśwież")
     }
 }
 
