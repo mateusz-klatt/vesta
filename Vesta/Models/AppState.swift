@@ -64,6 +64,8 @@ final class AppState {
     private let api: any HestiaAPI
     private let redeemQRLogin: @Sendable (URL, String) async throws -> QRLoginResponse
     private let sessionStore: CredentialSessionStore
+    /// Signed-out bearers Hestia has not revoked yet. Nil falls back to a single logout attempt.
+    private let logoutQueue: LogoutRetryQueue?
     private var backendURLStore: BackendURLStore { sessionStore.backendURLStore }
     private var activeOrigin: URL {
         sessionStore.currentSnapshot()?.origin ?? backendURLStore.currentEffectiveURL()
@@ -449,6 +451,7 @@ final class AppState {
     init(api: (any HestiaAPI)? = nil,
          receiptPairing: ReceiptPairing? = nil,
          sessionStore: CredentialSessionStore = CredentialSessionStore(),
+         logoutQueue: LogoutRetryQueue? = nil,
          redeemQRLogin: (@Sendable (URL, String) async throws -> QRLoginResponse)? = nil,
          events: @escaping @Sendable (SSESessionSnapshot) -> AsyncStream<EventStream.Event> = { EventStream.changes(snapshot: $0) },
          eventRetryDelay: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }) {
@@ -456,7 +459,13 @@ final class AppState {
         let receiptPairing = receiptPairing ?? ReceiptPairing(serverURL: { backendURLStore.currentEffectiveURL() })
         self.sessionStore = sessionStore
         self.receiptPairing = receiptPairing
-        self.api = api ?? APIClient(receiptPairing: receiptPairing, sessionStore: sessionStore)
+        let resolvedAPI = api ?? APIClient(receiptPairing: receiptPairing, sessionStore: sessionStore)
+        self.api = resolvedAPI
+        // The app's own client persists the queue in the Keychain. An injected API brings its own queue, if any.
+        self.logoutQueue = logoutQueue ?? (api != nil ? nil : LogoutRetryQueue(
+            send: { await resolvedAPI.remoteLogout(token: $0, origin: $1) },
+            isLive: { [sessionStore] token in sessionStore.currentSnapshot()?.token == token }
+        ))
         self.redeemQRLogin = redeemQRLogin ?? QRLoginAPI().redeem
         self.makeEvents = events
         self.eventRetryDelay = eventRetryDelay
@@ -583,6 +592,7 @@ final class AppState {
         sessionStorageError = nil
         backendURLString = activeOrigin.absoluteString
         receiptPairing.retryInterruptedDetach()
+        retryPendingLogouts()
     }
 
     private func isCurrentRestore(_ snapshot: RefreshSnapshot, attempt: Int) -> Bool {
@@ -712,6 +722,7 @@ final class AppState {
         let cleanupTask = logout != nil || detached != nil
             ? scheduleCleanup(.init(oldSession: logout, detachedDevice: detached)) : nil
         let hydration = beginCapabilityRefresh(source: .initialAuth, preloadedProbe: preloadedProbe)
+        retryPendingLogouts()
         return LoginCommit(hydration: hydration, cleanup: cleanupTask)
     }
 
@@ -829,9 +840,14 @@ final class AppState {
     private func scheduleCleanup(_ snapshot: CleanupSnapshot, reconnect: Bool = false) -> Task<Void, Never> {
         let previous = resetTask
         let generation = sessionGeneration
-        let cleanup = Task { [api, receiptPairing] in
+        let cleanup = Task { [api, receiptPairing, logoutQueue] in
             if let token = snapshot.detachedDevice { try? await receiptPairing.revokeDetached(token) }
-            if let session = snapshot.oldSession { await api.remoteLogout(token: session.token, origin: session.origin) }
+            guard let session = snapshot.oldSession else { return }
+            if let logoutQueue {
+                await logoutQueue.revoke(token: session.token, origin: session.origin)
+            } else {
+                await api.remoteLogout(token: session.token, origin: session.origin)
+            }
         }
         resetTask = Task { [weak self] in
             await previous?.value
@@ -840,6 +856,14 @@ final class AppState {
             await connect()
         }
         return cleanup
+    }
+
+    /// Retries queued logouts in the background, so it never delays sign-in or sign-out.
+    /// The queue compares each bearer with the current session right before sending it.
+    @discardableResult
+    func retryPendingLogouts() -> Task<Void, Never>? {
+        guard let logoutQueue else { return nil }
+        return Task { await logoutQueue.retryDue() }
     }
 
     private func invalidateSession(features: ServerFeatures? = nil) {
@@ -1113,6 +1137,7 @@ final class AppState {
         }
         retrySessionPersistence()
         if !needsSessionRestore, !retryInvalidation { receiptPairing.retryInterruptedDetach() }
+        if !needsSessionRestore { retryPendingLogouts() }
         guard let refresh = beginCapabilityRefresh(source: .foreground) else { return }
         let lifecycle = lifecycleGeneration
         Task { [weak self] in

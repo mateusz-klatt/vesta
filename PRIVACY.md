@@ -18,6 +18,11 @@ developer or to any third party:
 - **The server address** you enter, so the app can reconnect (stored in the app's
   local settings).
 - **A sign-in token** for your server, kept securely in the iOS Keychain.
+- **Signed-out tokens awaiting revocation.** When you sign out and your server
+  can't confirm the sign-out yet, Vesta keeps that token, with the address of
+  the server it belongs to, in the device-only iOS Keychain (at most 8 of them).
+  It retries the sign-out with that server only, and deletes the token once the
+  server confirms or rejects it.
 - **Your preferences** (language and temperature unit).
 
 ## Where your data goes
@@ -81,6 +86,8 @@ only to the paired server.
 ## Removing your data
 
 Signing out clears the sign-in token and ends receipt access for that session.
+If your server can't confirm the sign-out, the token stays in the Keychain's
+pending sign-out list until a later retry succeeds.
 Device credential records may remain in the Keychain for rotation recovery or
 revocation. You can manage paired devices in your hestia server’s device list.
 Deleting the app removes its local settings.

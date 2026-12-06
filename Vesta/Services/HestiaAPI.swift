@@ -10,7 +10,8 @@ protocol HestiaAPI: Sendable {
     func discovery() async throws -> Components.Schemas.Discovery
     @discardableResult
     func login(user: String, password: String, on origin: URL) async throws -> Components.Schemas.LoginSuccess
-    func remoteLogout(token: String, origin: URL) async
+    @discardableResult
+    func remoteLogout(token: String, origin: URL) async -> LogoutOutcome
     func setSwitch(node: Int, on: Bool, endpoint: Int?) async throws
     func setCover(node: Int, value: Int) async throws
     /// Run a house-wide scene. `value` is the wire position (0–99) for `blindsSet`
