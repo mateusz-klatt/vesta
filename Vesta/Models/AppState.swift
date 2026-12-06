@@ -35,6 +35,9 @@ final class AppState {
     }
     private(set) var rooms: [RoomGroup] = []
     private(set) var summary: Summary?
+    /// Hestia's mode from the last discovery snapshot (e.g. "standalone").
+    private(set) var homeMode: String?
+    var homeOverview: HomeOverview? { HomeOverview(summary: summary, mode: homeMode) }
     private(set) var globals: Globals?
     private(set) var klima: Components.Schemas.Klima?
     private(set) var klimaState: Components.Schemas.KlimaState?
@@ -1080,6 +1083,7 @@ final class AppState {
         stopEvents()
         rooms = []
         summary = nil
+        homeMode = nil
         globals = nil
         klima = nil
         klimaState = nil
@@ -1157,6 +1161,7 @@ final class AppState {
             guard isCurrentLoad() else { return .cancelledOrStale }
             rooms = RoomGroup.group(discovery)
             summary = discovery.summary
+            homeMode = discovery.mode
             globals = discovery.globals
             klima = discovery.klima
             klimaState = discovery.klimaState

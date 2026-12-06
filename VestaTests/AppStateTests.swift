@@ -416,10 +416,13 @@ final class AppStateTests: XCTestCase {
         IdentifiedDevice(id: id, device: .init(setpoint: setpoint, _switch: on, _type: type))
     }
 
-    private func makeDiscovery(_ devices: [String: Components.Schemas.DeviceInfo]) -> Components.Schemas.Discovery {
+    private func makeDiscovery(
+        _ devices: [String: Components.Schemas.DeviceInfo],
+        globals: Globals = .init(cribTemp: 21, outdoorHumidity: 50, outdoorTemp: 10)
+    ) -> Components.Schemas.Discovery {
         .init(
             devices: .init(additionalProperties: devices),
-            globals: .init(cribTemp: 21, outdoorHumidity: 50, outdoorTemp: 10),
+            globals: globals,
             irButtons: [],
             klima: .init(file: "k.ir", powerOn: .init(additionalProperties: ["cool": [18, 19, 20]]), presets: ["off"]),
             klimaState: .init(mode: "cool", power: false, temp: 20),
@@ -451,6 +454,20 @@ final class AppStateTests: XCTestCase {
         XCTAssertNotNil(app.klima)
         XCTAssertTrue(app.hasLights)
         XCTAssertTrue(app.hasBlinds)
+        XCTAssertEqual(app.homeOverview, HomeOverview(devices: 3, confirmed: 0, unknown: 0, mode: "standalone"))
+    }
+
+    func testEmptyHomeShowsTheOverviewInsteadOfAnEmptyCard() async {
+        let mock = MockHestiaAPI()
+        await mock.setDiscovery(makeDiscovery([:], globals: .init()))
+        let app = AppState(api: mock, events: Self.openForever)
+        defer { app.enterBackground() }
+        await connectAndWaitForEventSnapshot(app, mock: mock)
+        XCTAssertEqual(app.phase, .ready)
+        XCTAssertTrue(app.rooms.isEmpty)
+        XCTAssertFalse(app.hasLights || app.hasBlinds)
+        XCTAssertEqual(app.globals?.hasHeaderContent, false)
+        XCTAssertEqual(app.homeOverview, HomeOverview(devices: 0, confirmed: 0, unknown: 0, mode: "standalone"))
     }
 
     func testSignOutDuringDiscoveryPublishesNothing() async throws {
@@ -469,6 +486,7 @@ final class AppStateTests: XCTestCase {
 
         XCTAssertTrue(app.rooms.isEmpty)
         XCTAssertNil(app.summary)
+        XCTAssertNil(app.homeOverview)
         XCTAssertEqual(app.phase, .needsAuth)
     }
 

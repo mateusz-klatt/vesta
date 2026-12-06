@@ -24,8 +24,11 @@ struct HomeView: View {
                             .foregroundStyle(Theme.textSecondary)
                     }
                     if app.canViewIOC {
-                        if let globals = app.globals {
+                        if let globals = app.globals, globals.hasHeaderContent {
                             GlobalsHeader(globals: globals)
+                        }
+                        if let overview = app.homeOverview {
+                            HomeOverviewCard(overview: overview)
                         }
                         if let klima = app.klima, klima.file != nil,
                            !(klima.powerOn?.additionalProperties.isEmpty ?? true) {
@@ -185,13 +188,6 @@ private struct GlobalsHeader: View {
     @Environment(AppState.self) private var app
     let globals: Globals
 
-    // Outdoor temp + humidity come from one 433 feeder, whose battery flag rides along;
-    // render the block if any of the three has something to say (so a low battery still
-    // shows even if the temp reading is momentarily absent).
-    private var showOutdoor: Bool {
-        globals.outdoorTemp != nil || globals.outdoorHumidity != nil || globals.outdoorBatteryOk == false
-    }
-
     var body: some View {
         // Tick once a minute so "N ago" keeps counting up and a reading crosses into
         // "stale" (red) even when nothing else refreshes the snapshot — a silent sensor
@@ -206,7 +202,7 @@ private struct GlobalsHeader: View {
                         FreshnessBadge(ts: globals.cribTempTs, now: context.date)
                     }
                 }
-                if showOutdoor {
+                if globals.hasOutdoorReading {
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(spacing: 6) {
                             Label(app.formatTemp(globals.outdoorTemp) ?? "—", systemImage: "cloud.sun")
@@ -223,6 +219,43 @@ private struct GlobalsHeader: View {
         }
         .font(.subheadline)
         .foregroundStyle(Theme.textPrimary)
+        .vestaCard()
+    }
+}
+
+// MARK: - Home overview
+
+/// Discovery counters and Hestia's mode, matching vesta-android's Home overview card.
+private struct HomeOverviewCard: View {
+    @Environment(AppState.self) private var app
+    let overview: HomeOverview
+    @State private var isRefreshing = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Home overview").font(.headline)
+            Text("Devices: \(overview.devices)")
+            Text("Confirmed: \(overview.confirmed)")
+            Text("Unknown: \(overview.unknown)")
+            if let mode = overview.mode {
+                Text("Mode: \(mode)")
+            }
+            Button("Refresh") {
+                // One refresh at a time: a double tap must not start a second load.
+                guard !isRefreshing else { return }
+                isRefreshing = true
+                Task {
+                    await app.refresh()
+                    isRefreshing = false
+                }
+            }
+            .buttonStyle(.bordered)
+            .disabled(isRefreshing)
+            .padding(.top, 4)
+        }
+        .font(.subheadline)
+        .foregroundStyle(Theme.textPrimary)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .vestaCard()
     }
 }
