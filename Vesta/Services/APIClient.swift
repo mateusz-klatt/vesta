@@ -357,7 +357,9 @@ actor APIClient: HestiaAPI {
     static func logoutOutcome(status: Int) -> LogoutOutcome {
         switch status {
         case 200..<300, 401: .revoked
-        case 503: .retry
+        // 503 is hestia#408's logout_unavailable. 408, 502 and 504 come from a proxy while hestia is unreachable.
+        // 429 means the logout was throttled, not that the bearer was revoked.
+        case 408, 429, 502, 503, 504: .retry
         default: .rejected
         }
     }

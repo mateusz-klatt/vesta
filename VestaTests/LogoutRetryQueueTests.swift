@@ -104,6 +104,65 @@ private actor LogoutSender {
     }
 }
 
+/// One in-memory Keychain item that records the service and accessibility of every call.
+private final class RecordingPendingLogoutKeychain: PendingLogoutKeychain, @unchecked Sendable {
+    private let lock = NSLock()
+    private var data: Data?
+    private var _status: OSStatus?
+    private(set) var services: [String] = []
+    private(set) var addedAccessibility: [String] = []
+    private(set) var updatedAccessibility: [String] = []
+
+    /// Forces every call to answer with this status.
+    var status: OSStatus? {
+        get { lock.withLock { _status } }
+        set { lock.withLock { _status = newValue } }
+    }
+
+    private func record(_ query: [String: Any]) {
+        if let service = query[kSecAttrService as String] as? String { services.append(service) }
+    }
+
+    func copyMatching(_ query: [String: Any]) -> (status: OSStatus, item: CFTypeRef?) {
+        lock.withLock {
+            record(query)
+            if let forced = _status { return (forced, nil) }
+            guard let data else { return (errSecItemNotFound, nil) }
+            return (errSecSuccess, data as NSData)
+        }
+    }
+
+    func update(_ query: [String: Any], attributes: [String: Any]) -> OSStatus {
+        lock.withLock {
+            record(query)
+            if let forced = _status { return forced }
+            updatedAccessibility.append(attributes[kSecAttrAccessible as String] as? String ?? "")
+            guard data != nil else { return errSecItemNotFound }
+            data = attributes[kSecValueData as String] as? Data
+            return errSecSuccess
+        }
+    }
+
+    func add(_ item: [String: Any]) -> OSStatus {
+        lock.withLock {
+            record(item)
+            if let forced = _status { return forced }
+            addedAccessibility.append(item[kSecAttrAccessible as String] as? String ?? "")
+            data = item[kSecValueData as String] as? Data
+            return errSecSuccess
+        }
+    }
+
+    func delete(_ query: [String: Any]) -> OSStatus {
+        lock.withLock {
+            record(query)
+            if let forced = _status { return forced }
+            defer { data = nil }
+            return data == nil ? errSecItemNotFound : errSecSuccess
+        }
+    }
+}
+
 private let origin = URL(string: "https://hestia.example")!
 private let otherOrigin = URL(string: "https://hestia.example:8443")!
 
@@ -130,6 +189,7 @@ final class LogoutRetryQueueTests: XCTestCase {
     func testLogoutStatusesMapToOutcomes() async {
         let cases: [(LogoutTransport.Reply, LogoutOutcome)] = [
             (.status(200), .revoked), (.status(401), .revoked), (.status(503), .retry),
+            (.status(408), .retry), (.status(429), .retry), (.status(502), .retry), (.status(504), .retry), (.status(500), .rejected),
             (.status(400), .rejected), (.status(403), .rejected), (.status(404), .rejected),
             (.failure(URLError(.notConnectedToInternet)), .retry), (.failure(URLError(.timedOut)), .retry),
             (.failure(URLError(.cannotConnectToHost)), .retry),
@@ -277,6 +337,43 @@ final class LogoutRetryQueueTests: XCTestCase {
         let sent = await sender.sent
         XCTAssertEqual(sent.count, 1)
         XCTAssertTrue(store.entries.isEmpty)
+    }
+
+    // MARK: - Keychain store
+
+    func testKeychainStoreRoundTripsDeviceOnlyEntries() throws {
+        let keychain = RecordingPendingLogoutKeychain()
+        let store = KeychainPendingLogoutStore(keychain: keychain)
+        let entries = [
+            PendingLogout(origin: otherOrigin, token: "old-token", attempts: 2,
+                          notBefore: Date(timeIntervalSince1970: 1_800_000_060)),
+            PendingLogout(origin: origin, token: "older-token", attempts: 0,
+                          notBefore: Date(timeIntervalSince1970: 1_800_000_000)),
+        ]
+        XCTAssertEqual(try store.load(), [])
+
+        try store.save(entries)
+        try store.save(entries)
+        XCTAssertEqual(try store.load(), entries)
+
+        let policy = kSecAttrAccessibleWhenUnlockedThisDeviceOnly as String
+        XCTAssertEqual(keychain.addedAccessibility, [policy])
+        XCTAssertEqual(keychain.updatedAccessibility, [policy, policy])
+        XCTAssertEqual(Set(keychain.services), [KeychainPendingLogoutStore.service])
+        XCTAssertEqual(KeychainPendingLogoutStore.service, "ie.klatt.vesta.logout-queue")
+
+        try store.save([])
+        XCTAssertEqual(try store.load(), [])
+    }
+
+    func testKeychainStoreReportsALockedKeychain() {
+        let keychain = RecordingPendingLogoutKeychain()
+        keychain.status = errSecInteractionNotAllowed
+        let store = KeychainPendingLogoutStore(keychain: keychain)
+        XCTAssertThrowsError(try store.load()) { XCTAssertEqual($0 as? SessionKeychainError, .locked) }
+        XCTAssertThrowsError(try store.save([.init(origin: origin, token: "old-token", attempts: 0, notBefore: .distantPast)])) {
+            XCTAssertEqual($0 as? SessionKeychainError, .locked)
+        }
     }
 
     // MARK: - AppState

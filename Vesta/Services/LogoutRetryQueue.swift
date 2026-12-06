@@ -26,12 +26,43 @@ protocol PendingLogoutStore: Sendable {
     func save(_ entries: [PendingLogout]) throws
 }
 
+/// The Keychain calls the queue store makes, so tests can pin its attributes.
+protocol PendingLogoutKeychain: Sendable {
+    func copyMatching(_ query: [String: Any]) -> (status: OSStatus, item: CFTypeRef?)
+    func update(_ query: [String: Any], attributes: [String: Any]) -> OSStatus
+    func add(_ item: [String: Any]) -> OSStatus
+    func delete(_ query: [String: Any]) -> OSStatus
+}
+
+struct SystemPendingLogoutKeychain: PendingLogoutKeychain {
+    func copyMatching(_ query: [String: Any]) -> (status: OSStatus, item: CFTypeRef?) {
+        var item: CFTypeRef?
+        let status = SecItemCopyMatching(query as CFDictionary, &item)
+        return (status, item)
+    }
+
+    func update(_ query: [String: Any], attributes: [String: Any]) -> OSStatus {
+        SecItemUpdate(query as CFDictionary, attributes as CFDictionary)
+    }
+
+    func add(_ item: [String: Any]) -> OSStatus { SecItemAdd(item as CFDictionary, nil) }
+
+    func delete(_ query: [String: Any]) -> OSStatus { SecItemDelete(query as CFDictionary) }
+}
+
 /// Keeps the queue in the device-only Keychain, like the sign-in session itself.
 struct KeychainPendingLogoutStore: PendingLogoutStore {
+    static let service = "ie.klatt.vesta.logout-queue"
+    private let keychain: any PendingLogoutKeychain
+
+    init(keychain: any PendingLogoutKeychain = SystemPendingLogoutKeychain()) {
+        self.keychain = keychain
+    }
+
     private static var query: [String: Any] {
         [
             kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: "ie.klatt.vesta.logout-queue",
+            kSecAttrService as String: service,
             kSecAttrAccount as String: "pending",
         ]
     }
@@ -40,8 +71,7 @@ struct KeychainPendingLogoutStore: PendingLogoutStore {
         var query = Self.query
         query[kSecReturnData as String] = true
         query[kSecMatchLimit as String] = kSecMatchLimitOne
-        var item: CFTypeRef?
-        let status = SecItemCopyMatching(query as CFDictionary, &item)
+        let (status, item) = keychain.copyMatching(query)
         if status == errSecItemNotFound { return [] }
         if status == errSecInteractionNotAllowed { throw SessionKeychainError.locked }
         guard status == errSecSuccess, let data = item as? Data else { throw SessionKeychainError.readFailed }
@@ -51,7 +81,7 @@ struct KeychainPendingLogoutStore: PendingLogoutStore {
 
     func save(_ entries: [PendingLogout]) throws {
         guard !entries.isEmpty else {
-            let status = SecItemDelete(Self.query as CFDictionary)
+            let status = keychain.delete(Self.query)
             if status != errSecItemNotFound { try Self.check(status) }
             return
         }
@@ -59,12 +89,10 @@ struct KeychainPendingLogoutStore: PendingLogoutStore {
             kSecValueData as String: try JSONEncoder().encode(entries),
             kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly,
         ]
-        let status = SecItemUpdate(Self.query as CFDictionary, attributes as CFDictionary)
+        let status = keychain.update(Self.query, attributes: attributes)
         guard status == errSecItemNotFound else { return try Self.check(status) }
-        let added = SecItemAdd(Self.query.merging(attributes) { _, value in value } as CFDictionary, nil)
-        try Self.check(added == errSecDuplicateItem
-            ? SecItemUpdate(Self.query as CFDictionary, attributes as CFDictionary)
-            : added)
+        let added = keychain.add(Self.query.merging(attributes) { _, value in value })
+        try Self.check(added == errSecDuplicateItem ? keychain.update(Self.query, attributes: attributes) : added)
     }
 
     private static func check(_ status: OSStatus) throws {
@@ -151,6 +179,8 @@ actor LogoutRetryQueue {
         sending.insert(entry.token)
         let outcome = await send(entry.token, entry.origin)
         sending.remove(entry.token)
+        // A sign-in may have committed this bearer during the request. Keep it out of the queue either way.
+        if isLive(entry.token) { return remove(entry) }
         // Recheck after the suspension: apply the answer only to the entry as it is stored now.
         switch outcome {
         case .revoked, .rejected:
