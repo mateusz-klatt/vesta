@@ -77,50 +77,7 @@ enum ReceiptDeviceEvidenceContract {
 
 /// Hestia's device read limit is 30 requests per minute, so its `Retry-After` never exceeds the one-minute window.
 enum ReceiptRateLimit {
-    static let defaultRetryAfter: TimeInterval = 60
     static let maximumRetryAfter: TimeInterval = 120
-}
-
-/// The 0.74 detail cooldown after a 429, scoped to one device session. `ReceiptPairing` (owned by `AppState` and
-/// shared with the API client) holds it, and the 429 is recorded where the response is first mapped, before any
-/// stale-screen or cancellation filtering, so closing and reopening Receipts cannot retry before hestia's deadline.
-/// A different session scope (another sign-in, server or device credential) never inherits it; sign-out and
-/// unpairing clear it.
-@MainActor
-final class ReceiptEvidenceDetailCooldown {
-    private let now: @MainActor () -> ContinuousClock.Instant
-    private var scope: ReceiptSessionScope?
-    private var deadline: ContinuousClock.Instant?
-
-    init(now: @escaping @MainActor () -> ContinuousClock.Instant = { .now }) {
-        self.now = now
-    }
-
-    /// The time left before `scope` may request the 0.74 detail again, or nil when it may request it now.
-    func remaining(for scope: ReceiptSessionScope) -> TimeInterval? {
-        guard let deadline else { return nil }
-        let remaining = now().duration(to: deadline)
-        guard self.scope == scope, remaining > .zero else {
-            clear()
-            return nil
-        }
-        let parts = remaining.components
-        return TimeInterval(parts.seconds) + TimeInterval(parts.attoseconds) / 1e18
-    }
-
-    /// Records hestia's `Retry-After` (60 s when missing, at most 120 s) and returns the delay applied.
-    @discardableResult
-    func record(_ retryAfter: TimeInterval?, for scope: ReceiptSessionScope) -> TimeInterval {
-        let delay = min(max(0, retryAfter ?? ReceiptRateLimit.defaultRetryAfter), ReceiptRateLimit.maximumRetryAfter)
-        self.scope = scope
-        deadline = now().advanced(by: .seconds(delay))
-        return delay
-    }
-
-    func clear() {
-        scope = nil
-        deadline = nil
-    }
 }
 
 enum ReceiptReviewContract: String, Sendable {

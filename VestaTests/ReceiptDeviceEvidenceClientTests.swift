@@ -163,59 +163,17 @@ final class ReceiptDeviceEvidenceClientTests: XCTestCase {
         }
     }
 
-    func testRateLimitIsRecordedAtTheDeviceBoundaryEvenWhenTheScreenIsGone() async throws {
-        let clock = EvidenceTestClock()
-        let cooldown = ReceiptEvidenceDetailCooldown(now: { clock.now })
-        let detail = String(decoding: try JSONSerialization.data(withJSONObject: ["receipt": try receiptObject()]),
-                            as: UTF8.self)
-        let transport = HeldRateLimitTransport(retryAfter: "30", body: detail)
-        let (api, pairing) = try await pairedClient(transport, cooldown: cooldown)
-        XCTAssertTrue(pairing.evidenceDetailCooldown === cooldown)
-
-        // The screen's read is cancelled after hestia already answered 429.
-        let read = Task { [scope, receiptID] in _ = try await api.receiptDetailForEvidence(id: receiptID, scope: scope) }
-        try await waitUntil("the held 0.74 response") { transport.isHolding }
-        read.cancel()
-        transport.release()
-        _ = await read.result
-        XCTAssertEqual(cooldown.remaining(for: scope), 30)
-
-        // A new store for the same device session is still gated until the deadline.
-        let store = ReceiptReviewStore(api: api, scope: scope, allowsEvidence: { true }, evidenceDetailCooldown: cooldown)
-        let summary = ReceiptReviewSummary(receiptId: receiptID, version: 2)
-        clock.advance(by: .seconds(29))
-        await store.select(summary)
-        XCTAssertEqual(store.failure, .rateLimited(retryAfter: 1))
-        XCTAssertEqual(transport.requests, 1)
-
-        clock.advance(by: .seconds(1))
-        await store.select(summary)
-        XCTAssertNil(store.failure)
-        XCTAssertEqual(store.detail?.summary.receiptId, receiptID)
-        XCTAssertEqual(transport.requests, 2)
-        XCTAssertEqual(transport.lastContract, ReceiptDeviceEvidenceContract.version)
-    }
-
     private func client(
-        _ transport: any ClientTransport, advertised: Bool? = true,
+        _ transport: CapturingTransport, advertised: Bool? = true,
         missingLive: Set<Permission> = [], missingIssued: Set<Permission> = []
     ) async throws -> APIClient {
-        try await pairedClient(transport, advertised: advertised, missingLive: missingLive,
-                               missingIssued: missingIssued).api
-    }
-
-    private func pairedClient(
-        _ transport: any ClientTransport, advertised: Bool? = true,
-        missingLive: Set<Permission> = [], missingIssued: Set<Permission> = [],
-        cooldown: ReceiptEvidenceDetailCooldown? = nil
-    ) async throws -> (api: APIClient, pairing: ReceiptPairing) {
         let session = try testCredentialSessionStore(origin: origin, token: "fixture-session")
         let grants = ReceiptReviewGate.requiredPermissions.union([.budgetReceiptsMatch])
         let issued = grants.subtracting(missingIssued).map(\.rawValue)
         let pairing = ReceiptPairing(store: MemoryDeviceTokenStore(.init(
             server: origin, provenance: .exchanged, actor: "u", owner: "u", ownerKey: ownerKey,
             issuedPermissions: issued, lastUsableCeiling: issued, deviceScope: .device, credential: fakeDeviceToken
-        )), serverURL: { [origin] in origin }, evidenceDetailCooldown: cooldown)
+        )), serverURL: { [origin] in origin })
         pairing.bindSessionStore(session)
         var fields: [String: Any] = [
             "auth_contract": 2, "features": ["capabilities", "device_exchange"], "qr_origin": NSNull(),
@@ -243,9 +201,7 @@ final class ReceiptDeviceEvidenceClientTests: XCTestCase {
             permissions: grants.subtracting(missingLive), canView: false, canUseReceipts: true, canManageDevices: true
         ))
         pairing.setServerFeatures(features, capabilities: capabilities)
-        let api = APIClient(transport: transport, receiptPairing: pairing, sessionStore: session,
-                            receiptReviewEnabled: { true })
-        return (api, pairing)
+        return APIClient(transport: transport, receiptPairing: pairing, sessionStore: session, receiptReviewEnabled: { true })
     }
 
     private func receiptObject() throws -> [String: Any] {
@@ -270,58 +226,3 @@ final class ReceiptDeviceEvidenceClientTests: XCTestCase {
     }
 }
 
-@MainActor
-private final class EvidenceTestClock {
-    private(set) var now = ContinuousClock.now
-    func advance(by duration: Duration) { now = now.advanced(by: duration) }
-}
-
-/// Holds the first receipt request and answers it 429 with `Retry-After`; later requests succeed at once.
-private final class HeldRateLimitTransport: ClientTransport, @unchecked Sendable {
-    private let retryAfter: String
-    private let body: String
-    private let lock = NSLock()
-    private var gate: CheckedContinuation<Void, Never>?
-    private var released = false
-    private var count = 0
-    private var contract: String?
-    var isHolding: Bool { lock.withLock { gate != nil } }
-    var requests: Int { lock.withLock { count } }
-    var lastContract: String? { lock.withLock { contract } }
-
-    init(retryAfter: String, body: String) { (self.retryAfter, self.body) = (retryAfter, body) }
-
-    func release() {
-        let pending: CheckedContinuation<Void, Never>? = lock.withLock {
-            released = true
-            defer { gate = nil }
-            return gate
-        }
-        pending?.resume()
-    }
-
-    func send(_ request: HTTPRequest, body: HTTPBody?, baseURL: URL, operationID: String) async throws -> (HTTPResponse, HTTPBody?) {
-        let first: Bool = lock.withLock {
-            count += 1
-            contract = request.headerFields[HTTPField.Name("X-Hestia-Contract-Version")!]
-            return count == 1
-        }
-        if first {
-            await withCheckedContinuation { continuation in
-                let resumeNow: Bool = lock.withLock {
-                    if released { return true }
-                    gate = continuation
-                    return false
-                }
-                if resumeNow { continuation.resume() }
-            }
-            var response = HTTPResponse(status: .init(code: 429))
-            response.headerFields[.contentType] = "application/json"
-            response.headerFields[HTTPField.Name("Retry-After")!] = retryAfter
-            return (response, HTTPBody(#"{"ok":false,"error":"device_token_rate_limited"}"#))
-        }
-        var response = HTTPResponse(status: .ok)
-        response.headerFields[.contentType] = "application/json"
-        return (response, HTTPBody(self.body))
-    }
-}

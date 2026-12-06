@@ -146,9 +146,6 @@ final class ReceiptReviewStore {
     private var evidenceAccessGeneration = 0
     private var offeredEvidence: ReceiptEvidenceSuggestion?
     private var evidenceResult: EvidenceState = .idle
-    /// Hestia's 0.74 detail cooldown for this device session. It outlives the store and is recorded at the API
-    /// boundary (see `ReceiptPairing`); the store only reads it.
-    private let evidenceDetailCooldown: ReceiptEvidenceDetailCooldown
     private var receiptGroupGeneration = 0
     private var receiptGroupTask: Task<ReceiptDeviceGroupDetail, any Error>?
     private var groupPaymentGeneration = 0
@@ -265,8 +262,7 @@ final class ReceiptReviewStore {
          allowsGroupDetail: @escaping @MainActor () -> Bool = { false },
          allowsGroupPayment: @escaping @MainActor () -> Bool = { false },
          isCurrent: @escaping @MainActor () -> Bool = { true },
-         transactionSearchDebounce: Duration = .milliseconds(350),
-         evidenceDetailCooldown: ReceiptEvidenceDetailCooldown? = nil) {
+         transactionSearchDebounce: Duration = .milliseconds(350)) {
         self.api = api
         self.scope = scope
         self.allowsMatching = allowsMatching
@@ -277,7 +273,6 @@ final class ReceiptReviewStore {
         self.allowsGroupPayment = allowsGroupPayment
         self.isCurrent = isCurrent
         self.transactionSearchDebounce = transactionSearchDebounce
-        self.evidenceDetailCooldown = evidenceDetailCooldown ?? ReceiptEvidenceDetailCooldown()
     }
 
     func load() async {
@@ -972,17 +967,13 @@ final class ReceiptReviewStore {
     /// falls back to the ordinary detail, and only while the evidence access captured before the read is still current.
     /// An answer from an older evidence access is dropped, unless evidence has since become unusable for a plain
     /// select; with `requiresEvidence` (a target is already known) it is always dropped. Any other failure is surfaced
-    /// as is, including a 429, whose `Retry-After` the API boundary has already recorded in the session's cooldown:
-    /// until it passes no 0.74 detail is requested, the rate-limit failure is surfaced again instead, and the first
-    /// retry after it stays at 0.74. The ordinary read is rechecked after its await like the 0.74 one.
+    /// as is, including a 429 (which carries hestia's `Retry-After` for display), so a retry stays at 0.74. The
+    /// ordinary read is rechecked after its await like the 0.74 one.
     private func loadSelectedReceiptDetail(
         id: String, previewsEvidence: Bool, requiresEvidence: Bool = false, request: Int, evidenceAccess: Int
     ) async throws -> (ReceiptDetailResult, ReceiptEvidenceTarget?) {
         if isCurrentEvidence(request, evidenceAccess), previewsEvidence {
             var fallsBack = false
-            if let remaining = evidenceDetailCooldown.remaining(for: scope) {
-                throw ReceiptError.rateLimited(retryAfter: remaining)
-            }
             do {
                 let preview = try await api.receiptDetailForEvidence(id: id, scope: scope)
                 if isCurrentEvidence(request, evidenceAccess), detailID == id { return (preview, preview.evidenceTarget) }

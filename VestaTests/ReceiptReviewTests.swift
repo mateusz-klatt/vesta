@@ -147,9 +147,6 @@ private actor MockReceiptReviewAPI: ReceiptReviewAPI {
     private var pages: [String: ReceiptReviewPage] = [:]
     private var details: [String: Result<ReceiptDetailResult, ReceiptError>] = [:]
     private var evidenceDetail: ReceiptDetailResult?
-    private var evidenceError: ReceiptError?
-    /// Stands in for the API boundary, which records a 0.74 429 in the paired device's cooldown.
-    private var evidenceRateLimitPairing: ReceiptPairing?
     private var groupDetail: Result<ReceiptDeviceGroupDetail, ReceiptError> = .failure(.notFound)
     private var groupGate: ReviewResponseGate?
     private var transactionPages: [String: Result<Components.Schemas.BudgetReceiptTransactionSearchResult, ReceiptError>] = [:]
@@ -171,10 +168,6 @@ private actor MockReceiptReviewAPI: ReceiptReviewAPI {
     }
 
     func setEvidenceDetail(_ detail: ReceiptDetailResult) { evidenceDetail = detail }
-    func setEvidenceError(_ error: ReceiptError?, recordingIn pairing: ReceiptPairing? = nil) {
-        evidenceError = error
-        evidenceRateLimitPairing = pairing
-    }
     func setGroupDetail(_ detail: Result<ReceiptDeviceGroupDetail, ReceiptError>, gate: ReviewResponseGate? = nil) {
         groupDetail = detail
         groupGate = gate
@@ -216,12 +209,6 @@ private actor MockReceiptReviewAPI: ReceiptReviewAPI {
 
     func receiptDetailForEvidence(id: String, scope: ReceiptSessionScope) async throws -> ReceiptDetailResult {
         calls.append(.evidenceDetail(id))
-        if let evidenceError {
-            if case .rateLimited(let retryAfter) = evidenceError {
-                await evidenceRateLimitPairing?.recordEvidenceDetailRateLimit(retryAfter, for: scope)
-            }
-            throw evidenceError
-        }
         guard let evidenceDetail else { throw ReceiptError.notFound }
         return evidenceDetail
     }
@@ -1828,40 +1815,6 @@ final class ReceiptReviewGateTests: XCTestCase {
         await refresh.value
         XCTAssertTrue(store.canPickTransaction)
         XCTAssertFalse(store.canUseTransactionPickerV2)
-    }
-
-    func testEvidenceDetailCooldownSurvivesReopeningReceiptsAndClearsOnSignOut() async throws {
-        let fixture = try ReviewAppFixture()
-        var features = ReviewFixtures.features
-        features.receiptDeviceTransactionSearch = true
-        features.receiptDeviceEvidence = true
-        await fixture.connect(features: features)
-        let session = try XCTUnwrap(fixture.session.currentSnapshot())
-        let token = try XCTUnwrap(fixture.pairing.receiptReviewCredential(
-            for: ReviewFixtures.origin, session: session, enabled: true, requiresEvidence: true
-        ))
-        let scope = ReceiptSessionScope(origin: session.origin, actor: session.actor, ownerKey: token.ownerKey,
-                                        credential: token.credential)
-        let source = ReviewFixtures.detail()
-        await fixture.review.setEvidenceError(.rateLimited(retryAfter: 30), recordingIn: fixture.pairing)
-        let first = try XCTUnwrap(fixture.app.makeReceiptReviewStore())
-        await first.load()
-        await first.select(source.summary)
-        XCTAssertEqual(first.failure, .rateLimited(retryAfter: 30))
-
-        await fixture.review.setEvidenceError(nil)
-        let reopened = try XCTUnwrap(fixture.app.makeReceiptReviewStore())
-        await reopened.load()
-        await reopened.select(source.summary)
-        guard case .rateLimited = reopened.failure else { return XCTFail("Expected the cooldown to hold") }
-        XCTAssertNil(reopened.detail)
-        let calls = await fixture.review.calls
-        XCTAssertEqual(calls.filter { $0 == .evidenceDetail(source.summary.receiptId) }.count, 1)
-        XCTAssertFalse(calls.contains(.detail(source.summary.receiptId)))
-        XCTAssertNotNil(fixture.pairing.evidenceDetailCooldown.remaining(for: scope))
-
-        await fixture.app.signOut()
-        XCTAssertNil(fixture.pairing.evidenceDetailCooldown.remaining(for: scope))
     }
 
     func testWithdrawnDeviceEvidenceStopsAttachWhilePermissionRefreshIsPending() async throws {
