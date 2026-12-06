@@ -1582,6 +1582,61 @@ final class ReceiptTransactionPickerStoreTests: XCTestCase {
         }
     }
 
+    func testHeldRefusalReleasedAfterASessionSwitchPrunesNothingInTheNewSession() async throws {
+        for code in ["budget_receipt_tx_already_linked", "budget_receipt_stale_source"] {
+            let fixture = try ReviewAppFixture()
+            var features = ReviewFixtures.features
+            features.receiptDeviceTransactionSearch = true
+            await fixture.connect(features: features)
+            let review = fixture.review
+            await review.setTransactionPage(.success(.init(items: [transaction])))
+            await review.setConfirmError(ReviewFixtures.ids[0], .from(status: 409, code: code))
+            let gate = ReviewResponseGate()
+            await review.holdConfirm(ReviewFixtures.ids[0], gate: gate)
+
+            let first = try XCTUnwrap(fixture.app.makeReceiptReviewStore(), code)
+            await first.load()
+            await first.select(ReviewFixtures.summary())
+            await first.searchTransactions("Shop")
+            XCTAssertEqual(first.transactionSearchState, .results([transaction]), code)
+            let pending = Task { await first.confirmTransaction(transaction) }
+            do {
+                try await waitUntil("the refused confirm is held (\(code))") { await gate.isWaiting }
+            } catch {
+                await gate.release()
+                await pending.value
+                throw error
+            }
+
+            // Sign out and back in while the refusal is still in flight.
+            let signedOut = await fixture.app.signOut()
+            XCTAssertTrue(signedOut, code)
+            XCTAssertTrue(first.isCleared, code)
+            await fixture.app.login(user: "u", password: "fake-password")
+            XCTAssertEqual(fixture.app.phase, .ready, code)
+            let second = try XCTUnwrap(fixture.app.makeReceiptReviewStore(), code)
+            await second.load()
+            await second.select(ReviewFixtures.summary())
+            await second.searchTransactions("Shop")
+            XCTAssertEqual(second.transactionSearchState, .results([transaction]), code)
+
+            await gate.release()
+            await pending.value
+
+            // The old session's refusal neither prunes the new session's results nor revives the old store.
+            XCTAssertEqual(second.transactionSearchState, .results([transaction]), code)
+            XCTAssertTrue(second.canConfirmTransaction(transaction), code)
+            XCTAssertNil(second.transactionConfirmError, code)
+            XCTAssertTrue(first.isCleared, code)
+            XCTAssertNil(first.transactionConfirmError, code)
+            await second.searchTransactions("Shop")
+            XCTAssertEqual(second.transactionSearchState, .results([transaction]), code)
+            XCTAssertTrue(second.canConfirmTransaction(transaction), code)
+            let confirms = await review.confirms
+            XCTAssertEqual(confirms.map(\.link?.transactionId), [transaction.id], code)
+        }
+    }
+
     func testRefusedRowsResetWhenTheReceiptChanges() async {
         let (store, api) = await makeStore()
         await api.setTransactionPage(.success(.init(items: [transaction])))
