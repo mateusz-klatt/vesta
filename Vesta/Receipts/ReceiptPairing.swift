@@ -343,12 +343,28 @@ final class ReceiptPairing {
     }
 
     func unpair() async throws {
+        try await detachAndRevoke { try self.currentActiveToken() }
+    }
+
+    /// Unpairs only `expected`, the credential the user confirmed. When the stored credential has been
+    /// replaced since (an exchange or a scope change), nothing is detached or revoked: the newer
+    /// credential was never the one the user agreed to remove.
+    func unpair(expected: StoredReceiptDeviceToken) async throws {
+        do {
+            guard try store.load() == expected else { return }
+        } catch {
+            throw DevicePairingError.storage
+        }
+        try await detachAndRevoke { expected }
+    }
+
+    private func detachAndRevoke(_ target: () throws -> StoredReceiptDeviceToken?) async throws {
         pairingCancelled = true
         guard !isRevoking else { return }
         isRevoking = true
         defer { isRevoking = false }
         do {
-            let active = try currentActiveToken()
+            let active = try target()
             let detached = try detachActive(active)
             // Only once the credential has left the active slot: a kept credential keeps its deadline.
             if active == nil || (try? currentActiveToken()) != active { evidenceDetailCooldown.clear() }

@@ -96,25 +96,6 @@ final class ControlMathTests: XCTestCase {
         XCTAssertEqual(Control.klimaButton(mode: "heat", temp: 18), "on_heat_18")
     }
 
-    func testKlimaSliderRangeNeedsTwoDistinctSetpoints() {
-        XCTAssertEqual(Control.klimaSliderRange(temps: [24, 18, 22]), 18...24)
-        XCTAssertEqual(Control.klimaSliderRange(temps: [22, 23]), 22...23)
-        // A single learned setpoint (or duplicates of it) must not reach SwiftUI's Slider, which traps on min == max.
-        XCTAssertNil(Control.klimaSliderRange(temps: [22]))
-        XCTAssertNil(Control.klimaSliderRange(temps: [22, 22]))
-        XCTAssertNil(Control.klimaSliderRange(temps: []))
-    }
-
-    func testKlimaTargetStaysOnALearnedSetpoint() {
-        // A refresh that shrinks the selected mode to one setpoint must not keep sending the old value.
-        XCTAssertEqual(Control.klimaTarget(temps: [22], current: 20), 22)
-        XCTAssertEqual(Control.klimaTarget(temps: [22, 22], current: 22), 22)
-        XCTAssertEqual(Control.klimaTarget(temps: [18, 24], current: 21), 21)
-        XCTAssertEqual(Control.klimaTarget(temps: [18, 24], current: 30), 18)
-        XCTAssertEqual(Control.klimaTarget(temps: [18, 24], current: 0), 18)
-        XCTAssertNil(Control.klimaTarget(temps: [], current: 22))
-    }
-
     func testTemperatureSliderBoundsRejectEmptySpans() {
         XCTAssertEqual(TemperatureSlider.sliderBounds(4...28), 4.0...28.0)
         XCTAssertNil(TemperatureSlider.sliderBounds(22...22))

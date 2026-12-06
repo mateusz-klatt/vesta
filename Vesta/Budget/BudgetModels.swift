@@ -49,6 +49,8 @@ struct BudgetCategory: Identifiable, Hashable, Sendable {
     let refunds: Decimal
     let netSpending: Decimal
     let limit: BudgetCategoryLimit?
+    /// Hestia's `color_hue` for this row, when it reports one; see `BudgetCategoryHue`.
+    let colorHue: Int?
 
     var id: String {
         if let oneOffKey { return oneOffKey }
@@ -64,7 +66,8 @@ struct BudgetCategory: Identifiable, Hashable, Sendable {
         expenses: Decimal,
         refunds: Decimal,
         netSpending: Decimal,
-        limit: BudgetCategoryLimit?
+        limit: BudgetCategoryLimit?,
+        colorHue: Int? = nil
     ) {
         self.categoryID = categoryID
         self.name = name
@@ -74,6 +77,7 @@ struct BudgetCategory: Identifiable, Hashable, Sendable {
         self.refunds = refunds
         self.netSpending = netSpending
         self.limit = limit
+        self.colorHue = colorHue
     }
 }
 
@@ -290,6 +294,7 @@ extension BudgetCategory {
         refunds = try BudgetWire.decimal(wire.refunds)
         netSpending = try BudgetWire.decimal(wire.netSpending)
         limit = try wire.limit.map(BudgetCategoryLimit.init(wire:))
+        colorHue = BudgetCategoryHue.valid(wire.colorHue)
     }
 }
 

@@ -39,7 +39,12 @@ struct TemperatureSlider: View {
     /// Hue 0.6 (blue) at the cold end → 0.0 (red) at the warm end.
     static func color(forCelsius celsius: Int, in range: ClosedRange<Int>) -> Color {
         let span = Double(max(1, range.upperBound - range.lowerBound))
-        let fraction = min(max(0, Double(celsius - range.lowerBound) / span), 1)
+        return color(fraction: Double(celsius - range.lowerBound) / span)
+    }
+
+    /// Blue at fraction 0 (cold) → red at fraction 1 (warm); out-of-range fractions are clamped.
+    static func color(fraction: Double) -> Color {
+        let fraction = min(max(0, fraction), 1)
         return Color(hue: (1 - fraction) * 0.6, saturation: 0.8, brightness: 0.9)
     }
 }

@@ -787,6 +787,71 @@ final class DevicePairingTests: XCTestCase {
         XCTAssertEqual(pairing.credential(for: fakeServer), replacement)
         XCTAssertEqual(pairing.status, .paired)
     }
+
+    // MARK: - Confirmed unpair (#59)
+
+    private static let replacementToken = StoredReceiptDeviceToken(server: fakeServer, credential:
+        .init(token: "fake-replacement", tokenID: "fake-replacement-id", expiresAt: .string("fake-expiry")))
+
+    func testConfirmedUnpairRevokesOnlyTheConfirmedCredential() async throws {
+        let api = MockDevicePairingAPI()
+        let confirmed = StoredReceiptDeviceToken(server: fakeServer, credential: fakeDeviceToken)
+        let store = MemoryDeviceTokenStore(confirmed)
+        let pairing = ReceiptPairing(api: api, store: store, serverURL: { fakeServer })
+
+        // An exchange replaced the credential after the user confirmed: the newer one is left alone.
+        try store.save(Self.replacementToken)
+        try await pairing.unpair(expected: confirmed)
+        var calls = await api.calls
+        XCTAssertEqual(calls, [])
+        XCTAssertEqual(store.load(), Self.replacementToken)
+        XCTAssertEqual(store.pending, [])
+
+        // The confirmed credential, still stored, is detached and revoked.
+        try await pairing.unpair(expected: Self.replacementToken)
+        calls = await api.calls
+        XCTAssertEqual(calls, [.revoke(Self.replacementToken.credential, fakeServer)])
+        XCTAssertNil(store.load())
+        XCTAssertEqual(pairing.status, .notPaired)
+    }
+
+    func testTokenSwapAndGenerationBumpBeforeTheUnpairHopRevokesNothing() async throws {
+        let api = MockDevicePairingAPI()
+        let confirmed = StoredReceiptDeviceToken(server: fakeServer, credential: fakeDeviceToken)
+        let store = MemoryDeviceTokenStore(confirmed)
+        let pairing = ReceiptPairing(api: api, store: store, serverURL: { fakeServer })
+        let hestia = MockHestiaAPI()
+        let receiptGrant = Capabilities(delegatedReceipts: .init(permissions: [.budgetReceiptsAdd], canUse: true))
+        await hestia.setCapabilities(receiptGrant)
+        let app = AppState(api: hestia, receiptPairing: pairing, events: noEvents)
+        await app.connect()
+
+        // Confirmation pins the credential and generation synchronously.
+        let target = try XCTUnwrap(app.receiptUnpairTarget())
+        XCTAssertEqual(target, .init(accessGeneration: app.receiptAccessGeneration, token: confirmed))
+
+        // Before the unpair task runs, an exchange stores a new credential and the receipt scope changes.
+        try store.save(Self.replacementToken)
+        await hestia.setCapabilities(.init())
+        await app.refresh()
+        XCTAssertNotEqual(app.receiptAccessGeneration, target.accessGeneration)
+        let before = store.load()
+        XCTAssertEqual(before, Self.replacementToken)
+
+        try await app.unpairReceipts(target)
+
+        let revokes = await api.calls.filter { if case .revoke = $0 { true } else { false } }
+        XCTAssertEqual(revokes, [])
+        XCTAssertEqual(store.load(), before)
+        XCTAssertFalse(store.pending.contains(Self.replacementToken))
+
+        // Even in the current generation, a swapped credential is never the one revoked.
+        let stale = AppState.ReceiptUnpairTarget(accessGeneration: app.receiptAccessGeneration, token: confirmed)
+        try await app.unpairReceipts(stale)
+        let laterRevokes = await api.calls.filter { if case .revoke = $0 { true } else { false } }
+        XCTAssertEqual(laterRevokes, [])
+        XCTAssertEqual(store.load(), before)
+    }
 }
 
 

@@ -304,8 +304,8 @@ private struct KlimaCard: View {
     private var programs: [String: [Int]] { controls.programs }
     private var modes: [String] { programs.keys.sorted() }
     private var temps: [Int] { (programs[mode] ?? []).sorted() }
-    private var tempRange: ClosedRange<Int>? { Control.klimaSliderRange(temps: temps) }
-    private var target: Int? { Control.klimaTarget(temps: temps, current: temp) }
+    private var setpointControl: KlimaSetpointControl { KlimaSetpointControl(temps: temps) }
+    private var target: Int? { KlimaSetpoints.setTarget(programs: programs, mode: mode, current: temp) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -323,9 +323,7 @@ private struct KlimaCard: View {
                 Spacer()
                 Text(verbatim: app.formatSetpoint(target ?? temp)).foregroundStyle(Theme.textPrimary)
             }
-            if let tempRange {
-                TemperatureSlider(celsius: $temp, range: tempRange)
-            }
+            KlimaSetpointPicker(control: setpointControl, celsius: $temp, format: app.formatSetpoint)
             HStack {
                 Spacer()
                 Button("Set") {
