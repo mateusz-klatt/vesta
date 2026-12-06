@@ -144,8 +144,8 @@ enum ReceiptError: LocalizedError, Equatable {
     case invalidDeviceToken
     /// 400 `budget_auth_ambiguous`: hestia saw multiple credentials.
     case ambiguousAuth
-    /// 429: hestia's receipt rate limit.
-    case rateLimited
+    /// 429: hestia's receipt rate limit, with the server's `Retry-After` in seconds when it sent a usable one.
+    case rateLimited(retryAfter: TimeInterval?)
     /// 413 `budget_receipt_quota_exceeded`: 20 open drafts.
     case draftQuota
     /// 413 otherwise (parse-text 48 KiB / confirm 128 KiB body), or caught on
@@ -267,7 +267,7 @@ enum ReceiptError: LocalizedError, Equatable {
         case (400, "budget_receipt_contract_version_invalid"): .unsupportedContractVersion
         case (400, let code?): .rejected(code)
         case (400, nil): .rejected("invalid_request")
-        case (429, _): .rateLimited
+        case (429, _): .rateLimited(retryAfter: nil)
         case (503, _): .unavailable
         default: .api(.http(status))
         }

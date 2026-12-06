@@ -115,7 +115,9 @@ actor QRLoginAPI {
         case (401, "qr_code_invalid"): throw QRLoginError.invalidCode
         case (429, _):
             let receivedAt = monotonicNow()
-            let delay = Self.retryAfter(http.value(forHTTPHeaderField: "Retry-After"), now: now())
+            let delay = HTTPRetryAfter.delay(
+                http.value(forHTTPHeaderField: "Retry-After"), now: now(), maximum: maximumQRRetryDelay
+            )
             if let delay, delay > 0 {
                 let deadline = receivedAt.advanced(by: .seconds(delay))
                 retryDeadlines[origin] = max(retryDeadlines[origin] ?? receivedAt, deadline)
@@ -124,34 +126,5 @@ actor QRLoginAPI {
         case (503, _): throw QRLoginError.originUnavailable
         default: throw QRLoginError.failed
         }
-    }
-
-    private static func retryAfter(_ header: String?, now: Date) -> TimeInterval? {
-        guard let value = header?.trimmingCharacters(in: .whitespaces), !value.isEmpty else { return nil }
-        if value.utf8.allSatisfy({ (0x30...0x39).contains($0) }) {
-            return min(TimeInterval(UInt64(value) ?? .max), maximumQRRetryDelay)
-        }
-
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.calendar = Calendar(identifier: .gregorian)
-        formatter.timeZone = TimeZone(secondsFromGMT: 0)
-        formatter.isLenient = false
-        // HTTP-date uses IMF-fixdate and accepts the two historical formats.
-        let formats = [
-            "EEE, dd MMM yyyy HH:mm:ss 'GMT'",
-            "EEEE, dd-MMM-yy HH:mm:ss 'GMT'",
-            "EEE MMM dd HH:mm:ss yyyy",
-            "EEE MMM  d HH:mm:ss yyyy",
-            "EEE MMM d HH:mm:ss yyyy",
-        ]
-        for format in formats {
-            formatter.dateFormat = format
-            // Reject normalized invalid dates and inputs that only parse partially.
-            if let date = formatter.date(from: value), formatter.string(from: date) == value {
-                return min(max(0, date.timeIntervalSince(now)), maximumQRRetryDelay)
-            }
-        }
-        return nil
     }
 }

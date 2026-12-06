@@ -1437,7 +1437,7 @@ final class ReceiptTransactionPickerStoreTests: XCTestCase {
         let (store, api) = await makeStore()
         let errors: [ReceiptError] = [
             .from(status: 400, code: "invalid_request"), .from(status: 403, code: nil),
-            .from(status: 404, code: nil), .from(status: 409, code: "budget_requires_sqlite_users"),
+            .from(status: 409, code: "budget_requires_sqlite_users"),
         ]
         for error in errors {
             await api.setTransactionPage(.failure(error))
@@ -1447,6 +1447,57 @@ final class ReceiptTransactionPickerStoreTests: XCTestCase {
             XCTAssertEqual(store.detailID, ReviewFixtures.ids[0])
             XCTAssertNil(store.failure)
         }
+    }
+
+    func testSearchNotFoundInvalidatesTheCachedDetailAndRereadsIt() async throws {
+        let (store, api) = await makeStore()
+        let id = ReviewFixtures.ids[0]
+        let gate = ReviewResponseGate()
+        await api.holdDetail(id, gate: gate)
+        defer { Task { await gate.release() } }
+        await api.setTransactionPage(.failure(.notFound))
+        await store.searchTransactions("Shop")
+        try await waitUntil("the re-read detail is held") { await gate.isWaiting }
+
+        // Hestia no longer has the receipt as loaded: nothing cached stays actionable while it is re-read.
+        XCTAssertNil(store.detail)
+        XCTAssertTrue(store.candidates.isEmpty)
+        XCTAssertFalse(store.canPickTransaction)
+        XCTAssertFalse(store.canConfirmSelected)
+        XCTAssertEqual(store.transactionSearchState, .idle)
+        XCTAssertEqual(store.detailID, id)
+
+        await gate.release()
+        try await waitUntil("the re-read to finish") { !store.isBusy }
+        XCTAssertEqual(store.detail?.summary.receiptId, id)
+        XCTAssertTrue(store.canPickTransaction)
+        let calls = await api.calls
+        XCTAssertEqual(calls.filter { $0 == .detail(id) }.count, 2)
+    }
+
+    func testRefusedRowStaysExcludedAcrossTheNotFoundRereadOfTheSameReceipt() async throws {
+        let other = BudgetReceiptTransactionSearchItemWire(
+            id: "receipt-scoped-other", date: "2026-11-26", amount: "12.34", currency: "PLN", accountLabel: "Test account"
+        )
+        let (store, api) = await makeStore()
+        await api.setTransactionPage(.success(.init(items: [transaction, other])))
+        await api.setConfirmError(ReviewFixtures.ids[0], .from(status: 409, code: "budget_receipt_tx_already_linked"))
+        await store.searchTransactions("Shop")
+        await store.confirmTransaction(transaction)
+        XCTAssertEqual(store.transactionSearchState, .results([other]))
+
+        await api.setTransactionPage(.failure(.notFound))
+        await store.searchTransactions("Shop")
+        try await waitUntil("the re-read to finish") { !store.isBusy && store.detail != nil }
+        await api.setTransactionPage(.success(.init(items: [transaction, other])))
+        await store.searchTransactions("Shop")
+        XCTAssertEqual(store.transactionSearchState, .results([other]))
+        XCTAssertFalse(store.canConfirmTransaction(transaction))
+
+        // Opening the receipt again still starts from a clean exclusion list.
+        await store.select(ReviewFixtures.summary())
+        await store.searchTransactions("Shop")
+        XCTAssertEqual(store.transactionSearchState, .results([transaction, other]))
     }
 
     func testConfirmErrorsKeepResultsAvailableToChooseAnotherTransaction() async {

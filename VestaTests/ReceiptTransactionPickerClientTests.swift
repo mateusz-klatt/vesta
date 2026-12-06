@@ -234,7 +234,7 @@ final class ReceiptTransactionPickerClientTests: XCTestCase {
             (403, "budget_forbidden", .forbidden),
             (404, "budget_receipt_not_found", .notFound),
             (409, "budget_requires_sqlite_users", .rejected("budget_requires_sqlite_users")),
-            (429, "device_token_rate_limited", .rateLimited),
+            (429, "device_token_rate_limited", .rateLimited(retryAfter: nil)),
         ] {
             let transport = CapturingTransport(status: status, body: #"{"error":{"code":"\#(code)"}}"#)
             let api = try await client(transport)

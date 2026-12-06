@@ -41,6 +41,7 @@ private enum EvidenceReviewFixture {
 private actor EvidenceReviewStub: ReceiptReviewAPI {
     enum Call: Equatable {
         case list, detail(String, ReceiptReviewContract), evidenceDetail(String), attach, confirm(ReceiptReviewContract)
+        case search
     }
 
     private(set) var calls: [Call] = []
@@ -50,6 +51,10 @@ private actor EvidenceReviewStub: ReceiptReviewAPI {
     private var source = EvidenceReviewFixture.source
     private var holdAttachment: Bool
     private var attachmentContinuation: CheckedContinuation<Void, Never>?
+    private var holdPreview = false
+    private var previewContinuation: CheckedContinuation<Void, Never>?
+    private var holdOrdinary = false
+    private var ordinaryContinuation: CheckedContinuation<Void, Never>?
     private let attachError: ReceiptError?
     private var previewError: ReceiptError?
     private let rejectsFXDetail: Bool
@@ -57,13 +62,17 @@ private actor EvidenceReviewStub: ReceiptReviewAPI {
     private let conflictRefreshError: ReceiptError?
     private let targetVersion: Int
     private let candidates: [ReceiptCandidate]
+    private let ordinaryCandidates: [ReceiptCandidate]?
 
     var isHoldingAttachment: Bool { attachmentContinuation != nil }
+    var isHoldingPreview: Bool { previewContinuation != nil }
+    var isHoldingOrdinary: Bool { ordinaryContinuation != nil }
 
     init(attachError: ReceiptError? = nil, previewError: ReceiptError? = nil,
          targetVersion: Int = EvidenceReviewFixture.target.version, holdAttachment: Bool = false,
          candidates: [ReceiptCandidate] = [], rejectsFXDetail: Bool = false,
-         sourceAfterConflict: ReceiptDetail? = nil, conflictRefreshError: ReceiptError? = nil) {
+         sourceAfterConflict: ReceiptDetail? = nil, conflictRefreshError: ReceiptError? = nil,
+         ordinaryCandidates: [ReceiptCandidate]? = nil) {
         self.attachError = attachError
         self.previewError = previewError
         self.targetVersion = targetVersion
@@ -72,6 +81,7 @@ private actor EvidenceReviewStub: ReceiptReviewAPI {
         self.rejectsFXDetail = rejectsFXDetail
         self.sourceAfterConflict = sourceAfterConflict
         self.conflictRefreshError = conflictRefreshError
+        self.ordinaryCandidates = ordinaryCandidates
     }
 
     func listReviewReceipts(
@@ -95,18 +105,51 @@ private actor EvidenceReviewStub: ReceiptReviewAPI {
                 lines: []
             ))
         }
+        if holdOrdinary {
+            await withCheckedContinuation { ordinaryContinuation = $0 }
+        }
         if contract == .fx && rejectsFXDetail { throw ReceiptError.unsupportedContractVersion }
         if !attachments.isEmpty, let conflictRefreshError { throw conflictRefreshError }
-        return .init(receipt: source)
+        // Below 0.74 hestia does not let a qualifying evidence target suppress a weak or late-invoice candidate.
+        return .init(receipt: source, candidates: ordinaryCandidates)
     }
 
     func receiptDetailForEvidence(id: String, scope: ReceiptSessionScope) async throws -> ReceiptDetailResult {
         calls.append(.evidenceDetail(id))
-        if let previewError { throw previewError }
+        if holdPreview {
+            await withCheckedContinuation { previewContinuation = $0 }
+        }
+        var failure = previewError
+        if failure == nil, !attachments.isEmpty { failure = conflictRefreshError }
+        if let failure { throw failure }
         return .init(receipt: source, candidates: candidates, evidenceTarget: EvidenceReviewFixture.target)
     }
 
+    func setHoldOrdinary(_ hold: Bool) { holdOrdinary = hold }
+
+    func releaseOrdinary() {
+        holdOrdinary = false
+        ordinaryContinuation?.resume()
+        ordinaryContinuation = nil
+    }
+
     func setPreviewError(_ error: ReceiptError?) { previewError = error }
+
+    func setHoldPreview(_ hold: Bool) { holdPreview = hold }
+
+    func searchReceiptTransactions(
+        _ request: Components.Schemas.BudgetReceiptTransactionSearchRequest, scope: ReceiptSessionScope
+    ) async throws -> Components.Schemas.BudgetReceiptTransactionSearchResult {
+        calls.append(.search)
+        // The receipt left review on hestia after its detail was loaded.
+        throw ReceiptError.notFound
+    }
+
+    func releasePreview() {
+        holdPreview = false
+        previewContinuation?.resume()
+        previewContinuation = nil
+    }
 
     func attachReceiptEvidence(_ request: ReceiptEvidenceRequest, scope: ReceiptSessionScope) async throws -> ReceiptDetail {
         calls.append(.attach)
@@ -207,28 +250,126 @@ final class ReceiptEvidenceStoreTests: XCTestCase {
         }
     }
 
-    func testRateLimitedEvidencePreviewFallsBackAndCanBeRetried() async {
+    func testRateLimitedEvidencePreviewNeverFallsBackAndRetriesAtEvidenceContract() async {
         let source = EvidenceReviewFixture.source.summary
         let target = EvidenceReviewFixture.target
-        let api = EvidenceReviewStub(previewError: .rateLimited, rejectsFXDetail: true)
+        // The ordinary detail would succeed and resurface a late invoice that 0.74 suppresses.
+        let api = EvidenceReviewStub(previewError: .rateLimited(retryAfter: nil), ordinaryCandidates: [Self.lateInvoice])
         let store = await openStore(api)
-        XCTAssertEqual(store.detail?.summary, source)
-        XCTAssertEqual(store.state, .loaded)
-        XCTAssertNil(store.failure)
-        XCTAssertTrue(store.canConfirmSelected)
+        XCTAssertEqual(store.failure, .rateLimited(retryAfter: nil))
+        XCTAssertEqual(store.state, .failed)
+        XCTAssertFalse(store.isDenied)
+        XCTAssertNil(store.detail)
+        XCTAssertTrue(store.candidates.isEmpty)
+        XCTAssertFalse(store.canConfirmSelected)
         XCTAssertNil(store.evidenceSuggestion)
-        XCTAssertFalse(store.canAttachEvidence)
-        await store.attachEvidence(.init(sourceReceiptID: source.receiptId, sourceVersion: source.version, target: target))
         let limitedCalls = await api.calls
-        XCTAssertEqual(limitedCalls, [.list, .evidenceDetail(source.receiptId), .detail(source.receiptId, .fx),
-                                      .detail(source.receiptId, .legacy)])
+        XCTAssertEqual(limitedCalls, [.list, .evidenceDetail(source.receiptId)])
 
         await api.setPreviewError(nil)
         await store.select(source)
+        XCTAssertNil(store.failure)
+        XCTAssertTrue(store.candidates.isEmpty)
         XCTAssertTrue(store.canAttachEvidence)
         XCTAssertEqual(store.evidenceSuggestion?.target, target)
         let recoveredCalls = await api.calls
         XCTAssertEqual(recoveredCalls, limitedCalls + [.evidenceDetail(source.receiptId), .detail(target.receiptId, .legacy)])
+    }
+
+    func testStaleDeniedOrUnsupportedEvidenceAnswerNeverFallsBack() async throws {
+        for error: ReceiptError in [.forbidden, .unsupportedContractVersion] {
+            // Select: the 0.74 read is held while evidence access is withdrawn and restored.
+            let source = EvidenceReviewFixture.source.summary
+            let api = EvidenceReviewStub(ordinaryCandidates: [Self.lateInvoice])
+            let access = EvidenceAccess()
+            let store = ReceiptReviewStore(api: api, scope: EvidenceReviewFixture.scope,
+                                           allowsEvidence: { access.isEnabled })
+            await store.load()
+            await api.setHoldPreview(true)
+            let selection = Task { await store.select(source) }
+            try await waitUntil("the held 0.74 select") { await api.isHoldingPreview }
+            access.isEnabled = false
+            store.updateMatchAccess()
+            access.isEnabled = true
+            store.updateMatchAccess()
+            await api.setPreviewError(error)
+            await api.releasePreview()
+            await selection.value
+            XCTAssertNil(store.detail, "\(error)")
+            XCTAssertTrue(store.candidates.isEmpty, "\(error)")
+            let selectCalls = await api.calls
+            XCTAssertEqual(selectCalls, [.list, .evidenceDetail(source.receiptId)], "\(error)")
+
+            // Conflict refresh: the same stale answer to the 0.74 re-read.
+            var updated = EvidenceReviewFixture.source
+            updated.summary.version += 1
+            let refreshAPI = EvidenceReviewStub(attachError: .versionConflict, sourceAfterConflict: updated,
+                                                ordinaryCandidates: [Self.lateInvoice])
+            let refreshAccess = EvidenceAccess()
+            let refreshStore = await openStore(refreshAPI) { refreshAccess.isEnabled }
+            let suggestion = try XCTUnwrap(refreshStore.evidenceSuggestion)
+            await refreshAPI.setHoldPreview(true)
+            let attach = Task { await refreshStore.attachEvidence(suggestion) }
+            try await waitUntil("the held 0.74 conflict refresh") { await refreshAPI.isHoldingPreview }
+            refreshAccess.isEnabled = false
+            refreshStore.updateMatchAccess()
+            refreshAccess.isEnabled = true
+            refreshStore.updateMatchAccess()
+            await refreshAPI.setPreviewError(error)
+            await refreshAPI.releasePreview()
+            await attach.value
+            XCTAssertNil(refreshStore.detail, "\(error)")
+            XCTAssertTrue(refreshStore.candidates.isEmpty, "\(error)")
+            let refreshCalls = await refreshAPI.calls
+            XCTAssertFalse(refreshCalls.contains(.detail(updated.summary.receiptId, .fx)), "\(error)")
+            XCTAssertFalse(refreshCalls.contains(.detail(updated.summary.receiptId, .legacy)), "\(error)")
+        }
+    }
+
+    func testEvidenceBecomingUsableDuringTheOrdinaryFallbackDropsItsCandidates() async throws {
+        let source = EvidenceReviewFixture.source.summary
+        let api = EvidenceReviewStub(ordinaryCandidates: [Self.lateInvoice])
+        let access = EvidenceAccess()
+        access.isEnabled = false
+        let store = ReceiptReviewStore(api: api, scope: EvidenceReviewFixture.scope,
+                                       allowsEvidence: { access.isEnabled })
+        await store.load()
+        await api.setHoldOrdinary(true)
+        let selection = Task { await store.select(source) }
+        defer { Task { await api.releaseOrdinary() } }
+        try await waitUntil("the held 0.70 fallback") { await api.isHoldingOrdinary }
+
+        // Evidence access returns while the ordinary read is suspended.
+        access.isEnabled = true
+        store.updateMatchAccess()
+        await api.releaseOrdinary()
+        await selection.value
+
+        XCTAssertNil(store.detail)
+        XCTAssertTrue(store.candidates.isEmpty)
+        XCTAssertFalse(store.canConfirmSelected)
+        let calls = await api.calls
+        XCTAssertEqual(calls, [.list, .detail(source.receiptId, .fx)])
+    }
+
+    func testStaleRateLimitedEvidencePreviewIsDiscardedWithoutFallback() async throws {
+        let source = EvidenceReviewFixture.source.summary
+        let api = EvidenceReviewStub(previewError: .rateLimited(retryAfter: nil), ordinaryCandidates: [Self.lateInvoice])
+        let store = ReceiptReviewStore(api: api, scope: EvidenceReviewFixture.scope, allowsEvidence: { true })
+        await store.load()
+        await api.setHoldPreview(true)
+        let selection = Task { await store.select(source) }
+        defer { Task { await api.releasePreview() } }
+        try await waitUntil("the held evidence detail") { await api.isHoldingPreview }
+
+        store.clear()
+        await api.releasePreview()
+        await selection.value
+
+        XCTAssertNil(store.failure)
+        XCTAssertNil(store.detail)
+        let calls = await api.calls
+        XCTAssertEqual(calls, [.list, .evidenceDetail(source.receiptId)])
     }
 
     func testOrdinaryCandidateSuppressesEvidenceAndSkipsTargetDetail() async {
@@ -314,11 +455,106 @@ final class ReceiptEvidenceStoreTests: XCTestCase {
         XCTAssertEqual(store.detail?.summary.version, updated.summary.version)
         XCTAssertTrue(store.canConfirmSelected)
         let calls = await api.calls
-        XCTAssertEqual(Array(calls.suffix(3)), [.attach, .list, .detail(updated.summary.receiptId, .fx)])
+        XCTAssertEqual(Array(calls.suffix(3)), [.attach, .list, .evidenceDetail(updated.summary.receiptId)])
 
         await store.confirmSelected()
         let versions = await api.confirmedVersions
         XCTAssertEqual(versions, [updated.summary.version])
+    }
+
+    func testAttachmentConflictRefreshWithKnownTargetStaysAtEvidenceContract() async throws {
+        var updated = EvidenceReviewFixture.source
+        updated.summary.version += 1
+        let api = EvidenceReviewStub(attachError: .staleCandidate, sourceAfterConflict: updated,
+                                     ordinaryCandidates: [Self.lateInvoice])
+        let store = await openStore(api)
+        let suggestion = try XCTUnwrap(store.evidenceSuggestion)
+        await store.attachEvidence(suggestion)
+
+        XCTAssertEqual(store.detail?.summary.version, updated.summary.version)
+        XCTAssertTrue(store.candidates.isEmpty)
+        let calls = await api.calls
+        XCTAssertFalse(calls.contains(.detail(updated.summary.receiptId, .fx)))
+        XCTAssertFalse(calls.contains(.detail(updated.summary.receiptId, .legacy)))
+        XCTAssertEqual(Array(calls.suffix(3)), [.attach, .list, .evidenceDetail(updated.summary.receiptId)])
+    }
+
+    func testRateLimitedConflictRefreshSurfacesFailureWithoutFallback() async throws {
+        let api = EvidenceReviewStub(attachError: .versionConflict, conflictRefreshError: .rateLimited(retryAfter: nil),
+                                     ordinaryCandidates: [Self.lateInvoice])
+        let store = await openStore(api)
+        let suggestion = try XCTUnwrap(store.evidenceSuggestion)
+        await store.attachEvidence(suggestion)
+
+        XCTAssertEqual(store.failure, .rateLimited(retryAfter: nil))
+        XCTAssertNil(store.detail)
+        XCTAssertTrue(store.candidates.isEmpty)
+        XCTAssertFalse(store.canConfirmSelected)
+        let calls = await api.calls
+        XCTAssertEqual(Array(calls.suffix(3)), [.attach, .list,
+                                                .evidenceDetail(EvidenceReviewFixture.source.summary.receiptId)])
+    }
+
+    func testEvidenceAccessChangeDuringConflictRefreshDropsTheReadWithoutFallback() async throws {
+        var updated = EvidenceReviewFixture.source
+        updated.summary.version += 1
+        let api = EvidenceReviewStub(attachError: .versionConflict, sourceAfterConflict: updated,
+                                     ordinaryCandidates: [Self.lateInvoice])
+        let access = EvidenceAccess()
+        let store = await openStore(api) { access.isEnabled }
+        let suggestion = try XCTUnwrap(store.evidenceSuggestion)
+        await api.setHoldPreview(true)
+        let operation = Task { await store.attachEvidence(suggestion) }
+        defer { Task { await api.releasePreview() } }
+        try await waitUntil("the held 0.74 conflict refresh") { await api.isHoldingPreview }
+
+        // Evidence access moves underneath the re-read without clearing the store.
+        access.isEnabled = false
+        store.updateMatchAccess()
+        access.isEnabled = true
+        store.updateMatchAccess()
+        await api.releasePreview()
+        await operation.value
+
+        XCTAssertFalse(store.isCleared)
+        XCTAssertNil(store.detail)
+        XCTAssertTrue(store.candidates.isEmpty)
+        XCTAssertFalse(store.canConfirmSelected)
+        let calls = await api.calls
+        XCTAssertFalse(calls.contains(.detail(updated.summary.receiptId, .fx)))
+        XCTAssertFalse(calls.contains(.detail(updated.summary.receiptId, .legacy)))
+        XCTAssertEqual(Array(calls.suffix(3)), [.attach, .list, .evidenceDetail(updated.summary.receiptId)])
+    }
+
+    func testPickerNotFoundInvalidatesDetailAndRereadsAtEvidenceContract() async throws {
+        let source = EvidenceReviewFixture.source.summary
+        let api = EvidenceReviewStub(ordinaryCandidates: [Self.lateInvoice])
+        let store = ReceiptReviewStore(api: api, scope: EvidenceReviewFixture.scope, allowsTransactionSearch: { true },
+                                       allowsEvidence: { true }, transactionSearchDebounce: .zero)
+        await store.load()
+        await store.select(source)
+        XCTAssertTrue(store.canPickTransaction)
+        XCTAssertNotNil(store.evidenceSuggestion)
+
+        await api.setHoldPreview(true)
+        defer { Task { await api.releasePreview() } }
+        await store.searchTransactions("shop")
+        try await waitUntil("the held 0.74 re-read") { await api.isHoldingPreview }
+        XCTAssertNil(store.detail)
+        XCTAssertTrue(store.candidates.isEmpty)
+        XCTAssertFalse(store.canPickTransaction)
+        XCTAssertFalse(store.canConfirmSelected)
+        XCTAssertNil(store.evidenceSuggestion)
+        XCTAssertEqual(store.transactionSearchState, .idle)
+
+        await api.releasePreview()
+        try await waitUntil("the re-read to finish") { !store.isBusy && store.evidenceSuggestion != nil }
+        XCTAssertEqual(store.detail?.summary.receiptId, source.receiptId)
+        XCTAssertTrue(store.candidates.isEmpty)
+        let calls = await api.calls
+        XCTAssertFalse(calls.contains(.detail(source.receiptId, .fx)))
+        XCTAssertEqual(Array(calls.suffix(3)), [.search, .evidenceDetail(source.receiptId),
+                                                .detail(EvidenceReviewFixture.target.receiptId, .legacy)])
     }
 
     func testAttachmentConflictWithUnavailableDetailBlocksSave() async throws {
@@ -393,6 +629,9 @@ final class ReceiptEvidenceStoreTests: XCTestCase {
         let calls = await api.calls
         XCTAssertEqual(calls.filter { $0 == .list }.count, 2)
     }
+
+    private static let lateInvoice = ReceiptCandidate(accountId: "sample-account", entryReference: "sample-late-entry",
+                                                      matchStrength: .nip, candidateToken: "sample-late-candidate")
 
     private func openStore(
         _ api: EvidenceReviewStub, allowsEvidence: @escaping @MainActor () -> Bool = { true }

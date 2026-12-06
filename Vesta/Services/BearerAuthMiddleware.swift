@@ -61,6 +61,7 @@ struct BearerAuthMiddleware: ClientMiddleware {
         ReceiptDeviceGroupContract.operationID,
     ]
     private static let contractHeader = HTTPField.Name("X-Hestia-Contract-Version")!
+    private static let retryAfterHeader = HTTPField.Name("Retry-After")!
     private static let browserTransactionSearchPath = "/api/budget/receipts/transaction-search"
     private static let deviceTransactionSearchPath = "/api/budget/receipts/device-token/transaction-search"
     private static let attachEvidencePath = "/api/budget/receipts/attach-evidence"
@@ -220,13 +221,18 @@ struct BearerAuthMiddleware: ClientMiddleware {
         let (response, responseBody) = try await next(request, body, baseURL)
         let status = response.status.code
         guard status != 200 else { return (response, responseBody) }
+        let retryAfter = status == 429 ? HTTPRetryAfter.delay(
+            response.headerFields[Self.retryAfterHeader], now: Date(), maximum: ReceiptRateLimit.maximumRetryAfter
+        ) : nil
 
         // Accept both the pinned flat error and the nested v2 error envelope.
         let code = await Self.errorCode(in: responseBody)
         if operationID == Operations.RevokeBudgetReceiptDevice.id, revoking != nil {
             throw DeviceRevocationError.http(status: status, code: code)
         }
-        let error = ReceiptError.from(status: status, code: code)
+        var error = ReceiptError.from(status: status, code: code)
+        // Carry the server's Retry-After with the rate-limit failure (display only).
+        if case .rateLimited = error { error = .rateLimited(retryAfter: retryAfter) }
         // Keep an unrecognized attachment conflict distinct from a rejected (400) request.
         if attachesEvidence, status == 409, !error.requiresEvidenceConflictRefresh {
             throw ReceiptError.api(.http(status))

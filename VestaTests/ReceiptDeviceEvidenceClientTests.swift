@@ -137,13 +137,29 @@ final class ReceiptDeviceEvidenceClientTests: XCTestCase {
             (409, "budget_requires_sqlite_users", .rejected("budget_requires_sqlite_users"),
              "This receipt could not be attached as payment evidence."),
             (409, "future_attachment_conflict", .api(.http(409)), "This receipt could not be attached as payment evidence."),
-            (429, "device_token_rate_limited", .rateLimited, "Too many receipts, try again in a minute"),
+            (429, "device_token_rate_limited", .rateLimited(retryAfter: nil), "Too many receipts, try again in a minute"),
         ]
         for (status, code, expected, message) in cases {
             let transport = CapturingTransport(status: status, body: #"{"ok":false,"error":"\#(code)"}"#)
             let api = try await client(transport)
             await assertReceiptError(try await api.attachReceiptEvidence(request, scope: scope), expected)
             XCTAssertEqual(expected.evidenceReviewMessage.key, message)
+        }
+    }
+
+    func testEvidenceDetailRateLimitKeepsBoundedRetryAfter() async throws {
+        let cases: [(String?, TimeInterval?)] = [
+            ("30", 30), ("0", 0), ("500", ReceiptRateLimit.maximumRetryAfter),
+            ("Thu, 01 Jan 1970 00:00:00 GMT", 0), ("soon", nil), (nil, nil),
+        ]
+        for (header, expected) in cases {
+            let transport = CapturingTransport(
+                status: 429, body: #"{"ok":false,"error":"device_token_rate_limited"}"#,
+                headers: header.map { ["Retry-After": $0] } ?? [:]
+            )
+            let api = try await client(transport)
+            await assertReceiptError(try await api.receiptDetailForEvidence(id: receiptID, scope: scope),
+                                     .rateLimited(retryAfter: expected))
         }
     }
 
@@ -209,3 +225,4 @@ final class ReceiptDeviceEvidenceClientTests: XCTestCase {
         XCTAssertNil(request.headerFields[.cookie], file: file, line: line)
     }
 }
+
