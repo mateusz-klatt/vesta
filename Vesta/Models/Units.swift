@@ -70,9 +70,10 @@ enum Control {
         return low...high
     }
 
-    /// The setpoint the A/C card shows and sends: the sole learned value when there is only one,
-    /// the current value while it stays inside the learned span, otherwise the lowest learned value;
-    /// `nil` when the mode has no learned setpoints (nothing valid to send).
+    /// The setpoint the A/C card shows: the sole learned value when there is only one, the current
+    /// value while it stays inside the learned span, otherwise the lowest learned value; `nil` when
+    /// the mode has no learned setpoints. An in-span degree that was never learned is shown but not
+    /// sent: `KlimaControls.setButton` only accepts advertised setpoints, so Set is disabled there.
     static func klimaTarget(temps: [Int], current: Int) -> Int? {
         guard let low = temps.min(), let high = temps.max() else { return nil }
         return (low...high).contains(current) && low < high ? current : low
