@@ -1259,14 +1259,27 @@ final class AppState {
 
     // MARK: - Air conditioning (klima / IR)
 
+    /// Sends `on_<mode>_<temp>` only when that setpoint is advertised in the current `klima.power_on`.
     func klimaSet(mode: String, temp: Int) async {
-        guard let file = klima?.file else { return }
-        await runIR(file: file, button: Control.klimaButton(mode: mode, temp: temp))
+        let controls = KlimaControls(klima)
+        guard let file = controls.file, let button = controls.setButton(mode: mode, temp: temp) else { return }
+        await runKlima(file: file, button: button)
     }
 
+    /// Sends `off` only when the current `klima.presets` advertises it.
     func klimaOff() async {
-        guard let file = klima?.file else { return }
-        await runIR(file: file, button: "off")
+        let controls = KlimaControls(klima)
+        guard let file = controls.file, let button = controls.offButton else { return }
+        await runKlima(file: file, button: button)
+    }
+
+    /// Rechecks the LIVE advertisement immediately before transmitting: a discovery reload or
+    /// `clearIOC` between the tap and the send must not let a withdrawn command through.
+    private func runKlima(file: String, button: String) async {
+        await runControl { _ in
+            guard KlimaControls(klima).allows(file: file, button: button) else { return }
+            try await api.sendIR(file: file, button: button)
+        }
     }
 
     // MARK: - Whole-home
@@ -1317,10 +1330,6 @@ final class AppState {
     private func run(on item: IdentifiedDevice, _ action: @Sendable (any HestiaAPI, Int) async throws -> Void) async {
         guard let node = Int(item.id) else { return }
         await runControl { _ in try await action(api, node) }
-    }
-
-    private func runIR(file: String, button: String) async {
-        await runControl { _ in try await api.sendIR(file: file, button: button) }
     }
 
     private func runScene(_ op: Components.Schemas.SceneRequest.OpPayload, value: Int? = nil) async {

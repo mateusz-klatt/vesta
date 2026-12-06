@@ -787,6 +787,50 @@ final class AppStateTests: XCTestCase {
         XCTAssertTrue(calls.contains(.sendIR("k.ir", "off")))
     }
 
+    func testKlimaSendsOnlyAdvertisedProgramsAndPresets() async {
+        let mock = MockHestiaAPI()
+        let klima = Components.Schemas.Klima(
+            file: "k.ir", powerOn: .init(additionalProperties: ["cool": [18, 20]]), presets: ["swing"]
+        )
+        var discovery = makeDiscovery(["1": .init(_switch: true, _type: "light")])
+        discovery.klima = klima
+        await mock.setDiscovery(discovery)
+        let app = AppState(api: mock, events: Self.openForever)
+        defer { app.enterBackground() }
+        await connectAndWaitForEventSnapshot(app, mock: mock)
+        await app.klimaOff()                          // `off` is not an advertised preset
+        await app.klimaSet(mode: "cool", temp: 19)    // inside the span but never learned
+        await app.klimaSet(mode: "heat", temp: 20)    // mode not advertised
+        await app.klimaSet(mode: "cool", temp: 20)
+        let calls = await mock.calls
+        let irCalls = calls.filter { if case .sendIR = $0 { true } else { false } }
+        XCTAssertEqual(irCalls, [.sendIR("k.ir", "on_cool_20")])
+    }
+
+    func testKlimaCommandsFollowAReloadThatWithdrawsThem() async {
+        let mock = MockHestiaAPI()
+        let devices: [String: Components.Schemas.DeviceInfo] = ["1": .init(_switch: true, _type: "light")]
+        await mock.setDiscovery(makeDiscovery(devices))
+        let app = AppState(api: mock, events: Self.openForever)
+        defer { app.enterBackground() }
+        await connectAndWaitForEventSnapshot(app, mock: mock)
+        XCTAssertTrue(KlimaControls(app.klima).canTurnOff)
+
+        let withdrawn = Components.Schemas.Klima(
+            file: "k.ir", powerOn: .init(additionalProperties: ["heat": [24]]), presets: []
+        )
+        var reloaded = makeDiscovery(devices)
+        reloaded.klima = withdrawn
+        await mock.setDiscovery(reloaded)
+        _ = await app.loadDiscovery()
+        XCTAssertFalse(KlimaControls(app.klima).canTurnOff)
+
+        await app.klimaOff()
+        await app.klimaSet(mode: "cool", temp: 20)
+        let calls = await mock.calls
+        XCTAssertFalse(calls.contains { if case .sendIR = $0 { true } else { false } })
+    }
+
     func testBootstrapUnconfiguredWhenNoOverride() async {
         BackendURLStore.shared.clearOverride()
         let app = AppState(api: MockHestiaAPI())

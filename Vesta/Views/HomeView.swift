@@ -31,7 +31,7 @@ struct HomeView: View {
                             HomeOverviewCard(overview: overview)
                         }
                         if let klima = app.klima, klima.file != nil,
-                           !(klima.powerOn?.additionalProperties.isEmpty ?? true) {
+                           KlimaControls(klima).isAvailable {
                             KlimaCard(klima: klima, state: app.klimaState)
                         }
                         if app.hasLights || app.hasBlinds {
@@ -300,7 +300,8 @@ private struct KlimaCard: View {
     @State private var mode = ""
     @State private var temp = 0
 
-    private var programs: [String: [Int]] { klima.powerOn?.additionalProperties ?? [:] }
+    private var controls: KlimaControls { KlimaControls(klima) }
+    private var programs: [String: [Int]] { controls.programs }
     private var modes: [String] { programs.keys.sorted() }
     private var temps: [Int] { (programs[mode] ?? []).sorted() }
     private var tempRange: ClosedRange<Int>? { Control.klimaSliderRange(temps: temps) }
@@ -332,9 +333,10 @@ private struct KlimaCard: View {
                     Task { await app.klimaSet(mode: mode, temp: target) }
                 }
                 .buttonStyle(.borderedProminent)
-                .disabled(target == nil)
+                .disabled(target.flatMap { controls.setButton(mode: mode, temp: $0) } == nil)
                 Button("Turn off") { Task { await app.klimaOff() } }
                     .buttonStyle(.bordered)
+                    .disabled(!controls.canTurnOff)
             }
         }
         .disabled(app.isReadOnly)
