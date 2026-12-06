@@ -9,6 +9,7 @@ struct SettingsView: View {
     @State private var urlInvalid = false
     @State private var pairingPresentation = ReceiptPairingPresentation()
     @State private var pairingMessage: LocalizedStringResource?
+    @State private var unpairConfirmation = UnpairConfirmation()
 
     /// Languages Vesta ships (matches the String Catalog).
     static let languages = [
@@ -67,14 +68,10 @@ struct SettingsView: View {
                                 Button("Pair again") { pairingPresentation.present(in: app) }
                             }
                             Button("Unpair iPhone", role: .destructive) {
-                                pairingMessage = nil
-                                Task {
-                                    do {
-                                        try await app.receiptPairing.unpair()
-                                    } catch {
-                                        pairingMessage = DevicePairingError.storage.message
-                                    }
-                                }
+                                unpairConfirmation.request(
+                                    accessGeneration: app.receiptAccessGeneration, isPaired: true,
+                                    isBusy: app.receiptPairing.isBusy
+                                )
                             }
                         } else if app.receiptPairingAction != .signIn {
                             Text("Not paired")
@@ -119,8 +116,53 @@ struct SettingsView: View {
                 urlText = app.backendURLString
                 app.receiptPairing.refreshStatus()
             }
+            .alert(
+                Text("Receipts"),
+                isPresented: Binding(
+                    get: { unpairRequest != nil },
+                    set: { if !$0 { unpairConfirmation.dismiss() } }
+                ),
+                presenting: unpairRequest
+            ) { request in
+                Button("Unpair iPhone", role: .destructive) { unpair(request) }
+                    .disabled(app.receiptPairing.isBusy)
+                Button("Cancel", role: .cancel) { unpairConfirmation.dismiss() }
+            } message: { _ in
+                if let message = UnpairConfirmation.message(includesBudget: app.budgetAPI != nil) { Text(message) }
+            }
             .receiptPairingSheet($pairingPresentation, app: app)
             .receiptNewDeviceAlert(app: app, enabled: !pairingPresentation.isPresented(accessGeneration: app.receiptAccessGeneration))
+        }
+    }
+
+    private var unpairRequest: UnpairConfirmation.Request? {
+        unpairConfirmation.presented(
+            accessGeneration: app.receiptAccessGeneration, isPaired: app.receiptPairing.status == .paired
+        )
+    }
+
+    private func unpair(_ request: UnpairConfirmation.Request) {
+        guard unpairConfirmation.confirm(
+            request, accessGeneration: app.receiptAccessGeneration,
+            isPaired: app.receiptPairing.status == .paired, isBusy: app.receiptPairing.isBusy
+        ) else { return }
+        pairingMessage = nil
+        // Pin the credential and generation now: the task below starts after a hop, and an exchange or
+        // scope change in that gap must not get its new credential revoked.
+        let target: AppState.ReceiptUnpairTarget?
+        do {
+            target = try app.receiptUnpairTarget()
+        } catch {
+            pairingMessage = DevicePairingError.storage.message
+            return
+        }
+        guard let target else { return }
+        Task {
+            do {
+                try await app.unpairReceipts(target)
+            } catch {
+                pairingMessage = DevicePairingError.storage.message
+            }
         }
     }
 }

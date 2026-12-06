@@ -221,6 +221,26 @@ final class AppState {
 
     static let updateServerToPairNotice: LocalizedStringResource = "Update Hestia to pair this iPhone."
 
+    /// What a confirmed **Unpair iPhone** removes: the credential stored when the user confirmed, in the
+    /// receipt access generation of that moment.
+    struct ReceiptUnpairTarget: Equatable {
+        let accessGeneration: Int
+        let token: StoredReceiptDeviceToken
+    }
+
+    /// Captures the unpair target synchronously at confirmation, or `nil` when no credential is stored.
+    func receiptUnpairTarget() throws -> ReceiptUnpairTarget? {
+        guard let token = try receiptPairing.currentActiveToken() else { return nil }
+        return ReceiptUnpairTarget(accessGeneration: receiptAccessGeneration, token: token)
+    }
+
+    /// Unpairs `target` only while its generation is current and its credential is still the stored one,
+    /// so an exchange or scope change between confirmation and this call never revokes a newer credential.
+    func unpairReceipts(_ target: ReceiptUnpairTarget) async throws {
+        guard target.accessGeneration == receiptAccessGeneration else { return }
+        try await receiptPairing.unpair(expected: target.token)
+    }
+
     private var currentReceiptScope: ReceiptSessionScope {
         let session = sessionStore.currentSnapshot()
         let origin = session?.origin ?? activeOrigin

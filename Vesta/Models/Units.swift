@@ -62,23 +62,6 @@ enum Control {
         "on_\(mode)_\(temp)"
     }
 
-    /// Slider bounds for a mode's learned setpoints, or `nil` when there are fewer than two distinct
-    /// values: SwiftUI's `Slider` traps on an empty span (min == max), so a single setpoint is shown
-    /// as a fixed value instead.
-    static func klimaSliderRange(temps: [Int]) -> ClosedRange<Int>? {
-        guard let low = temps.min(), let high = temps.max(), low < high else { return nil }
-        return low...high
-    }
-
-    /// The setpoint the A/C card shows: the sole learned value when there is only one, the current
-    /// value while it stays inside the learned span, otherwise the lowest learned value; `nil` when
-    /// the mode has no learned setpoints. An in-span degree that was never learned is shown but not
-    /// sent: `KlimaControls.setButton` only accepts advertised setpoints, so Set is disabled there.
-    static func klimaTarget(temps: [Int], current: Int) -> Int? {
-        guard let low = temps.min(), let high = temps.max() else { return nil }
-        return (low...high).contains(current) && low < high ? current : low
-    }
-
     /// Legacy role mapping for callers that do not have a capability snapshot.
     static func isReadOnly(role: String?) -> Bool {
         !Capabilities.fromLegacyRole(role: role, user: nil).canControlIOC
