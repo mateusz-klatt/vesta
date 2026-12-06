@@ -339,9 +339,34 @@ actor APIClient: HestiaAPI {
         } catch { throw Self.requestError(error) }
     }
 
-    func remoteLogout(token: String, origin: URL) async {
+    /// Logs a signed-out bearer out on the origin it was issued for. Never throws.
+    /// Only 503 (hestia#408 `logout_unavailable`) and network failures are worth a retry.
+    @discardableResult
+    func remoteLogout(token: String, origin: URL) async -> LogoutOutcome {
         let session = BoundSession(origin: origin, actor: nil, token: token)
-        _ = try? await makeClient(on: origin, session: session).logout(.init())
+        do {
+            switch try await makeClient(on: origin, session: session).logout(.init()) {
+            case .ok: return .revoked
+            case .undocumented(let code, _): return Self.logoutOutcome(status: code)
+            }
+        } catch {
+            return Self.logoutOutcome(error: error)
+        }
+    }
+
+    static func logoutOutcome(status: Int) -> LogoutOutcome {
+        switch status {
+        case 200..<300, 401: .revoked
+        case 503: .retry
+        default: .rejected
+        }
+    }
+
+    static func logoutOutcome(error: any Error) -> LogoutOutcome {
+        let underlying = (error as? ClientError)?.underlyingError ?? error
+        // A cancelled or unreachable request left the bearer valid: keep it for the next pass.
+        if underlying is URLError || underlying is CancellationError { return .retry }
+        return .rejected
     }
 
     func setSwitch(node: Int, on: Bool, endpoint: Int? = nil) async throws {

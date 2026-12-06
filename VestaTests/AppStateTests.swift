@@ -48,6 +48,7 @@ actor MockHestiaAPI: HestiaAPI, ReceiptsAPI, ReceiptReviewAPI {
     private(set) var logoutsFinished = 0
     private(set) var logoutsFinishedAtLogin: Int?
     private var logoutGate: CheckedContinuation<Void, Never>?
+    private var logoutOutcomes: [LogoutOutcome] = []
     private var holdDiscovery = false
     private var discoveryGate: CheckedContinuation<Void, Never>?
     private var receiptParseResult: Result<ReceiptParseResult, ReceiptError> = .failure(.forbidden)
@@ -174,11 +175,15 @@ actor MockHestiaAPI: HestiaAPI, ReceiptsAPI, ReceiptReviewAPI {
         if let loginError { throw loginError }
         return .init(ok: true, token: "t", user: user)
     }
-    func remoteLogout(token: String, origin: URL) async {
+    func setLogoutOutcomes(_ outcomes: [LogoutOutcome]) { logoutOutcomes = outcomes }
+    @discardableResult
+    func remoteLogout(token: String, origin: URL) async -> LogoutOutcome {
         calls.append(.logout)
         logoutCredentials.append(BoundSession(origin: origin, actor: nil, token: token))
+        let outcome = logoutOutcomes.isEmpty ? .revoked : logoutOutcomes.removeFirst()
         if holdLogout { await withCheckedContinuation { logoutGate = $0 } }
         logoutsFinished += 1
+        return outcome
     }
     func setSwitch(node: Int, on: Bool, endpoint: Int?) async throws { calls.append(.setSwitch(node, on, endpoint)) }
     func setCover(node: Int, value: Int) async throws { calls.append(.setCover(node, value)) }
