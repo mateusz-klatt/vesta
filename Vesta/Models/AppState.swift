@@ -388,7 +388,7 @@ final class AppState {
             ReceiptReviewGate.allowsGroupPayment(token, capabilities: self?.capabilities)
         }, isCurrent: { [weak self] in
             self?.isCurrentReceiptReviewAPI(session: session, token: token, generation: generation) == true
-        })
+        }, evidenceDetailCooldown: receiptPairing.evidenceDetailCooldown, sessionCommitID: session.commitID)
         activeReceiptReviewStore = store
         return store
     }
@@ -827,6 +827,7 @@ final class AppState {
             }
         }
         sessionGeneration += 1
+        receiptPairing.evidenceDetailCooldown.clear()
         needsSessionRestore = false
         retryMigrationCleanup = false
         rejectedLegacyBearer = false
