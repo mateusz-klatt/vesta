@@ -47,6 +47,7 @@ make uat
 | `UAT_OUT_DIR` | Host directory for the output (required; no symlink anywhere in the path; must not already hold `*-ios.png` or `skipped-ios.txt`) |
 | `UAT_CA_CERT` | The devstack CA (required). The probe, the test and the app trust TLS only through it; it is also added to the simulator keychain |
 | `UAT_BASE_URL` | Default `https://127.0.0.1:8443`. `https` to a literal loopback IP only (`127.0.0.0/8` or `::1`) |
+| `UAT_DEVSTACK_DB` | Optional path to the devstack SQLite database (default `$HOME/uat/vesta-dev/data/hestia.db`): a regular file you own, no symlinks; opened read-only after the run to confirm session revocation |
 | `UAT_RESULT_BUNDLE` | Optional **new** path (must not exist, ends in `.xcresult`) to keep the result bundle; kept only after a clean credential scan |
 | `UAT_SCAN_CONTEXT` | `1` prints the masked surroundings of a credential-scan hit (debugging) |
 
@@ -158,34 +159,65 @@ If the run fails after signing in, the test's teardown relaunches the app and
 signs out through Settings, revoking this run's session and pairing on the
 server.
 
-Before the simulator is erased, the script confirms the revocation with the hestia
-that served the run:
+Before the simulator is erased, the script runs two post-run cleanup checks against
+the local devstack (on every exit path once the test has started, including an
+interrupted run):
 
-- In the UAT configuration, the app appends every receipt device token it stores
-  to `device-tokens` (mode `0600`) next to the handshake file, in the script's
-  private temp dir. That covers the current token and every side list (pending
-  revocations, rotation journal, rollback quarantine, untrusted exchanges), so a
-  token that a rotation parks during sign-out is still checked. It does this only
-  with a valid run token, and never logs them.
-- The script sends `POST /api/budget/receipts/list` with each token, over https to
-  the pinned loopback origin, trusting only the devstack CA, with no proxy and no
-  redirect. Each request must get a `401` whose hestia error code is
-  `device_token_revoked`. Only that token-specific answer proves revocation; a
-  generic `401` (another server or proxy, an unknown token) does not. That route
-  accepted the token during the run (it loads Review receipts, screen 12).
-- A token is passed only in the request header, never in argv or output. The tokens
-  are added to the credential scan's secrets, and the file is deleted with the temp
-  dir.
-- No token file, a file that isn't private, a failed request or any other status
-  fails the run with `cleanup UNCONFIRMED` (exit 4). This applies on every exit
-  path, including an interrupted run.
-- The check covers the device tokens; the app also logs its bearer session out on
-  sign-out.
+1. **Receipt device tokens (and wrapper-side self-revoke):**
+   - In the UAT configuration, the app appends each receipt device token it stores as
+     `<token_id>\t<token>` to `device-tokens` (mode `0600`) next to the handshake file,
+     in the script's private temp dir. That covers the current token and every side list
+     (pending revocations, rotation journal, rollback quarantine, untrusted exchanges),
+     so a token that a rotation parks during sign-out is still checked. It does this
+     only with a valid run token, and never logs them.
+   - The script sends `POST /api/budget/receipts/list` with each token, over https to
+     the pinned loopback origin, trusting only the devstack CA, with no proxy and no
+     redirect. Each request must get a `401` whose hestia error code is
+     `device_token_revoked`. Only that token-specific answer proves revocation; a
+     generic `401` (another server or proxy, an unknown token) does not. That route
+     accepted the token during the run (it loads Review receipts, screen 12).
+   - If any token gets any answer other than `401` with `device_token_revoked`, the
+     wrapper attempts to revoke that leftover token itself by sending
+     `POST /api/budget/receipts/device-token/revoke` with `{"token_id": "<id>"}` and
+     that token as `Authorization: Bearer <token>` over the same pinned-CA connection,
+     then re-checks `/api/budget/receipts/list`.
+   - Even when the wrapper successfully revokes every leftover token, the run still
+     fails with `cleanup UNCONFIRMED: app did not revoke; wrapper revoked N token(s)`
+     (exit 4), because the app failed to clean up. If the wrapper revoke or re-check
+     also fails, the script prints the underlying failure plus a manual hint and exits 4.
+   - A token is passed only in the request header, never in argv or output. The tokens
+     are added to the credential scan's secrets, and the file is deleted with the temp
+     dir.
+   - No token file or a file that isn't private also fails the run with
+     `cleanup UNCONFIRMED` (exit 4).
+
+2. **Server-side session revocation (`UAT_DEVSTACK_DB`):**
+   - Before starting `xcodebuild`, the script records the wall-clock start timestamp.
+   - After the run, it opens `UAT_DEVSTACK_DB` (default `$HOME/uat/vesta-dev/data/hestia.db`,
+     re-checked for no symlinks, regular file, owned by you) strictly **read-only**
+     (`sqlite3` URI `mode=ro`; never writes to the database) and checks
+     `auth_session_revocations` for at least one row matching the snapshotted fixture
+     username (`HESTIA_USER`, compared inside Python and never printed) with
+     `revoked_at >= start - 5` (5-second skew allowance).
+   - If no matching row exists or the `auth_session_revocations` table is missing (an
+     older hestia), the script fails with
+     `cleanup UNCONFIRMED: session revocation not recorded` (exit 4).
 
 The device counts as owned by the run from the moment it is confirmed Shutdown.
 From then on, the exit trap shuts it down and erases it. A failed erase is fatal
 (exit 5) and keeps the lock, so nobody reuses a device that wasn't cleaned. The
 lock is released last.
+
+### Exit codes
+
+| Code | Meaning |
+|---|---|
+| `0` | `VestaUATTests` passed, device-token and session revocations confirmed, credential scan clean, and output published to `UAT_OUT_DIR` |
+| `1` | Invalid inputs/preconditions, devstack probe failed, simulator lock/prep failed, or publish failed |
+| `3` | Credential scan failed or incomplete; nothing published and temp artifacts deleted |
+| `4` | Post-run `cleanup UNCONFIRMED` (app left device token(s) unrevoked — even if wrapper revoked them — wrapper revoke failed, or `auth_session_revocations` row missing); simulator still erased |
+| `5` | Simulator erase failed; lock retained so the uncleaned device is not reused |
+| Other non-zero | `xcodebuild` test failure after cleanup confirmation and clean credential scan (or `130` on `INT`/`TERM`/`HUP` when cleanup and erase both succeeded) |
 
 ## Credential rule
 

@@ -126,6 +126,14 @@ enum UATSeam {
               let password = values["HESTIA_PASSWORD"], !password.isEmpty else { return nil }
         return Credentials(user: user, password: password)
     }
+
+    /// Formats `<tokenID>\t<token>\n` for the UAT `device-tokens` handoff file, or `nil` when
+    /// either value is empty or contains whitespace/newlines.
+    static func deviceTokenRecord(tokenID: String, token: String) -> String? {
+        guard !tokenID.isEmpty, !tokenID.contains(where: \.isWhitespace),
+              !token.isEmpty, !token.contains(where: \.isWhitespace) else { return nil }
+        return "\(tokenID)\t\(token)\n"
+    }
 }
 
 #if VESTA_UAT
@@ -158,13 +166,13 @@ extension UATSeam {
         return credentials
     }
 
-    /// Appends a receipt device token this run was issued to `device-tokens` (mode 0600) next to
-    /// the handshake file, in the wrapper's private temp dir. Nothing is logged; without a valid
-    /// handshake nothing is written. The wrapper deletes the file on exit.
-    static func recordDeviceToken(_ token: String) {
+    /// Appends a receipt device token (ID and bearer) this run was issued to `device-tokens`
+    /// (mode 0600) next to the handshake file, in the wrapper's private temp dir. Nothing is
+    /// logged; without a valid handshake nothing is written. The wrapper deletes the file on exit.
+    static func recordDeviceToken(_ token: String, tokenID: String) {
         let environment = ProcessInfo.processInfo.environment
         let read: (String) -> String? = { try? String(contentsOfFile: $0, encoding: .utf8) }
-        guard !token.isEmpty, !token.contains(where: \.isNewline),
+        guard let record = deviceTokenRecord(tokenID: tokenID, token: token),
               handshakeIsValid(environment: environment, read: read),
               let handshake = environment[handshakeFileKey] else { return }
         let path = (handshake as NSString).deletingLastPathComponent + "/device-tokens"
@@ -175,7 +183,7 @@ extension UATSeam {
         guard let handle = FileHandle(forWritingAtPath: path) else { return }
         defer { try? handle.close() }
         _ = try? handle.seekToEnd()
-        try? handle.write(contentsOf: Data((token + "\n").utf8))
+        try? handle.write(contentsOf: Data(record.utf8))
     }
 
     /// Synthetic receipt text the runner injects for "Paste text"; UAT builds never read the pasteboard.

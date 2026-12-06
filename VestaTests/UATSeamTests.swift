@@ -97,4 +97,15 @@ final class UATSeamTests: XCTestCase {
         XCTAssertEqual(UATSeam.handshakeValue("stage", in: "token=1\nstage=/a=b\n"), "/a=b")
         XCTAssertNil(UATSeam.handshakeValue("ca", in: "token=1\n"))
     }
+
+    func testDeviceTokenRecordFormatsIDAndBearerAndRejectsWhitespace() {
+        let id = "11111111-1111-4111-8111-111111111111"
+        let token = "hdt1.example-token"
+        XCTAssertEqual(UATSeam.deviceTokenRecord(tokenID: id, token: token), "\(id)\t\(token)\n")
+        XCTAssertNil(UATSeam.deviceTokenRecord(tokenID: "", token: token))
+        XCTAssertNil(UATSeam.deviceTokenRecord(tokenID: id, token: ""))
+        XCTAssertNil(UATSeam.deviceTokenRecord(tokenID: "\(id)\n", token: token))
+        XCTAssertNil(UATSeam.deviceTokenRecord(tokenID: id, token: "\(token)\t"))
+        XCTAssertNil(UATSeam.deviceTokenRecord(tokenID: id, token: "bad token"))
+    }
 }

@@ -14,6 +14,9 @@
 #                         the test and the app trust TLS only through it.
 #   UAT_BASE_URL          default https://127.0.0.1:8443: https to a literal loopback IP only
 #                         (127.0.0.0/8 or ::1); never `localhost`, never plain http.
+#   UAT_DEVSTACK_DB       optional path to the devstack SQLite DB (default
+#                         $HOME/uat/vesta-dev/data/hestia.db): regular file you own, no symlinks;
+#                         opened read-only after the run to confirm session logout.
 #   UAT_RESULT_BUNDLE     optional NEW path (must not exist) to keep the .xcresult after a clean scan
 #   UAT_SCAN_CONTEXT      1: print the masked surroundings of a credential-scan hit (debugging)
 #
@@ -50,6 +53,7 @@ CREDS="${UAT_CREDENTIALS_FILE:-}"
 OUT="${UAT_OUT_DIR:-}"
 BASE_URL="${UAT_BASE_URL:-https://127.0.0.1:8443}"
 CA_CERT="${UAT_CA_CERT:-}"
+DEVSTACK_DB="${UAT_DEVSTACK_DB:-$HOME/uat/vesta-dev/data/hestia.db}"
 KEEP_BUNDLE="${UAT_RESULT_BUNDLE:-}"
 SCAN_CONTEXT="${UAT_SCAN_CONTEXT:-0}"
 
@@ -82,6 +86,11 @@ fi
 [[ -n "$CA_CERT" ]] || die "set UAT_CA_CERT to the devstack CA"
 CA_CERT="$(abspath "$CA_CERT")"
 [[ -f "$CA_CERT" && -r "$CA_CERT" ]] || die "UAT_CA_CERT is not a readable file"
+DEVSTACK_DB="$(abspath "$DEVSTACK_DB")"
+reject_symlinks "$DEVSTACK_DB" UAT_DEVSTACK_DB
+[[ -f "$DEVSTACK_DB" && ! -L "$DEVSTACK_DB" ]] || die "UAT_DEVSTACK_DB must be a regular file (not a symlink)"
+[[ "$(stat -f %u "$DEVSTACK_DB")" == "$(id -u)" ]] || die "UAT_DEVSTACK_DB must be owned by you"
+[[ -r "$DEVSTACK_DB" ]] || die "UAT_DEVSTACK_DB is not readable"
 [[ -d Vesta.xcodeproj ]] || die "Vesta.xcodeproj missing; run 'make setup' (or use 'make uat')"
 
 if [[ -n "$KEEP_BUNDLE" ]]; then
@@ -136,10 +145,13 @@ run_started=""
 revocation_checked=0
 
 # Backend-side revocation check: the app (UAT configuration) appends every receipt device token
-# it is issued to "$tmp/device-tokens" (0600). Each must now be rejected with 401 by the hestia
-# serving this run, on the read route that accepted it during the run (Review receipts, 12):
-# https to the pinned loopback origin, TLS trusted only through the devstack CA, no proxy, no
-# redirect followed. A token goes only into the request header, never into argv or output.
+# (token ID and bearer) it stores to "$tmp/device-tokens" (0600). Each must now be rejected with
+# 401 (`device_token_revoked`) by the hestia serving this run, on the read route that accepted it
+# during the run (Review receipts, 12): https to the pinned loopback origin, TLS trusted only
+# through the devstack CA, no proxy, no redirect followed. If any token is not revoked, the wrapper
+# POSTs hestia's device self-revoke endpoint (`{"token_id": ...}` with that token as Bearer), then
+# re-checks; the run still fails with exit 4 because the app failed to revoke. A token goes only
+# into the request header, never into argv or output.
 verify_revoked() {
   python3 -I - "$tmp/device-tokens" "$BASE_URL" "$CA_CERT" <<'PY'
 import http.client, json, os, ssl, stat, sys
@@ -156,52 +168,191 @@ except OSError:
     unconfirmed("the app handed out no receipt device token")
 if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) != 0o600:
     unconfirmed("the device-token handoff file is not a private regular file")
+entries = {}
 with open(path, encoding="utf-8") as fh:
-    tokens = sorted({line.strip() for line in fh if line.strip()})
+    for raw_line in fh:
+        line = raw_line.strip()
+        if not line:
+            continue
+        if "\t" in line:
+            token_id, token = line.split("\t", 1)
+            token_id = token_id.strip() or None
+            token = token.strip()
+        else:
+            token_id, token = None, line
+        if token and (token not in entries or entries[token] is None):
+            entries[token] = token_id
+tokens = sorted(entries.items())
 if not tokens:
     unconfirmed("the app handed out no receipt device token")
 parts = urlsplit(base)
 context = ssl.create_default_context(cafile=ca)
-for index, token in enumerate(tokens, 1):
+
+def post_json(route, body_obj, token):
+    connection = http.client.HTTPSConnection(parts.hostname, parts.port or 443, context=context, timeout=15)
     try:
-        connection = http.client.HTTPSConnection(parts.hostname, parts.port or 443, context=context, timeout=15)
-        connection.request("POST", "/api/budget/receipts/list", body="{}",
+        connection.request("POST", route, body=json.dumps(body_obj),
                            headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"})
         response = connection.getresponse()
         status = response.status
         raw = response.read(16 * 1024)
+        return status, raw
+    finally:
         connection.close()
-    except (OSError, ssl.SSLError, http.client.HTTPException) as error:
-        unconfirmed(f"device token {index}: request failed ({type(error).__name__})")
-    if status != 401:
-        unconfirmed(f"device token {index}: hestia answered {status}, not 401")
-    # Only hestia's own token-specific answer proves revocation: a generic 401 (another proxy or
-    # server, an unknown token) does not. Accept hestia's flat {"error": "<code>"}, a top-level
-    # "code", and the nested v2 {"error": {"code": ...}} envelope.
+
+# Only hestia's own token-specific answer proves revocation: a generic 401 (another proxy or
+# server, an unknown token) does not. Accept hestia's flat {"error": "<code>"}, a top-level
+# "code", and the nested v2 {"error": {"code": ...}} envelope.
+def error_code(raw):
     try:
         payload = json.loads(raw)
     except ValueError:
         payload = None
-    code = None
-    if isinstance(payload, dict):
-        error = payload.get("error")
-        if isinstance(error, str):
-            code = error
-        elif isinstance(error, dict):
-            code = error.get("code")
-        if code is None:
-            code = payload.get("code")
-    if code != "device_token_revoked":
-        unconfirmed(f"device token {index}: 401 without device_token_revoked")
+    if not isinstance(payload, dict):
+        return None
+    error = payload.get("error")
+    if isinstance(error, str):
+        return error
+    if isinstance(error, dict):
+        return error.get("code")
+    return payload.get("code")
+
+def check_revoked(index, token):
+    try:
+        status, raw = post_json("/api/budget/receipts/list", {}, token)
+    except (OSError, ssl.SSLError, http.client.HTTPException) as error:
+        return False, f"device token {index}: request failed ({type(error).__name__})"
+    if status != 401:
+        return False, f"device token {index}: hestia answered {status}, not 401"
+    if error_code(raw) != "device_token_revoked":
+        return False, f"device token {index}: 401 without device_token_revoked"
+    return True, ""
+
+def wrapper_revoke(token_id, token):
+    if not token_id:
+        return "no token_id recorded"
+    try:
+        status, _ = post_json("/api/budget/receipts/device-token/revoke", {"token_id": token_id}, token)
+    except (OSError, ssl.SSLError, http.client.HTTPException) as error:
+        return f"revoke request failed ({type(error).__name__})"
+    if status != 200:
+        return f"revoke answered {status}, not 200"
+    return None
+
+wrapper_revoked = 0
+failed = []
+for index, (token, token_id) in enumerate(tokens, 1):
+    ok, reason = check_revoked(index, token)
+    if ok:
+        continue
+    revoke_err = wrapper_revoke(token_id, token)
+    if revoke_err is None:
+        recheck_ok, _ = check_revoked(index, token)
+        if recheck_ok:
+            wrapper_revoked += 1
+            continue
+        failed.append(f"{reason}; wrapper revoke succeeded but re-check failed")
+    else:
+        failed.append(f"{reason}; wrapper {revoke_err}")
+
+if failed:
+    detail = "; ".join(failed)
+    if wrapper_revoked:
+        detail = f"wrapper revoked {wrapper_revoked} token(s); {detail}"
+    unconfirmed(f"{detail}; revoke stale device tokens manually in the devstack DB")
+if wrapper_revoked:
+    unconfirmed(f"app did not revoke; wrapper revoked {wrapper_revoked} token(s)")
 print(f"uat: cleanup confirmed: hestia reports all {len(tokens)} device token(s) of this run revoked")
 PY
+}
+
+# Server-side session revocation check: hestia persists a row in auth_session_revocations when
+# /api/logout revokes a session. Open the devstack DB strictly read-only and confirm at least one
+# row exists for the fixture user with revoked_at >= run_started - 5s. Never prints the username
+# and never writes to the DB.
+verify_session_revoked() {
+  python3 -I - "$snapshot" "$DEVSTACK_DB" "$run_started" <<'PY'
+import math, os, pathlib, sqlite3, stat, sys
+creds_path, db_path, start_raw = sys.argv[1:]
+
+def unconfirmed(reason):
+    print(f"uat: cleanup UNCONFIRMED: {reason}", file=sys.stderr)
+    sys.exit(1)
+
+try:
+    start = float(start_raw)
+except ValueError:
+    unconfirmed("session revocation not recorded")
+if not math.isfinite(start):
+    unconfirmed("session revocation not recorded")
+
+try:
+    creds_info = os.lstat(creds_path)
+except OSError:
+    unconfirmed("session revocation not recorded")
+if not stat.S_ISREG(creds_info.st_mode) or creds_info.st_uid != os.getuid() or stat.S_IMODE(creds_info.st_mode) != 0o600:
+    unconfirmed("session revocation not recorded")
+
+values = {}
+with open(creds_path, encoding="utf-8") as fh:
+    for line in fh.read().splitlines():
+        key, sep, value = line.partition("=")
+        if sep:
+            values[key.strip()] = value.strip()
+user = values.get("HESTIA_USER", "")
+if not user:
+    unconfirmed("session revocation not recorded")
+
+if not os.path.isabs(db_path):
+    unconfirmed("session revocation not recorded")
+prefix = ""
+info = None
+for part in pathlib.PurePosixPath(db_path).parts:
+    if part == "/":
+        prefix = "/"
+        continue
+    prefix = os.path.join(prefix, part) if prefix else part
+    try:
+        info = os.lstat(prefix)
+    except OSError:
+        unconfirmed("session revocation not recorded")
+    if stat.S_ISLNK(info.st_mode):
+        unconfirmed("session revocation not recorded")
+if info is None or not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid():
+    unconfirmed("session revocation not recorded")
+
+uri = pathlib.Path(db_path).as_uri() + "?mode=ro"
+conn = None
+try:
+    conn = sqlite3.connect(uri, uri=True, timeout=5.0)
+    row = conn.execute(
+        "SELECT 1 FROM auth_session_revocations WHERE username = ? AND revoked_at >= ? LIMIT 1",
+        (user, start - 5.0),
+    ).fetchone()
+except sqlite3.Error:
+    unconfirmed("session revocation not recorded")
+finally:
+    if conn is not None:
+        conn.close()
+if row is None:
+    unconfirmed("session revocation not recorded")
+print("uat: cleanup confirmed: hestia recorded session revocation for this run")
+PY
+}
+
+verify_cleanup() {
+  local ok=0
+  verify_revoked || ok=1
+  verify_session_revoked || ok=1
+  return "$ok"
 }
 
 cleanup() {
   local rc=$? keep_lock=0
   set +e
   if [[ -n "$run_started" && "$revocation_checked" == 0 ]]; then
-    verify_revoked || rc=4
+    revocation_checked=1
+    verify_cleanup || rc=4
   fi
   if [[ "$device_owned" == 1 ]]; then
     # Erase on the way out, failed run or not: no session, keychain or app data survives.
@@ -326,9 +477,9 @@ env -i \
 status=$?
 set -e
 
-# Before anything else (and before the trap erases the simulator): the run's pairing is revoked.
+# Before anything else (and before the trap erases the simulator): the run's pairing and session are revoked.
 revocation_checked=1
-verify_revoked || { echo "uat: FAILED: cleanup UNCONFIRMED" >&2; exit 4; }
+verify_cleanup || { echo "uat: FAILED: cleanup UNCONFIRMED" >&2; exit 4; }
 
 # --- Fail-closed credential scan -------------------------------------------------------------
 
@@ -492,9 +643,17 @@ if len(values) != 2:
     print("uat: credential snapshot is incomplete; cannot verify the run", file=sys.stderr)
     sys.exit(2)
 # The run's receipt device tokens are secrets too (verify_revoked already required the file).
+tokens = set()
 with open(device_tokens, encoding="utf-8") as fh:
-    for index, token in enumerate(sorted({line.strip() for line in fh if line.strip()}), 1):
-        values[f"DEVICE_TOKEN_{index}"] = token
+    for raw_line in fh:
+        line = raw_line.strip()
+        if not line:
+            continue
+        token = line.split("\t", 1)[1].strip() if "\t" in line else line
+        if token:
+            tokens.add(token)
+for index, token in enumerate(sorted(tokens), 1):
+    values[f"DEVICE_TOKEN_{index}"] = token
 
 needles = []
 for key, value in values.items():
