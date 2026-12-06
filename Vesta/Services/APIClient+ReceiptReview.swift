@@ -34,9 +34,24 @@ extension APIClient: ReceiptReviewAPI {
     }
 
     func receiptDetailForEvidence(id: String, scope: ReceiptSessionScope) async throws -> ReceiptDetailResult {
+        do {
+            return try await receiptDetailForEvidence(
+                id: id, scope: scope, contractVersion: ReceiptDeviceEvidenceContract.accountLabelVersion
+            )
+        } catch ReceiptError.unsupportedContractVersion {
+            // Hestia 0.74.0–0.81.0 rejects 0.82.0; retry once at 0.74.0 so evidence remains available without labels.
+            return try await receiptDetailForEvidence(
+                id: id, scope: scope, contractVersion: ReceiptDeviceEvidenceContract.version
+            )
+        }
+    }
+
+    private func receiptDetailForEvidence(
+        id: String, scope: ReceiptSessionScope, contractVersion: String
+    ) async throws -> ReceiptDetailResult {
         try await review(scope, requiresEvidence: true) { client in
             let input = Operations.GetBudgetReceiptDetail.Input(
-                query: .init(receiptId: id), headers: .init(xHestiaContractVersion: ReceiptDeviceEvidenceContract.version)
+                query: .init(receiptId: id), headers: .init(xHestiaContractVersion: contractVersion)
             )
             return try await client.getBudgetReceiptDetail(input).ok.body.json
         }

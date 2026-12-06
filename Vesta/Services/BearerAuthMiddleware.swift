@@ -105,8 +105,12 @@ struct BearerAuthMiddleware: ClientMiddleware {
             let validRoute = attachesEvidence
                 ? (request.method == .post && request.path == Self.attachEvidencePath)
                 : (previewsEvidence && request.method == .get && path == Self.receiptDetailPath[...])
-            guard reviewEvidence, validRoute, request.headerFields[Self.contractHeader] == ReceiptDeviceEvidenceContract.version
-            else { throw ReceiptError.forbidden }
+            let contractVersion = request.headerFields[Self.contractHeader]
+            let validContract = attachesEvidence
+                ? contractVersion == ReceiptDeviceEvidenceContract.version
+                : (contractVersion == ReceiptDeviceEvidenceContract.accountLabelVersion
+                    || contractVersion == ReceiptDeviceEvidenceContract.version)
+            guard reviewEvidence, validRoute, validContract else { throw ReceiptError.forbidden }
         }
         let requiresDevice = Self.receiptOperations.contains(operationID)
         let isTransactionSearch = operationID == Operations.SearchBudgetReceiptDeviceTransactions.id

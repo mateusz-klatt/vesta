@@ -330,6 +330,7 @@ struct ReceiptCandidateWire: Codable, Hashable, Sendable {
     }
 
     var accountId: String
+    var accountLabel: String?
     var amount: String
     var bookingDate: String?
     var candidateToken: String
@@ -353,8 +354,10 @@ struct ReceiptCandidateWire: Codable, Hashable, Sendable {
          creditDebitIndicator: CreditDebitIndicatorPayload = .DBIT, transactionDate: String? = "2026-11-22",
          bookingDate: String? = "2026-11-22", valueDate: String? = nil, merchantTokenHit: Bool = true,
          matchStrength: MatchStrengthPayload = .none, dateDistance: Int = 0, candidateToken: String = "candidate-token",
-         fx: Components.Schemas.BudgetReceiptFx? = nil, matchRule: MatchRule? = nil) {
+         fx: Components.Schemas.BudgetReceiptFx? = nil, matchRule: MatchRule? = nil,
+         accountLabel: String? = nil) {
         self.accountId = accountId
+        self.accountLabel = Self.validatedAccountLabel(accountLabel)
         self.amount = amount
         self.bookingDate = bookingDate
         self.candidateToken = candidateToken
@@ -371,15 +374,17 @@ struct ReceiptCandidateWire: Codable, Hashable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case accountId = "account_id", amount, bookingDate = "booking_date", candidateToken = "candidate_token"
-        case creditDebitIndicator = "credit_debit_indicator", currency, dateDistance = "date_distance", fx
-        case entryReference = "entry_reference", matchRule = "match_rule", matchStrength = "match_strength"
-        case merchantTokenHit = "merchant_token_hit", transactionDate = "transaction_date", valueDate = "value_date"
+        case accountId = "account_id", accountLabel = "account_label", amount, bookingDate = "booking_date"
+        case candidateToken = "candidate_token", creditDebitIndicator = "credit_debit_indicator", currency
+        case dateDistance = "date_distance", entryReference = "entry_reference", fx, matchRule = "match_rule"
+        case matchStrength = "match_strength", merchantTokenHit = "merchant_token_hit"
+        case transactionDate = "transaction_date", valueDate = "value_date"
     }
 
     init(from decoder: any Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         accountId = try values.decode(String.self, forKey: .accountId)
+        accountLabel = Self.validatedAccountLabel(try? values.decodeIfPresent(String.self, forKey: .accountLabel))
         amount = try values.decode(String.self, forKey: .amount)
         bookingDate = try values.decodeIfPresent(String.self, forKey: .bookingDate)
         candidateToken = try values.decode(String.self, forKey: .candidateToken)
@@ -393,6 +398,15 @@ struct ReceiptCandidateWire: Codable, Hashable, Sendable {
         merchantTokenHit = try values.decode(Bool.self, forKey: .merchantTokenHit)
         transactionDate = try values.decodeIfPresent(String.self, forKey: .transactionDate)
         valueDate = try values.decodeIfPresent(String.self, forKey: .valueDate)
+    }
+
+    /// Keeps only a masked four-digit suffix (`•• NNNN`); anything else counts as absent.
+    static func validatedAccountLabel(_ raw: String?) -> String? {
+        guard let raw, raw.utf8.count == 11 else { return nil }
+        let scalars = raw.unicodeScalars
+        guard scalars.starts(with: "\u{2022}\u{2022} ".unicodeScalars),
+              scalars.dropFirst(3).allSatisfy({ $0.value >= 0x30 && $0.value <= 0x39 }) else { return nil }
+        return raw
     }
 }
 

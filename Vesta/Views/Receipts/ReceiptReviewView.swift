@@ -309,11 +309,9 @@ struct ReceiptLinkIndicator: View {
 struct ReceiptFXBreakdown: View {
     let fx: ReceiptFXWire
 
-    var receiptAmount: String { "\(fx.receiptAmount) \(fx.receiptCurrency)" }
-    var bookedAmount: String { "\(fx.bookedAmount) \(fx.bookedCurrency)" }
-    var quotedRateAndDate: String? {
-        fx.quote.map { "\($0.rate) PLN / \($0.unitCurrency) · \($0.publicationDate)" }
-    }
+    var receiptAmount: String { fx.receiptAmountDisplay }
+    var bookedAmount: String { fx.bookedAmountDisplay }
+    var quotedRateAndDate: String? { fx.quotedRateAndDateDisplay }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -448,24 +446,24 @@ private struct ReceiptReviewDetailView: View {
     @ViewBuilder private var confirmationSections: some View {
         Section("Transaction") {
             if store.canMatchReceipts {
-                ForEach(store.candidates, id: \.self) { candidate in
-                    Button { store.selectCandidate(candidate) } label: {
+                ForEach(store.candidateRows, id: \.candidate) { row in
+                    Button { store.selectCandidate(row.candidate) } label: {
                         HStack(alignment: .top) {
                             VStack(alignment: .leading, spacing: 4) {
-                                Text(verbatim: candidate.bookingDate ?? candidate.transactionDate ?? "—")
-                                if let fx = candidate.fx {
+                                Text(verbatim: row.headline)
+                                if let fx = row.candidate.fx {
                                     ReceiptFXBreakdown(fx: fx)
                                     if fx.conflicting {
                                         Text("Conflicting conversion evidence")
                                             .font(.caption.bold()).foregroundStyle(Theme.textSecondary)
                                     }
                                 } else {
-                                    Text(verbatim: "\(candidate.displayAmount) \(candidate.currency)")
+                                    Text(verbatim: "\(row.candidate.displayAmount) \(row.candidate.currency)")
                                         .font(.caption).foregroundStyle(Theme.textSecondary)
                                 }
                             }
                             Spacer()
-                            if store.selectedCandidate == ReceiptForm.CandidateID(candidate) {
+                            if store.selectedCandidate == ReceiptForm.CandidateID(row.candidate) {
                                 Image(systemName: "checkmark").foregroundStyle(Theme.accent)
                             }
                         }
@@ -474,7 +472,7 @@ private struct ReceiptReviewDetailView: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .disabled(!store.canSelectCandidate(candidate))
+                    .disabled(!store.canSelectCandidate(row.candidate))
                 }
             } else {
                 Text("No matching transaction yet. You can save the receipt without one.")
