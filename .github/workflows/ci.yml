@@ -5,6 +5,12 @@ on:
     branches: [master]
   pull_request:
 
+# One run per ref: a newer push to a PR cancels its superseded run (the shared macOS runners are scarce).
+# master runs get a per-commit group, so no master run is ever cancelled or superseded.
+concurrency:
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   build-test:
     runs-on: macos-26
