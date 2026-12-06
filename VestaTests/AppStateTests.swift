@@ -548,6 +548,298 @@ final class AppStateTests: XCTestCase {
         XCTAssertFalse(app.isRefreshing)
     }
 
+    func testCancelledRefreshReleasesTheFlagWhileItsPermissionCheckIsHeld() async throws {
+        let mock = MockHestiaAPI()
+        await mock.setDiscovery(makeDiscovery(["1": .init(_switch: true, _type: "light")]))
+        let app = AppState(api: mock, events: Self.openForever)
+        defer {
+            app.enterBackground()
+            Task { await mock.releaseCapabilities() }
+        }
+        await connectAndWaitForEventSnapshot(app, mock: mock)
+        let discoveries = await mock.count(.discovery)
+        await mock.setHoldCapabilities()
+        let pending = Task { await app.refresh() }
+        do {
+            try await waitUntil("the refresh's held permission check") { await mock.isCapabilitiesHeld }
+        } catch {
+            await mock.releaseCapabilities()
+            await pending.value
+            throw error
+        }
+        XCTAssertTrue(app.isRefreshing)
+
+        // The permission request ignores cancellation, yet the button frees up at once.
+        pending.cancel()
+        do {
+            try await waitUntil("the cancelled refresh to release the flag") { !app.isRefreshing }
+        } catch {
+            await mock.releaseCapabilities()
+            await pending.value
+            throw error
+        }
+        let stillHeld = await mock.isCapabilitiesHeld
+        XCTAssertTrue(stillHeld)
+
+        await mock.releaseCapabilities()
+        await pending.value
+        XCTAssertFalse(app.isRefreshing)
+        let discoveriesAfterCancel = await mock.count(.discovery)
+        XCTAssertEqual(discoveriesAfterCancel, discoveries)
+
+        // A later refresh runs normally.
+        await app.refresh()
+        let discoveriesAfterNext = await mock.count(.discovery)
+        XCTAssertEqual(discoveriesAfterNext, discoveries + 1)
+        XCTAssertFalse(app.isRefreshing)
+    }
+
+    func testDenialRecheckMidRefreshDoesNotDropTheUserRefreshSnapshot() async throws {
+        let mock = MockHestiaAPI()
+        await mock.setDiscovery(makeDiscovery(["1": .init(_switch: true, _type: "light")]))
+        let app = AppState(api: mock, events: Self.openForever)
+        defer {
+            app.enterBackground()
+            Task { await mock.releaseDiscovery() }
+        }
+        await connectAndWaitForEventSnapshot(app, mock: mock)
+
+        await mock.setDiscovery(makeDiscovery(["2": .init(_type: "blind")], mode: "newer"))
+        await mock.setHoldDiscovery()
+        let pending = Task { await app.refresh() }
+        do {
+            try await waitUntil("the refresh's held discovery") { await mock.isDiscoveryHeld }
+        } catch {
+            await mock.releaseDiscovery()
+            await pending.value
+            throw error
+        }
+        let capabilities = await mock.count(.capabilities)
+
+        // A denied control starts a permission recheck; it doesn't reload discovery.
+        await mock.setSceneError(.forbidden)
+        await app.allLights(on: false)
+        do {
+            try await waitUntil("the denial's permission recheck") {
+                await mock.count(.capabilities) == capabilities + 1
+            }
+        } catch {
+            await mock.releaseDiscovery()
+            await pending.value
+            throw error
+        }
+        XCTAssertEqual(app.notice, .forbidden)
+        XCTAssertTrue(app.canViewIOC)
+        XCTAssertTrue(app.isRefreshing)
+
+        await mock.releaseDiscovery()
+        await pending.value
+        XCTAssertEqual(app.homeMode, "newer")
+        XCTAssertEqual(app.rooms.flatMap(\.devices).map(\.id), ["2"])
+        XCTAssertFalse(app.isRefreshing)
+    }
+
+    /// Holds the user refresh's permission check, then supersedes it with a `trigger` check whose
+    /// probe is held, releases the user's check and waits until the refresh follows the newer one.
+    private func followNewerCheck(
+        _ app: AppState, mock: MockHestiaAPI, trigger: String
+    ) async throws -> Task<Void, Never> {
+        await mock.setHoldCapabilities()
+        let pending = Task { await app.refresh() }
+        do {
+            try await waitUntil("the user refresh's held permission check (\(trigger))") {
+                await mock.isCapabilitiesHeld
+            }
+            await mock.setHoldProbe()
+            switch trigger {
+            case "denial":
+                await mock.setSceneError(.forbidden)
+                await app.allLights(on: false)
+            default:
+                app.enterForeground()
+            }
+            try await waitUntil("the newer check's held probe (\(trigger))") { await mock.isProbeHeld }
+            await mock.releaseCapabilities()
+            try await waitUntil("the refresh to follow the newer check (\(trigger))") {
+                app.isRefreshFollowingNewerCheck
+            }
+        } catch {
+            await mock.releaseCapabilities()
+            await mock.releaseProbe()
+            await pending.value
+            throw error
+        }
+        return pending
+    }
+
+    func testRefreshSupersededDuringItsPermissionCheckFinishesOnTheNewerCheck() async throws {
+        for trigger in ["denial", "foreground"] {
+            let mock = MockHestiaAPI()
+            await mock.setDiscovery(makeDiscovery(["1": .init(_switch: true, _type: "light")]))
+            let app = AppState(api: mock, events: Self.openForever)
+            defer {
+                app.enterBackground()
+                Task {
+                    await mock.releaseCapabilities()
+                    await mock.releaseProbe()
+                }
+            }
+            await connectAndWaitForEventSnapshot(app, mock: mock)
+            // Body A is what an early (non-waiting) load would see.
+            await mock.setDiscovery(makeDiscovery(["2": .init(_type: "blind")], mode: "early"))
+            let discoveries = await mock.count(.discovery)
+            let pending = try await followNewerCheck(app, mock: mock, trigger: trigger)
+
+            // Following the newer check, the refresh has loaded nothing yet.
+            let discoveriesWhileFollowing = await mock.count(.discovery)
+            XCTAssertEqual(discoveriesWhileFollowing, discoveries, trigger)
+            XCTAssertTrue(app.isRefreshing, trigger)
+            XCTAssertEqual(app.homeMode, "standalone", trigger)
+
+            // Body B is only available once the newer check may finish.
+            await mock.setDiscovery(makeDiscovery(["3": .init(_type: "thermostat")], mode: "after-check"))
+            await mock.releaseProbe()
+            await pending.value
+            XCTAssertEqual(app.homeMode, "after-check", trigger)
+            XCTAssertEqual(app.rooms.flatMap(\.devices).map(\.id), ["3"], trigger)
+            XCTAssertFalse(app.isRefreshing, trigger)
+            XCTAssertFalse(app.isRefreshFollowingNewerCheck, trigger)
+            XCTAssertEqual(app.phase, .ready, trigger)
+        }
+    }
+
+    func testRefreshFollowingANewerPermissionCheckStopsOnSignOut() async throws {
+        let mock = MockHestiaAPI()
+        await mock.setDiscovery(makeDiscovery(["1": .init(_switch: true, _type: "light")]))
+        let app = AppState(api: mock, receiptPairing: ReceiptPairing(store: MemoryDeviceTokenStore()), events: Self.openForever)
+        defer {
+            app.enterBackground()
+            Task {
+                await mock.releaseCapabilities()
+                await mock.releaseProbe()
+            }
+        }
+        await connectAndWaitForEventSnapshot(app, mock: mock)
+        let pending = try await followNewerCheck(app, mock: mock, trigger: "denial")
+        let discoveries = await mock.count(.discovery)
+
+        let signedOut = await app.signOut()
+        XCTAssertTrue(signedOut)
+        XCTAssertFalse(app.isRefreshFollowingNewerCheck)
+        await mock.releaseProbe()
+        await pending.value
+        let discoveriesAfterSignOut = await mock.count(.discovery)
+        XCTAssertEqual(discoveriesAfterSignOut, discoveries)
+        XCTAssertEqual(app.phase, .needsAuth)
+        XCTAssertNil(app.homeOverview)
+        XCTAssertFalse(app.isRefreshing)
+    }
+
+    func testNewerRefreshClearsASupersededFollowersFlag() async throws {
+        let mock = MockHestiaAPI()
+        await mock.setDiscovery(makeDiscovery(["1": .init(_switch: true, _type: "light")]))
+        let app = AppState(api: mock, events: Self.openForever)
+        defer {
+            app.enterBackground()
+            Task {
+                await mock.releaseCapabilities()
+                await mock.releaseProbe()
+            }
+        }
+        await connectAndWaitForEventSnapshot(app, mock: mock)
+        let follower = try await followNewerCheck(app, mock: mock, trigger: "denial")
+
+        // A newer user refresh takes over while its own permission check is held.
+        await mock.setHoldCapabilities()
+        let newer = Task { await app.refresh() }
+        do {
+            try await waitUntil("the newer refresh's held permission check") { await mock.isCapabilitiesHeld }
+        } catch {
+            await mock.releaseCapabilities()
+            await mock.releaseProbe()
+            await newer.value
+            await follower.value
+            throw error
+        }
+        XCTAssertFalse(app.isRefreshFollowingNewerCheck)
+        XCTAssertTrue(app.isRefreshing)
+
+        await mock.releaseProbe()
+        await mock.releaseCapabilities()
+        await follower.value
+        await newer.value
+        XCTAssertFalse(app.isRefreshFollowingNewerCheck)
+        XCTAssertFalse(app.isRefreshing)
+    }
+
+    func testCancellingAFollowingRefreshLetsTheForegroundCheckFinishItsFollowUp() async throws {
+        let mock = MockHestiaAPI()
+        let events = RecordedEvents()
+        let app = makeApp(mock: mock, events: events)
+        defer {
+            app.enterBackground()
+            Task {
+                await mock.releaseCapabilities()
+                await mock.releaseProbe()
+            }
+        }
+        try await connectLive(app, mock: mock, events: events)
+        let starts = events.starts
+        let capabilities = await mock.count(.capabilities)
+        let pending = try await followNewerCheck(app, mock: mock, trigger: "foreground")
+
+        pending.cancel()
+        try await waitUntil("the cancelled refresh to release the flag") { !app.isRefreshing }
+        await mock.releaseProbe()
+        // The shared foreground check isn't cancelled with the pull: it re-checks and restarts the stream.
+        try await waitUntil("the foreground check's stream restart") { events.starts == starts + 1 }
+        await pending.value
+        let capabilitiesAfter = await mock.count(.capabilities)
+        XCTAssertEqual(capabilitiesAfter, capabilities + 2)
+        XCTAssertEqual(app.phase, .ready)
+        XCTAssertFalse(app.isRefreshing)
+    }
+
+    func testOlderUserDiscoveryCannotOverwriteALaterForegroundSnapshot() async throws {
+        let mock = MockHestiaAPI()
+        await mock.setDiscovery(makeDiscovery(["1": .init(_switch: true, _type: "light")]))
+        let app = AppState(api: mock, events: Self.openForever)
+        defer {
+            app.enterBackground()
+            Task { await mock.releaseDiscovery() }
+        }
+        await connectAndWaitForEventSnapshot(app, mock: mock)
+
+        // The user refresh's discovery answers with body A and is held.
+        await mock.setDiscovery(makeDiscovery(["2": .init(_type: "blind")], mode: "user-a"))
+        await mock.setHoldDiscovery()
+        let pending = Task { await app.refresh() }
+        do {
+            try await waitUntil("the user refresh's held discovery") { await mock.isDiscoveryHeld }
+        } catch {
+            await mock.releaseDiscovery()
+            await pending.value
+            throw error
+        }
+
+        // Returning to the foreground restarts the stream, whose later load publishes body B.
+        await mock.setDiscovery(makeDiscovery(["3": .init(_type: "thermostat")], mode: "foreground-b"))
+        app.enterForeground()
+        do {
+            try await waitUntil("the foreground stream's snapshot") { app.homeMode == "foreground-b" }
+        } catch {
+            await mock.releaseDiscovery()
+            await pending.value
+            throw error
+        }
+
+        await mock.releaseDiscovery()
+        await pending.value
+        XCTAssertEqual(app.homeMode, "foreground-b")
+        XCTAssertEqual(app.rooms.flatMap(\.devices).map(\.id), ["3"])
+        XCTAssertFalse(app.isRefreshing)
+    }
+
     func testSignOutReleasesTheRefreshGuard() async throws {
         let mock = MockHestiaAPI()
         await mock.setDiscovery(makeDiscovery(["1": .init(_switch: true, _type: "light")]))

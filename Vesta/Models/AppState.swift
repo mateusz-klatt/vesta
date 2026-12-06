@@ -40,6 +40,9 @@ final class AppState {
     /// A user refresh (pull-to-refresh or the Home overview button) is in flight. It stays set until
     /// the latest one finishes, so a superseded refresh can't clear it early.
     private(set) var isRefreshing = false
+    /// The user refresh's own permission check was superseded by a foreground or denial
+    /// check, and the refresh is waiting for that newer check before loading discovery.
+    private(set) var isRefreshFollowingNewerCheck = false
     var homeOverview: HomeOverview? { HomeOverview(summary: summary, mode: homeMode) }
     private(set) var globals: Globals?
     private(set) var klima: Components.Schemas.Klima?
@@ -93,6 +96,10 @@ final class AppState {
     private var refreshRevision = 0
     /// Bumped when a user refresh starts or the session resets; only the latest refresh may clear `isRefreshing`.
     private var userRefreshToken = 0
+    /// Discovery loads in start order, and the newest one whose snapshot was published: a load
+    /// that started earlier never overwrites the snapshot of one that started later.
+    private var discoveryLoadsStarted = 0
+    private var publishedDiscoveryLoad = 0
     private var activeCapabilitiesRefresh: CapabilityRefresh?
     @ObservationIgnored private weak var openReceiptFlow: ReceiptFlow?
     /// A new login waits for cleanup and the current backend switch's connection.
@@ -1158,22 +1165,36 @@ final class AppState {
     }
 
     /// The latest user refresh wins: it supersedes an older one (whose probe may be stuck),
-    /// and the refresh revision fences the older one's discovery so it can't overwrite newer state.
+    /// and the user-refresh token fences the older one's discovery so it can't overwrite newer state.
     func refresh() async {
         userRefreshToken += 1
         let token = userRefreshToken
         isRefreshing = true
-        defer {
-            if userRefreshToken == token { isRefreshing = false }
+        // A superseded follower can't clear its own flag (its token no longer matches).
+        isRefreshFollowingNewerCheck = false
+        defer { releaseUserRefresh(token) }
+        await withTaskCancellationHandler {
+            await performUserRefresh(token: token)
+        } onCancel: {
+            // A cancelled pull frees the button now, not when the request it abandoned ends.
+            Task { @MainActor [weak self] in self?.releaseUserRefresh(token) }
         }
-        guard let refresh = beginCapabilityRefresh(source: .userPull), let fence = await refresh.task.value,
-              isCurrent(fence), matchesRefresh(refresh.snapshot) else { return }
+    }
+
+    private func performUserRefresh(token: Int) async {
+        guard let checked = await awaitUserRefreshCapabilities(token: token) else { return }
+        let (fence, snapshot) = checked
         if !canViewIOC {
+            guard isCurrent(fence), matchesRefresh(snapshot), userRefreshToken == token else { return }
             try? await exchangeDeviceToken(reason: .refresh)
             return
         }
-        // Fenced by the refresh revision too: a newer refresh supersedes this snapshot.
-        guard await loadDiscovery(failingOnTransient: false, refreshSnapshot: refresh.snapshot) == .loaded,
+        // Fenced by the user-refresh token, not the refresh revision: a denial permission check
+        // started meanwhile must not drop this snapshot (it doesn't reload one), while a newer
+        // user refresh still supersedes it. Any discovery load that starts later (a foreground
+        // stream restart, a control, an event) wins by load order; session and IOC access stay
+        // fenced by the discovery fence.
+        guard await loadDiscovery(failingOnTransient: false, refreshSnapshot: nil, userRefresh: token) == .loaded,
               isCurrentDiscovery(fence.discovery) else { return }
         switch eventStage {
         case nil, .backingOff:
@@ -1183,8 +1204,41 @@ final class AppState {
         case .opening, .connected:
             break
         }
-        guard isCurrent(fence), matchesRefresh(refresh.snapshot) else { return }
+        guard isCurrent(fence), matchesRefresh(snapshot), userRefreshToken == token else { return }
         try? await exchangeDeviceToken(reason: .refresh)
+    }
+
+    /// The permission check a user refresh finishes on. A foreground or denial check that
+    /// supersedes it mid-flight is followed rather than abandoning the refresh: the refresh
+    /// waits for that newer check and then loads discovery itself. It gives up on a session
+    /// change, a sign-out or failed check, cancellation, or a newer user refresh.
+    private func awaitUserRefreshCapabilities(token: Int) async -> (Fence, RefreshSnapshot)? {
+        guard var refresh = beginCapabilityRefresh(source: .userPull) else { return nil }
+        defer { if userRefreshToken == token { isRefreshFollowingNewerCheck = false } }
+        while true {
+            // Forward this refresh's cancellation only to its own check: a followed foreground or
+            // denial check is shared and must still finish its own follow-up work.
+            let capabilityTask = refresh.task
+            let owned = refresh.source == .userPull
+            let result = await withTaskCancellationHandler {
+                await capabilityTask.value
+            } onCancel: {
+                if owned { capabilityTask.cancel() }
+            }
+            if let result, isCurrent(result), matchesRefresh(refresh.snapshot) { return (result, refresh.snapshot) }
+            let current = currentRefreshSnapshot
+            guard !Task.isCancelled, userRefreshToken == token, phase == .ready,
+                  refresh.snapshot.session == current.session, refresh.snapshot.origin == current.origin,
+                  refresh.snapshot.revision < current.revision else { return nil }
+            if let newer = activeCapabilitiesRefresh, newer.snapshot == current {
+                refresh = newer
+                isRefreshFollowingNewerCheck = true
+                continue
+            }
+            // The newer check has already finished; finish on what it published.
+            guard capabilities != nil else { return nil }
+            return (currentFence, current)
+        }
     }
 
     @discardableResult
@@ -1192,15 +1246,22 @@ final class AppState {
         await loadDiscovery(failingOnTransient: failingOnTransient, refreshSnapshot: nil)
     }
 
-    private func loadDiscovery(failingOnTransient: Bool, refreshSnapshot: RefreshSnapshot?) async -> DiscoveryOutcome {
+    private func loadDiscovery(failingOnTransient: Bool, refreshSnapshot: RefreshSnapshot?,
+                               userRefresh: Int? = nil) async -> DiscoveryOutcome {
         let fence = currentDiscoveryFence
         func isCurrentLoad() -> Bool {
             isCurrentDiscovery(fence) && matchesRefresh(refreshSnapshot)
+                && (userRefresh.map { $0 == userRefreshToken } ?? true)
         }
         guard isCurrentLoad() else { return .cancelledOrStale }
+        discoveryLoadsStarted += 1
+        let load = discoveryLoadsStarted
         do {
             let discovery = try await api.discovery()
             guard isCurrentLoad() else { return .cancelledOrStale }
+            // A load that started later already published a newer snapshot: keep it.
+            guard load > publishedDiscoveryLoad else { return .loaded }
+            publishedDiscoveryLoad = load
             rooms = RoomGroup.group(discovery)
             summary = discovery.summary
             homeMode = discovery.mode
@@ -1225,10 +1286,16 @@ final class AppState {
         }
     }
 
-    /// Releases the single-flight guard, superseding any user refresh still in flight.
+    /// Clears `isRefreshing` if `token` is still the latest user refresh.
+    private func releaseUserRefresh(_ token: Int) {
+        if userRefreshToken == token { isRefreshing = false }
+    }
+
+    /// Releases the refresh flag, superseding any user refresh still in flight.
     private func endUserRefresh() {
         userRefreshToken += 1
         isRefreshing = false
+        isRefreshFollowingNewerCheck = false
     }
 
     private func matchesRefresh(_ snapshot: RefreshSnapshot?) -> Bool {
