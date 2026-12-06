@@ -90,7 +90,7 @@ PY
 
 # --- Run-owned state: lock, temp dir, snapshot, CA, probe ---------------------------------
 
-lock_root="/tmp/vesta-e2e-$(id -u)"
+lock_root="/tmp/vesta-sim-$(id -u)"  # shared with uat.sh: one run per simulator
 mkdir -p "$lock_root"
 [[ -O "$lock_root" && ! -L "$lock_root" ]] || die "$lock_root is not a directory owned by you"
 lock="$lock_root/$UDID.lock"
@@ -123,7 +123,7 @@ if ! mkdir "$lock" 2>/dev/null; then
   if [[ -n "$holder" ]] && ! kill -0 "$holder" 2>/dev/null; then
     die "stale lock $lock (pid $holder is gone); remove it and retry"
   fi
-  die "another E2E run holds $UDID (lock $lock)"
+  die "another E2E or UAT run holds $UDID (lock $lock)"
 fi
 lock_owned=1
 echo "$$" > "$lock/pid"

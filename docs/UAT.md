@@ -21,7 +21,7 @@ them; only the seams' side-effect-free checks are in every build, for unit tests
   writes its CA to `~/uat/vesta-dev/data/tls/ca.crt`. HTTPS through that CA is the only
   supported transport; plain http and the name `localhost` are refused.
 - A dedicated, **Shutdown** simulator, given by its concrete UDID (`xcrun simctl list devices`).
-  The script takes a per-device lock (`/tmp/vesta-uat-<uid>/<udid>.lock`), **erases** the
+  The script takes a per-device lock (`/tmp/vesta-sim-<uid>/<udid>.lock`, shared with `scripts/e2e-receipts.sh`), **erases** the
   simulator, boots it, and on exit (failed run or not) shuts it down and erases it again.
   A booted simulator is refused, and there is no opt-out (`UAT_RESET=0` is refused).
 - `zstd`, `openssl`, `curl` and `python3` installed, and `xcodegen` (`make uat` runs
@@ -326,7 +326,7 @@ make e2e-receipts
 
 ### Credentials and what it writes and deletes
 
-- `scripts/e2e-receipts.sh` takes a per-UDID lock (`/tmp/vesta-e2e-<uid>/<udid>.lock`),
+- `scripts/e2e-receipts.sh` takes a per-UDID lock (`/tmp/vesta-sim-<uid>/<udid>.lock`, shared with `scripts/uat.sh`),
   verifies the simulator is `Shutdown`, erases it before booting, copies
   `E2E_CREDENTIALS_FILE` once into a private (`0700`) temp directory (deleted on exit), and
   passes only the snapshot path and DER CA path via `TEST_RUNNER_*` env vars under `env -i`.
