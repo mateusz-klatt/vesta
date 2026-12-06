@@ -584,6 +584,26 @@ final class DevicePairingTests: XCTestCase {
         }
     }
 
+    func testUnpairKeepsTheEvidenceDetailCooldownWhileTheCredentialStays() async throws {
+        let store = MemoryDeviceTokenStore(.init(server: fakeServer, credential: fakeDeviceToken))
+        let pairing = ReceiptPairing(api: MockDevicePairingAPI(), store: store, serverURL: { fakeServer })
+        let scope = ReceiptSessionScope(origin: fakeServer, actor: "u", ownerKey: "sample-owner", credential: fakeDeviceToken)
+        let login = UUID()
+        pairing.recordEvidenceDetailRateLimit(60, for: scope, sessionCommitID: login)
+
+        store.failNextClear()
+        do {
+            try await pairing.unpair()
+            XCTFail("Expected the active slot clear to fail")
+        } catch DevicePairingError.storage {}
+        XCTAssertEqual(store.load()?.credential, fakeDeviceToken)
+        XCTAssertNotNil(pairing.evidenceDetailCooldown.remaining(for: scope, sessionCommitID: login))
+
+        try await pairing.unpair()
+        XCTAssertNil(store.load())
+        XCTAssertNil(pairing.evidenceDetailCooldown.remaining(for: scope, sessionCommitID: login))
+    }
+
     func testUnpairLeavesNoticeWhenServerRevokeFails() async throws {
         let store = MemoryDeviceTokenStore(.init(server: fakeServer, credential: fakeDeviceToken))
         let pairing = ReceiptPairing(api: MockDevicePairingAPI(failRevoke: true),

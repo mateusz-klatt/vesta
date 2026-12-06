@@ -77,7 +77,61 @@ enum ReceiptDeviceEvidenceContract {
 
 /// Hestia's device read limit is 30 requests per minute, so its `Retry-After` never exceeds the one-minute window.
 enum ReceiptRateLimit {
+    static let defaultRetryAfter: TimeInterval = 60
     static let maximumRetryAfter: TimeInterval = 120
+}
+
+/// The 0.74 detail cooldowns after a 429, one per device session. `ReceiptPairing` (owned by `AppState` and shared
+/// with the API client) holds them, and a 429 is recorded where the response is first mapped, before any stale-screen
+/// or cancellation filtering, so closing and reopening Receipts cannot retry before hestia's deadline. Entries are
+/// keyed by the full receipt scope plus the login's commit ID and read and written by exact key, so a late 429 from a
+/// superseded login or credential lands under its own dead key and never moves, clears or lends a deadline to the
+/// current one. Expired entries are evicted on access, the map is bounded, and sign-out, session resets and unpairing
+/// clear it.
+@MainActor
+final class ReceiptEvidenceDetailCooldown {
+    static let maximumEntries = 8
+
+    private struct Key: Equatable {
+        let scope: ReceiptSessionScope
+        let sessionCommitID: UUID?
+    }
+
+    private let now: @MainActor () -> ContinuousClock.Instant
+    private var deadlines: [(key: Key, deadline: ContinuousClock.Instant)] = []
+
+    init(now: @escaping @MainActor () -> ContinuousClock.Instant = { .now }) {
+        self.now = now
+    }
+
+    /// The time left before this device session may request the 0.74 detail again, or nil when it may request it now.
+    func remaining(for scope: ReceiptSessionScope, sessionCommitID: UUID?) -> TimeInterval? {
+        let current = now()
+        evictExpired(at: current)
+        let key = Key(scope: scope, sessionCommitID: sessionCommitID)
+        guard let deadline = deadlines.first(where: { $0.key == key })?.deadline else { return nil }
+        let parts = current.duration(to: deadline).components
+        return TimeInterval(parts.seconds) + TimeInterval(parts.attoseconds) / 1e18
+    }
+
+    /// Records hestia's `Retry-After` (60 s when missing, at most 120 s) for this device session only.
+    func record(_ retryAfter: TimeInterval?, for scope: ReceiptSessionScope, sessionCommitID: UUID?) {
+        let delay = min(max(0, retryAfter ?? ReceiptRateLimit.defaultRetryAfter), ReceiptRateLimit.maximumRetryAfter)
+        let current = now()
+        evictExpired(at: current)
+        let key = Key(scope: scope, sessionCommitID: sessionCommitID)
+        deadlines.removeAll { $0.key == key }
+        deadlines.append((key, current.advanced(by: .seconds(delay))))
+        if deadlines.count > Self.maximumEntries { deadlines.removeFirst(deadlines.count - Self.maximumEntries) }
+    }
+
+    func clear() {
+        deadlines = []
+    }
+
+    private func evictExpired(at instant: ContinuousClock.Instant) {
+        deadlines.removeAll { $0.deadline <= instant }
+    }
 }
 
 enum ReceiptReviewContract: String, Sendable {

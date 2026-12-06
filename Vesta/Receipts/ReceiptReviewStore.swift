@@ -146,6 +146,11 @@ final class ReceiptReviewStore {
     private var evidenceAccessGeneration = 0
     private var offeredEvidence: ReceiptEvidenceSuggestion?
     private var evidenceResult: EvidenceState = .idle
+    /// Hestia's 0.74 detail cooldown for this device session. It outlives the store and is recorded at the API
+    /// boundary (see `ReceiptPairing`); the store only reads it.
+    private let evidenceDetailCooldown: ReceiptEvidenceDetailCooldown
+    /// The login commit this store's device session belongs to; part of the cooldown key.
+    private let sessionCommitID: UUID?
     private var receiptGroupGeneration = 0
     private var receiptGroupTask: Task<ReceiptDeviceGroupDetail, any Error>?
     private var groupPaymentGeneration = 0
@@ -262,7 +267,8 @@ final class ReceiptReviewStore {
          allowsGroupDetail: @escaping @MainActor () -> Bool = { false },
          allowsGroupPayment: @escaping @MainActor () -> Bool = { false },
          isCurrent: @escaping @MainActor () -> Bool = { true },
-         transactionSearchDebounce: Duration = .milliseconds(350)) {
+         transactionSearchDebounce: Duration = .milliseconds(350),
+         evidenceDetailCooldown: ReceiptEvidenceDetailCooldown? = nil, sessionCommitID: UUID? = nil) {
         self.api = api
         self.scope = scope
         self.allowsMatching = allowsMatching
@@ -273,6 +279,8 @@ final class ReceiptReviewStore {
         self.allowsGroupPayment = allowsGroupPayment
         self.isCurrent = isCurrent
         self.transactionSearchDebounce = transactionSearchDebounce
+        self.evidenceDetailCooldown = evidenceDetailCooldown ?? ReceiptEvidenceDetailCooldown()
+        self.sessionCommitID = sessionCommitID
     }
 
     func load() async {
@@ -931,8 +939,10 @@ final class ReceiptReviewStore {
         request == confirmedGroupListGeneration && !Task.isCancelled && canDiscoverReceiptGroups
     }
 
-    private func loadReceiptDetail(id: String, request: Int) async throws -> ReceiptDetailResult {
-        try await withReceiptContract(request: request) { contract in
+    private func loadReceiptDetail(
+        id: String, request: Int, stillWanted: @MainActor () -> Bool = { true }
+    ) async throws -> ReceiptDetailResult {
+        try await withReceiptContract(request: request, stillWanted: stillWanted) { contract in
             try await api.receiptDetail(id: id, scope: scope, contract: contract)
         }
     }
@@ -967,13 +977,17 @@ final class ReceiptReviewStore {
     /// falls back to the ordinary detail, and only while the evidence access captured before the read is still current.
     /// An answer from an older evidence access is dropped, unless evidence has since become unusable for a plain
     /// select; with `requiresEvidence` (a target is already known) it is always dropped. Any other failure is surfaced
-    /// as is, including a 429 (which carries hestia's `Retry-After` for display), so a retry stays at 0.74. The
-    /// ordinary read is rechecked after its await like the 0.74 one.
+    /// as is, including a 429, whose `Retry-After` the API boundary has already recorded in the session's cooldown:
+    /// until it passes no 0.74 detail is requested, the rate-limit failure is surfaced again instead, and the first
+    /// retry after it stays at 0.74. The ordinary read is rechecked after its await like the 0.74 one.
     private func loadSelectedReceiptDetail(
         id: String, previewsEvidence: Bool, requiresEvidence: Bool = false, request: Int, evidenceAccess: Int
     ) async throws -> (ReceiptDetailResult, ReceiptEvidenceTarget?) {
+        var fallsBack = false
         if isCurrentEvidence(request, evidenceAccess), previewsEvidence {
-            var fallsBack = false
+            if let remaining = evidenceDetailCooldown.remaining(for: scope, sessionCommitID: sessionCommitID) {
+                throw ReceiptError.rateLimited(retryAfter: remaining)
+            }
             do {
                 let preview = try await api.receiptDetailForEvidence(id: id, scope: scope)
                 if isCurrentEvidence(request, evidenceAccess), detailID == id { return (preview, preview.evidenceTarget) }
@@ -986,20 +1000,24 @@ final class ReceiptReviewStore {
             } catch let error where Self.isEvidenceFallback(error) && !isCurrentEvidence(request, evidenceAccess) {
                 // Evidence access moved while the 0.74 read was in flight: decided below, never from this answer.
             }
-            // The 0.74 answer belongs to an older evidence access. Unless evidence has since become unusable for a
-            // plain select, a newer access may suppress candidates again, so the read is dropped instead of degraded.
-            if !fallsBack, requiresEvidence || canUseEvidence { throw CancellationError() }
-        } else if requiresEvidence {
-            throw CancellationError()
         }
+        // Without a current 403 or unsupported answer, the ordinary detail is only for a receipt that previews no
+        // evidence, or for evidence that is no longer usable while no target is known. A 0.74 read that was skipped
+        // or answered under a stale evidence access (even one that went stale before the request) is dropped when
+        // evidence is usable now, since a newer access may suppress candidates again.
+        if previewsEvidence, !fallsBack, requiresEvidence || canUseEvidence { throw CancellationError() }
         guard isCurrent(request) else { throw CancellationError() }
-        // Captured before the ordinary read's first await and rechecked after it: evidence that became usable (or a
-        // new evidence access) meanwhile may suppress these candidates, and the selection may have moved on.
+        // Captured before the ordinary read's first await and rechecked after every suspension in it: evidence that
+        // became usable (or a new evidence access) meanwhile may suppress these candidates, and the selection may have
+        // moved on.
         let ordinaryAccess = evidenceAccessGeneration
         let ordinaryUsesEvidence = canUseEvidence
-        let result = try await loadReceiptDetail(id: id, request: request)
-        guard isCurrent(request), detailID == id, ordinaryAccess == evidenceAccessGeneration,
-              ordinaryUsesEvidence == canUseEvidence else { throw CancellationError() }
+        let ordinaryStillApplies: @MainActor () -> Bool = {
+            self.detailID == id && ordinaryAccess == self.evidenceAccessGeneration
+                && ordinaryUsesEvidence == self.canUseEvidence
+        }
+        let result = try await loadReceiptDetail(id: id, request: request, stillWanted: ordinaryStillApplies)
+        guard isCurrent(request), ordinaryStillApplies() else { throw CancellationError() }
         return (result, nil)
     }
 
@@ -1023,7 +1041,13 @@ final class ReceiptReviewStore {
             suggestion.receiptCurrency = summary.currency
         } catch {
             guard isCurrentEvidence(request, evidenceAccess), !APIError.isCancellation(error) else { return }
-            if ReceiptError.wrap(error) == .notFound {
+            // A missing target or a rate-limited lookup fails the suggestion rather than offering it without an amount.
+            let failure = ReceiptError.wrap(error)
+            if case .rateLimited = failure {
+                evidenceResult = .failed(failure)
+                return
+            }
+            if failure == .notFound {
                 evidenceResult = .failed(.notFound)
                 return
             }
@@ -1032,7 +1056,8 @@ final class ReceiptReviewStore {
     }
 
     private func withReceiptContract<Value>(
-        request: Int, requiresFX: Bool = false, _ operation: @MainActor (ReceiptReviewContract) async throws -> Value
+        request: Int, requiresFX: Bool = false, stillWanted: @MainActor () -> Bool = { true },
+        _ operation: @MainActor (ReceiptReviewContract) async throws -> Value
     ) async throws -> Value {
         if requiresFX && receiptContract == .legacy { throw ReceiptError.staleCandidate }
         do {
@@ -1042,6 +1067,8 @@ final class ReceiptReviewStore {
             receiptContract = .legacy
             // A legacy confirm cannot consume a token issued for an FX candidate.
             if requiresFX { throw ReceiptError.staleCandidate }
+            // Don't spend another request on a result the caller would drop.
+            guard stillWanted() else { throw CancellationError() }
             return try await operation(.legacy)
         }
     }
