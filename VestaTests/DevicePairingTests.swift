@@ -68,6 +68,44 @@ final class MemoryDeviceTokenStore: DeviceTokenStoring {
     func saveDeviceExchangeLimits(_ limits: [DeviceExchangeLimit]) { self.limits = limits }
 }
 
+@MainActor
+private final class ThrowingLoadDeviceTokenStore: DeviceTokenStoring {
+    let base: MemoryDeviceTokenStore
+    private var shouldFailNextLoad = false
+    private var shouldFailLoadAfterClear = false
+
+    init(_ base: MemoryDeviceTokenStore) { self.base = base }
+    func failNextLoadAfterClear() { shouldFailLoadAfterClear = true }
+
+    func load() throws -> StoredReceiptDeviceToken? {
+        if shouldFailNextLoad {
+            shouldFailNextLoad = false
+            throw DevicePairingError.storage
+        }
+        return base.load()
+    }
+    func save(_ token: StoredReceiptDeviceToken) throws { try base.save(token) }
+    func clear() throws {
+        try base.clear()
+        if shouldFailLoadAfterClear {
+            shouldFailLoadAfterClear = false
+            shouldFailNextLoad = true
+        }
+    }
+    func loadPendingRevocations() -> [StoredReceiptDeviceToken] { base.loadPendingRevocations() }
+    func savePendingRevocations(_ tokens: [StoredReceiptDeviceToken]) throws { try base.savePendingRevocations(tokens) }
+    func hasPendingRevocationOverflow() -> Bool { base.hasPendingRevocationOverflow() }
+    func markPendingRevocationOverflow() { base.markPendingRevocationOverflow() }
+    func loadRotationJournal() -> [RotationJournalRecord] { base.loadRotationJournal() }
+    func saveRotationJournal(_ records: [RotationJournalRecord]) throws { try base.saveRotationJournal(records) }
+    func loadRollbackQuarantine() -> [StoredReceiptDeviceToken] { base.loadRollbackQuarantine() }
+    func saveRollbackQuarantine(_ tokens: [StoredReceiptDeviceToken]) { base.saveRollbackQuarantine(tokens) }
+    func loadUntrustedExchangeTokens() -> [StoredReceiptDeviceToken] { base.loadUntrustedExchangeTokens() }
+    func saveUntrustedExchangeTokens(_ tokens: [StoredReceiptDeviceToken]) { base.saveUntrustedExchangeTokens(tokens) }
+    func loadDeviceExchangeLimits() -> [DeviceExchangeLimit] { base.loadDeviceExchangeLimits() }
+    func saveDeviceExchangeLimits(_ limits: [DeviceExchangeLimit]) { base.saveDeviceExchangeLimits(limits) }
+}
+
 private actor MockDevicePairingAPI: DevicePairingAPI {
     enum Call: Equatable {
         case revoke(ReceiptDeviceToken, URL)
@@ -851,6 +889,99 @@ final class DevicePairingTests: XCTestCase {
         let laterRevokes = await api.calls.filter { if case .revoke = $0 { true } else { false } }
         XCTAssertEqual(laterRevokes, [])
         XCTAssertEqual(store.load(), before)
+    }
+
+    func testConfirmedUnpairAfterExchangeSwapKeepsNewCredentialStatusAndCooldown() async throws {
+        let f = try ExchangeFixture(provenance: .exchanged)
+        defer { f.cleanUp() }
+        let pairing = f.pairing()
+        let old = try XCTUnwrap(f.store.load())
+        XCTAssertEqual(pairing.status, .paired)
+
+        let oldScope = ReceiptSessionScope(
+            origin: fakeServer, actor: "owner", ownerKey: old.ownerKey, credential: old.credential
+        )
+        pairing.recordEvidenceDetailRateLimit(60, for: oldScope, sessionCommitID: f.session.commitID)
+
+        // Hold an exchange while `old` is pinned, let it replace the slot, then unpair `old`.
+        let replacement = ExchangeFixture.reply()
+        await f.api.setExchangeResults([.success(replacement)], holdFirst: true)
+        let exchange = Task { try await f.exchange(pairing, reason: .manual) }
+        defer { Task { await f.api.releaseExchange() } }
+        try await waitUntil("exchange request is in flight") { await f.api.isExchangeHeld }
+
+        await f.api.releaseExchange()
+        try await exchange.value
+        let current = try XCTUnwrap(f.store.load())
+        XCTAssertEqual(current.credential, replacement.credential)
+        let newScope = ReceiptSessionScope(
+            origin: fakeServer, actor: "owner", ownerKey: current.ownerKey, credential: current.credential
+        )
+        pairing.recordEvidenceDetailRateLimit(60, for: newScope, sessionCommitID: f.session.commitID)
+
+        try await pairing.unpair(expected: old)
+
+        XCTAssertEqual(f.store.load(), current)
+        let revokes = await f.api.calls.filter { if case .revoke = $0 { true } else { false } }
+        XCTAssertEqual(revokes, [])
+        XCTAssertNotEqual(pairing.status, .notPaired)
+        XCTAssertEqual(pairing.status, .paired)
+        XCTAssertNotNil(pairing.evidenceDetailCooldown.remaining(for: oldScope, sessionCommitID: f.session.commitID))
+        XCTAssertNotNil(pairing.evidenceDetailCooldown.remaining(for: newScope, sessionCommitID: f.session.commitID))
+
+        // Also verify a token swap queued during the Task hop before `unpair(expected:)` executes.
+        let later = ExchangeFixture.exchanged(tokenID: "later-slot")
+        let unpair = Task { try await pairing.unpair(expected: current) }
+        try f.store.save(later)
+        try await unpair.value
+
+        XCTAssertEqual(f.store.load(), later)
+        let laterRevokes = await f.api.calls.filter { if case .revoke = $0 { true } else { false } }
+        XCTAssertEqual(laterRevokes, [])
+        XCTAssertNotEqual(pairing.status, .notPaired)
+        XCTAssertEqual(pairing.status, .paired)
+        XCTAssertNotNil(pairing.evidenceDetailCooldown.remaining(for: newScope, sessionCommitID: f.session.commitID))
+    }
+
+    func testConfirmedUnpairClearsCredentialAndCooldownWhenExpectedRemainsStored() async throws {
+        let f = try ExchangeFixture(provenance: .exchanged)
+        defer { f.cleanUp() }
+        let pairing = f.pairing()
+        let expected = try XCTUnwrap(f.store.load())
+        XCTAssertEqual(pairing.status, .paired)
+
+        let scope = ReceiptSessionScope(
+            origin: fakeServer, actor: "owner", ownerKey: expected.ownerKey, credential: expected.credential
+        )
+        pairing.recordEvidenceDetailRateLimit(60, for: scope, sessionCommitID: f.session.commitID)
+        XCTAssertNotNil(pairing.evidenceDetailCooldown.remaining(for: scope, sessionCommitID: f.session.commitID))
+
+        try await pairing.unpair(expected: expected)
+
+        XCTAssertNil(f.store.load())
+        XCTAssertEqual(pairing.status, .notPaired)
+        XCTAssertNil(pairing.evidenceDetailCooldown.remaining(for: scope, sessionCommitID: f.session.commitID))
+        let calls = await f.api.calls
+        XCTAssertEqual(calls, [.revoke(expected.credential, fakeServer)])
+    }
+
+    func testUnpairKeepsEvidenceDetailCooldownWhenPostDetachSlotReadThrows() async throws {
+        let base = MemoryDeviceTokenStore(.init(server: fakeServer, credential: fakeDeviceToken))
+        let store = ThrowingLoadDeviceTokenStore(base)
+        let api = MockDevicePairingAPI()
+        let pairing = ReceiptPairing(api: api, store: store, serverURL: { fakeServer })
+        let scope = ReceiptSessionScope(origin: fakeServer, actor: "u", ownerKey: "sample-owner", credential: fakeDeviceToken)
+        let login = UUID()
+        pairing.recordEvidenceDetailRateLimit(60, for: scope, sessionCommitID: login)
+
+        store.failNextLoadAfterClear()
+        try await pairing.unpair()
+
+        XCTAssertNil(base.load())
+        XCTAssertEqual(pairing.status, .notPaired)
+        let calls = await api.calls
+        XCTAssertEqual(calls, [.revoke(fakeDeviceToken, fakeServer)])
+        XCTAssertNotNil(pairing.evidenceDetailCooldown.remaining(for: scope, sessionCommitID: login))
     }
 }
 
