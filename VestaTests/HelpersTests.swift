@@ -289,3 +289,69 @@ final class APIErrorTests: XCTestCase {
         }
     }
 }
+
+final class HomeOverviewTests: XCTestCase {
+    func testOverviewNeedsADiscoverySummary() {
+        XCTAssertNil(HomeOverview(summary: nil, mode: "standalone"))
+    }
+
+    func testOverviewCarriesTheDiscoveryCountersAndMode() {
+        let overview = HomeOverview(summary: .init(confirmed: 2, total: 5, unknown: 1), mode: "standalone")
+        XCTAssertEqual(overview, HomeOverview(devices: 5, confirmed: 2, unknown: 1, mode: "standalone"))
+    }
+
+    func testEmptyHomeStillHasAnOverview() {
+        // A Hestia with no devices (the UAT seed) shows zero counters, not an empty card.
+        let overview = HomeOverview(summary: .init(confirmed: 0, total: 0, unknown: 0), mode: "standalone")
+        XCTAssertEqual(overview?.devices, 0)
+        XCTAssertEqual(overview?.confirmed, 0)
+        XCTAssertEqual(overview?.unknown, 0)
+        XCTAssertEqual(overview?.mode, "standalone")
+    }
+
+    func testBlankModeIsOmitted() {
+        for mode in [nil, "", "  \n"] {
+            XCTAssertNil(HomeOverview(devices: 1, confirmed: 1, unknown: 0, mode: mode).mode)
+        }
+        XCTAssertEqual(HomeOverview(devices: 1, confirmed: 1, unknown: 0, mode: " home ").mode, "home")
+    }
+
+    func testOverviewStringsAreLocalized() {
+        let polish = Locale(identifier: "pl")
+        XCTAssertEqual(String(localized: LocalizedStringResource("Home overview", locale: polish)), "Stan domu")
+        XCTAssertEqual(String(localized: LocalizedStringResource("Devices: \(3)", locale: polish)), "Urządzenia: 3")
+        XCTAssertEqual(String(localized: LocalizedStringResource("Confirmed: \(2)", locale: polish)), "Potwierdzone: 2")
+        XCTAssertEqual(String(localized: LocalizedStringResource("Unknown: \(1)", locale: polish)), "Nieznane: 1")
+        XCTAssertEqual(String(localized: LocalizedStringResource("Mode: \("standalone")", locale: polish)),
+                       "Tryb: standalone")
+        XCTAssertEqual(String(localized: LocalizedStringResource("Refresh", locale: polish)), "Odśwież")
+    }
+}
+
+final class GlobalsHeaderContentTests: XCTestCase {
+    func testAllNullGlobalsHaveNoHeaderContent() {
+        // Every poller off: the header would render as an empty card, so it is hidden.
+        let globals = Globals()
+        XCTAssertFalse(globals.hasOutdoorReading)
+        XCTAssertFalse(globals.hasHeaderContent)
+    }
+
+    func testTimestampsAloneDoNotMakeHeaderContent() {
+        let globals = Globals(cribTempTs: "2026-01-01T00:00:00Z", outdoorTempTs: "2026-01-01T00:00:00Z")
+        XCTAssertFalse(globals.hasHeaderContent)
+    }
+
+    func testAnyReadingShowsTheHeader() {
+        XCTAssertTrue(Globals(cribTemp: 21).hasHeaderContent)
+        XCTAssertFalse(Globals(cribTemp: 21).hasOutdoorReading)
+        XCTAssertTrue(Globals(outdoorTemp: 10).hasOutdoorReading)
+        XCTAssertTrue(Globals(outdoorHumidity: 50).hasOutdoorReading)
+        XCTAssertTrue(Globals(outdoorHumidity: 50).hasHeaderContent)
+    }
+
+    func testLowBatteryAloneShowsTheOutdoorBlock() {
+        XCTAssertTrue(Globals(outdoorBatteryOk: false).hasOutdoorReading)
+        XCTAssertTrue(Globals(outdoorBatteryOk: false).hasHeaderContent)
+        XCTAssertFalse(Globals(outdoorBatteryOk: true).hasHeaderContent)
+    }
+}
