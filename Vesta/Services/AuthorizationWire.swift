@@ -37,18 +37,27 @@ actor AuthFeaturesQROrigin: ClientMiddleware {
     }
 }
 
+enum DelegatedBudgetContract {
+    static let version = "0.87.0"
+}
+
 extension Components.Schemas.AuthFeatures {
     func serverFeatures(qrOrigin: URL?, contractVersion: String) -> ServerFeatures {
         guard authContract >= 2 else { return .legacy }
+        let parsedFeatures = Set(features.compactMap(ServerFeature.init(rawValue:)))
         return ServerFeatures(
             authContract: authContract,
-            features: Set(features.compactMap(ServerFeature.init(rawValue:))),
+            features: parsedFeatures,
             qrOrigin: qrOrigin,
             isLegacy: false,
             receiptDeviceTransactionSearch: receiptDeviceTransactionSearch == true,
             receiptDeviceEvidence: contractVersion != ReceiptTransactionSearchContract.version && receiptDeviceEvidence == true,
             receiptDeviceTransactionPickerV2: contractVersion == ReceiptTransactionSearchContract.pickerV2Version
-                && receiptDeviceTransactionSearch == true
+                && receiptDeviceTransactionSearch == true,
+            budgetDelegatedRead: contractVersion == DelegatedBudgetContract.version
+                && parsedFeatures.contains(.deviceExchange)
+                && parsedFeatures.contains(.budgetNativeRead)
+                && budgetDelegatedRead == true
         )
     }
 }
@@ -59,6 +68,7 @@ struct MeCapabilitiesWire: Codable, Hashable, Sendable {
     private let installationPermissions: [String]
     private let ownBudget: Components.Schemas.OwnBudgetCapabilities?
     private let delegatedReceipts: Components.Schemas.DelegatedReceiptCapabilities?
+    private let delegatedBudget: Components.Schemas.DelegatedBudgetCapabilities?
     private let householdAvailable: Bool
 
     private enum CodingKeys: String, CodingKey {
@@ -67,6 +77,7 @@ struct MeCapabilitiesWire: Codable, Hashable, Sendable {
         case installationPermissions = "installation_permissions"
         case ownBudget = "own_budget"
         case delegatedReceipts = "delegated_receipts"
+        case delegatedBudget = "delegated_budget"
         case householdAvailable = "household_available"
     }
 
@@ -77,6 +88,9 @@ struct MeCapabilitiesWire: Codable, Hashable, Sendable {
         installationPermissions = try values.decode([String].self, forKey: .installationPermissions)
         ownBudget = try values.decode(Components.Schemas.OwnBudgetCapabilities?.self, forKey: .ownBudget)
         delegatedReceipts = try values.decode(Components.Schemas.DelegatedReceiptCapabilities?.self, forKey: .delegatedReceipts)
+        delegatedBudget = try values.decodeIfPresent(
+            Components.Schemas.DelegatedBudgetCapabilities.self, forKey: .delegatedBudget
+        )
         householdAvailable = try values.decode(Bool.self, forKey: .householdAvailable)
     }
 
@@ -87,6 +101,7 @@ struct MeCapabilitiesWire: Codable, Hashable, Sendable {
         try values.encode(installationPermissions, forKey: .installationPermissions)
         try values.encode(ownBudget, forKey: .ownBudget)
         try values.encode(delegatedReceipts, forKey: .delegatedReceipts)
+        try values.encodeIfPresent(delegatedBudget, forKey: .delegatedBudget)
         try values.encode(householdAvailable, forKey: .householdAvailable)
     }
 
@@ -104,6 +119,13 @@ struct MeCapabilitiesWire: Codable, Hashable, Sendable {
             },
             delegatedReceipts: delegatedReceipts.map {
                 Capabilities.DelegatedReceipts(permissions: Self.knownPermissions($0.permissions), canUse: $0.canUse)
+            },
+            delegatedBudget: delegatedBudget.map {
+                Capabilities.DelegatedBudget(
+                    permissions: Self.knownPermissions($0.permissions),
+                    canView: $0.canView,
+                    canUseReceipts: $0.canUseReceipts
+                )
             },
             householdAvailable: householdAvailable,
             isAuthOff: user == nil

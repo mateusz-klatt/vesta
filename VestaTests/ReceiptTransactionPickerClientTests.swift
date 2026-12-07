@@ -63,7 +63,7 @@ final class ReceiptTransactionPickerClientTests: XCTestCase {
                 XCTAssertEqual(requestedVersion, version)
                 return (200, featuresData)
             case "/api/me/capabilities":
-                XCTAssertNil(request.headerFields[Self.contractHeader])
+                XCTAssertEqual(request.headerFields[Self.contractHeader], "0.87.0")
                 XCTAssertEqual(request.headerFields[.authorization], "Bearer fixture-session")
                 return (200, capabilitiesData)
             default:

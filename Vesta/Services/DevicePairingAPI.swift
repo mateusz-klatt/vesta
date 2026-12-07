@@ -31,8 +31,8 @@ struct ReceiptDeviceToken: Codable, Equatable, Sendable {
     let expiresAt: DeviceTokenExpiry
 }
 
-enum DeviceTokenScope: String, Codable, Equatable, Sendable {
-    case receipts, device
+enum DeviceTokenScope: String, Codable, Equatable, Sendable, APIResponseStringEnum {
+    case receipts, device, unknown
 }
 
 struct ExchangedDeviceToken: Equatable, Sendable {
@@ -74,6 +74,28 @@ struct AuthDeviceTokenRequestWire: Codable, Hashable, Sendable {
     enum CodingKeys: String, CodingKey {
         case deviceName = "device_name"
         case priorToken = "prior_token"
+    }
+}
+
+struct AuthDeviceTokenResultWire: Codable, Hashable, Sendable {
+    let actor: String
+    let expiresAt: String
+    let issuedPermissions: [String]
+    let owner: String
+    let ownerKey: String
+    let scope: DeviceTokenScope
+    let token: String
+    let tokenId: String
+
+    enum CodingKeys: String, CodingKey {
+        case actor
+        case expiresAt = "expires_at"
+        case issuedPermissions = "issued_permissions"
+        case owner
+        case ownerKey = "owner_key"
+        case scope
+        case token
+        case tokenId = "token_id"
     }
 }
 
@@ -136,7 +158,7 @@ struct GeneratedDevicePairingAPI: DevicePairingAPI {
             ))).ok.body.json
             return ExchangedDeviceToken(
                 credential: ReceiptDeviceToken(token: result.token, tokenID: result.tokenId, expiresAt: .string(result.expiresAt)),
-                scope: result.scope == .device ? .device : .receipts,
+                scope: result.scope,
                 actor: result.actor, owner: result.owner, ownerKey: result.ownerKey, issuedPermissions: result.issuedPermissions
             )
         } catch let error as ClientError {

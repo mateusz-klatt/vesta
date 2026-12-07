@@ -42,24 +42,41 @@ enum ReceiptReviewGate {
     static func allowsEvidence(
         _ token: StoredReceiptDeviceToken?, features: ServerFeatures?, capabilities: Capabilities?
     ) -> Bool {
-        guard features?.receiptDeviceEvidence == true, let token, let actor = token.actor, token.owner == actor,
-              let capabilities else { return false }
+        guard features?.receiptDeviceEvidence == true, let token, let actor = token.actor,
+              token.owner?.isEmpty == false, let capabilities else { return false }
         return allowsMatching(token, capabilities: capabilities)
-            && permissions(capabilities, delegated: false).contains(.budgetReceiptsEdit)
+            && permissions(capabilities, delegated: token.owner != actor).contains(.budgetReceiptsEdit)
             && token.issuedPermissions?.contains(Permission.budgetReceiptsEdit.rawValue) == true
     }
 
-    static func allowsGroupPayment(_ token: StoredReceiptDeviceToken, capabilities: Capabilities?) -> Bool {
-        guard let actor = token.actor, token.owner == actor, let capabilities,
-              capabilities.effectiveDeviceEligiblePermissions.contains(.budgetView),
+    static func allowsGroupPayment(
+        _ token: StoredReceiptDeviceToken, features: ServerFeatures? = nil, capabilities: Capabilities?
+    ) -> Bool {
+        guard let actor = token.actor, token.owner?.isEmpty == false, let capabilities,
               token.issuedPermissions?.contains(Permission.budgetView.rawValue) == true else { return false }
+        let budgetViewAllowed: Bool
+        if token.owner != actor {
+            budgetViewAllowed = (features?.supportsDelegatedBudget ?? false)
+                && capabilities.delegatedBudget?.canView == true
+                && capabilities.delegatedBudget?.permissions.contains(.budgetView) == true
+        } else {
+            budgetViewAllowed = capabilities.ownBudget?.canView == true
+                && capabilities.ownBudget?.permissions.contains(.budgetView) == true
+        }
+        guard budgetViewAllowed else { return false }
         return allowsMatching(token, capabilities: capabilities)
     }
 
     private static func permissions(_ capabilities: Capabilities, delegated: Bool) -> Set<Permission> {
         if delegated {
-            guard let receipts = capabilities.delegatedReceipts, receipts.canUse else { return [] }
-            return receipts.permissions
+            var combined: Set<Permission> = []
+            if let receipts = capabilities.delegatedReceipts, receipts.canUse {
+                combined.formUnion(receipts.permissions)
+            }
+            if let budget = capabilities.delegatedBudget, budget.canUseReceipts {
+                combined.formUnion(budget.permissions)
+            }
+            return combined
         }
         guard let budget = capabilities.ownBudget, budget.canUseReceipts else { return [] }
         return budget.permissions

@@ -33,6 +33,13 @@ struct BudgetView: View {
                 .onChange(of: store.isDenied) { _, denied in
                     if denied { closeIfDenied() }
                 }
+                .onChange(of: store.isCleared) { _, cleared in
+                    if cleared {
+                        shownCategory = nil
+                        onClose()
+                        dismiss()
+                    }
+                }
                 .navigationDestination(item: $shownCategory) { category in
                     BudgetCategoryTransactionsView(store: store, category: category)
                 }
@@ -78,6 +85,12 @@ struct BudgetView: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 16) {
                 BudgetMonthSwitcher(store: store)
+                if store.isDelegatedReadOnly {
+                    Text("Viewing a shared budget (read-only)")
+                        .font(.caption)
+                        .foregroundStyle(Theme.textSecondary)
+                        .accessibilityIdentifier("budget.sharedReadOnly")
+                }
                 BudgetSummaryCard(overview: overview)
                 if let pace = overview.pace {
                     BudgetPaceCard(pace: pace, currency: overview.currency)

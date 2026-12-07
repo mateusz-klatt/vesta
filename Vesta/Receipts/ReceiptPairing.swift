@@ -121,6 +121,14 @@ final class ReceiptPairing {
         refreshDisplayedStatus()
     }
 
+    /// Applies narrowed feature flags during a transient capability failure without
+    /// disturbing an active rollback session fence.
+    func narrowServerFeatures(_ features: ServerFeatures) {
+        if publishedFeatures != features { exchangeAuthorizationRevision += 1 }
+        publishedFeatures = features
+        refreshDisplayedStatus()
+    }
+
     func dismissNewDeviceAlert() {
         showNewDeviceAlert = false
         if pairingNotice?.key == Self.newDeviceNotice.key { pairingNotice = nil }
@@ -169,9 +177,9 @@ final class ReceiptPairing {
 
     func nativeBudgetCredential(for origin: URL, session: BoundSession?) -> StoredReceiptDeviceToken? {
         guard let session, supportsExchange(in: session),
-              NativeBudgetGate.isEligible(enabled: true, features: publishedFeatures, capabilities: publishedCapabilities),
+              let access = BudgetAccess.resolve(enabled: true, features: publishedFeatures, capabilities: publishedCapabilities),
               let token = activeCredential(for: origin, session: session),
-              NativeBudgetGate.allowsDevice(token, origin: origin, actor: session.actor) else { return nil }
+              NativeBudgetGate.allowsDevice(token, origin: origin, actor: session.actor, access: access) else { return nil }
         return token
     }
 
@@ -513,8 +521,11 @@ extension ReceiptPairing {
             $0.provenance == .legacyMigrated1x && $0.actor == nil && OriginMatcher.matches($0.server, session.origin)
         } ?? false
         let hasOwnReceipts = canUseOwnReceipts(capabilities)
-        let selfSlotEligible = hasOwnReceipts || budgetEligible
-        let knownOwner = hasOwnReceipts || (budgetEligible && !capabilities.canUseReceipts)
+        let ownBudgetEligible = BudgetAccess.resolve(
+            enabled: nativeBudgetEnabled, features: publishedFeatures, capabilities: capabilities
+        )?.role == .owner
+        let selfSlotEligible = hasOwnReceipts || ownBudgetEligible
+        let knownOwner = hasOwnReceipts || ownBudgetEligible
         let eligibleActive = active.flatMap { token in
             isBound(token, to: session) && (token.provenance == .exchanged || selfSlotEligible) ? token : nil
         }
@@ -558,6 +569,18 @@ extension ReceiptPairing {
             return
         }
 
+        // ADR #416 §3: rotation with prior_token never widens issued_permissions on hestia,
+        // so widening a narrower delegated token uses a fresh exchange without prior_token.
+        let widensDelegatedToken = journal == nil && prior.map { token in
+            guard token.provenance == .exchanged, token.owner != token.actor else { return false }
+            if reason == .ceilingExpansion {
+                let issued = Set((token.issuedPermissions ?? []).compactMap(Permission.init(rawValue:)))
+                return !sameLedgerDeviceGrants(for: token, capabilities: capabilities).isSubset(of: issued)
+            }
+            return needsSameLedgerScopeUpgrade(token, capabilities: capabilities,
+                                               budgetEligible: budgetEligible, reviewEligible: reviewEligible)
+        } ?? false
+
         let revision = exchangeAuthorizationRevision
         isPairing = true
         pairingCancelled = false
@@ -568,7 +591,7 @@ extension ReceiptPairing {
         pairingNotice = nil
         requiresExchangeSignIn = false
 
-        if let prior {
+        if let prior, !widensDelegatedToken {
             let record = journal ?? RotationJournalRecord(state: .intent, server: session.origin,
                 capturedActor: actor, expectedOwnerKey: prior.ownerKey, slotTokenID: prior.credential.tokenID,
                 priorToken: prior)
@@ -702,20 +725,35 @@ extension ReceiptPairing {
         let issued = Set((token.issuedPermissions ?? []).compactMap(Permission.init(rawValue:)))
         let ledgerReceipts = receiptPermissions(for: token, capabilities: capabilities)
         if ledgerReceipts.contains(.budgetReceiptsAdd), !issued.contains(.budgetReceiptsAdd) { return true }
-        // budget.view exists only on the actor's own ledger.
-        if token.owner == token.actor, budgetEligible, !issued.contains(.budgetView) { return true }
-        if reviewEligible, ReceiptReviewGate.requiredPermissions.isSubset(of: ledgerReceipts),
-           !ReceiptReviewGate.requiredPermissions.isSubset(of: issued) { return true }
+        let sameLedgerBudgetEligible = budgetEligible && (
+            token.owner == token.actor
+                ? capabilities.ownBudget?.canView == true && capabilities.ownBudget?.permissions.contains(.budgetView) == true
+                : publishedFeatures?.supportsDelegatedBudget == true
+                    && capabilities.delegatedBudget?.canView == true
+                    && capabilities.delegatedBudget?.permissions.contains(.budgetView) == true
+        )
+        if sameLedgerBudgetEligible, !issued.contains(.budgetView) { return true }
+        if reviewEligible {
+            if ReceiptReviewGate.requiredPermissions.isSubset(of: ledgerReceipts),
+               !ReceiptReviewGate.requiredPermissions.isSubset(of: issued) { return true }
+            if token.owner != token.actor, publishedFeatures?.supportsDelegatedBudget == true,
+               ledgerReceipts.contains(.budgetReceiptsMatch), !issued.contains(.budgetReceiptsMatch) { return true }
+        }
         return false
     }
 
-    /// Device scopes hestia can put on this token's ledger. `budget.view` exists
-    /// only on the actor's own ledger, so the other ledger cannot expand the ceiling.
+    /// Device scopes hestia can put on this token's ledger.
     private func sameLedgerDeviceGrants(for token: StoredReceiptDeviceToken, capabilities: Capabilities) -> Set<Permission> {
         var grants = receiptPermissions(for: token, capabilities: capabilities)
             .intersection(Permission.deviceEligibleReceiptIDs)
-        if token.owner == token.actor, let budget = capabilities.ownBudget,
-           budget.canView, budget.permissions.contains(.budgetView) {
+        if token.owner == token.actor {
+            if let budget = capabilities.ownBudget, budget.canView, budget.permissions.contains(.budgetView),
+               capabilities.delegatedBudget?.canView != true {
+                grants.insert(.budgetView)
+            }
+        } else if publishedFeatures?.supportsDelegatedBudget == true,
+                  let budget = capabilities.delegatedBudget, budget.canView,
+                  budget.permissions.contains(.budgetView), capabilities.ownBudget == nil {
             grants.insert(.budgetView)
         }
         return grants
@@ -728,8 +766,14 @@ extension ReceiptPairing {
 
     private func receiptPermissions(for token: StoredReceiptDeviceToken, capabilities: Capabilities) -> Set<Permission> {
         if token.owner != token.actor {
-            guard let receipts = capabilities.delegatedReceipts, receipts.canUse else { return [] }
-            return receipts.permissions
+            var permissions: Set<Permission> = []
+            if let receipts = capabilities.delegatedReceipts, receipts.canUse {
+                permissions.formUnion(receipts.permissions)
+            }
+            if let budget = capabilities.delegatedBudget, budget.canUseReceipts {
+                permissions.formUnion(budget.permissions)
+            }
+            return permissions
         }
         guard let budget = capabilities.ownBudget, budget.canUseReceipts else { return [] }
         return budget.permissions

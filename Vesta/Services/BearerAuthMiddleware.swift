@@ -68,6 +68,13 @@ struct BearerAuthMiddleware: ClientMiddleware {
     private static let receiptDetailPath = "/api/budget/receipts/detail"
     private static let receiptLinkContractVersion = "0.60.0"
     private static let receiptMultiStatusContractVersion = "0.65.0"
+    private static let delegatedBudgetContractVersion = DelegatedBudgetContract.version
+    /// Per-endpoint contract versions added only where newer fields/scopes require negotiation.
+    private static let endpointContractVersions: [String: String] = [
+        Operations.MeCapabilities.id: delegatedBudgetContractVersion,
+        Operations.ExchangeNativeSession.id: delegatedBudgetContractVersion,
+        Operations.GetBudgetAnalyticsTransactions.id: receiptLinkContractVersion,
+    ]
     private static let budgetReadPaths = [
         Operations.GetBudgetAnalyticsMonthlyBudget.id: "/api/budget/analytics/monthly-budget",
         Operations.GetBudgetAnalyticsTransactions.id: "/api/budget/analytics/transactions",
@@ -145,6 +152,9 @@ struct BearerAuthMiddleware: ClientMiddleware {
                   let session, session.actor != nil, !session.token.isEmpty,
                   OriginMatcher.matches(baseURL, session.origin) else { throw DeviceExchangeError.invalidSession }
             request.headerFields[.authorization] = "Bearer \(session.token)"
+            if let contractVersion = Self.endpointContractVersions[operationID] {
+                request.headerFields[Self.contractHeader] = contractVersion
+            }
             let (response, responseBody) = try await next(request, body, baseURL)
             let status = response.status.code
             guard status == 200 else {
@@ -171,9 +181,9 @@ struct BearerAuthMiddleware: ClientMiddleware {
                 }
             }
             request.headerFields[.authorization] = "Bearer \(device.credential.token)"
-            if operationID == Operations.GetBudgetAnalyticsTransactions.id {
+            if let contractVersion = Self.endpointContractVersions[operationID] {
                 // Before 0.60.0, hestia ignores this header on the transactions route.
-                request.headerFields[Self.contractHeader] = Self.receiptLinkContractVersion
+                request.headerFields[Self.contractHeader] = contractVersion
             }
             let (response, responseBody) = try await next(request, body, baseURL)
             guard response.status.code == 200 else {
@@ -188,6 +198,9 @@ struct BearerAuthMiddleware: ClientMiddleware {
                 request.headerFields[.cookie] = nil
             } else if let session, OriginMatcher.matches(baseURL, session.origin) {
                 request.headerFields[.authorization] = "Bearer \(session.token)"
+                if let contractVersion = Self.endpointContractVersions[operationID] {
+                    request.headerFields[Self.contractHeader] = contractVersion
+                }
             }
             return try await next(request, body, baseURL)
         }

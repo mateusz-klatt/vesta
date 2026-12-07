@@ -11,6 +11,8 @@ typeOverrides:
   schemas:
     # Preserve optional prior_token, which the generator drops from the nullable anyOf.
     AuthDeviceTokenRequest: AuthDeviceTokenRequestWire
+    # Allow future device token scope enum values to degrade to `.unknown`.
+    AuthDeviceTokenResult: AuthDeviceTokenResultWire
     # Preserve required nullable fields that the generator drops from anyOf unions.
     MeCapabilities: MeCapabilitiesWire
     # The generator drops recurrence_id's required anyOf with a null branch.

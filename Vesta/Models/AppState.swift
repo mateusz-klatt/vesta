@@ -92,6 +92,7 @@ final class AppState {
     /// can't pair against the new session.
     private var sessionGeneration = 0
     private var capabilitiesGeneration = 0
+    private var featureGeneration = 0
     private var discoveryGeneration = 0
     private var refreshRevision = 0
     /// Bumped when a user refresh starts or the session resets; only the latest refresh may clear `isRefreshing`.
@@ -123,6 +124,7 @@ final class AppState {
     private struct Fence: Equatable {
         let discovery: DiscoveryFence
         let capabilities: Int
+        let features: Int
     }
 
     private enum EventStage {
@@ -169,7 +171,7 @@ final class AppState {
     }
 
     private var currentFence: Fence {
-        Fence(discovery: currentDiscoveryFence, capabilities: capabilitiesGeneration)
+        Fence(discovery: currentDiscoveryFence, capabilities: capabilitiesGeneration, features: featureGeneration)
     }
 
     private func isCurrent(_ fence: Fence) -> Bool {
@@ -279,19 +281,34 @@ final class AppState {
             if nativeBudgetEnabled != oldValue { closeBudget() }
         }
     }
+    var budgetAccess: BudgetAccess? {
+        BudgetAccess.resolve(enabled: nativeBudgetEnabled, features: serverFeatures, capabilities: capabilities)
+    }
+
     var budgetAPI: (any BudgetAPI)? {
         guard let api = api as? any BudgetAPI, let session = sessionStore.currentSnapshot(),
-              NativeBudgetGate.isEligible(enabled: nativeBudgetEnabled, features: serverFeatures, capabilities: capabilities),
+              let access = budgetAccess,
               let token = receiptPairing.nativeBudgetCredential(for: session.origin, session: session) else { return nil }
         let generation = budgetGeneration
+        let capturedSession = sessionGeneration
+        let capturedAccess = capabilitiesGeneration
+        let capturedFeatures = featureGeneration
         let scope = ReceiptSessionScope(
             origin: session.origin, actor: session.actor, ownerKey: token.ownerKey, credential: token.credential
         )
         return SessionBoundBudgetAPI(api: api, scope: scope, isCurrent: { [weak self] in
-            self?.isCurrentBudgetAPI(session: session, token: token, generation: generation) == true
+            self?.isCurrentBudgetAPI(
+                session: session, token: token, generation: generation,
+                sessionGeneration: capturedSession, accessGeneration: capturedAccess,
+                featureGeneration: capturedFeatures, expectedAccess: access
+            ) == true
         }, onDenial: { [weak self] error in
             guard let self, handledBudgetDenialGeneration != generation,
-                  isCurrentBudgetAPI(session: session, token: token, generation: generation) else { return false }
+                  isCurrentBudgetAPI(
+                    session: session, token: token, generation: generation,
+                    sessionGeneration: capturedSession, accessGeneration: capturedAccess,
+                    featureGeneration: capturedFeatures, expectedAccess: access
+                  ) else { return false }
             handledBudgetDenialGeneration = generation
             budgetDenialHandlingCount += 1
             closeBudget()
@@ -310,19 +327,26 @@ final class AppState {
     private func isCurrentBudgetAPI(
         session: BoundSession,
         token: StoredReceiptDeviceToken,
-        generation: Int
+        generation: Int,
+        sessionGeneration expectedSession: Int,
+        accessGeneration expectedAccessGeneration: Int,
+        featureGeneration expectedFeatures: Int,
+        expectedAccess: BudgetAccess
     ) -> Bool {
-        guard generation == budgetGeneration, session == sessionStore.currentSnapshot(),
-              NativeBudgetGate.isEligible(enabled: nativeBudgetEnabled, features: serverFeatures,
-                                          capabilities: capabilities) else { return false }
+        guard generation == budgetGeneration,
+              expectedSession == sessionGeneration,
+              expectedAccessGeneration == capabilitiesGeneration,
+              expectedFeatures == featureGeneration,
+              session == sessionStore.currentSnapshot(),
+              budgetAccess == expectedAccess else { return false }
         return token == receiptPairing.nativeBudgetCredential(for: session.origin, session: session)
     }
 
     func makeBudgetStore(now: Date = Date()) -> BudgetStore? {
         guard phase == .ready else { return nil }
         closeBudget()
-        guard let api = budgetAPI else { return nil }
-        let store = BudgetStore(api: api, now: now)
+        guard let api = budgetAPI, let access = budgetAccess else { return nil }
+        let store = BudgetStore(api: api, access: access, now: now)
         activeBudgetStore = store
         return store
     }
@@ -412,7 +436,9 @@ final class AppState {
         }, allowsGroupDetail: { [weak self] in
             self?.serverFeatures?.receiptDeviceGroupDetail == true
         }, allowsGroupPayment: { [weak self] in
-            ReceiptReviewGate.allowsGroupPayment(token, capabilities: self?.capabilities)
+            ReceiptReviewGate.allowsGroupPayment(
+                token, features: self?.serverFeatures, capabilities: self?.capabilities
+            )
         }, isCurrent: { [weak self] in
             self?.isCurrentReceiptReviewAPI(session: session, token: token, generation: generation) == true
         }, evidenceDetailCooldown: receiptPairing.evidenceDetailCooldown, sessionCommitID: session.commitID)
@@ -796,13 +822,17 @@ final class AppState {
               capabilities.canUseReceipts || NativeBudgetGate.isEligible(enabled: nativeBudgetEnabled,
                                                                          features: serverFeatures, capabilities: capabilities)
         else { return }
+        let capturedSessionGeneration = sessionGeneration
+        let capturedAccessGeneration = capabilitiesGeneration
+        let capturedFeatureGeneration = featureGeneration
         let previous = currentReceiptScope
         let budgetToken = receiptPairing.nativeBudgetCredential(for: session.origin, session: session)
         let reviewToken = receiptPairing.receiptReviewCredential(
             for: session.origin, session: session, enabled: receiptReviewEnabled
         )
         defer {
-            if session == sessionStore.currentSnapshot() {
+            if session == sessionStore.currentSnapshot(),
+               capturedSessionGeneration == sessionGeneration {
                 if previous != currentReceiptScope { receiptAccessGeneration += 1 }
                 if let budgetToken, budgetToken != receiptPairing.nativeBudgetCredential(for: session.origin, session: session) {
                     closeBudget()
@@ -820,7 +850,11 @@ final class AppState {
                                               receiptReviewEnabled: receiptReviewEnabled, reason: reason,
                                               deniedCredential: deniedCredential)
         } catch DeviceExchangeError.http(403, "budget_forbidden") {
-            guard session == sessionStore.currentSnapshot(), !Task.isCancelled else { throw CancellationError() }
+            guard session == sessionStore.currentSnapshot(),
+                  capturedSessionGeneration == sessionGeneration,
+                  capturedAccessGeneration == capabilitiesGeneration,
+                  capturedFeatureGeneration == featureGeneration,
+                  !Task.isCancelled else { throw CancellationError() }
             if refreshOnDenial { reportDenial() }
             throw DevicePairingError.receipts(.forbidden)
         }
@@ -1002,16 +1036,28 @@ final class AppState {
                   (published.receiptDeviceTransactionSearch && !features.receiptDeviceTransactionSearch)
                     || (published.receiptDeviceEvidence && !features.receiptDeviceEvidence)
                     || (published.receiptDeviceTransactionPickerV2 && !features.receiptDeviceTransactionPickerV2)
-                    || (published.receiptDeviceGroupDetail && !features.receiptDeviceGroupDetail) {
-            // Withdrawn receipt features stop sending before the permission refresh finishes.
-            published.receiptDeviceTransactionSearch = published.receiptDeviceTransactionSearch
-                && features.receiptDeviceTransactionSearch
-            published.receiptDeviceEvidence = published.receiptDeviceEvidence && features.receiptDeviceEvidence
-            published.receiptDeviceTransactionPickerV2 = published.receiptDeviceTransactionPickerV2
-                && features.receiptDeviceTransactionPickerV2
-            published.receiptDeviceGroupDetail = published.receiptDeviceGroupDetail && features.receiptDeviceGroupDetail
+                    || (published.receiptDeviceGroupDetail && !features.receiptDeviceGroupDetail)
+                    || (published.supports(.budgetNativeRead) && !features.supports(.budgetNativeRead))
+                    || (published.budgetDelegatedRead && !features.budgetDelegatedRead) {
+            // Withdrawn receipt/budget features stop sending before the permission refresh finishes.
+            let narrowedFeatures = published.supports(.budgetNativeRead) && !features.supports(.budgetNativeRead)
+                ? published.features.subtracting([.budgetNativeRead])
+                : published.features
+            published = ServerFeatures(
+                authContract: published.authContract,
+                features: narrowedFeatures,
+                qrOrigin: published.qrOrigin,
+                isLegacy: published.isLegacy,
+                receiptDeviceTransactionSearch: published.receiptDeviceTransactionSearch
+                    && features.receiptDeviceTransactionSearch,
+                receiptDeviceEvidence: published.receiptDeviceEvidence && features.receiptDeviceEvidence,
+                receiptDeviceTransactionPickerV2: published.receiptDeviceTransactionPickerV2
+                    && features.receiptDeviceTransactionPickerV2,
+                receiptDeviceGroupDetail: published.receiptDeviceGroupDetail && features.receiptDeviceGroupDetail,
+                budgetDelegatedRead: published.budgetDelegatedRead && features.budgetDelegatedRead
+            )
             let grants = capabilities
-            authorization = (published, grants)
+            setAuthorization(features: published, capabilities: grants)
             updateReceiptPairing(features: published, capabilities: grants)
         }
         if expectedPhase == .needsAuth {
@@ -1055,20 +1101,22 @@ final class AppState {
             receiptDeviceTransactionSearch: published.receiptDeviceTransactionSearch && probed.receiptDeviceTransactionSearch,
             receiptDeviceEvidence: published.receiptDeviceEvidence && probed.receiptDeviceEvidence,
             receiptDeviceTransactionPickerV2: published.receiptDeviceTransactionPickerV2 && probed.receiptDeviceTransactionPickerV2,
-            receiptDeviceGroupDetail: published.receiptDeviceGroupDetail && probed.receiptDeviceGroupDetail
+            receiptDeviceGroupDetail: published.receiptDeviceGroupDetail && probed.receiptDeviceGroupDetail,
+            budgetDelegatedRead: published.budgetDelegatedRead && probed.budgetDelegatedRead
         )
-        authorization = (narrowed, capabilities)
+        setAuthorization(features: narrowed, capabilities: capabilities)
+        receiptPairing.narrowServerFeatures(narrowed)
         if calendarAPI == nil { closeAgenda() }
         if budgetAPI == nil { closeBudget() }
-        activeReceiptReviewStore?.updateMatchAccess()
+        if receiptReviewAPI == nil { closeReceiptReview() }
+        else { activeReceiptReviewStore?.updateMatchAccess() }
     }
 
     private func publishAuthorization(features: ServerFeatures?, capabilities published: Capabilities?) {
-        if capabilities != published { capabilitiesGeneration += 1 }
         if capabilities?.canUseReceipts == true, published?.canUseReceipts != true {
             receiptAccessGeneration += 1
         }
-        authorization = (features, published)
+        setAuthorization(features: features, capabilities: published)
         receiptPairing.setUnauthenticatedOrigin(published?.isAuthOff == true ? activeOrigin : nil)
         updateReceiptPairing(features: published == nil ? nil : features, capabilities: published)
         if published != nil { receiptPairing.refreshStatus() }
@@ -1078,6 +1126,12 @@ final class AppState {
         else { activeReceiptReviewStore?.updateMatchAccess() }
         applyIOCGrant(published?.canViewIOC == true)
         openReceiptFlow?.updateMatchAccess()
+    }
+
+    private func setAuthorization(features: ServerFeatures?, capabilities nextCapabilities: Capabilities?) {
+        if authorization.features != features { featureGeneration += 1 }
+        if authorization.capabilities != nextCapabilities { capabilitiesGeneration += 1 }
+        authorization = (features, nextCapabilities)
     }
 
     private func updateReceiptPairing(features: ServerFeatures?, capabilities: Capabilities?) {

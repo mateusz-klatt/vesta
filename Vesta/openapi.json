@@ -252,6 +252,11 @@
             "title": "Auth Contract",
             "type": "integer"
           },
+          "budget_delegated_read": {
+            "description": "Whether native device tokens can carry delegated budget reads. Available from 0.87.0.",
+            "title": "Budget Delegated Read",
+            "type": "boolean"
+          },
           "features": {
             "items": {
               "type": "string"
@@ -2508,6 +2513,33 @@
         "title": "DbStats",
         "type": "object"
       },
+      "DelegatedBudgetCapabilities": {
+        "description": "Budget access delegated to the actor on its sole target ledger; it never names the owner.",
+        "properties": {
+          "can_use_receipts": {
+            "title": "Can Use Receipts",
+            "type": "boolean"
+          },
+          "can_view": {
+            "title": "Can View",
+            "type": "boolean"
+          },
+          "permissions": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Permissions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "permissions",
+          "can_view",
+          "can_use_receipts"
+        ],
+        "title": "DelegatedBudgetCapabilities",
+        "type": "object"
+      },
       "DelegatedReceiptCapabilities": {
         "properties": {
           "can_use": {
@@ -3175,6 +3207,17 @@
               }
             ],
             "title": "Actor Tag"
+          },
+          "delegated_budget": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DelegatedBudgetCapabilities"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Delegated budget.* grants on the actor's sole target ledger, or null. Sent only when X-Hestia-Contract-Version is 0.87.0 or later; older or absent versions omit the key."
           },
           "delegated_receipts": {
             "anyOf": [
@@ -5671,7 +5714,8 @@
             "type": "boolean"
           },
           "request_limits": {
-            "$ref": "#/components/schemas/BudgetSharedState"
+            "$ref": "#/components/schemas/BudgetSharedState",
+            "description": "The owner's shared request-limit state. Omitted from a delegated read (0.87.0), whose component freshness then ignores it too."
           },
           "selected_accounts": {
             "title": "Selected Accounts",
@@ -5719,7 +5763,6 @@
           "offline_unresolved",
           "next_attempt",
           "failures",
-          "request_limits",
           "renewal_due",
           "accounts"
         ],
@@ -7786,6 +7829,18 @@
       "post": {
         "description": "Allowed on HTTP LAN. prior_token rotates or migrates a credential without widening its permission ceiling.",
         "operationId": "exchangeNativeSession",
+        "parameters": [
+          {
+            "description": "From 0.87.0, a delegate's token may also carry the delegated budget.view and budget.receipts.match. An omitted, invalid, or older version issues the pre-0.87.0 permissions, and rotation never widens.",
+            "in": "header",
+            "name": "X-Hestia-Contract-Version",
+            "required": false,
+            "schema": {
+              "pattern": "^0\\.(0|[1-9][0-9]{0,2})\\.(0|[1-9][0-9]{0,2})$",
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -7919,7 +7974,7 @@
         "operationId": "authFeatures",
         "parameters": [
           {
-            "description": "Request the receipt_device_transaction_search capability from 0.71.0. An omitted, invalid, or unsupported version omits the field. Request receipt_device_evidence from 0.74.0 with the same negotiation.",
+            "description": "Request the receipt_device_transaction_search capability from 0.71.0. An omitted, invalid, or unsupported version omits the field. Request receipt_device_evidence from 0.74.0 with the same negotiation. Request budget_delegated_read from 0.87.0 with the same negotiation.",
             "in": "header",
             "name": "X-Hestia-Contract-Version",
             "required": false,
@@ -9265,6 +9320,18 @@
       "get": {
         "description": "Authenticated. Cache-Control: no-store. Delegated responses never identify an owner.",
         "operationId": "meCapabilities",
+        "parameters": [
+          {
+            "description": "Request delegated_budget from 0.87.0. An omitted, invalid, or unsupported version omits the field.",
+            "in": "header",
+            "name": "X-Hestia-Contract-Version",
+            "required": false,
+            "schema": {
+              "pattern": "^0\\.(0|[1-9][0-9]{0,2})\\.(0|[1-9][0-9]{0,2})$",
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
