@@ -991,7 +991,8 @@ final class DelegatedBudgetTests: XCTestCase {
                 let before = await budget.periods.count
                 await store.refresh()
                 try await waitUntil("rebind still loads (\(scenario))") { store.state == .loaded && !store.isLoading }
-                XCTAssertGreaterThan(await budget.periods.count, before, scenario)
+                let after = await budget.periods.count
+                XCTAssertGreaterThan(after, before, scenario)
                 XCTAssertEqual(store.period, "2026-11", scenario)
             }
             XCTAssertFalse(store.isCleared, scenario)
