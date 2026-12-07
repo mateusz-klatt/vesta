@@ -669,15 +669,15 @@ extension ReceiptPairing {
         do {
             slotStillMatches = try store.load() == startingActive
         } catch {
-            try await revokeUninstalledFreshExchange(replacement)
+            await revokeUninstalledFreshExchange(replacement)
             throw error
         }
         guard isCurrentExchange(session, revision: revision), slotStillMatches else {
-            try await revokeUninstalledFreshExchange(replacement)
+            await revokeUninstalledFreshExchange(replacement)
             throw CancellationError()
         }
         guard validExchange(replacement, actor: actor) else {
-            try await revokeUninstalledFreshExchange(replacement)
+            await revokeUninstalledFreshExchange(replacement)
             throw invalidExchangeResponse()
         }
 
@@ -689,7 +689,7 @@ extension ReceiptPairing {
             }
             try store.save(replacement)
         } catch {
-            try await revokeUninstalledFreshExchange(replacement)
+            await revokeUninstalledFreshExchange(replacement)
             throw DevicePairingError.storage
         }
         status = .paired
@@ -705,11 +705,28 @@ extension ReceiptPairing {
 
     /// A fresh exchange inserts a new server token before this client decides to keep it.
     /// Persist the revocation first so a crash still retries it, then revoke. Never revoke
-    /// the credential that is already active.
-    private func revokeUninstalledFreshExchange(_ token: StoredReceiptDeviceToken) async throws {
-        if let active = try store.load(), active.matchesDevice(token) { return }
-        try store.addPendingRevocation(token, preservingExisting: true)
-        try await revokeDetached(token)
+    /// the credential that is already active. A Keychain failure must not swallow the
+    /// caller's storage error: revoke once anyway and keep the bearer in the in-memory
+    /// quarantine when the pending write cannot be saved.
+    private func revokeUninstalledFreshExchange(_ token: StoredReceiptDeviceToken) async {
+        do {
+            if let active = try store.load(), active.matchesDevice(token) { return }
+        } catch {
+            await bestEffortRevokeUninstalledFreshExchange(token)
+            return
+        }
+        do {
+            try store.addPendingRevocation(token, preservingExisting: true)
+        } catch {
+            await bestEffortRevokeUninstalledFreshExchange(token)
+            return
+        }
+        try? await revokeDetached(token)
+    }
+
+    private func bestEffortRevokeUninstalledFreshExchange(_ token: StoredReceiptDeviceToken) async {
+        try? await api.revoke(token.credential, server: token.server)
+        try? quarantineUntrusted(token)
     }
 
     private func matchesActiveSlot(_ expected: StoredReceiptDeviceToken?, retaining replacement: StoredReceiptDeviceToken) throws -> Bool {

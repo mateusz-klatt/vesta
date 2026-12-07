@@ -71,10 +71,23 @@ final class BudgetStore {
     }
 
     /// Point later reads at a new session binding without dropping the loaded month.
+    /// An in-flight reload or page fetch is still bound to the previous API, which
+    /// now fails closed; start that same read again so the screen cannot sit on
+    /// `.loading` with nothing in flight.
     func rebind(api: any BudgetAPI, access: BudgetAccess) {
         guard !isCleared else { return }
+        let resumeMore = isLoadingMore
+        let cursor = nextCursor
+        let query = activeQuery
+        let resumeReload = isLoading || (state == .loading && !resumeMore)
+        let keepContent = state != .loading && overview != nil
         self.api = api
         self.access = access
+        if resumeMore, let cursor, let query {
+            Task { await restartLoadMore(cursor: cursor, query: query) }
+        } else if resumeReload {
+            Task { await reload(keepContent: keepContent) }
+        }
     }
 
     static func monthTitle(for date: Date, locale: Locale) -> String {
@@ -260,6 +273,18 @@ final class BudgetStore {
         async let categoryResult = api.categories()
         async let chartResult = api.charts(period: period, currency: currency, history: 6)
         return try await (overviewResult, categoryResult, chartResult)
+    }
+
+    private func restartLoadMore(cursor: String, query: TransactionQuery) async {
+        guard !isTerminal else { return }
+        cancelWork()
+        let requestGeneration = generation
+        isLoadingMore = true
+        isLoading = false
+        isRefreshing = false
+        await runReservedTask(generation: requestGeneration) { [weak self] in
+            await self?.performLoadMore(cursor: cursor, query: query, requestGeneration: requestGeneration)
+        }
     }
 
     private func performLoadMore(cursor: String, query: TransactionQuery, requestGeneration: Int) async {

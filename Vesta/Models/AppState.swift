@@ -355,18 +355,26 @@ final class AppState {
         )
     }
 
-    /// Close the open store when budget access is gone. When the session, access, or
-    /// device credential changed and a read is still allowed, keep the loaded month
-    /// and point the store at a current API.
+    /// Close the open store when budget access is gone or the ledger changed.
+    /// A new credential or BudgetAccess on the same origin, actor, and owner
+    /// keeps the loaded month and points the store at a current API.
     private func syncOpenBudgetBinding() {
         guard let store = activeBudgetStore, !store.isCleared else { return }
-        guard let fence = currentBudgetReadFence(), let api = budgetAPI else {
+        guard let fence = currentBudgetReadFence(), let api = budgetAPI,
+              let open = openBudgetFence, sameBudgetLedger(open, fence) else {
             closeBudget()
             return
         }
-        guard fence != openBudgetFence else { return }
+        guard fence != open else { return }
         store.rebind(api: api, access: fence.access)
         openBudgetFence = fence
+    }
+
+    private func sameBudgetLedger(_ open: BudgetReadFence, _ next: BudgetReadFence) -> Bool {
+        OriginMatcher.matches(open.session.origin, next.session.origin)
+            && open.session.actor == next.session.actor
+            && open.token.ownerKey == next.token.ownerKey
+            && open.token.owner == next.token.owner
     }
 
     func makeBudgetStore(now: Date = Date()) -> BudgetStore? {

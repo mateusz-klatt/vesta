@@ -334,6 +334,93 @@ private actor EchoPeriodBudgetStub: BudgetAPI {
     func charts(period: String, currency: String?, history: Int) async throws -> BudgetChartSeries? { nil }
 }
 
+/// Holds every in-flight budget read until `release`, including a read restarted by rebind.
+private actor GatedBudgetStub: BudgetAPI {
+    private var hold = false
+    private var waiters: [CheckedContinuation<Void, Never>] = []
+    private(set) var periods: [String] = []
+
+    var isHeld: Bool { !waiters.isEmpty }
+
+    func armHold() { hold = true }
+
+    func release() {
+        hold = false
+        let pending = waiters
+        waiters.removeAll()
+        pending.forEach { $0.resume() }
+    }
+
+    private func waitIfHeld() async {
+        guard hold else { return }
+        await withCheckedContinuation { waiters.append($0) }
+    }
+
+    func monthlyBudget(period: String, currency: String?) async throws -> BudgetMonthly {
+        await waitIfHeld()
+        periods.append(period)
+        return BudgetMonthly(
+            period: period, currentMonth: "2026-12", currency: currency ?? "PLN",
+            availableCurrencies: ["PLN"], ledgerAsOf: Date(timeIntervalSince1970: 1_795_557_000),
+            summary: BudgetSummary(startBudget: 100, spent: 10, remaining: 90),
+            pace: nil, categories: []
+        )
+    }
+
+    func transactions(period: String, currency: String?, categoryID: String?, cursor: String?, limit: Int) async throws -> BudgetTransactionPage {
+        await waitIfHeld()
+        return BudgetTransactionPage(transactions: [], nextCursor: nil, filteredTotal: 0)
+    }
+
+    func status() async throws -> BudgetStatus {
+        await waitIfHeld()
+        return BudgetStatus(dataAsOf: nil)
+    }
+
+    func overview(period: String, currency: String?) async throws -> BudgetOverview {
+        await waitIfHeld()
+        return BudgetOverview(period: period, currencies: [], categories: [])
+    }
+
+    func categories() async throws -> [BudgetCategoryDefinition] {
+        await waitIfHeld()
+        return []
+    }
+
+    func charts(period: String, currency: String?, history: Int) async throws -> BudgetChartSeries? {
+        await waitIfHeld()
+        return nil
+    }
+}
+
+/// `load()` fails while `failLoads` is set. Other keychain operations use `base`.
+@MainActor
+private final class LoadGateStore: DeviceTokenStoring {
+    let base: MemoryDeviceTokenStore
+    var failLoads = false
+
+    init(_ base: MemoryDeviceTokenStore) { self.base = base }
+
+    func load() throws -> StoredReceiptDeviceToken? {
+        if failLoads { throw DevicePairingError.storage }
+        return base.load()
+    }
+    func save(_ token: StoredReceiptDeviceToken) throws { try base.save(token) }
+    func clear() throws { try base.clear() }
+    func loadPendingRevocations() throws -> [StoredReceiptDeviceToken] { base.loadPendingRevocations() }
+    func savePendingRevocations(_ tokens: [StoredReceiptDeviceToken]) throws { try base.savePendingRevocations(tokens) }
+    func hasPendingRevocationOverflow() throws -> Bool { base.hasPendingRevocationOverflow() }
+    func markPendingRevocationOverflow() throws { base.markPendingRevocationOverflow() }
+    func loadRotationJournal() throws -> [RotationJournalRecord] { base.loadRotationJournal() }
+    func saveRotationJournal(_ records: [RotationJournalRecord]) throws { try base.saveRotationJournal(records) }
+    func loadRollbackQuarantine() throws -> [StoredReceiptDeviceToken] { base.loadRollbackQuarantine() }
+    func saveRollbackQuarantine(_ tokens: [StoredReceiptDeviceToken]) throws { base.saveRollbackQuarantine(tokens) }
+    func loadUntrustedExchangeTokens() throws -> [StoredReceiptDeviceToken] { base.loadUntrustedExchangeTokens() }
+    func saveUntrustedExchangeTokens(_ tokens: [StoredReceiptDeviceToken]) throws { base.saveUntrustedExchangeTokens(tokens) }
+    func loadDeviceExchangeLimits() throws -> [DeviceExchangeLimit] { base.loadDeviceExchangeLimits() }
+    func saveDeviceExchangeLimits(_ limits: [DeviceExchangeLimit]) throws { base.saveDeviceExchangeLimits(limits) }
+}
+
 private final class DelegatedProbeTransport: ClientTransport, @unchecked Sendable {
     struct RequestRecord: Equatable, Sendable {
         let method: String
@@ -861,6 +948,156 @@ final class DelegatedBudgetTests: XCTestCase {
         XCTAssertFalse(store.isCleared)
         let periods = await budget.periods
         XCTAssertEqual(periods, ["2026-11", "2026-12", "2026-11"])
+    }
+
+    func testOpenBudgetRebindsOnTokenOrAccessChangeWhileIdleOrLoading() async throws {
+        let viewOnly = Capabilities(
+            user: "owner",
+            ownBudget: .init(
+                permissions: [.budgetView, .budgetReceiptsAdd, .budgetReceiptsView,
+                              .budgetReceiptsEdit, .budgetReceiptsMatch],
+                canView: true, canUseReceipts: true, canManageDevices: true
+            ),
+            householdAvailable: true
+        )
+        for scenario in ["token-idle", "token-held", "access-idle", "access-held"] {
+            let (app, store, budget, tokenStore, mock) = try await openOwnerBudget()
+            let held = scenario.hasSuffix("held")
+            let loading = Task { () -> Void in
+                guard held else { return }
+                await budget.armHold()
+                await store.nextMonth()
+            }
+            if held {
+                try await waitUntil("held next month (\(scenario))") { await budget.isHeld }
+            }
+            if scenario.hasPrefix("token") {
+                try tokenStore.save(ownerToken(tokenID: "rotated-id", tokenValue: "rotated-token"))
+            } else {
+                await mock.setCapabilities(viewOnly)
+            }
+            await app.refresh()
+            if held {
+                await budget.release()
+                await loading.value
+                try await waitUntil("rebind finishes the held read (\(scenario))") {
+                    store.state == .loaded && !store.isLoading && !store.isLoadingMore
+                }
+                XCTAssertEqual(store.period, "2026-12", scenario)
+            } else {
+                await loading.value
+                XCTAssertEqual(store.state, .loaded, scenario)
+                XCTAssertFalse(store.isLoading, scenario)
+                let before = await budget.periods.count
+                await store.refresh()
+                try await waitUntil("rebind still loads (\(scenario))") { store.state == .loaded && !store.isLoading }
+                XCTAssertGreaterThan(await budget.periods.count, before, scenario)
+                XCTAssertEqual(store.period, "2026-11", scenario)
+            }
+            XCTAssertFalse(store.isCleared, scenario)
+            XCTAssertNotNil(store.overview, scenario)
+            XCTAssertEqual(store.state, .loaded, scenario)
+            if scenario.hasPrefix("access") {
+                XCTAssertEqual(store.access?.canEdit, false, scenario)
+            }
+        }
+    }
+
+    func testOwnerKeyChangeClosesOpenBudget() async throws {
+        let (app, store, _, tokenStore, _) = try await openOwnerBudget()
+        try tokenStore.save(ownerToken(ownerKey: DelegatedFixture.altOwnerKey, tokenID: "other-ledger", tokenValue: "other-ledger-token"))
+        await app.refresh()
+        XCTAssertTrue(store.isCleared)
+        XCTAssertNil(store.overview)
+        XCTAssertNotNil(app.budgetAPI)
+    }
+
+    func testFreshExchangeKeychainFailureRevokesOrQuarantinesAndKeepsStorageError() async throws {
+        for branch in ["load", "save"] {
+            let session = try makeSession()
+            let narrow = DelegatedFixture.delegatedToken(
+                permissions: [.budgetReceiptsAdd, .budgetReceiptsView, .budgetReceiptsEdit],
+                scope: .receipts, tokenID: "narrow-id", tokenValue: "narrow-secret"
+            )
+            let fresh = ExchangedDeviceToken(
+                credential: ReceiptDeviceToken(token: "fresh-secret", tokenID: "fresh-id", expiresAt: .string("e")),
+                scope: .device, actor: "delegate", owner: "owner", ownerKey: DelegatedFixture.ownerKey,
+                issuedPermissions: [Permission.budgetView.rawValue, Permission.budgetReceiptsAdd.rawValue]
+            )
+            let base = MemoryDeviceTokenStore(narrow)
+            let tokenStore = LoadGateStore(base)
+            let pairingAPI = DelegatedPairingStub()
+            await pairingAPI.setResults([.success(fresh)], holdNext: true)
+            let pairing = ReceiptPairing(api: pairingAPI, store: tokenStore, serverURL: { DelegatedFixture.origin })
+            pairing.bindSessionStore(session)
+            pairing.setServerFeatures(DelegatedFixture.fullFeatures, capabilities: DelegatedFixture.delegatedWithReceipts)
+            let task = Task { () -> (any Error)? in
+                do {
+                    try await pairing.exchange(
+                        session: try XCTUnwrap(session.currentSnapshot()),
+                        capabilities: DelegatedFixture.delegatedWithReceipts,
+                        deviceName: "Test iPhone",
+                        nativeBudgetEnabled: true,
+                        receiptReviewEnabled: true,
+                        reason: .refresh
+                    )
+                    return nil
+                } catch {
+                    return error
+                }
+            }
+            try await waitUntil("held fresh widen (\(branch))") { await pairingAPI.isHeld }
+            if branch == "load" {
+                tokenStore.failLoads = true
+            } else {
+                base.failNextSave()
+                base.failNextPendingSave()
+            }
+            await pairingAPI.release()
+            let error = await task.value
+            guard let error, case DevicePairingError.storage = error else {
+                XCTFail("expected storage, got \(String(describing: error))", file: #filePath, line: #line)
+                continue
+            }
+            XCTAssertEqual(base.load()?.credential.tokenID, "narrow-id", branch)
+            let calls = await pairingAPI.calls
+            XCTAssertTrue(calls.contains(.revoke(tokenID: "fresh-id")), branch)
+            XCTAssertFalse(calls.contains(.revoke(tokenID: "narrow-id")), branch)
+            XCTAssertEqual(base.loadUntrustedExchangeTokens().map(\.credential.tokenID), ["fresh-id"], branch)
+        }
+    }
+
+    private func ownerToken(ownerKey: String = DelegatedFixture.ownerKey,
+                            tokenID: String = "owner-token-id",
+                            tokenValue: String = "owner-token") -> StoredReceiptDeviceToken {
+        let raw = [
+            Permission.budgetView, .budgetEdit, .budgetReceiptsAdd, .budgetReceiptsView,
+            .budgetReceiptsEdit, .budgetReceiptsMatch,
+        ].map(\.rawValue)
+        return StoredReceiptDeviceToken(
+            server: DelegatedFixture.origin, provenance: .exchanged, actor: "owner", owner: "owner",
+            ownerKey: ownerKey, issuedPermissions: raw, lastUsableCeiling: raw, deviceScope: .device,
+            credential: ReceiptDeviceToken(token: tokenValue, tokenID: tokenID, expiresAt: .string("e"))
+        )
+    }
+
+    private func openOwnerBudget() async throws -> (AppState, BudgetStore, GatedBudgetStub, MemoryDeviceTokenStore, MockHestiaAPI) {
+        let session = try makeSession(actor: "owner")
+        let tokenStore = MemoryDeviceTokenStore(ownerToken())
+        let pairing = ReceiptPairing(api: DelegatedPairingStub(), store: tokenStore, serverURL: { DelegatedFixture.origin })
+        let mock = MockHestiaAPI()
+        let budget = GatedBudgetStub()
+        await mock.setBudgetStub(budget)
+        await mock.setFeatures(DelegatedFixture.fullFeatures)
+        await mock.setCapabilities(DelegatedFixture.ownerBudget)
+        let app = AppState(api: mock, receiptPairing: pairing, sessionStore: session, events: { _ in AsyncStream { $0.finish() } })
+        await app.connect()
+        let now = try XCTUnwrap(BudgetStore.warsawCalendar.date(from: DateComponents(year: 2026, month: 11, day: 15)))
+        let store = try XCTUnwrap(app.makeBudgetStore(now: now))
+        await store.load()
+        XCTAssertEqual(store.state, .loaded)
+        XCTAssertEqual(store.period, "2026-11")
+        return (app, store, budget, tokenStore, mock)
     }
 
     func testStaleExchangeResponseAfterFeatureOrAccessRevokeIsQuarantinedAndDiscarded() async throws {
