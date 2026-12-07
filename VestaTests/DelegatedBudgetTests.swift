@@ -859,7 +859,8 @@ final class DelegatedBudgetTests: XCTestCase {
         XCTAssertEqual(store.period, "2026-11")
         XCTAssertNotNil(store.overview)
         XCTAssertFalse(store.isCleared)
-        XCTAssertEqual(await budget.periods, ["2026-11", "2026-12", "2026-11"])
+        let periods = await budget.periods
+        XCTAssertEqual(periods, ["2026-11", "2026-12", "2026-11"])
     }
 
     func testStaleExchangeResponseAfterFeatureOrAccessRevokeIsQuarantinedAndDiscarded() async throws {
@@ -968,7 +969,8 @@ final class DelegatedBudgetTests: XCTestCase {
         XCTAssertEqual(tokenStore.load()?.credential.tokenID, "narrow-id")
         XCTAssertEqual(tokenStore.pending.map(\.credential.tokenID), ["stale-id"])
         XCTAssertTrue(tokenStore.loadUntrustedExchangeTokens().isEmpty)
-        XCTAssertEqual(await pairingAPI.calls, [
+        let failedCalls = await pairingAPI.calls
+        XCTAssertEqual(failedCalls, [
             .exchange(actor: "delegate", priorToken: nil),
             .revoke(tokenID: "stale-id"),
         ])
@@ -976,7 +978,8 @@ final class DelegatedBudgetTests: XCTestCase {
         pairing.refreshStatus()
         try await waitUntil("pending fresh-token revocation retries") { tokenStore.pending.isEmpty }
         XCTAssertEqual(tokenStore.load()?.credential.tokenID, "narrow-id")
-        XCTAssertEqual(await pairingAPI.calls, [
+        let retriedCalls = await pairingAPI.calls
+        XCTAssertEqual(retriedCalls, [
             .exchange(actor: "delegate", priorToken: nil),
             .revoke(tokenID: "stale-id"),
             .revoke(tokenID: "stale-id"),
