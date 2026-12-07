@@ -665,13 +665,19 @@ extension ReceiptPairing {
             throw error
         }
         let replacement = storedExchange(result, server: session.origin)
-        guard isCurrentExchange(session, revision: revision),
-              try matchesActiveSlot(startingActive, retaining: replacement) else {
-            try quarantineUntrusted(replacement)
+        let slotStillMatches: Bool
+        do {
+            slotStillMatches = try store.load() == startingActive
+        } catch {
+            try await revokeUninstalledFreshExchange(replacement)
+            throw error
+        }
+        guard isCurrentExchange(session, revision: revision), slotStillMatches else {
+            try await revokeUninstalledFreshExchange(replacement)
             throw CancellationError()
         }
         guard validExchange(replacement, actor: actor) else {
-            try quarantineUntrusted(replacement)
+            try await revokeUninstalledFreshExchange(replacement)
             throw invalidExchangeResponse()
         }
 
@@ -683,7 +689,7 @@ extension ReceiptPairing {
             }
             try store.save(replacement)
         } catch {
-            try quarantineUntrusted(replacement)
+            try await revokeUninstalledFreshExchange(replacement)
             throw DevicePairingError.storage
         }
         status = .paired
@@ -695,6 +701,15 @@ extension ReceiptPairing {
             try store.addPendingRevocation(old, preservingExisting: true)
             try await revokeDetached(old)
         }
+    }
+
+    /// A fresh exchange inserts a new server token before this client decides to keep it.
+    /// Persist the revocation first so a crash still retries it, then revoke. Never revoke
+    /// the credential that is already active.
+    private func revokeUninstalledFreshExchange(_ token: StoredReceiptDeviceToken) async throws {
+        if let active = try store.load(), active.matchesDevice(token) { return }
+        try store.addPendingRevocation(token, preservingExisting: true)
+        try await revokeDetached(token)
     }
 
     private func matchesActiveSlot(_ expected: StoredReceiptDeviceToken?, retaining replacement: StoredReceiptDeviceToken) throws -> Bool {

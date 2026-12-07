@@ -7974,7 +7974,7 @@
         "operationId": "authFeatures",
         "parameters": [
           {
-            "description": "Request the receipt_device_transaction_search capability from 0.71.0. An omitted, invalid, or unsupported version omits the field. Request receipt_device_evidence from 0.74.0 with the same negotiation. Request budget_delegated_read from 0.87.0 with the same negotiation.",
+            "description": "Request the receipt_device_transaction_search capability from 0.71.0. An omitted, invalid, or unsupported version omits the field. Request receipt_device_evidence from 0.74.0 with the same negotiation. Request receipt_device_group_detail from 0.81.0 with the same negotiation. Request budget_delegated_read from 0.87.0 with the same negotiation.",
             "in": "header",
             "name": "X-Hestia-Contract-Version",
             "required": false,

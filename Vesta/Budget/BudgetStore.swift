@@ -29,9 +29,9 @@ final class BudgetStore {
         return calendar
     }()
 
-    private let api: any BudgetAPI
+    private var api: any BudgetAPI
     private let now: Date
-    let access: BudgetAccess?
+    private(set) var access: BudgetAccess?
     private var generation = 0
     private var activeTask: Task<Void, Never>?
     private var activeQuery: TransactionQuery?
@@ -68,6 +68,13 @@ final class BudgetStore {
         self.access = access
         self.now = now
         monthDate = Self.startOfMonth(for: now) ?? now
+    }
+
+    /// Point later reads at a new session binding without dropping the loaded month.
+    func rebind(api: any BudgetAPI, access: BudgetAccess) {
+        guard !isCleared else { return }
+        self.api = api
+        self.access = access
     }
 
     static func monthTitle(for date: Date, locale: Locale) -> String {

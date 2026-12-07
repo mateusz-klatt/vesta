@@ -109,6 +109,8 @@ final class AppState {
     private(set) var deviceDenialFollowUp: Task<Void, Never>?
     private weak var activeBudgetStore: BudgetStore?
     private var budgetGeneration = 0
+    /// Session, budget access, and device credential captured when the open store was bound.
+    private var openBudgetFence: BudgetReadFence?
     private var handledBudgetDenialGeneration: Int?
     private(set) var budgetDenialHandlingCount = 0
     private weak var activeReceiptReviewStore: ReceiptReviewStore?
@@ -125,6 +127,16 @@ final class AppState {
         let discovery: DiscoveryFence
         let capabilities: Int
         let features: Int
+    }
+
+    /// What an open budget read is allowed to trust. Feature flags stay out of this:
+    /// a receipt-flag or `budgetDelegatedRead` change must not stall an owner store
+    /// whose session, access, and device credential are unchanged.
+    private struct BudgetReadFence: Equatable {
+        let sessionGeneration: Int
+        let session: BoundSession
+        let access: BudgetAccess
+        let token: StoredReceiptDeviceToken
     }
 
     private enum EventStage {
@@ -291,23 +303,19 @@ final class AppState {
               let token = receiptPairing.nativeBudgetCredential(for: session.origin, session: session) else { return nil }
         let generation = budgetGeneration
         let capturedSession = sessionGeneration
-        let capturedAccess = capabilitiesGeneration
-        let capturedFeatures = featureGeneration
         let scope = ReceiptSessionScope(
             origin: session.origin, actor: session.actor, ownerKey: token.ownerKey, credential: token.credential
         )
         return SessionBoundBudgetAPI(api: api, scope: scope, isCurrent: { [weak self] in
             self?.isCurrentBudgetAPI(
                 session: session, token: token, generation: generation,
-                sessionGeneration: capturedSession, accessGeneration: capturedAccess,
-                featureGeneration: capturedFeatures, expectedAccess: access
+                sessionGeneration: capturedSession, expectedAccess: access
             ) == true
         }, onDenial: { [weak self] error in
             guard let self, handledBudgetDenialGeneration != generation,
                   isCurrentBudgetAPI(
                     session: session, token: token, generation: generation,
-                    sessionGeneration: capturedSession, accessGeneration: capturedAccess,
-                    featureGeneration: capturedFeatures, expectedAccess: access
+                    sessionGeneration: capturedSession, expectedAccess: access
                   ) else { return false }
             handledBudgetDenialGeneration = generation
             budgetDenialHandlingCount += 1
@@ -329,25 +337,45 @@ final class AppState {
         token: StoredReceiptDeviceToken,
         generation: Int,
         sessionGeneration expectedSession: Int,
-        accessGeneration expectedAccessGeneration: Int,
-        featureGeneration expectedFeatures: Int,
         expectedAccess: BudgetAccess
     ) -> Bool {
         guard generation == budgetGeneration,
               expectedSession == sessionGeneration,
-              expectedAccessGeneration == capabilitiesGeneration,
-              expectedFeatures == featureGeneration,
               session == sessionStore.currentSnapshot(),
               budgetAccess == expectedAccess else { return false }
         return token == receiptPairing.nativeBudgetCredential(for: session.origin, session: session)
     }
 
+    private func currentBudgetReadFence() -> BudgetReadFence? {
+        guard let session = sessionStore.currentSnapshot(),
+              let access = budgetAccess,
+              let token = receiptPairing.nativeBudgetCredential(for: session.origin, session: session) else { return nil }
+        return BudgetReadFence(
+            sessionGeneration: sessionGeneration, session: session, access: access, token: token
+        )
+    }
+
+    /// Close the open store when budget access is gone. When the session, access, or
+    /// device credential changed and a read is still allowed, keep the loaded month
+    /// and point the store at a current API.
+    private func syncOpenBudgetBinding() {
+        guard let store = activeBudgetStore, !store.isCleared else { return }
+        guard let fence = currentBudgetReadFence(), let api = budgetAPI else {
+            closeBudget()
+            return
+        }
+        guard fence != openBudgetFence else { return }
+        store.rebind(api: api, access: fence.access)
+        openBudgetFence = fence
+    }
+
     func makeBudgetStore(now: Date = Date()) -> BudgetStore? {
         guard phase == .ready else { return nil }
         closeBudget()
-        guard let api = budgetAPI, let access = budgetAccess else { return nil }
+        guard let api = budgetAPI, let access = budgetAccess, let fence = currentBudgetReadFence() else { return nil }
         let store = BudgetStore(api: api, access: access, now: now)
         activeBudgetStore = store
+        openBudgetFence = fence
         return store
     }
 
@@ -355,6 +383,7 @@ final class AppState {
         budgetGeneration += 1
         activeBudgetStore?.clear()
         activeBudgetStore = nil
+        openBudgetFence = nil
     }
 
     var receiptReviewEnabled = AppConfig.receiptReviewEnabledForBuild {
@@ -835,7 +864,7 @@ final class AppState {
                capturedSessionGeneration == sessionGeneration {
                 if previous != currentReceiptScope { receiptAccessGeneration += 1 }
                 if let budgetToken, budgetToken != receiptPairing.nativeBudgetCredential(for: session.origin, session: session) {
-                    closeBudget()
+                    syncOpenBudgetBinding()
                 }
                 if reviewToken != receiptPairing.receiptReviewCredential(
                     for: session.origin, session: session, enabled: receiptReviewEnabled
@@ -1107,7 +1136,7 @@ final class AppState {
         setAuthorization(features: narrowed, capabilities: capabilities)
         receiptPairing.narrowServerFeatures(narrowed)
         if calendarAPI == nil { closeAgenda() }
-        if budgetAPI == nil { closeBudget() }
+        syncOpenBudgetBinding()
         if receiptReviewAPI == nil { closeReceiptReview() }
         else { activeReceiptReviewStore?.updateMatchAccess() }
     }
@@ -1121,7 +1150,7 @@ final class AppState {
         updateReceiptPairing(features: published == nil ? nil : features, capabilities: published)
         if published != nil { receiptPairing.refreshStatus() }
         if calendarAPI == nil { closeAgenda() }
-        if budgetAPI == nil { closeBudget() }
+        syncOpenBudgetBinding()
         if receiptReviewAPI == nil { closeReceiptReview() }
         else { activeReceiptReviewStore?.updateMatchAccess() }
         applyIOCGrant(published?.canViewIOC == true)
@@ -1138,7 +1167,7 @@ final class AppState {
         let previous = currentReceiptScope
         receiptPairing.setServerFeatures(features, capabilities: capabilities)
         if previous != currentReceiptScope { receiptAccessGeneration += 1 }
-        if budgetAPI == nil { closeBudget() }
+        syncOpenBudgetBinding()
         if receiptReviewAPI == nil { closeReceiptReview() }
         else { activeReceiptReviewStore?.updateMatchAccess() }
     }
@@ -1164,7 +1193,7 @@ final class AppState {
             default: code = "device_token_invalid"
             }
             guard let rejection = receiptPairing.handleTokenRejection(used, status: 401, code: code) else { return }
-            if budgetAPI == nil { closeBudget() }
+            syncOpenBudgetBinding()
             receiptAccessGeneration += 1
             switch rejection {
             case .retired: reason = .retired

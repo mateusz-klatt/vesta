@@ -210,8 +210,18 @@ private actor DelegatedPairingStub: DevicePairingAPI {
         return try results.removeFirst().get()
     }
 
+    private var revokeFailures = 0
+
+    func failNextRevokes(_ count: Int = 1) {
+        revokeFailures = count
+    }
+
     func revoke(_ token: ReceiptDeviceToken, server: URL) async throws {
         calls.append(.revoke(tokenID: token.tokenID))
+        if revokeFailures > 0 {
+            revokeFailures -= 1
+            throw URLError(.notConnectedToInternet)
+        }
     }
 }
 
@@ -285,6 +295,35 @@ private actor HeldBudgetStub: BudgetAPI {
     func status() async throws -> BudgetStatus {
         BudgetStatus(dataAsOf: Date(timeIntervalSince1970: 300))
     }
+
+    func overview(period: String, currency: String?) async throws -> BudgetOverview {
+        BudgetOverview(period: period, currencies: [], categories: [])
+    }
+
+    func categories() async throws -> [BudgetCategoryDefinition] { [] }
+
+    func charts(period: String, currency: String?, history: Int) async throws -> BudgetChartSeries? { nil }
+}
+
+/// Returns the requested period and a fixed current month so next/previous can both load.
+private actor EchoPeriodBudgetStub: BudgetAPI {
+    private(set) var periods: [String] = []
+
+    func monthlyBudget(period: String, currency: String?) async throws -> BudgetMonthly {
+        periods.append(period)
+        return BudgetMonthly(
+            period: period, currentMonth: "2026-12", currency: currency ?? "PLN",
+            availableCurrencies: ["PLN"], ledgerAsOf: Date(timeIntervalSince1970: 1_795_557_000),
+            summary: BudgetSummary(startBudget: 100, spent: 10, remaining: 90),
+            pace: nil, categories: []
+        )
+    }
+
+    func transactions(period: String, currency: String?, categoryID: String?, cursor: String?, limit: Int) async throws -> BudgetTransactionPage {
+        BudgetTransactionPage(transactions: [], nextCursor: nil, filteredTotal: 0)
+    }
+
+    func status() async throws -> BudgetStatus { BudgetStatus(dataAsOf: nil) }
 
     func overview(period: String, currency: String?) async throws -> BudgetOverview {
         BudgetOverview(period: period, currencies: [], categories: [])
@@ -766,6 +805,63 @@ final class DelegatedBudgetTests: XCTestCase {
         XCTAssertEqual(app.phase, .ready)
     }
 
+    func testOwnerBudgetSurvivesOptionalFeatureFlagDropAndRestore() async throws {
+        let session = try makeSession(actor: "owner")
+        let permissions: [Permission] = [
+            .budgetView, .budgetEdit, .budgetReceiptsAdd, .budgetReceiptsView, .budgetReceiptsEdit, .budgetReceiptsMatch,
+        ]
+        let raw = permissions.map(\.rawValue)
+        let token = StoredReceiptDeviceToken(
+            server: DelegatedFixture.origin, provenance: .exchanged, actor: "owner", owner: "owner",
+            ownerKey: DelegatedFixture.ownerKey, issuedPermissions: raw, lastUsableCeiling: raw,
+            deviceScope: .device,
+            credential: ReceiptDeviceToken(token: "owner-token", tokenID: "owner-token-id", expiresAt: .string("e"))
+        )
+        let pairing = ReceiptPairing(api: DelegatedPairingStub(), store: MemoryDeviceTokenStore(token), serverURL: { DelegatedFixture.origin })
+        let mock = MockHestiaAPI()
+        let budget = EchoPeriodBudgetStub()
+        await mock.setBudgetStub(budget)
+        let granted = DelegatedFixture.fullFeatures
+        await mock.setFeatures(granted)
+        await mock.setCapabilities(DelegatedFixture.ownerBudget)
+        let app = AppState(api: mock, receiptPairing: pairing, sessionStore: session, events: { _ in AsyncStream { $0.finish() } })
+        await app.connect()
+
+        let now = try XCTUnwrap(BudgetStore.warsawCalendar.date(from: DateComponents(year: 2026, month: 11, day: 15)))
+        let store = try XCTUnwrap(app.makeBudgetStore(now: now))
+        await store.load()
+        XCTAssertEqual(store.state, .loaded)
+        XCTAssertEqual(store.period, "2026-11")
+
+        var dropped = granted
+        dropped.receiptDeviceEvidence = false
+        dropped.receiptDeviceGroupDetail = false
+        dropped.budgetDelegatedRead = false
+        await mock.setFeatures(dropped)
+        await app.refresh()
+        XCTAssertEqual(app.serverFeatures?.receiptDeviceGroupDetail, false)
+        XCTAssertEqual(app.serverFeatures?.budgetDelegatedRead, false)
+        XCTAssertNotNil(app.budgetAPI)
+        XCTAssertFalse(store.isCleared)
+
+        await store.nextMonth()
+        XCTAssertEqual(store.state, .loaded)
+        XCTAssertEqual(store.period, "2026-12")
+        XCTAssertNotNil(store.overview)
+        XCTAssertFalse(store.isCleared)
+
+        await mock.setFeatures(granted)
+        await app.refresh()
+        XCTAssertEqual(app.serverFeatures?.budgetDelegatedRead, true)
+        XCTAssertNotNil(app.budgetAPI)
+        await store.previousMonth()
+        XCTAssertEqual(store.state, .loaded)
+        XCTAssertEqual(store.period, "2026-11")
+        XCTAssertNotNil(store.overview)
+        XCTAssertFalse(store.isCleared)
+        XCTAssertEqual(await budget.periods, ["2026-11", "2026-12", "2026-11"])
+    }
+
     func testStaleExchangeResponseAfterFeatureOrAccessRevokeIsQuarantinedAndDiscarded() async throws {
         for lateOutcome in ["late-success", "late-403"] {
             let session = try makeSession()
@@ -780,22 +876,28 @@ final class DelegatedBudgetTests: XCTestCase {
             let mock = MockHestiaAPI()
             await mock.setFeatures(DelegatedFixture.delegatedFeatures)
             await mock.setCapabilities(DelegatedFixture.delegatedReadOnly)
-            // Initial connect happens with no exchange held; then hold a manual widening/re-exchange.
+            // The installed token has no budget.view, so the held manual exchange is a fresh widen
+            // (no prior_token). A rotation of an already-installed budget token must stay quarantined.
             let initialReply = ExchangedDeviceToken(
                 credential: ReceiptDeviceToken(token: "initial-tok", tokenID: "initial-id", expiresAt: .string("e")),
-                scope: .device, actor: "delegate", owner: "owner", ownerKey: DelegatedFixture.ownerKey,
-                issuedPermissions: [Permission.budgetView.rawValue]
+                scope: .receipts, actor: "delegate", owner: "owner", ownerKey: DelegatedFixture.ownerKey,
+                issuedPermissions: [
+                    Permission.budgetReceiptsAdd.rawValue,
+                    Permission.budgetReceiptsView.rawValue,
+                    Permission.budgetReceiptsEdit.rawValue,
+                ]
             )
             await pairingAPI.setResults([.success(initialReply)], holdNext: false)
             let app = AppState(api: mock, receiptPairing: pairing, sessionStore: session, events: { _ in AsyncStream { $0.finish() } })
             await app.connect()
+            XCTAssertEqual(tokenStore.load()?.credential.tokenID, "initial-id", lateOutcome)
 
             let heldResult: Result<ExchangedDeviceToken, any Error> = lateOutcome == "late-success"
                 ? .success(lateReply)
                 : .failure(DeviceExchangeError.http(status: 403, code: "budget_forbidden"))
             await pairingAPI.setResults([heldResult], holdNext: true)
             let manualTask = Task { try? await app.pairReceiptsByExchange() }
-            try await waitUntil("held manual device exchange (\(lateOutcome))") { await pairingAPI.isHeld }
+            try await waitUntil("held fresh device exchange (\(lateOutcome))") { await pairingAPI.isHeld }
 
             await mock.setCapabilities(Capabilities(user: "delegate"))
             await app.refresh()
@@ -808,10 +910,77 @@ final class DelegatedBudgetTests: XCTestCase {
             XCTAssertNil(app.budgetAPI, lateOutcome)
             XCTAssertNil(app.notice, lateOutcome)
             XCTAssertEqual(app.phase, .ready, lateOutcome)
+            let calls = await pairingAPI.calls
+            XCTAssertEqual(calls.filter {
+                if case .exchange = $0 { return true }
+                return false
+            }, [
+                .exchange(actor: "delegate", priorToken: nil),
+                .exchange(actor: "delegate", priorToken: nil),
+            ], lateOutcome)
             if lateOutcome == "late-success" {
-                XCTAssertEqual(tokenStore.loadUntrustedExchangeTokens().map(\.credential.tokenID), ["stale-id"])
+                XCTAssertEqual(calls.filter {
+                    if case .revoke = $0 { return true }
+                    return false
+                }, [.revoke(tokenID: "stale-id")])
+                XCTAssertTrue(tokenStore.pending.isEmpty, lateOutcome)
+                XCTAssertTrue(tokenStore.loadUntrustedExchangeTokens().isEmpty, lateOutcome)
+            } else {
+                XCTAssertFalse(calls.contains(.revoke(tokenID: "stale-id")), lateOutcome)
             }
         }
+    }
+
+    func testUninstalledFreshExchangeRevokeFailureStaysPendingUntilRetry() async throws {
+        let session = try makeSession()
+        let narrow = DelegatedFixture.delegatedToken(
+            permissions: [.budgetReceiptsAdd, .budgetReceiptsView, .budgetReceiptsEdit],
+            scope: .receipts, tokenID: "narrow-id", tokenValue: "narrow-secret"
+        )
+        let stale = ExchangedDeviceToken(
+            credential: ReceiptDeviceToken(token: "stale-secret", tokenID: "stale-id", expiresAt: .string("e")),
+            scope: .device, actor: "delegate", owner: "owner", ownerKey: DelegatedFixture.ownerKey,
+            issuedPermissions: [Permission.budgetView.rawValue, Permission.budgetReceiptsAdd.rawValue]
+        )
+        let tokenStore = MemoryDeviceTokenStore(narrow)
+        let pairingAPI = DelegatedPairingStub()
+        await pairingAPI.failNextRevokes()
+        await pairingAPI.setResults([.success(stale)], holdNext: true)
+        let pairing = ReceiptPairing(api: pairingAPI, store: tokenStore, serverURL: { DelegatedFixture.origin })
+        pairing.bindSessionStore(session)
+        pairing.setServerFeatures(DelegatedFixture.fullFeatures, capabilities: DelegatedFixture.delegatedWithReceipts)
+
+        let task = Task {
+            try? await pairing.exchange(
+                session: try XCTUnwrap(session.currentSnapshot()),
+                capabilities: DelegatedFixture.delegatedWithReceipts,
+                deviceName: "Test iPhone",
+                nativeBudgetEnabled: true,
+                receiptReviewEnabled: true,
+                reason: .refresh
+            )
+        }
+        try await waitUntil("held fresh widen") { await pairingAPI.isHeld }
+        pairing.setServerFeatures(DelegatedFixture.fullFeatures, capabilities: Capabilities(user: "delegate"))
+        await pairingAPI.release()
+        _ = await task.value
+
+        XCTAssertEqual(tokenStore.load()?.credential.tokenID, "narrow-id")
+        XCTAssertEqual(tokenStore.pending.map(\.credential.tokenID), ["stale-id"])
+        XCTAssertTrue(tokenStore.loadUntrustedExchangeTokens().isEmpty)
+        XCTAssertEqual(await pairingAPI.calls, [
+            .exchange(actor: "delegate", priorToken: nil),
+            .revoke(tokenID: "stale-id"),
+        ])
+
+        pairing.refreshStatus()
+        try await waitUntil("pending fresh-token revocation retries") { tokenStore.pending.isEmpty }
+        XCTAssertEqual(tokenStore.load()?.credential.tokenID, "narrow-id")
+        XCTAssertEqual(await pairingAPI.calls, [
+            .exchange(actor: "delegate", priorToken: nil),
+            .revoke(tokenID: "stale-id"),
+            .revoke(tokenID: "stale-id"),
+        ])
     }
 
     func testOlderServerAndFeatureRollbackFallbackDiscardsCursorsAndClosesOnlyBudget() async throws {
