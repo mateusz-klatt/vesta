@@ -86,6 +86,12 @@ final class ReceiptPairing {
         status = credential(for: server) == nil ? .notPaired : .paired
     }
 
+    /// The installed device token, including one that cannot add receipts.
+    /// Settings uses this for Unpair. Receipt capture follows `status`.
+    var hasBoundDeviceSlot: Bool {
+        activeCredential(for: server, session: sessionStore?.currentSnapshot()) != nil
+    }
+
     func setServerFeatures(_ features: ServerFeatures?, capabilities: Capabilities? = nil) {
         let session = sessionStore?.currentSnapshot()
         if authorizationSession != session || publishedFeatures != features || publishedCapabilities != capabilities {
@@ -118,6 +124,14 @@ final class ReceiptPairing {
                 pairingNotice = DevicePairingError.storage.message
             }
         }
+        refreshDisplayedStatus()
+    }
+
+    /// Applies narrowed feature flags during a transient capability failure without
+    /// disturbing an active rollback session fence.
+    func narrowServerFeatures(_ features: ServerFeatures) {
+        if publishedFeatures != features { exchangeAuthorizationRevision += 1 }
+        publishedFeatures = features
         refreshDisplayedStatus()
     }
 
@@ -169,9 +183,9 @@ final class ReceiptPairing {
 
     func nativeBudgetCredential(for origin: URL, session: BoundSession?) -> StoredReceiptDeviceToken? {
         guard let session, supportsExchange(in: session),
-              NativeBudgetGate.isEligible(enabled: true, features: publishedFeatures, capabilities: publishedCapabilities),
+              let access = BudgetAccess.resolve(enabled: true, features: publishedFeatures, capabilities: publishedCapabilities),
               let token = activeCredential(for: origin, session: session),
-              NativeBudgetGate.allowsDevice(token, origin: origin, actor: session.actor) else { return nil }
+              NativeBudgetGate.allowsDevice(token, origin: origin, actor: session.actor, access: access) else { return nil }
         return token
     }
 
@@ -513,8 +527,11 @@ extension ReceiptPairing {
             $0.provenance == .legacyMigrated1x && $0.actor == nil && OriginMatcher.matches($0.server, session.origin)
         } ?? false
         let hasOwnReceipts = canUseOwnReceipts(capabilities)
-        let selfSlotEligible = hasOwnReceipts || budgetEligible
-        let knownOwner = hasOwnReceipts || (budgetEligible && !capabilities.canUseReceipts)
+        let ownBudgetEligible = BudgetAccess.resolve(
+            enabled: nativeBudgetEnabled, features: publishedFeatures, capabilities: capabilities
+        )?.role == .owner
+        let selfSlotEligible = hasOwnReceipts || ownBudgetEligible
+        let knownOwner = hasOwnReceipts || ownBudgetEligible
         let eligibleActive = active.flatMap { token in
             isBound(token, to: session) && (token.provenance == .exchanged || selfSlotEligible) ? token : nil
         }

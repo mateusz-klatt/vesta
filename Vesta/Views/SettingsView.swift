@@ -60,16 +60,17 @@ struct SettingsView: View {
                     }
                 }
 
-                if app.receiptsAPI != nil {
+                if app.showsDevicePairingSettings {
                     Section("Receipts") {
-                        if app.receiptPairing.status == .paired {
+                        if app.hasBoundDeviceForSettings {
                             Text("Paired")
-                            if app.receiptPairingAction == .pair {
+                            if app.offersRotatingDevicePair {
                                 Button("Pair again") { pairingPresentation.present(in: app) }
                             }
                             Button("Unpair iPhone", role: .destructive) {
                                 unpairConfirmation.request(
-                                    accessGeneration: app.receiptAccessGeneration, isPaired: true,
+                                    accessGeneration: app.receiptAccessGeneration,
+                                    isPaired: app.hasBoundDeviceForSettings,
                                     isBusy: app.receiptPairing.isBusy
                                 )
                             }
@@ -137,14 +138,14 @@ struct SettingsView: View {
 
     private var unpairRequest: UnpairConfirmation.Request? {
         unpairConfirmation.presented(
-            accessGeneration: app.receiptAccessGeneration, isPaired: app.receiptPairing.status == .paired
+            accessGeneration: app.receiptAccessGeneration, isPaired: app.hasBoundDeviceForSettings
         )
     }
 
     private func unpair(_ request: UnpairConfirmation.Request) {
         guard unpairConfirmation.confirm(
             request, accessGeneration: app.receiptAccessGeneration,
-            isPaired: app.receiptPairing.status == .paired, isBusy: app.receiptPairing.isBusy
+            isPaired: app.hasBoundDeviceForSettings, isBusy: app.receiptPairing.isBusy
         ) else { return }
         pairingMessage = nil
         // Pin the credential and generation now: the task below starts after a hop, and an exchange or

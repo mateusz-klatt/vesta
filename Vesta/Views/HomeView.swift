@@ -16,6 +16,12 @@ struct HomeView: View {
         NavigationStack {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 16) {
+                    if let notice = app.budgetPairingNotice {
+                        Text(notice)
+                            .font(.footnote)
+                            .foregroundStyle(Theme.textSecondary)
+                            .accessibilityIdentifier("budget.pairAgain")
+                    }
                     if let notice = app.notice {
                         Label { Text(notice.message) } icon: { Image(systemName: "exclamationmark.circle") }
                             .foregroundStyle(Theme.textSecondary)
@@ -66,7 +72,7 @@ struct HomeView: View {
                 if app.receiptsAPI != nil {
                     ToolbarItem(placement: .topBarTrailing) {
                         Button {
-                            if app.receiptPairing.status == .paired {
+                            if app.canCaptureReceipt {
                                 if let flow = app.makeReceiptFlow() {
                                     receiptFlow = (flow, app.receiptAccessGeneration)
                                 }
@@ -74,9 +80,9 @@ struct HomeView: View {
                                 pairingPresentation.present(in: app)
                             }
                         } label: {
-                            Image(systemName: app.receiptPairing.status == .paired ? "doc.text.viewfinder" : "link")
+                            Image(systemName: app.canCaptureReceipt ? "doc.text.viewfinder" : "link")
                         }
-                        .accessibilityLabel(app.receiptPairing.status == .paired ? Text("Add receipt") : Text("Pair iPhone"))
+                        .accessibilityLabel(app.canCaptureReceipt ? Text("Add receipt") : Text("Pair iPhone"))
                         .disabled(app.receiptPairing.isBusy)
                     }
                 }

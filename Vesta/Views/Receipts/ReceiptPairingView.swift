@@ -5,7 +5,7 @@ struct ReceiptPairingPresentation {
     private var presentedAt: Int?
 
     mutating func present(in app: AppState) {
-        guard app.receiptsAPI != nil else { return }
+        guard app.showsDevicePairingSettings else { return }
         presentedAt = app.receiptAccessGeneration
     }
 
@@ -89,8 +89,7 @@ struct ReceiptPairingView: View {
         message = nil
         Task {
             do {
-                try await app.pairReceiptsByExchange()
-                if app.receiptPairing.status == .paired { dismiss() }
+                if try await app.pairReceiptsByExchange() { dismiss() }
             } catch is CancellationError {
                 dismiss()
             } catch let error as DevicePairingError {

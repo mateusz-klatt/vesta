@@ -270,6 +270,18 @@ actor APIClient: HestiaAPI {
                 if APIError.isCancellation(error) { throw CancellationError() }
             }
         }
+        // Keep the base budget/receipt features usable when the optional 0.87.0 probe fails.
+        if budgetEnabled(), features.supports(.deviceExchange), features.supports(.budgetNativeRead) {
+            do {
+                let delegatedProbe = try await probeFeatures(on: origin, version: DelegatedBudgetContract.version)
+                try Task.checkCancellation()
+                if !delegatedProbe.features.isLegacy {
+                    features.budgetDelegatedRead = delegatedProbe.features.budgetDelegatedRead
+                }
+            } catch {
+                if APIError.isCancellation(error) { throw CancellationError() }
+            }
+        }
         return features
     }
 
