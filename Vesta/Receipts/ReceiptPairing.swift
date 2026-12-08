@@ -194,7 +194,9 @@ final class ReceiptPairing {
     /// The installed device token when hestia issued it `presence.report` for this session's actor and origin.
     /// Before this launch's capabilities load (a background region wake), the token's own grant decides;
     /// once they load without `presence.report`, nothing reports.
-    func presenceCredential(for session: BoundSession?) -> StoredReceiptDeviceToken? {
+    /// `afterSessionExpiry` accepts the session that a 401 or expiry ended. That is not a logout: the device
+    /// token stays valid, so presence keeps reporting with it until the user signs in again or signs out.
+    func presenceCredential(for session: BoundSession?, afterSessionExpiry: Bool = false) -> StoredReceiptDeviceToken? {
         guard let session, let actor = session.actor, !actor.isEmpty, !isRevoking, status != .pairAgain,
               let token = try? store.load(), token.provenance == .exchanged, token.actor == actor,
               token.ownerKey?.isEmpty == false, !token.credential.token.isEmpty,
@@ -203,7 +205,10 @@ final class ReceiptPairing {
               let protected = try? protectsFromUse(token), !protected,
               let rollback = try? store.loadRollbackQuarantine(), !rollback.contains(where: token.matchesBearer)
         else { return nil }
-        if let sessionStore, sessionStore.currentSnapshot() != session { return nil }
+        if let sessionStore {
+            let current = sessionStore.currentSnapshot()
+            guard current == session || (afterSessionExpiry && current == nil) else { return nil }
+        }
         if authorizationSession == session {
             if let publishedFeatures, !publishedFeatures.supports(.deviceExchange) || rollbackSession == session { return nil }
             if let publishedCapabilities, !publishedCapabilities.installation.contains(.presenceReport) { return nil }

@@ -1097,6 +1097,53 @@ final class AlarmPresenceAppTests: XCTestCase {
         XCTAssertNil(harness.location.monitored)
     }
 
+    func testExplicitSignOutRevokesTheEnrolledDeviceToken() async throws {
+        let enrolled = PresenceFixture.token(presence: true)
+        let harness = try await makeHarness(token: enrolled)
+        let signedOut = await harness.app.signOut()
+        XCTAssertTrue(signedOut)
+        let revoked = await harness.pairingAPI.revokedTokens
+        XCTAssertEqual(revoked, [enrolled.credential.token], "Self-revocation unenrolls the device on hestia")
+        XCTAssertNil(harness.tokens.load())
+    }
+
+    func testServerAddressChangeRevokesTheEnrolledDeviceToken() async throws {
+        let enrolled = PresenceFixture.token(presence: true)
+        let harness = try await makeHarness(token: enrolled)
+        XCTAssertTrue(harness.app.saveAndConnect(PresenceFixture.otherOrigin.absoluteString))
+        try await waitUntil("device token revoked") { await harness.pairingAPI.revokedTokens == [enrolled.credential.token] }
+        XCTAssertFalse(harness.app.presence.isEnabled)
+        XCTAssertNil(harness.store.loadHome())
+    }
+
+    func testSessionExpiryIsNotALogoutAndReportingContinues() async throws {
+        let enrolled = PresenceFixture.token(presence: true)
+        let harness = try await makeHarness(token: enrolled)
+        let app = harness.app
+        await harness.mock.setCapabilitiesError(.unauthorized)
+        await app.refresh()
+        XCTAssertEqual(app.phase, .needsAuth)
+
+        XCTAssertTrue(app.presence.isEnabled, "The intent survives a session 401")
+        XCTAssertTrue(app.presence.hasHome)
+        XCTAssertEqual(harness.tokens.load(), enrolled, "The device token survives a session 401")
+        let revoked = await harness.pairingAPI.revokedTokens
+        XCTAssertEqual(revoked, [])
+
+        app.presence.handle(.exited)
+        try await waitUntil("reported on the still-valid device token") { await harness.api.states == [.away] }
+        let targets = await harness.api.targets
+        XCTAssertEqual(targets, [PresenceFixture.target])
+
+        // An explicit sign-out afterwards still ends reporting and revokes the token.
+        let signedOut = await app.signOut()
+        XCTAssertTrue(signedOut)
+        app.presence.handle(.entered)
+        let calls = await harness.api.states
+        XCTAssertEqual(calls, [.away])
+        try await waitUntil("revoked on sign-out") { await harness.pairingAPI.revokedTokens == [enrolled.credential.token] }
+    }
+
     func testRotationKeepsTheOptInOnlyWithTheIntentOnAndAnEnrolledToken() async throws {
         let enrolled = try await makeHarness(token: PresenceFixture.token(presence: true))
         try await enrolled.app.pairReceiptsByExchange()

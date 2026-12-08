@@ -119,6 +119,9 @@ final class AppState {
     private var handledReceiptReviewDenialGeneration: Int?
     private weak var activeAgendaStore: AgendaStore?
     private var presenceUnenrollPending = false
+    /// The session a 401 or expiry ended. Presence keeps using its still-valid device token until the
+    /// next sign-in or an explicit sign-out; neither the token nor the intent is touched.
+    private var expiredPresenceSession: BoundSession?
 
     private struct DiscoveryFence: Equatable {
         let session: Int
@@ -432,9 +435,13 @@ final class AppState {
     }
 
     private func presenceTarget() -> PresenceReportTarget? {
-        guard let session = sessionStore.currentSnapshot(),
-              let token = receiptPairing.presenceCredential(for: session) else { return nil }
-        return PresenceReportTarget(origin: session.origin, credential: token.credential)
+        if let session = sessionStore.currentSnapshot() {
+            guard let token = receiptPairing.presenceCredential(for: session) else { return nil }
+            return PresenceReportTarget(origin: session.origin, credential: token.credential)
+        }
+        guard let expired = expiredPresenceSession,
+              let token = receiptPairing.presenceCredential(for: expired, afterSessionExpiry: true) else { return nil }
+        return PresenceReportTarget(origin: expired.origin, credential: token.credential)
     }
 
     private func isCurrentBudgetAPI(
@@ -918,6 +925,7 @@ final class AppState {
         if let oldSession, oldSession.actor != committed.actor || !OriginMatcher.matches(oldSession.origin, committed.origin) {
             receiptPairing.endSession(oldSession)
         }
+        expiredPresenceSession = nil
         // Consent and home belong to one account: another user or server never inherits them.
         presence.bind(account: presenceAccount)
         let logout = oldSession.flatMap { old -> BoundSession? in
@@ -1050,6 +1058,7 @@ final class AppState {
         rejectedLegacyBearer = false
         retryInvalidation = false
         backendURLString = activeOrigin.absoluteString
+        expiredPresenceSession = nil
         if !preservesOrigin {
             presence.stop(clearingOptIn: true)
             receiptPairing.endSession(oldSession)
@@ -1089,6 +1098,7 @@ final class AppState {
     }
 
     private func invalidateSession(features: ServerFeatures? = nil) {
+        if let current = sessionStore.currentSnapshot() { expiredPresenceSession = current }
         do {
             try clearInvalidatedSession()
         } catch {
