@@ -101,6 +101,29 @@ struct SettingsView: View {
                     .disabled(app.receiptPairing.isBusy)
                 }
 
+                if app.showsPresenceSettings {
+                    Section {
+                        Toggle("Report when I’m away", isOn: Binding(
+                            get: { app.presence.isEnabled }, set: { app.presence.setEnabled($0) }
+                        ))
+                        if app.presence.isEnabled {
+                            if app.presence.hasHome { Text("Home is set") }
+                            Button("Set home here") { Task { await app.presence.setHomeHere() } }
+                                .disabled(app.presence.isSettingHome)
+                            if let notice = app.presenceOptInNotice {
+                                Text(notice).foregroundStyle(Theme.textSecondary)
+                            }
+                            if let notice = app.presence.notice {
+                                Text(notice.message).foregroundStyle(Theme.textSecondary)
+                            }
+                        }
+                    } header: {
+                        Text("Away alarm")
+                    } footer: {
+                        Text("Your home location stays on this iPhone. Vesta only tells hestia whether you’re home or away.")
+                    }
+                }
+
                 Section {
                     Button("Sign out", role: .destructive) {
                         Task { if await app.signOut() { dismiss() } }

@@ -103,6 +103,8 @@ struct AuthDeviceTokenResultWire: Codable, Hashable, Sendable {
 }
 
 protocol DevicePairingAPI: Sendable {
+    func exchange(session: BoundSession, deviceName: String, priorToken: ReceiptDeviceToken?) async throws -> ExchangedDeviceToken
+    /// `presenceOptIn` asks hestia (0.90.0+) to add `presence.report` and enroll this device for the away alarm.
     func exchange(session: BoundSession, deviceName: String, priorToken: ReceiptDeviceToken?,
                   presenceOptIn: Bool) async throws -> ExchangedDeviceToken
     func revoke(_ token: ReceiptDeviceToken, server: URL) async throws
@@ -110,13 +112,13 @@ protocol DevicePairingAPI: Sendable {
 
 extension DevicePairingAPI {
     func exchange(session: BoundSession, deviceName: String, priorToken: ReceiptDeviceToken?) async throws -> ExchangedDeviceToken {
-        try await exchange(session: session, deviceName: deviceName, priorToken: priorToken, presenceOptIn: false)
+        throw DeviceExchangeError.http(status: 501, code: nil)
     }
 
+    /// A pairing API that predates the away alarm never requests presence.
     func exchange(session: BoundSession, deviceName: String, priorToken: ReceiptDeviceToken?,
                   presenceOptIn: Bool) async throws -> ExchangedDeviceToken {
-        _ = presenceOptIn
-        throw DeviceExchangeError.http(status: 501, code: nil)
+        try await exchange(session: session, deviceName: deviceName, priorToken: priorToken)
     }
 }
 
@@ -157,6 +159,10 @@ struct GeneratedDevicePairingAPI: DevicePairingAPI {
         exchangeTransport = URLSessionTransport(configuration: .init(
             session: session ?? Self.exchangeSession, httpBodyProcessingMode: .buffered
         ))
+    }
+
+    func exchange(session: BoundSession, deviceName: String, priorToken: ReceiptDeviceToken?) async throws -> ExchangedDeviceToken {
+        try await exchange(session: session, deviceName: deviceName, priorToken: priorToken, presenceOptIn: false)
     }
 
     func exchange(session: BoundSession, deviceName: String, priorToken: ReceiptDeviceToken?,

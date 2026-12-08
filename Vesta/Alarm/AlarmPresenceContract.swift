@@ -1,0 +1,63 @@
+import Foundation
+
+/// hestia's away-alarm presence report (#436, contract 0.91.0).
+/// `POST /api/alarm/presence` takes no contract header; the device exchange
+/// accepts `presence_opt_in` only from 0.90.0.
+enum AlarmPresenceContract {
+    static let path = "/api/alarm/presence"
+    /// The device-exchange contract that may carry `presence_opt_in`.
+    static let version = "0.90.0"
+    /// Region radius around the device-only home location, in meters.
+    static let homeRadius: Double = 150
+}
+
+/// The only states this iPhone ever reports. Coordinates never leave the device.
+enum ReportedPresence: String, Codable, Hashable, Sendable {
+    case home, away
+}
+
+/// A presence state read from hestia. Future values degrade to `.unknown`.
+enum PresenceState: String, Codable, Hashable, Sendable, APIResponseStringEnum {
+    case home, away, unknown
+}
+
+struct AlarmPresenceRequestWire: Codable, Hashable, Sendable {
+    let state: ReportedPresence
+}
+
+struct AlarmPresenceResultWire: Codable, Hashable, Sendable {
+    let ok: Bool
+    let deviceId: String
+    let state: PresenceState
+    let reportedAt: Double
+    let effectiveArmed: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case ok, state
+        case deviceId = "device_id"
+        case reportedAt = "reported_at"
+        case effectiveArmed = "effective_armed"
+    }
+}
+
+/// How a presence report failed, mapped before generated decoding.
+enum PresenceReportFailure: Error, Equatable {
+    /// The server has no alarm surface (an older hestia, or the feature is off).
+    case unavailable
+    /// The device token cannot report presence (not opted in, revoked, or the grant was removed).
+    case unauthorized
+    /// hestia rejected the body. Resending the same body cannot succeed.
+    case rejected
+    /// A transient failure. `delay` is the server's Retry-After, when it sent one.
+    case retryable(delay: TimeInterval?)
+}
+
+/// The origin and device credential a single report is bound to.
+struct PresenceReportTarget: Equatable, Sendable {
+    let origin: URL
+    let credential: ReceiptDeviceToken
+}
+
+protocol PresenceReportingAPI: Sendable {
+    func reportPresence(_ state: ReportedPresence, to target: PresenceReportTarget) async throws -> AlarmPresenceResultWire
+}
