@@ -552,6 +552,558 @@
           }
         }
       }
+    },
+    "NSLocationWhenInUseUsageDescription": {
+      "comment": "Purpose shown by iOS when Vesta asks for location while in use, to save the home point for the away alarm.",
+      "extractionState": "manual",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تستخدم Vesta موقعك لحفظ منزلك على هذا الـ iPhone. لا يُرسَل موقعك أبدًا؛ يعرف hestia فقط ما إذا كنت في المنزل أو خارجه."
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vesta আপনার অবস্থান ব্যবহার করে এই iPhone-এ আপনার বাড়ি সংরক্ষণ করতে। আপনার অবস্থান কখনো পাঠানো হয় না; hestia শুধু জানে আপনি বাড়িতে আছেন নাকি বাইরে।"
+          }
+        },
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vesta koristi vašu lokaciju da sačuva vaš dom na ovom iPhoneu. Vaša lokacija se nikada ne šalje; hestia saznaje samo jeste li kod kuće ili ne."
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vesta používá vaši polohu k uložení domova v tomto iPhonu. Vaše poloha se nikdy neodesílá; hestia se dozví jen to, zda jste doma, nebo pryč."
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vesta bruger din placering til at gemme dit hjem på denne iPhone. Din placering sendes aldrig; hestia får kun at vide, om du er hjemme eller væk."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vesta verwendet Ihren Standort, um Ihr Zuhause auf diesem iPhone zu speichern. Ihr Standort wird nie gesendet; hestia erfährt nur, ob Sie zu Hause oder unterwegs sind."
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Η Vesta χρησιμοποιεί την τοποθεσία σας για να αποθηκεύσει το σπίτι σας σε αυτό το iPhone. Η τοποθεσία σας δεν αποστέλλεται ποτέ· το hestia μαθαίνει μόνο αν είστε στο σπίτι ή λείπετε."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vesta uses your location to save your home on this iPhone. Your location is never sent; hestia only learns whether you’re home or away."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vesta usa tu ubicación para guardar tu casa en este iPhone. Tu ubicación nunca se envía; hestia solo sabe si estás en casa o fuera."
+          }
+        },
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vesta از موقعیت شما برای ذخیرهٔ خانه‌تان روی این iPhone استفاده می‌کند. موقعیت شما هرگز ارسال نمی‌شود؛ hestia فقط می‌فهمد که در خانه هستید یا بیرون."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vesta käyttää sijaintiasi kotisi tallentamiseen tähän iPhoneen. Sijaintiasi ei koskaan lähetetä; hestia saa tietää vain, oletko kotona vai poissa."
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ginagamit ng Vesta ang lokasyon mo para i-save ang bahay mo sa iPhone na ito. Hindi kailanman ipinapadala ang lokasyon mo; nalalaman lang ng hestia kung nasa bahay ka o wala."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vesta utilise votre position pour enregistrer votre domicile sur cet iPhone. Votre position n’est jamais envoyée ; hestia sait seulement si vous êtes chez vous ou absent."
+          }
+        },
+        "ga": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Úsáideann Vesta do shuíomh chun do bhaile a shábháil ar an iPhone seo. Ní sheoltar do shuíomh riamh; ní fhaigheann hestia amach ach an bhfuil tú sa bhaile nó as baile."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vesta משתמשת במיקום שלך כדי לשמור את הבית שלך ב‑iPhone הזה. המיקום שלך לעולם לא נשלח; hestia יודע רק אם את/ה בבית או מחוץ לבית."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vesta आपकी लोकेशन का उपयोग इस iPhone पर आपका घर सहेजने के लिए करता है। आपकी लोकेशन कभी नहीं भेजी जाती; hestia को सिर्फ़ यह पता चलता है कि आप घर पर हैं या बाहर।"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vesta upotrebljava vašu lokaciju kako bi spremila vaš dom na ovom iPhoneu. Vaša se lokacija nikad ne šalje; hestia saznaje samo jeste li kod kuće ili niste."
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A Vesta a helyzetét arra használja, hogy elmentse az otthonát ezen az iPhone-on. A helyzetét soha nem küldi el; a hestia csak azt tudja meg, hogy otthon van-e vagy távol."
+          }
+        },
+        "hy": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vesta-ն օգտագործում է ձեր տեղադրությունը՝ ձեր տունը այս iPhone-ում պահելու համար։ Ձեր տեղադրությունը երբեք չի ուղարկվում. hestia-ն իմանում է միայն՝ տանն եք, թե ոչ։"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vesta menggunakan lokasi Anda untuk menyimpan rumah Anda di iPhone ini. Lokasi Anda tidak pernah dikirim; hestia hanya tahu apakah Anda di rumah atau pergi."
+          }
+        },
+        "is": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vesta notar staðsetninguna þína til að vista heimilið þitt á þessum iPhone. Staðsetningin þín er aldrei send; hestia fær aðeins að vita hvort þú sért heima eða að heiman."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vesta usa la tua posizione per salvare la tua casa su questo iPhone. La tua posizione non viene mai inviata; hestia sa solo se sei a casa o fuori."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vestaは位置情報を使って、このiPhoneに自宅を保存します。位置情報が送信されることはなく、hestiaには在宅か不在かだけが伝わります。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vesta는 이 iPhone에 집을 저장하기 위해 위치를 사용합니다. 위치는 전송되지 않으며, hestia는 집에 있는지 외출 중인지만 알게 됩니다."
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "„Vesta“ naudoja jūsų vietą, kad išsaugotų jūsų namus šiame „iPhone“. Jūsų vieta niekada nesiunčiama; hestia sužino tik, ar esate namie, ar ne."
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vesta izmanto jūsu atrašanās vietu, lai saglabātu jūsu mājas šajā iPhone. Jūsu atrašanās vieta nekad netiek nosūtīta; hestia uzzina tikai to, vai esat mājās vai prom."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vesta menggunakan lokasi anda untuk menyimpan rumah anda pada iPhone ini. Lokasi anda tidak pernah dihantar; hestia hanya tahu sama ada anda di rumah atau tiada."
+          }
+        },
+        "my": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vesta သည် သင့်အိမ်ကို ဤ iPhone ပေါ်တွင် သိမ်းရန် သင့်တည်နေရာကို အသုံးပြုပါသည်။ သင့်တည်နေရာကို ဘယ်တော့မှ မပို့ပါ၊ hestia သည် သင် အိမ်တွင်ရှိမရှိကိုသာ သိပါသည်။"
+          }
+        },
+        "nb": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vesta bruker posisjonen din til å lagre hjemmet ditt på denne iPhonen. Posisjonen din sendes aldri; hestia får bare vite om du er hjemme eller borte."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vesta gebruikt je locatie om je huis op deze iPhone te bewaren. Je locatie wordt nooit verstuurd; hestia weet alleen of je thuis of weg bent."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vesta używa Twojej lokalizacji, aby zapisać Twój dom na tym iPhonie. Twoja lokalizacja nigdy nie jest wysyłana — hestia dowiaduje się tylko, czy jesteś w domu, czy poza nim."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Vesta usa sua localização para salvar sua casa neste iPhone. Sua localização nunca é enviada; o hestia só sabe se você está em casa ou fora."
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vesta folosește locația ta pentru a salva casa pe acest iPhone. Locația ta nu este trimisă niciodată; hestia află doar dacă ești acasă sau plecat."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vesta использует вашу геопозицию, чтобы сохранить дом на этом iPhone. Геопозиция никогда не отправляется; hestia узнаёт только, дома вы или нет."
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vesta používa vašu polohu na uloženie domova v tomto iPhone. Vaša poloha sa nikdy neodosiela; hestia sa dozvie len to, či ste doma, alebo preč."
+          }
+        },
+        "sq": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vesta përdor vendndodhjen tuaj për të ruajtur shtëpinë në këtë iPhone. Vendndodhja juaj nuk dërgohet kurrë; hestia mëson vetëm nëse jeni në shtëpi apo jashtë."
+          }
+        },
+        "sr-Latn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vesta koristi vašu lokaciju da sačuva vaš dom na ovom iPhone-u. Vaša lokacija se nikada ne šalje; hestia saznaje samo da li ste kod kuće ili ne."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vesta använder din plats för att spara ditt hem på den här iPhonen. Din plats skickas aldrig; hestia får bara veta om du är hemma eller borta."
+          }
+        },
+        "sw": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vesta hutumia mahali ulipo kuhifadhi nyumba yako kwenye iPhone hii. Mahali ulipo hapatumwi kamwe; hestia hujua tu kama uko nyumbani au haupo."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vesta ใช้ตำแหน่งของคุณเพื่อบันทึกบ้านของคุณไว้บน iPhone เครื่องนี้ ตำแหน่งของคุณจะไม่ถูกส่งออกไป hestia รู้เพียงว่าคุณอยู่บ้านหรือไม่อยู่"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vesta, evinizi bu iPhone'a kaydetmek için konumunuzu kullanır. Konumunuz asla gönderilmez; hestia yalnızca evde mi yoksa dışarıda mı olduğunuzu öğrenir."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vesta використовує вашу геолокацію, щоб зберегти дім на цьому iPhone. Геолокація ніколи не надсилається; hestia дізнається лише, чи ви вдома, чи ні."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vesta dùng vị trí của bạn để lưu nhà bạn trên iPhone này. Vị trí của bạn không bao giờ được gửi đi; hestia chỉ biết bạn đang ở nhà hay vắng nhà."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vesta 使用你的位置在这台 iPhone 上保存你的家。你的位置绝不会被发送；hestia 只会知道你在家还是离家。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vesta 會使用你的位置在這部 iPhone 上儲存你的家。你的位置絕不會傳送出去；hestia 只會知道你在家還是離家。"
+          }
+        }
+      }
+    },
+    "NSLocationAlwaysAndWhenInUseUsageDescription": {
+      "comment": "Purpose shown by iOS when Vesta asks for location always, to notice leaving or returning home for the away alarm.",
+      "extractionState": "manual",
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تلاحظ Vesta متى تغادر المنزل أو تعود إليه ليعرف إنذار الغياب ما إذا كنت في المنزل. يبقى موقعك على هذا الـ iPhone؛ ولا يُرسَل إلى hestia إلا «في المنزل» أو «خارج المنزل»."
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "আপনি কখন বাড়ি থেকে বের হন বা ফেরেন, Vesta তা খেয়াল করে, যাতে অনুপস্থিতি অ্যালার্ম জানে আপনি বাড়িতে আছেন কি না। আপনার অবস্থান এই iPhone-এই থাকে; hestia-তে শুধু বাড়িতে বা বাইরে পাঠানো হয়।"
+          }
+        },
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vesta primjećuje kada odete od kuće ili se vratite, kako bi alarm odsustva znao jeste li kod kuće. Vaša lokacija ostaje na ovom iPhoneu; hestiji se šalje samo kod kuće ili odsutan."
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vesta pozná, kdy odcházíte z domova nebo se vracíte, aby alarm nepřítomnosti věděl, zda jste doma. Vaše poloha zůstává v tomto iPhonu; do hestie se posílá jen doma, nebo pryč."
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vesta registrerer, når du forlader eller kommer hjem, så fraværsalarmen ved, om du er hjemme. Din placering bliver på denne iPhone; kun hjemme eller væk sendes til hestia."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vesta bemerkt, wenn Sie Ihr Zuhause verlassen oder zurückkehren, damit der Abwesenheitsalarm weiß, ob Sie zu Hause sind. Ihr Standort bleibt auf diesem iPhone; an hestia wird nur „zu Hause“ oder „unterwegs“ gesendet."
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Η Vesta καταλαβαίνει πότε φεύγετε από το σπίτι ή επιστρέφετε, ώστε ο συναγερμός απουσίας να ξέρει αν είστε στο σπίτι. Η τοποθεσία σας μένει σε αυτό το iPhone· στο hestia στέλνεται μόνο «στο σπίτι» ή «εκτός σπιτιού»."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vesta notices when you leave or return home so the away alarm knows whether you’re home. Your location stays on this iPhone; only home or away is sent to hestia."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vesta detecta cuándo sales de casa o vuelves para que la alarma de ausencia sepa si estás en casa. Tu ubicación se queda en este iPhone; a hestia solo se envía «en casa» o «fuera»."
+          }
+        },
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vesta متوجه می‌شود چه وقت از خانه بیرون می‌روید یا برمی‌گردید تا هشدار غیبت بداند در خانه هستید یا نه. موقعیت شما روی این iPhone می‌ماند؛ فقط «در خانه» یا «بیرون» به hestia فرستاده می‌شود."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vesta huomaa, kun lähdet kotoa tai palaat, jotta poissaolohälytys tietää, oletko kotona. Sijaintisi pysyy tässä iPhonessa; hestialle lähetetään vain kotona tai poissa."
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Napapansin ng Vesta kapag umalis ka o bumalik sa bahay para malaman ng alarm kung nasa bahay ka. Nananatili sa iPhone na ito ang lokasyon mo; nasa bahay o wala lang ang ipinapadala sa hestia."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vesta détecte quand vous quittez votre domicile ou y revenez, pour que l’alarme d’absence sache si vous êtes chez vous. Votre position reste sur cet iPhone ; seul « chez vous » ou « absent » est envoyé à hestia."
+          }
+        },
+        "ga": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tugann Vesta faoi deara nuair a fhágann tú an baile nó nuair a fhilleann tú, ionas go mbeidh a fhios ag an aláram an bhfuil tú sa bhaile. Fanann do shuíomh ar an iPhone seo; ní sheoltar chuig hestia ach sa bhaile nó as baile."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vesta מזהה מתי יוצאים מהבית או חוזרים אליו, כדי שאזעקת ההיעדרות תדע אם את/ה בבית. המיקום שלך נשאר ב‑iPhone הזה; ל‑hestia נשלח רק „בבית” או „מחוץ לבית”."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vesta ध्यान रखता है कि आप कब घर से निकलते हैं या लौटते हैं, ताकि अनुपस्थिति अलार्म जान सके कि आप घर पर हैं या नहीं। आपकी लोकेशन इसी iPhone पर रहती है; hestia को सिर्फ़ घर पर या बाहर भेजा जाता है।"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vesta primjećuje kad odlazite od kuće ili se vraćate kako bi alarm odsutnosti znao jeste li kod kuće. Vaša lokacija ostaje na ovom iPhoneu; hestiji se šalje samo kod kuće ili odsutni."
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A Vesta észleli, amikor elhagyja az otthonát vagy hazaér, így a távolléti riasztó tudja, hogy otthon van-e. A helyzete ezen az iPhone-on marad; a hestiának csak az otthon vagy távol állapot megy."
+          }
+        },
+        "hy": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vesta-ն նկատում է, երբ դուրս եք գալիս տնից կամ վերադառնում, որպեսզի բացակայության ազդանշանն իմանա՝ տանն եք, թե ոչ։ Ձեր տեղադրությունը մնում է այս iPhone-ում. hestia-ին ուղարկվում է միայն «տանը» կամ «տանը չէ»։"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vesta mengetahui saat Anda meninggalkan atau kembali ke rumah agar alarm tahu apakah Anda di rumah. Lokasi Anda tetap di iPhone ini; hanya di rumah atau pergi yang dikirim ke hestia."
+          }
+        },
+        "is": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vesta tekur eftir því þegar þú ferð að heiman eða kemur heim svo fjarveruviðvörunin viti hvort þú sért heima. Staðsetningin þín helst á þessum iPhone; aðeins heima eða að heiman er sent til hestia."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vesta rileva quando esci di casa o rientri, così l’allarme assenza sa se sei a casa. La tua posizione resta su questo iPhone; a hestia viene inviato solo «a casa» o «fuori»."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vestaは帰宅や外出を検知し、不在アラームが在宅かどうかを判断できるようにします。位置情報はこのiPhoneに残り、hestiaには在宅か不在かだけが送信されます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vesta는 집을 나서거나 돌아올 때를 감지하여 부재 알람이 집에 있는지 알 수 있게 합니다. 위치는 이 iPhone에 남아 있으며, hestia에는 집 또는 외출 상태만 전송됩니다."
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "„Vesta“ pastebi, kai išeinate iš namų ar grįžtate, kad nebuvimo signalizacija žinotų, ar esate namie. Jūsų vieta lieka šiame „iPhone“; hestiai siunčiama tik „namie“ arba „ne namie“."
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vesta pamana, kad dodaties prom no mājām vai atgriežaties, lai prombūtnes trauksme zinātu, vai esat mājās. Jūsu atrašanās vieta paliek šajā iPhone; hestia tiek nosūtīts tikai “mājās” vai “prom”."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vesta mengesan apabila anda keluar atau pulang ke rumah supaya penggera tahu sama ada anda di rumah. Lokasi anda kekal pada iPhone ini; hanya di rumah atau tiada dihantar kepada hestia."
+          }
+        },
+        "my": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "အချက်ပေးစနစ်က သင် အိမ်တွင်ရှိမရှိ သိစေရန် သင် အိမ်မှ ထွက်ချိန် သို့မဟုတ် ပြန်လာချိန်ကို Vesta က သတိပြုပါသည်။ သင့်တည်နေရာသည် ဤ iPhone ပေါ်တွင်သာ ရှိပြီး hestia သို့ အိမ်တွင် သို့မဟုတ် အပြင်တွင်ကိုသာ ပို့ပါသည်။"
+          }
+        },
+        "nb": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vesta merker når du drar hjemmefra eller kommer hjem, slik at fraværsalarmen vet om du er hjemme. Posisjonen din blir på denne iPhonen; bare hjemme eller borte sendes til hestia."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vesta merkt wanneer je van huis vertrekt of thuiskomt, zodat het afwezigheidsalarm weet of je thuis bent. Je locatie blijft op deze iPhone; alleen thuis of weg wordt naar hestia gestuurd."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vesta wykrywa, kiedy wychodzisz z domu lub do niego wracasz, aby alarm pod nieobecność wiedział, czy jesteś w domu. Twoja lokalizacja zostaje na tym iPhonie — do hestii trafia tylko informacja „w domu” lub „poza domem”."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Vesta percebe quando você sai ou volta para casa, para que o alarme de ausência saiba se você está em casa. Sua localização fica neste iPhone; só “em casa” ou “fora” é enviado ao hestia."
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vesta observă când pleci de acasă sau te întorci, ca alarma de absență să știe dacă ești acasă. Locația ta rămâne pe acest iPhone; către hestia se trimite doar acasă sau plecat."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vesta замечает, когда вы уходите из дома или возвращаетесь, чтобы сигнализация знала, дома ли вы. Геопозиция остаётся на этом iPhone; в hestia отправляется только «дома» или «не дома»."
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vesta zistí, kedy odchádzate z domu alebo sa vraciate, aby alarm neprítomnosti vedel, či ste doma. Vaša poloha zostáva v tomto iPhone; do hestie sa posiela len doma, alebo preč."
+          }
+        },
+        "sq": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vesta e dallon kur largoheni nga shtëpia ose ktheheni, që alarmi i mungesës të dijë nëse jeni në shtëpi. Vendndodhja juaj mbetet në këtë iPhone; te hestia dërgohet vetëm në shtëpi ose jashtë."
+          }
+        },
+        "sr-Latn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vesta primećuje kada odete od kuće ili se vratite, kako bi alarm odsustva znao da li ste kod kuće. Vaša lokacija ostaje na ovom iPhone-u; hestiji se šalje samo kod kuće ili odsutan."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vesta märker när du lämnar eller kommer hem så att frånvarolarmet vet om du är hemma. Din plats stannar på den här iPhonen; bara hemma eller borta skickas till hestia."
+          }
+        },
+        "sw": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vesta hutambua unapoondoka au kurudi nyumbani ili kengele ijue kama uko nyumbani. Mahali ulipo hubaki kwenye iPhone hii; ni nyumbani au haupo tu kinachotumwa kwa hestia."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vesta รับรู้เมื่อคุณออกจากบ้านหรือกลับบ้าน เพื่อให้สัญญาณเตือนรู้ว่าคุณอยู่บ้านหรือไม่ ตำแหน่งของคุณอยู่บน iPhone เครื่องนี้ มีเพียงสถานะอยู่บ้านหรือไม่อยู่ที่ส่งไปยัง hestia"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vesta, evden çıktığınızı veya döndüğünüzü fark eder; böylece yokluk alarmı evde olup olmadığınızı bilir. Konumunuz bu iPhone'da kalır; hestia'ya yalnızca evde veya dışarıda bilgisi gönderilir."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vesta помічає, коли ви йдете з дому чи повертаєтеся, щоб сигналізація знала, чи ви вдома. Геолокація залишається на цьому iPhone; до hestia надсилається лише «вдома» або «не вдома»."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vesta nhận biết khi bạn rời nhà hoặc về nhà để báo động biết bạn có ở nhà không. Vị trí của bạn ở lại trên iPhone này; chỉ trạng thái ở nhà hoặc vắng nhà được gửi tới hestia."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vesta 会察觉你何时离家或回家，以便离家警报知道你是否在家。你的位置保留在这台 iPhone 上；只有“在家”或“离家”会发送给 hestia。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vesta 會察覺你何時離家或回家，讓離家警報知道你是否在家。你的位置保留在這部 iPhone 上；只有「在家」或「離家」會傳送給 hestia。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"
