@@ -39,6 +39,7 @@ final class InertPresenceLocation: PresenceLocationProviding {
 final class MemoryPresenceHomeStore: PresenceHomeStoring {
     var isEnabled = false
     var pendingState: ReportedPresence?
+    var account: String?
     private var home: HomeLocation?
 
     func loadHome() -> HomeLocation? { home }

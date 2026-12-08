@@ -146,9 +146,19 @@ private actor PresencePairingStub: DevicePairingAPI {
     private(set) var optIns: [Bool] = []
     private(set) var priors: [String?] = []
     private(set) var revoked: [String] = []
+    private(set) var revokedTokens: [String] = []
     private let issuePresence: Bool
+    private var holdNext = false
+    private var gate: CheckedContinuation<Void, Never>?
 
     init(issuePresence: Bool) { self.issuePresence = issuePresence }
+
+    var isHeld: Bool { gate != nil }
+    func hold() { holdNext = true }
+    func release() {
+        gate?.resume()
+        gate = nil
+    }
 
     func exchange(session: BoundSession, deviceName: String, priorToken: ReceiptDeviceToken?) async throws -> ExchangedDeviceToken {
         try await exchange(session: session, deviceName: deviceName, priorToken: priorToken, presenceOptIn: false)
@@ -158,10 +168,15 @@ private actor PresencePairingStub: DevicePairingAPI {
                   presenceOptIn: Bool) async throws -> ExchangedDeviceToken {
         optIns.append(presenceOptIn)
         priors.append(priorToken?.token)
+        let call = optIns.count
+        if holdNext {
+            holdNext = false
+            await withCheckedContinuation { gate = $0 }
+        }
         let permissions = PresenceFixture.devicePermissions.map(\.rawValue)
             + (presenceOptIn && issuePresence ? [Permission.presenceReport.rawValue] : [])
         return ExchangedDeviceToken(
-            credential: ReceiptDeviceToken(token: "fresh-token-\(optIns.count)",
+            credential: ReceiptDeviceToken(token: "fresh-token-\(call)",
                                            tokenID: priorToken?.tokenID ?? "fresh-token-id", expiresAt: .string("e")),
             scope: .device, actor: "owner", owner: "owner", ownerKey: PresenceFixture.ownerKey,
             issuedPermissions: permissions
@@ -170,6 +185,7 @@ private actor PresencePairingStub: DevicePairingAPI {
 
     func revoke(_ token: ReceiptDeviceToken, server: URL) async throws {
         revoked.append(token.tokenID)
+        revokedTokens.append(token.token)
     }
 }
 
@@ -509,6 +525,64 @@ final class PresenceReporterTests: XCTestCase {
         XCTAssertEqual(reporter.notice, .needsAlways)
         XCTAssertEqual(location.alwaysRequests, 1)
         XCTAssertFalse(reporter.isMonitoringReady)
+    }
+
+    func testAStaleFailureForAnOldBearerNeverDiscardsANewerPlace() async throws {
+        let api = PresenceAPIRecorder()
+        await api.hold()
+        await api.fail(with: [.unauthorized])
+        let (reporter, store) = try makeReporter(api: api)
+        let rotated = PresenceReportTarget(
+            origin: PresenceFixture.origin,
+            credential: ReceiptDeviceToken(token: "rotated-token", tokenID: "presence-token-id", expiresAt: .string("e"))
+        )
+        var target = PresenceFixture.target
+        reporter.target = { target }
+
+        reporter.handle(.exited)
+        try await waitUntil("away held on the old bearer") { await api.isHeld }
+        target = rotated
+        reporter.handle(.entered)
+        await api.release()
+
+        try await waitUntil("home sent with the new bearer") { await api.states == [.away, .home] }
+        try await waitUntil("accepted") { reporter.lastReported == .home }
+        XCTAssertFalse(reporter.reportingRefused, "A late 401 for the old bearer asks for nothing")
+        XCTAssertNil(store.pendingState)
+        let targets = await api.targets
+        XCTAssertEqual(targets, [PresenceFixture.target, rotated])
+    }
+
+    func testANewHomeDropsAPlaceRecordedForThePreviousHome() async throws {
+        let api = PresenceAPIRecorder()
+        let (reporter, store) = try makeReporter(api: api)
+        reporter.target = { nil }
+        reporter.handle(.exited)
+        XCTAssertEqual(store.pendingState, .away)
+        await reporter.setHomeHere()
+        XCTAssertNil(store.pendingState)
+        reporter.target = { PresenceFixture.target }
+        reporter.deliverPending()
+        let calls = await api.states
+        XCTAssertEqual(calls, [])
+    }
+
+    func testIntentAndHomeAreBoundToOneAccount() throws {
+        let (reporter, store) = try makeReporter()
+        reporter.bind(account: nil)
+        XCTAssertNil(store.account)
+        reporter.bind(account: "https://hestia.example\nowner")
+        let bound = store.account
+        XCTAssertNotNil(bound)
+        XCTAssertFalse(bound?.contains("owner") ?? true, "Only a digest is stored")
+        reporter.bind(account: "https://hestia.example\nowner")
+        XCTAssertTrue(reporter.isEnabled)
+
+        reporter.bind(account: "https://hestia.example\nsecond")
+        XCTAssertFalse(reporter.isEnabled)
+        XCTAssertFalse(store.isEnabled)
+        XCTAssertNil(store.loadHome())
+        XCTAssertNotEqual(store.account, bound)
     }
 
     func testAWakeRecordedWithoutACredentialSendsOnlyTheNewestStateOnRefresh() async throws {
@@ -960,6 +1034,69 @@ final class AlarmPresenceAppTests: XCTestCase {
         XCTAssertEqual(calls, [])
     }
 
+    func testSignOutDuringAFreshOptInPairRevokesTheLateToken() async throws {
+        let harness = try await makeHarness(token: nil, enabled: true, connect: false)
+        await harness.pairingAPI.hold()
+        let connecting = Task { await harness.app.connect() }
+        try await waitUntil("held fresh exchange") { await harness.pairingAPI.isHeld }
+
+        let signedOut = await harness.app.signOut()
+        XCTAssertTrue(signedOut)
+        await harness.pairingAPI.release()
+        await connecting.value
+
+        try await waitUntil("late token revoked") { await harness.pairingAPI.revokedTokens.contains("fresh-token-1") }
+        XCTAssertNil(harness.tokens.load())
+    }
+
+    func testSignOutDuringAnOptInRotationRevokesTheLateReplacement() async throws {
+        let harness = try await makeHarness(token: PresenceFixture.token(presence: true))
+        await harness.pairingAPI.hold()
+        let pairing = Task { try? await harness.app.pairReceiptsByExchange() }
+        try await waitUntil("held rotation") { await harness.pairingAPI.isHeld }
+
+        let signedOut = await harness.app.signOut()
+        XCTAssertTrue(signedOut)
+        await harness.pairingAPI.release()
+        await pairing.value
+
+        try await waitUntil("late replacement revoked") { await harness.pairingAPI.revokedTokens.contains("fresh-token-1") }
+        XCTAssertNil(harness.tokens.load())
+        XCTAssertEqual(harness.tokens.loadRotationJournal(), [])
+    }
+
+    func testOptOutDuringABusyExchangeUnenrollsOnceItSettles() async throws {
+        let harness = try await makeHarness(token: PresenceFixture.token(presence: true))
+        await harness.pairingAPI.hold()
+        let pairing = Task { try? await harness.app.pairReceiptsByExchange() }
+        try await waitUntil("held opt-in rotation") { await harness.pairingAPI.isHeld }
+
+        harness.app.setPresenceEnabled(false)
+        await harness.pairingAPI.release()
+        await pairing.value
+
+        try await waitUntil("reconciling rotation") { await harness.pairingAPI.optIns == [true, false] }
+        try await waitUntil("unenrolled") {
+            harness.tokens.load()?.issuedPermissions?.contains(Permission.presenceReport.rawValue) == false
+        }
+    }
+
+    func testLoginAsAnotherUserOnTheSameServerDropsTheOptInAndHome() async throws {
+        let harness = try await makeHarness(token: nil, enabled: true)
+        let app = harness.app
+        XCTAssertTrue(app.presence.isEnabled)
+
+        XCTAssertTrue(app.saveAndConnect(PresenceFixture.origin.absoluteString))
+        XCTAssertTrue(app.presence.isEnabled, "A same-origin reconnect keeps the opt-in")
+        await harness.mock.setCapabilities(Capabilities(user: "second", installation: [.presenceReport]))
+        await app.login(user: "second", password: "fake-password")
+
+        XCTAssertFalse(app.presence.isEnabled)
+        XCTAssertFalse(harness.store.isEnabled)
+        XCTAssertNil(harness.store.loadHome())
+        XCTAssertNil(harness.location.monitored)
+    }
+
     func testRotationKeepsTheOptInOnlyWithTheIntentOnAndAnEnrolledToken() async throws {
         let enrolled = try await makeHarness(token: PresenceFixture.token(presence: true))
         try await enrolled.app.pairReceiptsByExchange()
@@ -1051,13 +1188,16 @@ final class PresenceSystemAdapterTests: XCTestCase {
         XCTAssertNil(defaults.object(forKey: "vesta.presence.home"), "Coordinates never go to UserDefaults")
     }
 
-    func testCoreLocationProviderForwardsOnlyTheHomeRegionsEvents() {
+    func testCoreLocationProviderForwardsOnlyTheHomeRegionsEvents() throws {
         let provider = CoreLocationPresenceProvider()
         var events: [PresenceLocationEvent] = []
         provider.onEvent = { events.append($0) }
         let manager = CLLocationManager()
-        let home = CLCircularRegion(center: .init(latitude: 10, longitude: 20), radius: 150,
-                                    identifier: CoreLocationPresenceProvider.regionIdentifier)
+        provider.startMonitoring(home: PresenceFixture.home, radius: 150)
+        defer { provider.stopMonitoring() }
+        let current = try XCTUnwrap(provider.currentIdentifier)
+        XCTAssertTrue(current.hasPrefix(CoreLocationPresenceProvider.regionPrefix))
+        let home = CLCircularRegion(center: .init(latitude: 10, longitude: 20), radius: 150, identifier: current)
         let other = CLCircularRegion(center: .init(latitude: 10, longitude: 20), radius: 150, identifier: "other")
 
         provider.locationManager(manager, didEnterRegion: home)
@@ -1077,6 +1217,36 @@ final class PresenceSystemAdapterTests: XCTestCase {
         XCTAssertEqual(events.count, 5)
         if case .authorizationChanged = events.last {} else { XCTFail("Authorization change not forwarded") }
         XCTAssertEqual(provider.authorization, CoreLocationPresenceProvider.map(manager.authorizationStatus))
+    }
+
+    func testANewHomeGetsANewIdentifierAndIgnoresTheOldRegionsLateCallbacks() throws {
+        let provider = CoreLocationPresenceProvider()
+        defer { provider.stopMonitoring() }
+        var events: [PresenceLocationEvent] = []
+        provider.onEvent = { events.append($0) }
+        let manager = CLLocationManager()
+
+        provider.startMonitoring(home: PresenceFixture.home, radius: 150)
+        let old = try XCTUnwrap(provider.currentIdentifier)
+        provider.startMonitoring(home: HomeLocation(latitude: 11, longitude: 21), radius: 150)
+        let new = try XCTUnwrap(provider.currentIdentifier)
+        XCTAssertNotEqual(old, new)
+
+        // State is asked only after iOS confirms the new registration.
+        provider.requestState()
+        XCTAssertTrue(provider.hasDeferredStateRequest)
+        let oldRegion = CLCircularRegion(center: .init(latitude: 10, longitude: 20), radius: 150, identifier: old)
+        provider.locationManager(manager, didStartMonitoringFor: oldRegion)
+        XCTAssertTrue(provider.hasDeferredStateRequest, "The old region's confirmation does not count")
+        provider.locationManager(manager, didExitRegion: oldRegion)
+        provider.locationManager(manager, didDetermineState: .outside, for: oldRegion)
+        XCTAssertEqual(events, [], "A late callback for the previous home is ignored")
+
+        let newRegion = CLCircularRegion(center: .init(latitude: 11, longitude: 21), radius: 150, identifier: new)
+        provider.locationManager(manager, didStartMonitoringFor: newRegion)
+        XCTAssertFalse(provider.hasDeferredStateRequest)
+        provider.locationManager(manager, didDetermineState: .inside, for: newRegion)
+        XCTAssertEqual(events, [.determined(.home)])
     }
 
     func testCoreLocationProviderStopsEveryRegionAndSchedulerIsSafeToCall() {

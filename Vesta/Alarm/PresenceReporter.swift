@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import Observation
 
@@ -116,11 +117,26 @@ final class PresenceReporter {
             try store.saveHome(home)
             hasHome = true
             notice = nil
+            // A place recorded for the previous home must not be sent for the new one.
+            revision += 1
+            desired = nil
+            store.pendingState = nil
             startMonitoringIfReady()
         } catch {
             guard captured == generation else { return }
             notice = .locationFailed
         }
+    }
+
+    /// Ties the intent, home point, and pending place to one (origin, actor). Another account or server
+    /// never inherits them: a mismatch stops and clears everything before the new account is recorded.
+    func bind(account: String?) {
+        guard let account else { return }
+        let key = SHA256.hash(data: Data(account.utf8)).map { String(format: "%02x", $0) }.joined()
+        if let bound = store.account, bound != key, isEnabled || hasHome || store.pendingState != nil {
+            stop(clearingOptIn: true)
+        }
+        store.account = key
     }
 
     // MARK: - Lifecycle
@@ -263,6 +279,7 @@ final class PresenceReporter {
                 _ = try await api.reportPresence(next.state, to: target)
                 guard captured == generation, drainID == id else { return }
                 attempt = 0
+                reportingRefused = false
                 lastReported = next.state
                 if desired?.revision == next.revision {
                     desired = nil
@@ -271,12 +288,17 @@ final class PresenceReporter {
             } catch {
                 guard captured == generation, drainID == id else { return }
                 let failure = error as? PresenceReportFailure
+                // Fence by credential and revision: a failure for an old bearer or a superseded state
+                // must not drop a newer place or ask for a new pairing. Try the newest state again.
+                let superseded = desired?.revision != next.revision || self.target() != target
                 switch failure {
-                case .unauthorized:
-                    reportingRefused = true
-                    dropPending()
-                    return
-                case .unavailable, .rejected:
+                case .unauthorized, .unavailable, .rejected:
+                    if superseded {
+                        attempt += 1
+                        guard attempt <= Self.maxRetryAttempts else { return }
+                        continue
+                    }
+                    if failure == .unauthorized { reportingRefused = true }
                     dropPending()
                     return
                 case .retryable, nil:

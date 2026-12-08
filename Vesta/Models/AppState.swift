@@ -118,6 +118,7 @@ final class AppState {
     private var receiptReviewGeneration = 0
     private var handledReceiptReviewDenialGeneration: Int?
     private weak var activeAgendaStore: AgendaStore?
+    private var presenceUnenrollPending = false
 
     private struct DiscoveryFence: Equatable {
         let session: Int
@@ -395,8 +396,27 @@ final class AppState {
     /// The **Report when I’m away** toggle. Turning it off stops reporting at once, then rotates the device
     /// token without `presence_opt_in` so hestia unenrolls this iPhone. A failed rotation retries on foreground.
     func setPresenceEnabled(_ enabled: Bool) {
+        if enabled { presence.bind(account: presenceAccount) }
         presence.setEnabled(enabled)
-        guard !enabled, let session = sessionStore.currentSnapshot(),
+        if !enabled {
+            presenceUnenrollPending = true
+            unenrollPresenceIfNeeded()
+        }
+    }
+
+    /// The account the persisted intent and home point belong to.
+    private var presenceAccount: String? {
+        sessionStore.currentSnapshot().flatMap { session in
+            session.actor.map { "\(session.origin.absoluteString)\n\($0)" }
+        }
+    }
+
+    /// With the intent off, a token still carrying presence.report rotates once without the opt-in.
+    /// A busy exchange defers this until it settles; a failed rotation retries on foreground.
+    private func unenrollPresenceIfNeeded() {
+        guard presenceUnenrollPending, !presence.isEnabled, !receiptPairing.isBusy else { return }
+        presenceUnenrollPending = false
+        guard let session = sessionStore.currentSnapshot(),
               let token = try? receiptPairing.currentActiveToken(),
               token.issuedPermissions?.contains(Permission.presenceReport.rawValue) == true else { return }
         let generation = sessionGeneration
@@ -895,6 +915,11 @@ final class AppState {
         let detached = stagedDevice.flatMap { receiptPairing.finishStagedDetachment($0) }
         // Another account or server: the previous opt-in and home point do not carry over.
         if stagedDevice != nil { presence.stop(clearingOptIn: true) }
+        if let oldSession, oldSession.actor != committed.actor || !OriginMatcher.matches(oldSession.origin, committed.origin) {
+            receiptPairing.endSession(oldSession)
+        }
+        // Consent and home belong to one account: another user or server never inherits them.
+        presence.bind(account: presenceAccount)
         let logout = oldSession.flatMap { old -> BoundSession? in
             let sameOrigin = OriginMatcher.matches(old.origin, committed.origin)
             guard !sameOrigin || (old.actor != committed.actor && old.token != committed.token) else { return nil }
@@ -968,6 +993,14 @@ final class AppState {
                 }
             }
         }
+        defer {
+            // Reconcile with the current intent once this exchange settles, and send a place that was
+            // waiting for the newly installed bearer.
+            if session == sessionStore.currentSnapshot() {
+                unenrollPresenceIfNeeded()
+                presence.deliverPending()
+            }
+        }
         do {
             try await receiptPairing.exchange(session: session, capabilities: capabilities, deviceName: ReceiptPairing.deviceName,
                                               nativeBudgetEnabled: nativeBudgetEnabled,
@@ -1017,7 +1050,10 @@ final class AppState {
         rejectedLegacyBearer = false
         retryInvalidation = false
         backendURLString = activeOrigin.absoluteString
-        if !preservesOrigin { presence.stop(clearingOptIn: true) }
+        if !preservesOrigin {
+            presence.stop(clearingOptIn: true)
+            receiptPairing.endSession(oldSession)
+        }
         let detachedDevice = preservesOrigin ? nil : receiptPairing.finishStagedDetachment(stagedDevice)
         return CleanupSnapshot(oldSession: oldSession, detachedDevice: detachedDevice)
     }
@@ -1251,6 +1287,7 @@ final class AppState {
         if let published, !published.installation.contains(.presenceReport), presence.isEnabled || presence.hasHome {
             presence.stop(clearingOptIn: true)
         } else if published != nil {
+            presence.bind(account: presenceAccount)
             presence.deliverPending()
         }
     }

@@ -48,17 +48,34 @@ protocol PresenceLocationProviding: AnyObject {
 /// Region monitoring (entry and exit) around the stored home point.
 @MainActor
 final class CoreLocationPresenceProvider: NSObject, PresenceLocationProviding {
-    nonisolated static let regionIdentifier = "ie.klatt.vesta.presence.home"
+    /// Each home gets its own identifier, so a late callback for a previous home is never taken for the new one.
+    nonisolated static let regionPrefix = "ie.klatt.vesta.presence.home."
 
     private let manager: CLLocationManager
     private var locationWaiters: [CheckedContinuation<HomeLocation, any Error>] = []
+    /// The identifier of the home region now registered, or nil.
+    private(set) var currentIdentifier: String?
+    /// The current region's registration is not confirmed yet (no didStartMonitoring).
+    private var awaitingStart = false
+    /// requestState() arrived before the registration was confirmed.
+    private(set) var hasDeferredStateRequest = false
     var onEvent: (@MainActor (PresenceLocationEvent) -> Void)?
 
     override init() {
         manager = CLLocationManager()
         super.init()
         manager.desiredAccuracy = kCLLocationAccuracyNearestTenMeters
+        currentIdentifier = manager.monitoredRegions.first { $0.identifier.hasPrefix(Self.regionPrefix) }?.identifier
         manager.delegate = self
+    }
+
+    /// The region registered by this process, if any.
+    private var registeredRegion: CLCircularRegion?
+
+    private var currentRegion: CLCircularRegion? {
+        guard let currentIdentifier else { return nil }
+        if let registeredRegion, registeredRegion.identifier == currentIdentifier { return registeredRegion }
+        return manager.monitoredRegions.first { $0.identifier == currentIdentifier } as? CLCircularRegion
     }
 
     var authorization: PresenceLocationAuthorization { Self.map(manager.authorizationStatus) }
@@ -91,22 +108,26 @@ final class CoreLocationPresenceProvider: NSObject, PresenceLocationProviding {
     }
 
     func startMonitoring(home: HomeLocation, radius: Double) {
+        stopMonitoring()
         guard CLLocationManager.isMonitoringAvailable(for: CLCircularRegion.self) else {
             onEvent?(.monitoringFailed)
             return
         }
+        let identifier = Self.regionPrefix + UUID().uuidString
         let region = CLCircularRegion(
             center: CLLocationCoordinate2D(latitude: home.latitude, longitude: home.longitude),
-            radius: min(radius, manager.maximumRegionMonitoringDistance), identifier: Self.regionIdentifier
+            radius: min(radius, manager.maximumRegionMonitoringDistance), identifier: identifier
         )
         region.notifyOnEntry = true
         region.notifyOnExit = true
+        currentIdentifier = identifier
+        registeredRegion = region
+        awaitingStart = true
         manager.startMonitoring(for: region)
     }
 
     var monitoredHome: HomeLocation? {
-        guard let region = manager.monitoredRegions.first(where: { $0.identifier == Self.regionIdentifier })
-                as? CLCircularRegion else { return nil }
+        guard let region = currentRegion else { return nil }
         return HomeLocation(latitude: region.center.latitude, longitude: region.center.longitude)
     }
 
@@ -116,11 +137,32 @@ final class CoreLocationPresenceProvider: NSObject, PresenceLocationProviding {
         for region in manager.monitoredRegions {
             manager.stopMonitoring(for: region)
         }
+        currentIdentifier = nil
+        registeredRegion = nil
+        awaitingStart = false
+        hasDeferredStateRequest = false
     }
 
+    /// Asks for the current region's state, only once iOS has confirmed its registration.
     func requestState() {
-        guard let region = manager.monitoredRegions.first(where: { $0.identifier == Self.regionIdentifier }) else { return }
+        guard currentIdentifier != nil else { return }
+        guard !awaitingStart, let region = currentRegion else {
+            hasDeferredStateRequest = true
+            return
+        }
+        hasDeferredStateRequest = false
         manager.requestState(for: region)
+    }
+
+    /// Delegate callbacks count only for the region registered now.
+    func isCurrent(_ identifier: String?) -> Bool {
+        identifier != nil && identifier == currentIdentifier
+    }
+
+    func didStartMonitoring(_ identifier: String) {
+        guard isCurrent(identifier) else { return }
+        awaitingStart = false
+        if hasDeferredStateRequest { requestState() }
     }
 
     private func finishLocation(_ result: Result<HomeLocation, any Error>) {
@@ -148,26 +190,31 @@ extension CoreLocationPresenceProvider: CLLocationManagerDelegate {
         MainActor.assumeIsolated { finishLocation(.failure(PresenceLocationError.unavailable)) }
     }
 
+    nonisolated func locationManager(_ manager: CLLocationManager, didStartMonitoringFor region: CLRegion) {
+        let identifier = region.identifier
+        MainActor.assumeIsolated { didStartMonitoring(identifier) }
+    }
+
     nonisolated func locationManager(_ manager: CLLocationManager, didEnterRegion region: CLRegion) {
-        guard region.identifier == Self.regionIdentifier else { return }
-        MainActor.assumeIsolated { onEvent?(.entered) }
+        let identifier = region.identifier
+        MainActor.assumeIsolated { if isCurrent(identifier) { onEvent?(.entered) } }
     }
 
     nonisolated func locationManager(_ manager: CLLocationManager, didExitRegion region: CLRegion) {
-        guard region.identifier == Self.regionIdentifier else { return }
-        MainActor.assumeIsolated { onEvent?(.exited) }
+        let identifier = region.identifier
+        MainActor.assumeIsolated { if isCurrent(identifier) { onEvent?(.exited) } }
     }
 
     nonisolated func locationManager(_ manager: CLLocationManager, didDetermineState state: CLRegionState, for region: CLRegion) {
-        guard region.identifier == Self.regionIdentifier else { return }
+        let identifier = region.identifier
         let presence = Self.presence(for: state)
-        MainActor.assumeIsolated { onEvent?(.determined(presence)) }
+        MainActor.assumeIsolated { if isCurrent(identifier) { onEvent?(.determined(presence)) } }
     }
 
     nonisolated func locationManager(_ manager: CLLocationManager, monitoringDidFailFor region: CLRegion?,
                                      withError error: any Error) {
-        guard region?.identifier == Self.regionIdentifier else { return }
-        MainActor.assumeIsolated { onEvent?(.monitoringFailed) }
+        let identifier = region?.identifier
+        MainActor.assumeIsolated { if isCurrent(identifier) { onEvent?(.monitoringFailed) } }
     }
 }
 
@@ -175,6 +222,8 @@ extension CoreLocationPresenceProvider: CLLocationManagerDelegate {
 @MainActor
 protocol PresenceHomeStoring: AnyObject {
     var isEnabled: Bool { get set }
+    /// A digest of the (origin, actor) the intent and home belong to.
+    var account: String? { get set }
     /// The newest region state not yet accepted by hestia, kept across a process exit.
     var pendingState: ReportedPresence? { get set }
     func loadHome() -> HomeLocation?
@@ -190,6 +239,7 @@ final class KeychainPresenceHomeStore: PresenceHomeStoring {
     private static let account = "home"
     private static let enabledKey = "vesta.presence.enabled"
     private static let pendingKey = "vesta.presence.pending"
+    private static let accountKey = "vesta.presence.account"
     private let defaults: UserDefaults
 
     init(defaults: UserDefaults = .standard) {
@@ -199,6 +249,11 @@ final class KeychainPresenceHomeStore: PresenceHomeStoring {
     var isEnabled: Bool {
         get { defaults.bool(forKey: Self.enabledKey) }
         set { defaults.set(newValue, forKey: Self.enabledKey) }
+    }
+
+    var account: String? {
+        get { defaults.string(forKey: Self.accountKey) }
+        set { defaults.set(newValue, forKey: Self.accountKey) }
     }
 
     var pendingState: ReportedPresence? {

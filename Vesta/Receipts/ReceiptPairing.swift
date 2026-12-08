@@ -45,6 +45,8 @@ final class ReceiptPairing {
     private var pairingCancelled = false
     private var detachedRevocations: [StoredReceiptDeviceToken] = []
     private var pendingExchangeWrites: [ExchangeWrite] = []
+    /// Sessions signed out or replaced by another account while an exchange may still be in flight.
+    private var endedSessions: [BoundSession] = []
     /// Hestia's 0.74 receipt detail cooldowns, one per device session.
     @ObservationIgnored let evidenceDetailCooldown: ReceiptEvidenceDetailCooldown
 
@@ -660,7 +662,16 @@ extension ReceiptPairing {
             guard isCurrentExchange(session, revision: revision),
                   try matchesActiveSlot(active, retaining: replacement) else {
                 try quarantineUntrusted(replacement)
-                try saveRotation(record.transitioning(to: .outcomeUnknown))
+                if endedSessions.contains(session), validReplacement(replacement, for: record) {
+                    // hestia committed the rotation after sign-out: revoke exactly the replacement it issued,
+                    // so a presence-enrolled device does not stay in the quorum.
+                    try removeRotation(record)
+                    if let stale = try store.load(), stale.matchesDevice(replacement),
+                       !isBound(stale, to: sessionStore?.currentSnapshot()) { try store.clear() }
+                    try await revokeLateReplacement(replacement)
+                } else {
+                    try saveRotation(record.transitioning(to: .outcomeUnknown))
+                }
                 throw CancellationError()
             }
             guard validReplacement(replacement, for: record) else {
@@ -700,6 +711,9 @@ extension ReceiptPairing {
         guard isCurrentExchange(session, revision: revision),
               try matchesActiveSlot(startingActive, retaining: replacement) else {
             try quarantineUntrusted(replacement)
+            if endedSessions.contains(session), validExchange(replacement, actor: actor) {
+                try await revokeLateReplacement(replacement)
+            }
             throw CancellationError()
         }
         guard validExchange(replacement, actor: actor) else {
@@ -727,6 +741,19 @@ extension ReceiptPairing {
             try store.addPendingRevocation(old, preservingExisting: true)
             try await revokeDetached(old)
         }
+    }
+
+    /// Called when a session is signed out or replaced by another account. An exchange that completes
+    /// for it afterwards revokes what hestia issued instead of leaving it live.
+    func endSession(_ session: BoundSession?) {
+        guard let session, !endedSessions.contains(session) else { return }
+        endedSessions.append(session)
+        if endedSessions.count > 8 { endedSessions.removeFirst() }
+    }
+
+    private func revokeLateReplacement(_ replacement: StoredReceiptDeviceToken) async throws {
+        try store.addPendingRevocation(replacement, preservingExisting: true)
+        try await revokeDetached(replacement)
     }
 
     private func matchesActiveSlot(_ expected: StoredReceiptDeviceToken?, retaining replacement: StoredReceiptDeviceToken) throws -> Bool {
