@@ -44,10 +44,10 @@ struct BudgetAccess: Equatable, Sendable {
         return BudgetAccess(
             role: .delegate,
             canView: true,
-            canEdit: delegated.permissions.contains(.budgetEdit),
+            canEdit: false,
             canUseReceipts: delegated.canUseReceipts && delegated.permissions.contains(.budgetReceiptsAdd),
             canMatchReceipts: delegated.canUseReceipts && delegated.permissions.contains(.budgetReceiptsMatch),
-            permissions: delegated.permissions
+            permissions: delegated.permissions.subtracting([.budgetEdit])
         )
     }
 }

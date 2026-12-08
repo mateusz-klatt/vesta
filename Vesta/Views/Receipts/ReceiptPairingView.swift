@@ -5,7 +5,7 @@ struct ReceiptPairingPresentation {
     private var presentedAt: Int?
 
     mutating func present(in app: AppState) {
-        guard app.receiptsAPI != nil else { return }
+        guard app.showsDevicePairingSettings else { return }
         presentedAt = app.receiptAccessGeneration
     }
 

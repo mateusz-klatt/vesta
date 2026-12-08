@@ -25,6 +25,8 @@ typeOverrides:
     BudgetAnalyticsMonthlyBudgetCategorySpend: BudgetAnalyticsMonthlyBudgetCategorySpendWire
     BudgetAnalyticsMonthlyBudgetCharts: BudgetAnalyticsMonthlyBudgetChartsWire
     BudgetAnalyticsMonthlyBudgetSeriesCategory: BudgetAnalyticsMonthlyBudgetSeriesCategoryWire
+    # Delegated status omits request_limits. The pinned schema keeps the field required.
+    BudgetConnectionStatus: BudgetConnectionStatusWire
     # Preserve the optional receipt and its required nullable fields from 0.60.0.
     BudgetAnalyticsTransaction: BudgetAnalyticsTransactionWire
     BudgetAnalyticsTransactionReceipt: BudgetAnalyticsTransactionReceiptWire

@@ -411,6 +411,114 @@ extension BudgetTransactionPage {
     }
 }
 
+/// Pinned `BudgetConnectionStatus` keeps `request_limits` required. A delegated
+/// status omits it; decode that omission as no shared limit state.
+struct BudgetConnectionStatusWire: Codable, Hashable, Sendable {
+    var accounts: [Components.Schemas.BudgetAccountStatus]
+    var configuredAccounts: Int
+    var connection: String
+    var controlVersion: Int
+    var enabled: Bool
+    var failures: Int
+    var lastAttempt: Double?
+    var lastError: String?
+    var lastSuccess: Double?
+    var nextAttempt: Double
+    var offlineImports: Int
+    var offlineTransactions: Int
+    var offlineUnresolved: Int
+    var owner: String
+    var paused: Bool
+    var renewalDue: Bool
+    var requestLimits: Components.Schemas.BudgetSharedState?
+    var selectedAccounts: Int
+    var selectionPolicyVersion: Int
+    var transactions: Int
+    var uncertainTransactions: Int
+    var unresolved: Int
+    var validUntil: Double?
+
+    private enum CodingKeys: String, CodingKey {
+        case accounts
+        case configuredAccounts = "configured_accounts"
+        case connection
+        case controlVersion = "control_version"
+        case enabled
+        case failures
+        case lastAttempt = "last_attempt"
+        case lastError = "last_error"
+        case lastSuccess = "last_success"
+        case nextAttempt = "next_attempt"
+        case offlineImports = "offline_imports"
+        case offlineTransactions = "offline_transactions"
+        case offlineUnresolved = "offline_unresolved"
+        case owner
+        case paused
+        case renewalDue = "renewal_due"
+        case requestLimits = "request_limits"
+        case selectedAccounts = "selected_accounts"
+        case selectionPolicyVersion = "selection_policy_version"
+        case transactions
+        case uncertainTransactions = "uncertain_transactions"
+        case unresolved
+        case validUntil = "valid_until"
+    }
+
+    init(from decoder: any Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        accounts = try values.decode([Components.Schemas.BudgetAccountStatus].self, forKey: .accounts)
+        configuredAccounts = try values.decode(Int.self, forKey: .configuredAccounts)
+        connection = try values.decode(String.self, forKey: .connection)
+        controlVersion = try values.decode(Int.self, forKey: .controlVersion)
+        enabled = try values.decode(Bool.self, forKey: .enabled)
+        failures = try values.decode(Int.self, forKey: .failures)
+        lastAttempt = try values.decodeIfPresent(Double.self, forKey: .lastAttempt)
+        lastError = try values.decodeIfPresent(String.self, forKey: .lastError)
+        lastSuccess = try values.decodeIfPresent(Double.self, forKey: .lastSuccess)
+        nextAttempt = try values.decode(Double.self, forKey: .nextAttempt)
+        offlineImports = try values.decode(Int.self, forKey: .offlineImports)
+        offlineTransactions = try values.decode(Int.self, forKey: .offlineTransactions)
+        offlineUnresolved = try values.decode(Int.self, forKey: .offlineUnresolved)
+        owner = try values.decode(String.self, forKey: .owner)
+        paused = try values.decode(Bool.self, forKey: .paused)
+        renewalDue = try values.decode(Bool.self, forKey: .renewalDue)
+        requestLimits = try values.decodeIfPresent(Components.Schemas.BudgetSharedState.self, forKey: .requestLimits)
+        selectedAccounts = try values.decode(Int.self, forKey: .selectedAccounts)
+        selectionPolicyVersion = try values.decode(Int.self, forKey: .selectionPolicyVersion)
+        transactions = try values.decode(Int.self, forKey: .transactions)
+        uncertainTransactions = try values.decode(Int.self, forKey: .uncertainTransactions)
+        unresolved = try values.decode(Int.self, forKey: .unresolved)
+        validUntil = try values.decodeIfPresent(Double.self, forKey: .validUntil)
+    }
+
+    func encode(to encoder: any Encoder) throws {
+        var values = encoder.container(keyedBy: CodingKeys.self)
+        try values.encode(accounts, forKey: .accounts)
+        try values.encode(configuredAccounts, forKey: .configuredAccounts)
+        try values.encode(connection, forKey: .connection)
+        try values.encode(controlVersion, forKey: .controlVersion)
+        try values.encode(enabled, forKey: .enabled)
+        try values.encode(failures, forKey: .failures)
+        try values.encodeIfPresent(lastAttempt, forKey: .lastAttempt)
+        try values.encodeIfPresent(lastError, forKey: .lastError)
+        try values.encodeIfPresent(lastSuccess, forKey: .lastSuccess)
+        try values.encode(nextAttempt, forKey: .nextAttempt)
+        try values.encode(offlineImports, forKey: .offlineImports)
+        try values.encode(offlineTransactions, forKey: .offlineTransactions)
+        try values.encode(offlineUnresolved, forKey: .offlineUnresolved)
+        try values.encode(owner, forKey: .owner)
+        try values.encode(paused, forKey: .paused)
+        try values.encode(renewalDue, forKey: .renewalDue)
+        try values.encodeIfPresent(requestLimits, forKey: .requestLimits)
+        try values.encode(selectedAccounts, forKey: .selectedAccounts)
+        try values.encode(selectionPolicyVersion, forKey: .selectionPolicyVersion)
+        try values.encode(transactions, forKey: .transactions)
+        try values.encode(uncertainTransactions, forKey: .uncertainTransactions)
+        try values.encode(unresolved, forKey: .unresolved)
+        try values.encodeIfPresent(validUntil, forKey: .validUntil)
+    }
+}
+
 extension BudgetStatus {
     init(wire: Components.Schemas.BudgetStatus) {
         let timestamps = wire.status.flatMap { connection in

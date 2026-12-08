@@ -83,7 +83,10 @@ final class ReceiptPairing {
 
     private func refreshDisplayedStatus() {
         guard !isBusy, status != .pairAgain else { return }
-        status = credential(for: server) == nil ? .notPaired : .paired
+        // Unpair follows the bound device slot. A budget-only token has no receipt
+        // credential, and `credential(for:)` would hide that control.
+        let session = sessionStore?.currentSnapshot()
+        status = activeCredential(for: server, session: session) == nil ? .notPaired : .paired
     }
 
     func setServerFeatures(_ features: ServerFeatures?, capabilities: Capabilities? = nil) {

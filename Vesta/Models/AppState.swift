@@ -128,14 +128,14 @@ final class AppState {
     }
 
     /// Session generation, budget access, and the installed device credential.
-    /// Feature flags stay out: a receipt flag or `budgetDelegatedRead` change must
-    /// not close an owner store whose access and credential are unchanged.
-    /// Any change of this fence closes Budget.
+    /// The bearer is part of the credential: a same-slot rotation keeps the token
+    /// id and owner key, and still closes Budget. Feature flags stay out.
     private struct BudgetReadFence: Equatable {
         let sessionGeneration: Int
         let access: BudgetAccess
         let tokenID: String
         let ownerKey: String
+        let bearer: String
     }
 
     private enum EventStage {
@@ -355,17 +355,20 @@ final class AppState {
               budgetAccess == expectedAccess,
               let live = receiptPairing.nativeBudgetCredential(for: session.origin, session: session),
               let ownerKey = live.ownerKey else { return false }
-        return live.credential.tokenID == token.credential.tokenID && ownerKey == token.ownerKey
+        return live.credential.tokenID == token.credential.tokenID
+            && ownerKey == token.ownerKey
+            && live.credential.token == token.credential.token
     }
 
     private func currentBudgetReadFence() -> BudgetReadFence? {
         guard let session = sessionStore.currentSnapshot(),
               let access = budgetAccess,
               let token = receiptPairing.nativeBudgetCredential(for: session.origin, session: session),
-              let ownerKey = token.ownerKey, !token.credential.tokenID.isEmpty else { return nil }
+              let ownerKey = token.ownerKey,
+              !token.credential.tokenID.isEmpty, !token.credential.token.isEmpty else { return nil }
         return BudgetReadFence(
             sessionGeneration: sessionGeneration, access: access,
-            tokenID: token.credential.tokenID, ownerKey: ownerKey
+            tokenID: token.credential.tokenID, ownerKey: ownerKey, bearer: token.credential.token
         )
     }
 
@@ -1156,8 +1159,22 @@ final class AppState {
     }
 
     private func setAuthorization(features: ServerFeatures?, capabilities nextCapabilities: Capabilities?) {
-        if authorization.capabilities != nextCapabilities { capabilitiesGeneration += 1 }
+        // Home controls keep the pre-0.87.0 comparison. `delegatedBudget` is not part of it,
+        // so a budget-only grant change does not skip an in-flight thermostat or A/C command.
+        if homeControlCapabilities(authorization.capabilities) != homeControlCapabilities(nextCapabilities) {
+            capabilitiesGeneration += 1
+        }
         authorization = (features, nextCapabilities)
+    }
+
+    private func homeControlCapabilities(_ capabilities: Capabilities?) -> Capabilities? {
+        capabilities.map {
+            Capabilities(
+                user: $0.user, installation: $0.installation, ownBudget: $0.ownBudget,
+                delegatedReceipts: $0.delegatedReceipts, householdAvailable: $0.householdAvailable,
+                isAuthOff: $0.isAuthOff, legacyRole: $0.legacyRole
+            )
+        }
     }
 
     private func updateReceiptPairing(features: ServerFeatures?, capabilities: Capabilities?) {

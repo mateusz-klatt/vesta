@@ -555,8 +555,38 @@ final class DelegatedBudgetTests: XCTestCase {
             Components.Schemas.BudgetStatus.self,
             from: Data(DelegatedFixture.statusWithoutRequestLimitsJSON().utf8)
         )
+        XCTAssertNil(statusWire.status.first?.requestLimits)
         let mappedStatus = BudgetStatus(wire: statusWire)
         XCTAssertEqual(mappedStatus.dataAsOf, Date(timeIntervalSince1970: 1_795_557_000))
+    }
+
+    func testOmittedRequestLimitsDecodeAsNoSharedLimitState() throws {
+        let statusWire = try JSONDecoder().decode(
+            Components.Schemas.BudgetStatus.self,
+            from: Data(DelegatedFixture.statusWithoutRequestLimitsJSON().utf8)
+        )
+        XCTAssertEqual(statusWire.status.count, 1)
+        XCTAssertNil(statusWire.status.first?.requestLimits)
+        XCTAssertEqual(
+            BudgetStatus(wire: statusWire).dataAsOf,
+            Date(timeIntervalSince1970: 1_795_557_000)
+        )
+    }
+
+    func testDelegatedBudgetEditIsIgnored() throws {
+        let contradictory = Capabilities(
+            user: "delegate",
+            delegatedBudget: .init(permissions: [.budgetView, .budgetEdit], canView: true, canUseReceipts: false)
+        )
+        let access = try XCTUnwrap(BudgetAccess.resolve(
+            enabled: true, features: DelegatedFixture.delegatedFeatures, capabilities: contradictory
+        ))
+        XCTAssertEqual(access.role, .delegate)
+        XCTAssertTrue(access.canView)
+        XCTAssertFalse(access.canEdit)
+        XCTAssertFalse(access.permissions.contains(.budgetEdit))
+        XCTAssertEqual(access.permissions, [.budgetView])
+        XCTAssertTrue(access.isDelegatedReadOnly)
     }
 
     func testPresentWithReceiptMatchAllowsDelegateReviewAndEvidenceWhileStayingReadOnlyForBudget() throws {
@@ -626,6 +656,48 @@ final class DelegatedBudgetTests: XCTestCase {
         XCTAssertEqual(tokenStore.load()?.credential.tokenID, "narrow-token-id")
         let calls = await pairingAPI.calls
         XCTAssertEqual(calls, [])
+    }
+
+    func testBudgetOnlyDelegateCanPairAndUnpairTheBoundDevice() async throws {
+        let session = try makeSession()
+        let installed = DelegatedFixture.delegatedToken(permissions: [.budgetView])
+        let tokenStore = MemoryDeviceTokenStore(installed)
+        let replacement = ReceiptDeviceToken(token: "paired-again", tokenID: "paired-again-id", expiresAt: .string("e"))
+        let pairingAPI = DelegatedPairingStub(results: [.success(.init(
+            credential: replacement, scope: .device, actor: "delegate", owner: "owner",
+            ownerKey: DelegatedFixture.ownerKey, issuedPermissions: [Permission.budgetView.rawValue]
+        ))])
+        let pairing = ReceiptPairing(api: pairingAPI, store: tokenStore, serverURL: { DelegatedFixture.origin })
+        let mock = MockHestiaAPI()
+        await mock.setFeatures(DelegatedFixture.delegatedFeatures)
+        await mock.setCapabilities(DelegatedFixture.delegatedReadOnly)
+        let app = AppState(api: mock, receiptPairing: pairing, sessionStore: session, events: { _ in AsyncStream { $0.finish() } })
+        await app.connect()
+
+        XCTAssertNil(app.receiptsAPI)
+        XCTAssertEqual(app.budgetAccess?.role, .delegate)
+        XCTAssertEqual(app.receiptPairing.status, .paired)
+        var presentation = ReceiptPairingPresentation()
+        presentation.present(in: app)
+        XCTAssertTrue(presentation.isPresented(accessGeneration: app.receiptAccessGeneration))
+        let callsBefore = await pairingAPI.calls
+        XCTAssertEqual(callsBefore, [])
+
+        let target = try XCTUnwrap(app.receiptUnpairTarget())
+        try await app.unpairReceipts(target)
+        XCTAssertNil(tokenStore.load())
+        XCTAssertEqual(app.receiptPairing.status, .notPaired)
+        presentation.present(in: app)
+        XCTAssertTrue(presentation.isPresented(accessGeneration: app.receiptAccessGeneration))
+
+        try await app.pairReceiptsByExchange()
+        XCTAssertEqual(tokenStore.load()?.credential, replacement)
+        XCTAssertEqual(app.receiptPairing.status, .paired)
+        let calls = await pairingAPI.calls
+        XCTAssertEqual(calls, [
+            .revoke(tokenID: installed.credential.tokenID),
+            .exchange(actor: "delegate", priorToken: nil),
+        ])
     }
 
     func testReadOnlyDelegateDeviceLimitShowsOwnerMessageInsteadOfSelfRemovalText() async throws {
@@ -932,6 +1004,17 @@ final class DelegatedBudgetTests: XCTestCase {
         XCTAssertNotNil(app.budgetAPI)
     }
 
+    func testSameSlotBearerRotationClosesOpenBudget() async throws {
+        let (app, store, _, tokenStore, _) = try await openOwnerBudget()
+        try tokenStore.save(ownerToken(tokenValue: "rotated-bearer"))
+        await app.refresh()
+        XCTAssertEqual(tokenStore.load()?.credential.tokenID, "owner-token-id")
+        XCTAssertEqual(tokenStore.load()?.credential.token, "rotated-bearer")
+        XCTAssertTrue(store.isCleared)
+        XCTAssertFalse(store.isLoading)
+        XCTAssertNil(store.overview)
+    }
+
     func testFeatureRefreshDoesNotInterruptThermostatPowerOff() async throws {
         let session = try makeSession(actor: "owner")
         let tokenStore = MemoryDeviceTokenStore(ownerToken())
@@ -971,6 +1054,60 @@ final class DelegatedBudgetTests: XCTestCase {
         await app.refresh()
         XCTAssertEqual(app.serverFeatures?.receiptDeviceEvidence, false)
         XCTAssertNotNil(app.budgetAPI)
+
+        await mock.releaseThermostat()
+        await powerOff.value
+        let calls = await mock.calls
+        let thermostat = calls.filter {
+            switch $0 {
+            case .setThermostat, .setThermostatPower: true
+            default: false
+            }
+        }
+        XCTAssertEqual(thermostat, [.setThermostat(9, 4), .setThermostatPower(9, false)])
+    }
+
+    func testDelegatedBudgetGrantDoesNotInterruptThermostatPowerOff() async throws {
+        let session = try makeSession(actor: "owner")
+        let tokenStore = MemoryDeviceTokenStore(ownerToken())
+        let pairing = ReceiptPairing(api: DelegatedPairingStub(), store: tokenStore, serverURL: { DelegatedFixture.origin })
+        let capabilities = Capabilities(
+            user: "owner", installation: [.iocView], ownBudget: DelegatedFixture.ownerBudget.ownBudget,
+            householdAvailable: true
+        )
+        let mock = MockHestiaAPI()
+        await mock.setFeatures(DelegatedFixture.fullFeatures)
+        await mock.setCapabilities(capabilities)
+        await mock.setDiscovery(.init(
+            devices: .init(additionalProperties: [:]),
+            globals: .init(cribTemp: 21, outdoorHumidity: 50, outdoorTemp: 10),
+            irButtons: [],
+            klima: .init(file: "k.ir", powerOn: .init(additionalProperties: ["cool": [18]]), presets: ["off"]),
+            klimaState: .init(mode: "cool", power: false, temp: 20),
+            mode: "standalone",
+            ruleVocab: .init(cmpOps: [], conditionTypes: [], frameActionOps: [], modes: [],
+                             presenceEvents: [], stateFields: .init(), sunEvents: [], triggerTypes: []),
+            summary: .init(confirmed: 0, total: 0, unknown: 0),
+            targetMode: "standalone"
+        ))
+        let app = AppState(api: mock, receiptPairing: pairing, sessionStore: session, events: { _ in AsyncStream { $0.finish() } })
+        await app.connect()
+        XCTAssertEqual(app.phase, .ready)
+
+        await mock.setHoldThermostat()
+        let device = IdentifiedDevice(id: "9", device: .init(setpoint: nil, _switch: nil, _type: "thermostat"))
+        let powerOff = Task { await app.setThermostatPower(device, on: false) }
+        try await waitUntil("thermostat setpoint is held during a budget grant") { await mock.isThermostatHeld }
+
+        let granted = Capabilities(
+            user: capabilities.user, installation: capabilities.installation, ownBudget: capabilities.ownBudget,
+            delegatedBudget: .init(permissions: [.budgetView, .budgetEdit], canView: true, canUseReceipts: false),
+            householdAvailable: capabilities.householdAvailable
+        )
+        await mock.setCapabilities(granted)
+        await app.refresh()
+        XCTAssertEqual(app.capabilities?.delegatedBudget?.canView, true)
+        XCTAssertNil(app.budgetAccess)
 
         await mock.releaseThermostat()
         await powerOff.value
