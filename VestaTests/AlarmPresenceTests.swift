@@ -1,3 +1,4 @@
+import CoreLocation
 import Foundation
 import HTTPTypes
 import OpenAPIRuntime
@@ -940,5 +941,76 @@ final class AlarmPresenceAppTests: XCTestCase {
         app.presence.handle(.exited)
         let calls = await harness.api.states
         XCTAssertEqual(calls, [])
+    }
+}
+
+// MARK: - System adapters
+
+@MainActor
+final class PresenceSystemAdapterTests: XCTestCase {
+    func testKeychainStoreKeepsHomeOnTheDeviceAndClearsIt() throws {
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: "vesta.presence.store.\(UUID())"))
+        let store = KeychainPresenceHomeStore(defaults: defaults)
+        store.clearHome()
+        defer { store.clearHome() }
+        XCTAssertFalse(store.isEnabled)
+        XCTAssertNil(store.pendingState)
+        store.isEnabled = true
+        store.pendingState = .away
+        XCTAssertTrue(store.isEnabled)
+        XCTAssertEqual(store.pendingState, .away)
+        store.pendingState = nil
+        XCTAssertNil(store.pendingState)
+
+        XCTAssertNil(store.loadHome())
+        try store.saveHome(PresenceFixture.home)
+        XCTAssertEqual(store.loadHome(), PresenceFixture.home)
+        try store.saveHome(HomeLocation(latitude: 1, longitude: 2))
+        XCTAssertEqual(store.loadHome(), HomeLocation(latitude: 1, longitude: 2))
+        store.clearHome()
+        XCTAssertNil(store.loadHome())
+        XCTAssertNil(defaults.object(forKey: "vesta.presence.home"), "Coordinates never go to UserDefaults")
+    }
+
+    func testCoreLocationProviderForwardsOnlyTheHomeRegionsEvents() {
+        let provider = CoreLocationPresenceProvider()
+        var events: [PresenceLocationEvent] = []
+        provider.onEvent = { events.append($0) }
+        let manager = CLLocationManager()
+        let home = CLCircularRegion(center: .init(latitude: 10, longitude: 20), radius: 150,
+                                    identifier: CoreLocationPresenceProvider.regionIdentifier)
+        let other = CLCircularRegion(center: .init(latitude: 10, longitude: 20), radius: 150, identifier: "other")
+
+        provider.locationManager(manager, didEnterRegion: home)
+        provider.locationManager(manager, didExitRegion: home)
+        provider.locationManager(manager, didDetermineState: .outside, for: home)
+        provider.locationManager(manager, monitoringDidFailFor: home, withError: URLError(.unknown))
+        provider.locationManager(manager, didEnterRegion: other)
+        provider.locationManager(manager, didExitRegion: other)
+        provider.locationManager(manager, didDetermineState: .inside, for: other)
+        provider.locationManager(manager, monitoringDidFailFor: other, withError: URLError(.unknown))
+        provider.locationManagerDidChangeAuthorization(manager)
+        // No pending fix: a late answer or failure is ignored.
+        provider.locationManager(manager, didUpdateLocations: [CLLocation(latitude: 1, longitude: 2)])
+        provider.locationManager(manager, didFailWithError: URLError(.unknown))
+
+        XCTAssertEqual(Array(events.prefix(4)), [.entered, .exited, .determined(.away), .monitoringFailed])
+        XCTAssertEqual(events.count, 5)
+        if case .authorizationChanged = events.last {} else { XCTFail("Authorization change not forwarded") }
+        XCTAssertEqual(provider.authorization, CoreLocationPresenceProvider.map(manager.authorizationStatus))
+    }
+
+    func testCoreLocationProviderStopsEveryRegionAndSchedulerIsSafeToCall() {
+        let provider = CoreLocationPresenceProvider()
+        provider.startMonitoring(home: PresenceFixture.home, radius: 150)
+        provider.requestState()
+        provider.stopMonitoring()
+        XCTAssertNil(provider.monitoredHome)
+        provider.requestState()
+
+        let scheduler = BackgroundPresenceRefreshScheduler()
+        scheduler.schedule()
+        scheduler.cancel()
+        XCTAssertEqual(BackgroundPresenceRefreshScheduler.identifier, "ie.klatt.vesta.presence-refresh")
     }
 }
