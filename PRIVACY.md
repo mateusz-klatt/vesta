@@ -1,6 +1,6 @@
 # Vesta — Privacy Policy
 
-_Last updated: 30 November 2026_
+_Last updated: 8 December 2026_
 
 Vesta is a native iOS client for a **self-hosted hestia home server**. It is not a
 cloud service and has no backend of its own.
@@ -82,6 +82,28 @@ only to the paired server.
   server** — and, if you choose, linked to a transaction your server already
   has. This is household spending data; it is stored and retained by your server
   under its own policy, not by Vesta.
+
+## Away alarm (optional)
+
+If your hestia server grants your account presence reporting, you can turn on
+**Report when I’m away** in Settings. It is off until you turn it on.
+
+- **Location stays on your iPhone.** Vesta asks for location access (While
+  Using, then Always) and saves a home point you set with **Set home here**.
+  The home point is kept **only on this device** (in the device-only iOS
+  Keychain). It is never sent to your server or anyone else, never logged, and
+  never shown as coordinates.
+- **Only home or away is sent.** iOS watches a 150 m area around the home
+  point (no continuous GPS). When you leave or return, when you open Vesta, and
+  occasionally in the background, Vesta sends `home` or `away` with this
+  iPhone's device token — **only to your own hestia server**. No coordinates
+  are ever included.
+- **Enrolling.** Turning it on asks your server, the next time you pair this
+  iPhone, to add presence reporting to the device token. Your server then counts
+  this iPhone when it decides whether the home is empty.
+- **Turning it off.** Turning the switch off, unpairing this iPhone, or signing
+  out stops location monitoring, deletes the home point, and sends nothing
+  further.
 
 ## Removing your data
 
