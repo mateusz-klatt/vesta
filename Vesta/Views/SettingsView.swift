@@ -104,7 +104,7 @@ struct SettingsView: View {
                 if app.showsPresenceSettings {
                     Section {
                         Toggle("Report when I’m away", isOn: Binding(
-                            get: { app.presence.isEnabled }, set: { app.presence.setEnabled($0) }
+                            get: { app.presence.isEnabled }, set: { app.setPresenceEnabled($0) }
                         ))
                         if app.presence.isEnabled {
                             if app.presence.hasHome { Text("Home is set") }

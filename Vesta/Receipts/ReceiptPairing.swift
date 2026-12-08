@@ -537,11 +537,10 @@ extension ReceiptPairing {
               sessionStore?.currentSnapshot() == session, supportsExchange(in: session),
               capabilities.user == nil || capabilities.user == actor,
               publishedCapabilities.map({ $0 == capabilities }) ?? true else { return }
-        // Request presence whenever the account has presence.report, independent of the Settings toggle:
-        // a fresh pair must not need the toggle (Unpair → Pair would loop), and a rotation without the
-        // opt-in would drop the grant. hestia rejects the key before 0.90.0, which never grants presence.report.
-        // Nothing is reported until the toggle is on.
-        let optIn = presenceOptIn && capabilities.installation.contains(.presenceReport)
+        // `presenceOptIn` is the user's persisted intent. A fresh pair asks for presence only with the intent
+        // on and a presence.report grant (hestia rejects the key before 0.90.0, which never grants it): issuing
+        // presence.report enrolls this iPhone in the household quorum, where a silent device blocks auto-arm.
+        let freshOptIn = presenceOptIn && capabilities.installation.contains(.presenceReport)
         let budgetEligible = NativeBudgetGate.isEligible(enabled: nativeBudgetEnabled, features: publishedFeatures,
                                                          capabilities: capabilities)
         let reviewEligible = ReceiptReviewGate.isEligible(enabled: receiptReviewEnabled, capabilities: capabilities)
@@ -588,7 +587,8 @@ extension ReceiptPairing {
            !retryingRejectedRequest, reason == .automatic || reason == .refresh,
            try !store.loadRollbackQuarantine().contains(where: eligibleActive.matchesBearer),
            !needsSameLedgerScopeUpgrade(eligibleActive, capabilities: capabilities,
-                                        budgetEligible: budgetEligible, reviewEligible: reviewEligible) { return }
+                                        budgetEligible: budgetEligible, reviewEligible: reviewEligible),
+           !(Self.carriesPresence(eligibleActive) && !presenceOptIn) { return }
         if reason == .ceilingExpansion {
             // A pending journal is recovered by the normal exchange path. A 403
             // rotates only when this same bearer is still active and selected,
@@ -631,8 +631,10 @@ extension ReceiptPairing {
             let result: ExchangedDeviceToken
             rejectedRequestSession = nil
             do {
+                // A rotation keeps presence.report only with the intent on and the prior token carrying it.
+                // Without the key hestia drops the grant and unenrolls this iPhone (toggle off).
                 result = try await api.exchange(session: session, deviceName: deviceName, priorToken: prior.credential,
-                                                presenceOptIn: optIn)
+                                                presenceOptIn: freshOptIn && Self.carriesPresence(prior))
             } catch {
                 guard isCurrentExchange(session, revision: revision), try store.load() == active else {
                     try saveRotation(record.transitioning(to: .outcomeUnknown))
@@ -644,7 +646,7 @@ extension ReceiptPairing {
                     try discardInvalidPrior(record)
                     try await issueFresh(session: session, actor: actor, deviceName: deviceName, isOwner: knownOwner,
                                          invalidPrior: prior, revision: revision, startingActive: store.load(),
-                                         presenceOptIn: optIn)
+                                         presenceOptIn: freshOptIn)
                     return
                 }
                 recordRequestRejection(error, session: session)
@@ -673,7 +675,7 @@ extension ReceiptPairing {
             try promoteRotation(replaced)
         } else {
             try await issueFresh(session: session, actor: actor, deviceName: deviceName, isOwner: knownOwner,
-                                 invalidPrior: nil, revision: revision, startingActive: active, presenceOptIn: optIn)
+                                 invalidPrior: nil, revision: revision, startingActive: active, presenceOptIn: freshOptIn)
         }
     }
 
@@ -734,6 +736,10 @@ extension ReceiptPairing {
             try quarantineUntrusted(replacement)
             throw error
         }
+    }
+
+    private static func carriesPresence(_ token: StoredReceiptDeviceToken) -> Bool {
+        token.issuedPermissions?.contains(Permission.presenceReport.rawValue) == true
     }
 
     private func isCurrentExchange(_ session: BoundSession, revision: Int) -> Bool {

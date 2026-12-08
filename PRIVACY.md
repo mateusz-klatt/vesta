@@ -100,10 +100,10 @@ If your hestia server grants your account presence reporting, you can turn on
   are ever included.
   Until your server accepts it, the newest `home` or `away` is kept on this
   iPhone so a missed delivery is retried.
-- **Enrolling.** When your account allows presence reporting, pairing this
-  iPhone asks your server to add presence reporting to the device token, and
-  your server then counts this iPhone when it decides whether the home is
-  empty. Vesta sends nothing until you turn the switch on.
+- **Enrolling.** Only while the switch is on does pairing this iPhone ask your
+  server to add presence reporting to the device token. Your server then
+  counts this iPhone when it decides whether the home is empty. Turning the
+  switch off asks the server to remove it again.
 - **Turning it off.** Turning the switch off, unpairing this iPhone, or signing
   out stops location monitoring, deletes the home point, and sends nothing
   further.

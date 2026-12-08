@@ -392,6 +392,20 @@ final class AppState {
         return "To report when you’re away, pair this device in Settings."
     }
 
+    /// The **Report when I’m away** toggle. Turning it off stops reporting at once, then rotates the device
+    /// token without `presence_opt_in` so hestia unenrolls this iPhone. A failed rotation retries on foreground.
+    func setPresenceEnabled(_ enabled: Bool) {
+        presence.setEnabled(enabled)
+        guard !enabled, let session = sessionStore.currentSnapshot(),
+              let token = try? receiptPairing.currentActiveToken(),
+              token.issuedPermissions?.contains(Permission.presenceReport.rawValue) == true else { return }
+        let generation = sessionGeneration
+        Task { [weak self] in
+            guard let self, generation == sessionGeneration, session == sessionStore.currentSnapshot() else { return }
+            try? await exchangeDeviceToken(reason: .refresh)
+        }
+    }
+
     private var presenceAllowedByCapabilities: Bool {
         guard let capabilities else { return true }
         return !capabilities.isAuthOff && capabilities.installation.contains(.presenceReport)
@@ -958,7 +972,7 @@ final class AppState {
             try await receiptPairing.exchange(session: session, capabilities: capabilities, deviceName: ReceiptPairing.deviceName,
                                               nativeBudgetEnabled: nativeBudgetEnabled,
                                               receiptReviewEnabled: receiptReviewEnabled, reason: reason,
-                                              deniedCredential: deniedCredential, presenceOptIn: true)
+                                              deniedCredential: deniedCredential, presenceOptIn: presence.isEnabled)
         } catch DeviceExchangeError.http(403, "budget_forbidden") {
             guard session == sessionStore.currentSnapshot(), !Task.isCancelled else { throw CancellationError() }
             if refreshOnDenial { reportDenial() }
