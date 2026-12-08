@@ -662,9 +662,11 @@ extension ReceiptPairing {
             guard isCurrentExchange(session, revision: revision),
                   try matchesActiveSlot(active, retaining: replacement) else {
                 try quarantineUntrusted(replacement)
-                if endedSessions.contains(session), validReplacement(replacement, for: record) {
-                    // hestia committed the rotation after sign-out: revoke exactly the replacement it issued,
-                    // so a presence-enrolled device does not stay in the quorum.
+                if endedSessions.contains(session), Self.carriesPresence(replacement),
+                   validReplacement(replacement, for: record) {
+                    // hestia committed a presence rotation after sign-out: revoke exactly the replacement it
+                    // issued, so the device does not stay in the quorum. Other late rotations keep the journal
+                    // for recovery when that account signs in again.
                     try removeRotation(record)
                     if let stale = try store.load(), stale.matchesDevice(replacement),
                        !isBound(stale, to: sessionStore?.currentSnapshot()) { try store.clear() }
@@ -711,7 +713,7 @@ extension ReceiptPairing {
         guard isCurrentExchange(session, revision: revision),
               try matchesActiveSlot(startingActive, retaining: replacement) else {
             try quarantineUntrusted(replacement)
-            if endedSessions.contains(session), validExchange(replacement, actor: actor) {
+            if endedSessions.contains(session), Self.carriesPresence(replacement), validExchange(replacement, actor: actor) {
                 try await revokeLateReplacement(replacement)
             }
             throw CancellationError()
