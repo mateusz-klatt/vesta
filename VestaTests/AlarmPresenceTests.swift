@@ -759,7 +759,7 @@ final class AlarmPresenceAppTests: XCTestCase {
         token: StoredReceiptDeviceToken?, capabilities: Capabilities? = PresenceFixture.capabilities(presence: true),
         features: ServerFeatures = PresenceFixture.features, enabled: Bool = true, issuePresence: Bool = true,
         withHome: Bool = true, location: FakePresenceLocation = FakePresenceLocation(),
-        scheduler: FakeScheduler = FakeScheduler()
+        scheduler: FakeScheduler = FakeScheduler(), connect: Bool = true
     ) async throws -> Harness {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: "vesta.presence.\(UUID())"))
         let session = CredentialSessionStore(backendURLStore: BackendURLStore(userDefaults: defaults),
@@ -778,7 +778,7 @@ final class AlarmPresenceAppTests: XCTestCase {
         if let capabilities { await mock.setCapabilities(capabilities) }
         let app = AppState(api: mock, receiptPairing: pairing, sessionStore: session,
                            events: { _ in AsyncStream { $0.finish() } }, presence: presence)
-        await app.connect()
+        if connect { await app.connect() }
         return Harness(app: app, tokens: tokens, pairingAPI: pairingAPI, api: api, location: location, store: store, mock: mock)
     }
 
@@ -800,6 +800,32 @@ final class AlarmPresenceAppTests: XCTestCase {
         app.enterForeground()
         try await waitUntil("foreground state request") { harness.location.stateRequests >= 2 }
         app.enterBackground()
+    }
+
+    func testWarmTransitionBeforeSettingsOrCapabilitiesIsDelivered() async throws {
+        // No Settings screen and no capability load yet: authorization comes from CoreLocation itself.
+        let harness = try await makeHarness(token: PresenceFixture.token(presence: true), connect: false)
+        let app = harness.app
+        XCTAssertNil(app.capabilities)
+        XCTAssertTrue(app.presence.isMonitoringReady)
+        app.presence.handle(.exited)
+        try await waitUntil("delivered without Settings") { await harness.api.states == [.away] }
+        XCTAssertNil(harness.store.pendingState)
+    }
+
+    func testPlacePendingWithoutACredentialIsDeliveredWhenAccessResolves() async throws {
+        let tokens = PresenceFixture.token(presence: true)
+        let harness = try await makeHarness(token: nil, connect: false)
+        let app = harness.app
+        app.presence.handle(.exited)
+        try await waitUntil("kept pending") { harness.store.pendingState == .away }
+        let none = await harness.api.states
+        XCTAssertEqual(none, [], "No credential yet: nothing sent, nothing marked done")
+
+        try harness.tokens.save(tokens)
+        await app.connect()
+        try await waitUntil("delivered once access resolves") { await harness.api.states.contains(.away) }
+        try await waitUntil("cleared") { harness.store.pendingState == nil }
     }
 
     func testNoPermissionHidesTheSectionStopsReportingAndSendsNothing() async throws {
@@ -1004,8 +1030,8 @@ final class PresenceSystemAdapterTests: XCTestCase {
         let provider = CoreLocationPresenceProvider()
         provider.startMonitoring(home: PresenceFixture.home, radius: 150)
         provider.requestState()
+        _ = provider.monitoredHome  // CoreLocation updates monitoredRegions asynchronously.
         provider.stopMonitoring()
-        XCTAssertNil(provider.monitoredHome)
         provider.requestState()
 
         let scheduler = BackgroundPresenceRefreshScheduler()

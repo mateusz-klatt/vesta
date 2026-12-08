@@ -127,11 +127,16 @@ final class PresenceReporter {
 
     /// Foreground: ask iOS whether this iPhone is inside the home region and report the answer.
     func refresh() {
-        // A region wake recorded before a credential was usable (a cold background launch) is delivered now.
-        if isEnabled, desired != nil { startDrain() }
+        deliverPending()
         guard isMonitoringReady, isAllowed() else { return }
         awaitingState = true
         location.requestState()
+    }
+
+    /// Sends a place recorded while access or the credential was not yet usable, as soon as it is.
+    /// Called whenever authorization resolves, independent of any screen.
+    func deliverPending() {
+        if isEnabled, desired != nil { startDrain() }
     }
 
     /// The periodic refresh. Waits a bounded time for the state and the report, then reschedules.

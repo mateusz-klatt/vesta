@@ -1236,6 +1236,8 @@ final class AppState {
         // Fail closed: capabilities that no longer grant presence.report (or an older hestia) end reporting.
         if let published, !published.installation.contains(.presenceReport), presence.isEnabled || presence.hasHome {
             presence.stop(clearingOptIn: true)
+        } else if published != nil {
+            presence.deliverPending()
         }
     }
 
