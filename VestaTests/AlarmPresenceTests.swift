@@ -449,6 +449,27 @@ final class PresenceReporterTests: XCTestCase {
         XCTAssertNil(reporter.lastReported)
     }
 
+    func testAWakeRecordedWithoutACredentialSendsOnlyTheNewestStateOnRefresh() async throws {
+        let location = FakePresenceLocation()
+        let api = PresenceAPIRecorder()
+        let (reporter, _) = try makeReporter(location: location, api: api)
+        var target: PresenceReportTarget?
+        reporter.target = { target }
+
+        reporter.handle(.exited)
+        reporter.handle(.entered)
+        reporter.handle(.exited)
+        try await waitUntil("drain gave up without a credential") { location.stateRequests == 0 }
+        await Task.yield()
+        let none = await api.states
+        XCTAssertEqual(none, [])
+
+        target = PresenceFixture.target
+        reporter.refresh()
+        try await waitUntil("newest delivered") { await api.states == [.away] }
+        try await waitUntil("idle") { reporter.lastReported == .away }
+    }
+
     func testNoCredentialKeepsTheNewestStatePendingWithoutSending() async throws {
         let api = PresenceAPIRecorder()
         let (reporter, _) = try makeReporter(api: api)
@@ -784,10 +805,40 @@ final class AlarmPresenceAppTests: XCTestCase {
                        "To report when you’re away, unpair this device and then pair it again in Settings.")
     }
 
-    func testOptOutDoesNotRequestPresenceOnPairing() async throws {
-        let harness = try await makeHarness(token: nil, enabled: false)
-        XCTAssertTrue(harness.app.showsPresenceSettings)
-        XCTAssertNil(harness.app.presenceOptInNotice)
+    func testNarrowTokenUnpairPairCarriesPresenceAndReportsOnlyOnceTheToggleIsOn() async throws {
+        let harness = try await makeHarness(token: PresenceFixture.token(presence: false), enabled: false)
+        let app = harness.app
+        XCTAssertTrue(app.showsPresenceSettings)
+        XCTAssertNil(app.presenceOptInNotice, "No notice while the toggle is off")
+
+        let target = try XCTUnwrap(app.receiptUnpairTarget())
+        try await app.unpairReceipts(target)
+        try await app.pairReceiptsByExchange()
+        let optIns = await harness.pairingAPI.optIns
+        let priors = await harness.pairingAPI.priors
+        XCTAssertEqual(optIns.last, true, "A fresh pair requests presence regardless of the toggle")
+        XCTAssertEqual(priors.last, .some(nil))
+        let installed = try XCTUnwrap(harness.tokens.load())
+        XCTAssertEqual(installed.issuedPermissions?.contains(Permission.presenceReport.rawValue), true)
+
+        app.presence.handle(.exited)
+        let silent = await harness.api.states
+        XCTAssertEqual(silent, [], "Nothing is reported until the toggle is on")
+
+        app.presence.setEnabled(true)
+        XCTAssertNil(app.presenceOptInNotice)
+        await app.presence.setHomeHere()
+        XCTAssertTrue(app.presence.isMonitoringReady)
+        app.presence.handle(.exited)
+        try await waitUntil("report after opting in") { await harness.api.states.last == .away }
+        let targets = await harness.api.targets
+        XCTAssertEqual(targets.last?.credential, installed.credential)
+    }
+
+    func testAccountWithoutPresenceNeverRequestsItOnPairing() async throws {
+        let harness = try await makeHarness(token: nil, capabilities: PresenceFixture.capabilities(presence: false),
+                                            enabled: false)
+        XCTAssertFalse(harness.app.showsPresenceSettings)
         try await harness.app.pairReceiptsByExchange()
         let optIns = await harness.pairingAPI.optIns
         XCTAssertFalse(optIns.isEmpty)

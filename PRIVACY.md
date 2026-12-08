@@ -98,9 +98,10 @@ If your hestia server grants your account presence reporting, you can turn on
   occasionally in the background, Vesta sends `home` or `away` with this
   iPhone's device token — **only to your own hestia server**. No coordinates
   are ever included.
-- **Enrolling.** Turning it on asks your server, the next time you pair this
-  iPhone, to add presence reporting to the device token. Your server then counts
-  this iPhone when it decides whether the home is empty.
+- **Enrolling.** When your account allows presence reporting, pairing this
+  iPhone asks your server to add presence reporting to the device token, and
+  your server then counts this iPhone when it decides whether the home is
+  empty. Vesta sends nothing until you turn the switch on.
 - **Turning it off.** Turning the switch off, unpairing this iPhone, or signing
   out stops location monitoring, deletes the home point, and sends nothing
   further.

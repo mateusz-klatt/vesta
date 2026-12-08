@@ -537,7 +537,10 @@ extension ReceiptPairing {
               sessionStore?.currentSnapshot() == session, supportsExchange(in: session),
               capabilities.user == nil || capabilities.user == actor,
               publishedCapabilities.map({ $0 == capabilities }) ?? true else { return }
-        // hestia rejects the key before 0.90.0, so ask only when capabilities grant presence.report.
+        // Request presence whenever the account has presence.report, independent of the Settings toggle:
+        // a fresh pair must not need the toggle (Unpair → Pair would loop), and a rotation without the
+        // opt-in would drop the grant. hestia rejects the key before 0.90.0, which never grants presence.report.
+        // Nothing is reported until the toggle is on.
         let optIn = presenceOptIn && capabilities.installation.contains(.presenceReport)
         let budgetEligible = NativeBudgetGate.isEligible(enabled: nativeBudgetEnabled, features: publishedFeatures,
                                                          capabilities: capabilities)

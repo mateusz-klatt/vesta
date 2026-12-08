@@ -123,6 +123,8 @@ final class PresenceReporter {
     /// Foreground: ask iOS whether this iPhone is inside the home region and report the answer.
     func refresh() {
         guard isMonitoringReady, isAllowed() else { return }
+        // A region wake recorded before a credential was usable (a cold background launch) is delivered now.
+        if desired != nil { startDrain() }
         awaitingState = true
         location.requestState()
     }
@@ -218,6 +220,10 @@ final class PresenceReporter {
         guard isEnabled, hasHome, isAllowed() else { return }
         revision += 1
         desired = (state, revision)
+        startDrain()
+    }
+
+    private func startDrain() {
         guard drainTask == nil else { return }
         let id = UUID()
         drainID = id
