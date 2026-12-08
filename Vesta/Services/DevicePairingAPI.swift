@@ -70,10 +70,13 @@ enum DeviceRevocationError: Error, Equatable {
 struct AuthDeviceTokenRequestWire: Codable, Hashable, Sendable {
     let deviceName: String
     let priorToken: String?
+    /// From hestia 0.90.0. Nil omits the key so an older exchange stays unchanged.
+    var presenceOptIn: Bool? = nil
 
     enum CodingKeys: String, CodingKey {
         case deviceName = "device_name"
         case priorToken = "prior_token"
+        case presenceOptIn = "presence_opt_in"
     }
 }
 
@@ -100,12 +103,19 @@ struct AuthDeviceTokenResultWire: Codable, Hashable, Sendable {
 }
 
 protocol DevicePairingAPI: Sendable {
-    func exchange(session: BoundSession, deviceName: String, priorToken: ReceiptDeviceToken?) async throws -> ExchangedDeviceToken
+    func exchange(session: BoundSession, deviceName: String, priorToken: ReceiptDeviceToken?,
+                  presenceOptIn: Bool) async throws -> ExchangedDeviceToken
     func revoke(_ token: ReceiptDeviceToken, server: URL) async throws
 }
 
 extension DevicePairingAPI {
     func exchange(session: BoundSession, deviceName: String, priorToken: ReceiptDeviceToken?) async throws -> ExchangedDeviceToken {
+        try await exchange(session: session, deviceName: deviceName, priorToken: priorToken, presenceOptIn: false)
+    }
+
+    func exchange(session: BoundSession, deviceName: String, priorToken: ReceiptDeviceToken?,
+                  presenceOptIn: Bool) async throws -> ExchangedDeviceToken {
+        _ = presenceOptIn
         throw DeviceExchangeError.http(status: 501, code: nil)
     }
 }
@@ -149,12 +159,15 @@ struct GeneratedDevicePairingAPI: DevicePairingAPI {
         ))
     }
 
-    func exchange(session: BoundSession, deviceName: String, priorToken: ReceiptDeviceToken?) async throws -> ExchangedDeviceToken {
+    func exchange(session: BoundSession, deviceName: String, priorToken: ReceiptDeviceToken?,
+                  presenceOptIn: Bool) async throws -> ExchangedDeviceToken {
+        let contract = presenceOptIn ? AlarmPresenceContract.version : nil
         let client = Client(serverURL: session.origin, transport: exchangeTransport,
-                            middlewares: [BearerAuthMiddleware(session: session)])
+                            middlewares: [BearerAuthMiddleware(session: session, exchangeContractVersion: contract)])
         do {
             let result = try await client.exchangeNativeSession(body: .json(.init(
-                deviceName: deviceName, priorToken: priorToken?.token
+                deviceName: deviceName, priorToken: priorToken?.token,
+                presenceOptIn: presenceOptIn ? true : nil
             ))).ok.body.json
             return ExchangedDeviceToken(
                 credential: ReceiptDeviceToken(token: result.token, tokenID: result.tokenId, expiresAt: .string(result.expiresAt)),

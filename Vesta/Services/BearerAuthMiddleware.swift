@@ -19,6 +19,8 @@ struct BearerAuthMiddleware: ClientMiddleware {
     private let reviewEvidence: Bool
     private let reviewListFilter: ReceiptReviewListFilter?
     private let reviewContract: ReceiptReviewContract
+    /// When set, device exchange sends this contract instead of the delegated-budget version.
+    private let exchangeContractVersion: String?
 
     init(session: BoundSession? = nil,
          receiptPairing: ReceiptPairing? = nil,
@@ -31,7 +33,8 @@ struct BearerAuthMiddleware: ClientMiddleware {
          reviewTransactionPicker: Bool = false,
          reviewEvidence: Bool = false,
          reviewListFilter: ReceiptReviewListFilter? = nil,
-         reviewContract: ReceiptReviewContract = .legacy) {
+         reviewContract: ReceiptReviewContract = .legacy,
+         exchangeContractVersion: String? = nil) {
         self.session = session
         self.receiptPairing = receiptPairing
         self.receiptScope = receiptScope
@@ -44,6 +47,7 @@ struct BearerAuthMiddleware: ClientMiddleware {
         self.reviewEvidence = reviewEvidence
         self.reviewListFilter = reviewListFilter
         self.reviewContract = reviewContract
+        self.exchangeContractVersion = exchangeContractVersion
     }
 
     private static let receiptOperations: Set<String> = [
@@ -152,7 +156,8 @@ struct BearerAuthMiddleware: ClientMiddleware {
                   let session, session.actor != nil, !session.token.isEmpty,
                   OriginMatcher.matches(baseURL, session.origin) else { throw DeviceExchangeError.invalidSession }
             request.headerFields[.authorization] = "Bearer \(session.token)"
-            if let contractVersion = Self.endpointContractVersions[operationID] {
+            let contractVersion = exchangeContractVersion ?? Self.endpointContractVersions[operationID]
+            if let contractVersion {
                 request.headerFields[Self.contractHeader] = contractVersion
             }
             let (response, responseBody) = try await next(request, body, baseURL)
@@ -189,6 +194,28 @@ struct BearerAuthMiddleware: ClientMiddleware {
             guard response.status.code == 200 else {
                 let code = await Self.errorCode(in: responseBody)
                 throw BudgetError.from(status: response.status.code, code: code)
+            }
+            return (response, responseBody)
+        }
+        if operationID == Operations.reportAlarmPresence.id {
+            request.headerFields[.cookie] = nil
+            request.headerFields[.authorization] = nil
+            request.headerFields[Self.contractHeader] = nil
+            guard request.method == .post, request.path == AlarmPresenceContract.path,
+                  let device = await receiptPairing?.presenceCredential(for: baseURL, session: session) else {
+                throw PresenceReportFailure.unauthorized
+            }
+            request.headerFields[.authorization] = "Bearer \(device.credential.token)"
+            let (response, responseBody) = try await next(request, body, baseURL)
+            let status = response.status.code
+            guard status == 200 else {
+                if status == 404 { throw PresenceReportFailure.unavailable }
+                if status == 401 || status == 403 { throw PresenceReportFailure.unauthorized }
+                if status == 400 { throw PresenceReportFailure.rejected }
+                let delay = status == 429 ? HTTPRetryAfter.delay(
+                    response.headerFields[Self.retryAfterHeader], now: Date(), maximum: 60
+                ) : nil
+                throw PresenceReportFailure.retryable(delay: delay)
             }
             return (response, responseBody)
         }

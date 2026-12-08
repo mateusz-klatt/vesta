@@ -6,6 +6,8 @@ enum Permission: String, Hashable, Codable, Sendable, CaseIterable {
     case budgetReceiptsAdd = "budget.receipts.add", budgetReceiptsView = "budget.receipts.view"
     case budgetReceiptsEdit = "budget.receipts.edit", budgetReceiptsMatch = "budget.receipts.match"
     case householdView = "household.view"
+    case presenceReport = "presence.report"
+    case alarmView = "alarm.view", alarmControl = "alarm.control"
 
     static let deviceEligibleReceiptIDs: Set<Permission> = [
         .budgetReceiptsAdd, .budgetReceiptsView, .budgetReceiptsEdit, .budgetReceiptsMatch,
