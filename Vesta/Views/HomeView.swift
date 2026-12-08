@@ -16,6 +16,12 @@ struct HomeView: View {
         NavigationStack {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 16) {
+                    if let notice = app.budgetPairingNotice {
+                        Text(notice)
+                            .font(.footnote)
+                            .foregroundStyle(Theme.textSecondary)
+                            .accessibilityIdentifier("budget.pairAgain")
+                    }
                     if let notice = app.notice {
                         Label { Text(notice.message) } icon: { Image(systemName: "exclamationmark.circle") }
                             .foregroundStyle(Theme.textSecondary)

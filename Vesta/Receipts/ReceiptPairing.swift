@@ -569,18 +569,6 @@ extension ReceiptPairing {
             return
         }
 
-        // ADR #416 §3: rotation with prior_token never widens issued_permissions on hestia,
-        // so widening a narrower delegated token uses a fresh exchange without prior_token.
-        let widensDelegatedToken = journal == nil && prior.map { token in
-            guard token.provenance == .exchanged, token.owner != token.actor else { return false }
-            if reason == .ceilingExpansion {
-                let issued = Set((token.issuedPermissions ?? []).compactMap(Permission.init(rawValue:)))
-                return !sameLedgerDeviceGrants(for: token, capabilities: capabilities).isSubset(of: issued)
-            }
-            return needsSameLedgerScopeUpgrade(token, capabilities: capabilities,
-                                               budgetEligible: budgetEligible, reviewEligible: reviewEligible)
-        } ?? false
-
         let revision = exchangeAuthorizationRevision
         isPairing = true
         pairingCancelled = false
@@ -591,7 +579,7 @@ extension ReceiptPairing {
         pairingNotice = nil
         requiresExchangeSignIn = false
 
-        if let prior, !widensDelegatedToken {
+        if let prior {
             let record = journal ?? RotationJournalRecord(state: .intent, server: session.origin,
                 capturedActor: actor, expectedOwnerKey: prior.ownerKey, slotTokenID: prior.credential.tokenID,
                 priorToken: prior)
@@ -665,19 +653,13 @@ extension ReceiptPairing {
             throw error
         }
         let replacement = storedExchange(result, server: session.origin)
-        let slotStillMatches: Bool
-        do {
-            slotStillMatches = try store.load() == startingActive
-        } catch {
-            await revokeUninstalledFreshExchange(replacement)
-            throw error
-        }
-        guard isCurrentExchange(session, revision: revision), slotStillMatches else {
-            await revokeUninstalledFreshExchange(replacement)
+        guard isCurrentExchange(session, revision: revision),
+              try matchesActiveSlot(startingActive, retaining: replacement) else {
+            try quarantineUntrusted(replacement)
             throw CancellationError()
         }
         guard validExchange(replacement, actor: actor) else {
-            await revokeUninstalledFreshExchange(replacement)
+            try quarantineUntrusted(replacement)
             throw invalidExchangeResponse()
         }
 
@@ -689,7 +671,7 @@ extension ReceiptPairing {
             }
             try store.save(replacement)
         } catch {
-            await revokeUninstalledFreshExchange(replacement)
+            try quarantineUntrusted(replacement)
             throw DevicePairingError.storage
         }
         status = .paired
@@ -701,32 +683,6 @@ extension ReceiptPairing {
             try store.addPendingRevocation(old, preservingExisting: true)
             try await revokeDetached(old)
         }
-    }
-
-    /// A fresh exchange inserts a new server token before this client decides to keep it.
-    /// Persist the revocation first so a crash still retries it, then revoke. Never revoke
-    /// the credential that is already active. A Keychain failure must not swallow the
-    /// caller's storage error: revoke once anyway and keep the bearer in the in-memory
-    /// quarantine when the pending write cannot be saved.
-    private func revokeUninstalledFreshExchange(_ token: StoredReceiptDeviceToken) async {
-        do {
-            if let active = try store.load(), active.matchesDevice(token) { return }
-        } catch {
-            await bestEffortRevokeUninstalledFreshExchange(token)
-            return
-        }
-        do {
-            try store.addPendingRevocation(token, preservingExisting: true)
-        } catch {
-            await bestEffortRevokeUninstalledFreshExchange(token)
-            return
-        }
-        try? await revokeDetached(token)
-    }
-
-    private func bestEffortRevokeUninstalledFreshExchange(_ token: StoredReceiptDeviceToken) async {
-        try? await api.revoke(token.credential, server: token.server)
-        try? quarantineUntrusted(token)
     }
 
     private func matchesActiveSlot(_ expected: StoredReceiptDeviceToken?, retaining replacement: StoredReceiptDeviceToken) throws -> Bool {
@@ -757,35 +713,20 @@ extension ReceiptPairing {
         let issued = Set((token.issuedPermissions ?? []).compactMap(Permission.init(rawValue:)))
         let ledgerReceipts = receiptPermissions(for: token, capabilities: capabilities)
         if ledgerReceipts.contains(.budgetReceiptsAdd), !issued.contains(.budgetReceiptsAdd) { return true }
-        let sameLedgerBudgetEligible = budgetEligible && (
-            token.owner == token.actor
-                ? capabilities.ownBudget?.canView == true && capabilities.ownBudget?.permissions.contains(.budgetView) == true
-                : publishedFeatures?.supportsDelegatedBudget == true
-                    && capabilities.delegatedBudget?.canView == true
-                    && capabilities.delegatedBudget?.permissions.contains(.budgetView) == true
-        )
-        if sameLedgerBudgetEligible, !issued.contains(.budgetView) { return true }
-        if reviewEligible {
-            if ReceiptReviewGate.requiredPermissions.isSubset(of: ledgerReceipts),
-               !ReceiptReviewGate.requiredPermissions.isSubset(of: issued) { return true }
-            if token.owner != token.actor, publishedFeatures?.supportsDelegatedBudget == true,
-               ledgerReceipts.contains(.budgetReceiptsMatch), !issued.contains(.budgetReceiptsMatch) { return true }
-        }
+        // budget.view exists only on the actor's own ledger.
+        if token.owner == token.actor, budgetEligible, !issued.contains(.budgetView) { return true }
+        if reviewEligible, ReceiptReviewGate.requiredPermissions.isSubset(of: ledgerReceipts),
+           !ReceiptReviewGate.requiredPermissions.isSubset(of: issued) { return true }
         return false
     }
 
-    /// Device scopes hestia can put on this token's ledger.
+    /// Device scopes hestia can put on this token's ledger. `budget.view` exists
+    /// only on the actor's own ledger, so the other ledger cannot expand the ceiling.
     private func sameLedgerDeviceGrants(for token: StoredReceiptDeviceToken, capabilities: Capabilities) -> Set<Permission> {
         var grants = receiptPermissions(for: token, capabilities: capabilities)
             .intersection(Permission.deviceEligibleReceiptIDs)
-        if token.owner == token.actor {
-            if let budget = capabilities.ownBudget, budget.canView, budget.permissions.contains(.budgetView),
-               capabilities.delegatedBudget?.canView != true {
-                grants.insert(.budgetView)
-            }
-        } else if publishedFeatures?.supportsDelegatedBudget == true,
-                  let budget = capabilities.delegatedBudget, budget.canView,
-                  budget.permissions.contains(.budgetView), capabilities.ownBudget == nil {
+        if token.owner == token.actor, let budget = capabilities.ownBudget,
+           budget.canView, budget.permissions.contains(.budgetView) {
             grants.insert(.budgetView)
         }
         return grants
@@ -798,14 +739,8 @@ extension ReceiptPairing {
 
     private func receiptPermissions(for token: StoredReceiptDeviceToken, capabilities: Capabilities) -> Set<Permission> {
         if token.owner != token.actor {
-            var permissions: Set<Permission> = []
-            if let receipts = capabilities.delegatedReceipts, receipts.canUse {
-                permissions.formUnion(receipts.permissions)
-            }
-            if let budget = capabilities.delegatedBudget, budget.canUseReceipts {
-                permissions.formUnion(budget.permissions)
-            }
-            return permissions
+            guard let receipts = capabilities.delegatedReceipts, receipts.canUse else { return [] }
+            return receipts.permissions
         }
         guard let budget = capabilities.ownBudget, budget.canUseReceipts else { return [] }
         return budget.permissions

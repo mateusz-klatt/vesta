@@ -210,18 +210,8 @@ private actor DelegatedPairingStub: DevicePairingAPI {
         return try results.removeFirst().get()
     }
 
-    private var revokeFailures = 0
-
-    func failNextRevokes(_ count: Int = 1) {
-        revokeFailures = count
-    }
-
     func revoke(_ token: ReceiptDeviceToken, server: URL) async throws {
         calls.append(.revoke(tokenID: token.tokenID))
-        if revokeFailures > 0 {
-            revokeFailures -= 1
-            throw URLError(.notConnectedToInternet)
-        }
     }
 }
 
@@ -334,7 +324,7 @@ private actor EchoPeriodBudgetStub: BudgetAPI {
     func charts(period: String, currency: String?, history: Int) async throws -> BudgetChartSeries? { nil }
 }
 
-/// Holds every in-flight budget read until `release`, including a read restarted by rebind.
+/// Holds every in-flight budget read until `release`.
 private actor GatedBudgetStub: BudgetAPI {
     private var hold = false
     private var waiters: [CheckedContinuation<Void, Never>] = []
@@ -391,34 +381,6 @@ private actor GatedBudgetStub: BudgetAPI {
         await waitIfHeld()
         return nil
     }
-}
-
-/// `load()` fails while `failLoads` is set. Other keychain operations use `base`.
-@MainActor
-private final class LoadGateStore: DeviceTokenStoring {
-    let base: MemoryDeviceTokenStore
-    var failLoads = false
-
-    init(_ base: MemoryDeviceTokenStore) { self.base = base }
-
-    func load() throws -> StoredReceiptDeviceToken? {
-        if failLoads { throw DevicePairingError.storage }
-        return base.load()
-    }
-    func save(_ token: StoredReceiptDeviceToken) throws { try base.save(token) }
-    func clear() throws { try base.clear() }
-    func loadPendingRevocations() throws -> [StoredReceiptDeviceToken] { base.loadPendingRevocations() }
-    func savePendingRevocations(_ tokens: [StoredReceiptDeviceToken]) throws { try base.savePendingRevocations(tokens) }
-    func hasPendingRevocationOverflow() throws -> Bool { base.hasPendingRevocationOverflow() }
-    func markPendingRevocationOverflow() throws { base.markPendingRevocationOverflow() }
-    func loadRotationJournal() throws -> [RotationJournalRecord] { base.loadRotationJournal() }
-    func saveRotationJournal(_ records: [RotationJournalRecord]) throws { try base.saveRotationJournal(records) }
-    func loadRollbackQuarantine() throws -> [StoredReceiptDeviceToken] { base.loadRollbackQuarantine() }
-    func saveRollbackQuarantine(_ tokens: [StoredReceiptDeviceToken]) throws { base.saveRollbackQuarantine(tokens) }
-    func loadUntrustedExchangeTokens() throws -> [StoredReceiptDeviceToken] { base.loadUntrustedExchangeTokens() }
-    func saveUntrustedExchangeTokens(_ tokens: [StoredReceiptDeviceToken]) throws { base.saveUntrustedExchangeTokens(tokens) }
-    func loadDeviceExchangeLimits() throws -> [DeviceExchangeLimit] { base.loadDeviceExchangeLimits() }
-    func saveDeviceExchangeLimits(_ limits: [DeviceExchangeLimit]) throws { base.saveDeviceExchangeLimits(limits) }
 }
 
 private final class DelegatedProbeTransport: ClientTransport, @unchecked Sendable {
@@ -637,106 +599,33 @@ final class DelegatedBudgetTests: XCTestCase {
         ))
     }
 
-    func testDelegatedTokenScopeWidensWithoutPriorTokenAndSelfRevokesSupersededToken() async throws {
+    func testNarrowDelegatedTokenShowsPairAgainNoticeAndDoesNotExchange() async throws {
         let session = try makeSession()
         let narrow = DelegatedFixture.delegatedToken(
-            permissions: [.budgetReceiptsAdd, .budgetReceiptsView, .budgetReceiptsEdit],
+            permissions: [.budgetReceiptsAdd],
             scope: .receipts,
             tokenID: "narrow-token-id",
             tokenValue: "narrow-token-secret"
         )
-        let widenedCred = ReceiptDeviceToken(token: "widened-token-secret", tokenID: "widened-token-id", expiresAt: .string("new-expiry"))
         let tokenStore = MemoryDeviceTokenStore(narrow)
-        let pairingAPI = DelegatedPairingStub(results: [.success(.init(
-            credential: widenedCred,
-            scope: .device,
-            actor: "delegate",
-            owner: "owner",
-            ownerKey: DelegatedFixture.ownerKey,
-            issuedPermissions: [
-                Permission.budgetView.rawValue,
-                Permission.budgetReceiptsAdd.rawValue,
-                Permission.budgetReceiptsView.rawValue,
-                Permission.budgetReceiptsEdit.rawValue,
-                Permission.budgetReceiptsMatch.rawValue,
-            ]
-        ))])
+        let pairingAPI = DelegatedPairingStub()
         let pairing = ReceiptPairing(api: pairingAPI, store: tokenStore, serverURL: { DelegatedFixture.origin })
-        pairing.bindSessionStore(session)
-        pairing.setServerFeatures(DelegatedFixture.fullFeatures, capabilities: DelegatedFixture.delegatedWithReceipts)
+        let mock = MockHestiaAPI()
+        await mock.setFeatures(DelegatedFixture.delegatedFeatures)
+        await mock.setCapabilities(DelegatedFixture.delegatedReadOnly)
+        let app = AppState(api: mock, receiptPairing: pairing, sessionStore: session, events: { _ in AsyncStream { $0.finish() } })
+        await app.connect()
+        await app.refresh()
 
-        let boundSession = try XCTUnwrap(session.currentSnapshot())
-        try await pairing.exchange(
-            session: boundSession,
-            capabilities: DelegatedFixture.delegatedWithReceipts,
-            deviceName: "Test iPhone",
-            nativeBudgetEnabled: true,
-            receiptReviewEnabled: true,
-            reason: .refresh
-        )
-
+        XCTAssertEqual(app.phase, .ready)
+        XCTAssertEqual(app.budgetAccess?.role, .delegate)
+        XCTAssertNil(app.budgetAPI)
+        XCTAssertNil(app.receiptsAPI)
+        XCTAssertEqual(app.budgetPairingNotice?.key, "To see the shared budget, pair this device again in Settings.")
+        XCTAssertTrue(app.showsDevicePairingSettings)
+        XCTAssertEqual(tokenStore.load()?.credential.tokenID, "narrow-token-id")
         let calls = await pairingAPI.calls
-        XCTAssertEqual(calls, [
-            .exchange(actor: "delegate", priorToken: nil),
-            .revoke(tokenID: "narrow-token-id"),
-        ])
-        XCTAssertEqual(tokenStore.load()?.credential, widenedCred)
-        XCTAssertEqual(tokenStore.load()?.deviceScope, .device)
-        XCTAssertTrue(tokenStore.pending.isEmpty)
-        XCTAssertFalse(pairing.showNewDeviceAlert)
-
-        // Subsequent refresh stays idempotent and makes no further exchange calls.
-        try await pairing.exchange(
-            session: boundSession,
-            capabilities: DelegatedFixture.delegatedWithReceipts,
-            deviceName: "Test iPhone",
-            nativeBudgetEnabled: true,
-            receiptReviewEnabled: true,
-            reason: .refresh
-        )
-        let callsAfter = await pairingAPI.calls
-        XCTAssertEqual(callsAfter.count, 2)
-
-        // Adding budget.receipts.match onto a view+receipts delegated token also widens without prior_token.
-        let viewWithoutMatch = DelegatedFixture.delegatedToken(
-            permissions: [.budgetView, .budgetReceiptsAdd, .budgetReceiptsView, .budgetReceiptsEdit],
-            scope: .device,
-            tokenID: "view-no-match-id",
-            tokenValue: "view-no-match-secret"
-        )
-        let matchTokenStore = MemoryDeviceTokenStore(viewWithoutMatch)
-        let matchCred = ReceiptDeviceToken(token: "matched-secret", tokenID: "matched-id", expiresAt: .string("new-expiry"))
-        let matchPairingAPI = DelegatedPairingStub(results: [.success(.init(
-            credential: matchCred,
-            scope: .device,
-            actor: "delegate",
-            owner: "owner",
-            ownerKey: DelegatedFixture.ownerKey,
-            issuedPermissions: [
-                Permission.budgetView.rawValue,
-                Permission.budgetReceiptsAdd.rawValue,
-                Permission.budgetReceiptsView.rawValue,
-                Permission.budgetReceiptsEdit.rawValue,
-                Permission.budgetReceiptsMatch.rawValue,
-            ]
-        ))])
-        let matchPairing = ReceiptPairing(api: matchPairingAPI, store: matchTokenStore, serverURL: { DelegatedFixture.origin })
-        matchPairing.bindSessionStore(session)
-        matchPairing.setServerFeatures(DelegatedFixture.fullFeatures, capabilities: DelegatedFixture.delegatedWithReceipts)
-        try await matchPairing.exchange(
-            session: boundSession,
-            capabilities: DelegatedFixture.delegatedWithReceipts,
-            deviceName: "Test iPhone",
-            nativeBudgetEnabled: true,
-            receiptReviewEnabled: true,
-            reason: .refresh
-        )
-        let matchCalls = await matchPairingAPI.calls
-        XCTAssertEqual(matchCalls, [
-            .exchange(actor: "delegate", priorToken: nil),
-            .revoke(tokenID: "view-no-match-id"),
-        ])
-        XCTAssertEqual(matchTokenStore.load()?.credential, matchCred)
+        XCTAssertEqual(calls, [])
     }
 
     func testReadOnlyDelegateDeviceLimitShowsOwnerMessageInsteadOfSelfRemovalText() async throws {
@@ -950,124 +839,6 @@ final class DelegatedBudgetTests: XCTestCase {
         XCTAssertEqual(periods, ["2026-11", "2026-12", "2026-11"])
     }
 
-    func testOpenBudgetRebindsOnTokenOrAccessChangeWhileIdleOrLoading() async throws {
-        let viewOnly = Capabilities(
-            user: "owner",
-            ownBudget: .init(
-                permissions: [.budgetView, .budgetReceiptsAdd, .budgetReceiptsView,
-                              .budgetReceiptsEdit, .budgetReceiptsMatch],
-                canView: true, canUseReceipts: true, canManageDevices: true
-            ),
-            householdAvailable: true
-        )
-        for scenario in ["token-idle", "token-held", "access-idle", "access-held"] {
-            let (app, store, budget, tokenStore, mock) = try await openOwnerBudget()
-            let held = scenario.hasSuffix("held")
-            let loading = Task { () -> Void in
-                guard held else { return }
-                await budget.armHold()
-                await store.nextMonth()
-            }
-            if held {
-                try await waitUntil("held next month (\(scenario))") { await budget.isHeld }
-            }
-            if scenario.hasPrefix("token") {
-                try tokenStore.save(ownerToken(tokenID: "rotated-id", tokenValue: "rotated-token"))
-            } else {
-                await mock.setCapabilities(viewOnly)
-            }
-            await app.refresh()
-            if held {
-                await budget.release()
-                await loading.value
-                try await waitUntil("rebind finishes the held read (\(scenario))") {
-                    store.state == .loaded && !store.isLoading && !store.isLoadingMore
-                }
-                XCTAssertEqual(store.period, "2026-12", scenario)
-            } else {
-                await loading.value
-                XCTAssertEqual(store.state, .loaded, scenario)
-                XCTAssertFalse(store.isLoading, scenario)
-                let before = await budget.periods.count
-                await store.refresh()
-                try await waitUntil("rebind still loads (\(scenario))") { store.state == .loaded && !store.isLoading }
-                let after = await budget.periods.count
-                XCTAssertGreaterThan(after, before, scenario)
-                XCTAssertEqual(store.period, "2026-11", scenario)
-            }
-            XCTAssertFalse(store.isCleared, scenario)
-            XCTAssertNotNil(store.overview, scenario)
-            XCTAssertEqual(store.state, .loaded, scenario)
-            if scenario.hasPrefix("access") {
-                XCTAssertEqual(store.access?.canEdit, false, scenario)
-            }
-        }
-    }
-
-    func testOwnerKeyChangeClosesOpenBudget() async throws {
-        let (app, store, _, tokenStore, _) = try await openOwnerBudget()
-        try tokenStore.save(ownerToken(ownerKey: DelegatedFixture.altOwnerKey, tokenID: "other-ledger", tokenValue: "other-ledger-token"))
-        await app.refresh()
-        XCTAssertTrue(store.isCleared)
-        XCTAssertNil(store.overview)
-        XCTAssertNotNil(app.budgetAPI)
-    }
-
-    func testFreshExchangeKeychainFailureRevokesOrQuarantinesAndKeepsStorageError() async throws {
-        for branch in ["load", "save"] {
-            let session = try makeSession()
-            let narrow = DelegatedFixture.delegatedToken(
-                permissions: [.budgetReceiptsAdd, .budgetReceiptsView, .budgetReceiptsEdit],
-                scope: .receipts, tokenID: "narrow-id", tokenValue: "narrow-secret"
-            )
-            let fresh = ExchangedDeviceToken(
-                credential: ReceiptDeviceToken(token: "fresh-secret", tokenID: "fresh-id", expiresAt: .string("e")),
-                scope: .device, actor: "delegate", owner: "owner", ownerKey: DelegatedFixture.ownerKey,
-                issuedPermissions: [Permission.budgetView.rawValue, Permission.budgetReceiptsAdd.rawValue]
-            )
-            let base = MemoryDeviceTokenStore(narrow)
-            let tokenStore = LoadGateStore(base)
-            let pairingAPI = DelegatedPairingStub()
-            await pairingAPI.setResults([.success(fresh)], holdNext: true)
-            let pairing = ReceiptPairing(api: pairingAPI, store: tokenStore, serverURL: { DelegatedFixture.origin })
-            pairing.bindSessionStore(session)
-            pairing.setServerFeatures(DelegatedFixture.fullFeatures, capabilities: DelegatedFixture.delegatedWithReceipts)
-            let task = Task { () -> (any Error)? in
-                do {
-                    try await pairing.exchange(
-                        session: try XCTUnwrap(session.currentSnapshot()),
-                        capabilities: DelegatedFixture.delegatedWithReceipts,
-                        deviceName: "Test iPhone",
-                        nativeBudgetEnabled: true,
-                        receiptReviewEnabled: true,
-                        reason: .refresh
-                    )
-                    return nil
-                } catch {
-                    return error
-                }
-            }
-            try await waitUntil("held fresh widen (\(branch))") { await pairingAPI.isHeld }
-            if branch == "load" {
-                tokenStore.failLoads = true
-            } else {
-                base.failNextSave()
-                base.failNextPendingSave()
-            }
-            await pairingAPI.release()
-            let error = await task.value
-            guard let error, case DevicePairingError.storage = error else {
-                XCTFail("expected storage, got \(String(describing: error))", file: #filePath, line: #line)
-                continue
-            }
-            XCTAssertEqual(base.load()?.credential.tokenID, "narrow-id", branch)
-            let calls = await pairingAPI.calls
-            XCTAssertTrue(calls.contains(.revoke(tokenID: "fresh-id")), branch)
-            XCTAssertFalse(calls.contains(.revoke(tokenID: "narrow-id")), branch)
-            XCTAssertEqual(base.loadUntrustedExchangeTokens().map(\.credential.tokenID), ["fresh-id"], branch)
-        }
-    }
-
     private func ownerToken(ownerKey: String = DelegatedFixture.ownerKey,
                             tokenID: String = "owner-token-id",
                             tokenValue: String = "owner-token") -> StoredReceiptDeviceToken {
@@ -1101,127 +872,116 @@ final class DelegatedBudgetTests: XCTestCase {
         return (app, store, budget, tokenStore, mock)
     }
 
-    func testStaleExchangeResponseAfterFeatureOrAccessRevokeIsQuarantinedAndDiscarded() async throws {
-        for lateOutcome in ["late-success", "late-403"] {
-            let session = try makeSession()
-            let pairingAPI = DelegatedPairingStub()
-            let lateReply = ExchangedDeviceToken(
-                credential: ReceiptDeviceToken(token: "stale-exchanged", tokenID: "stale-id", expiresAt: .string("e")),
-                scope: .device, actor: "delegate", owner: "owner", ownerKey: DelegatedFixture.ownerKey,
-                issuedPermissions: [Permission.budgetView.rawValue]
-            )
-            let tokenStore = MemoryDeviceTokenStore()
-            let pairing = ReceiptPairing(api: pairingAPI, store: tokenStore, serverURL: { DelegatedFixture.origin })
-            let mock = MockHestiaAPI()
-            await mock.setFeatures(DelegatedFixture.delegatedFeatures)
-            await mock.setCapabilities(DelegatedFixture.delegatedReadOnly)
-            // The installed token has no budget.view, so the held manual exchange is a fresh widen
-            // (no prior_token). A rotation of an already-installed budget token must stay quarantined.
-            let initialReply = ExchangedDeviceToken(
-                credential: ReceiptDeviceToken(token: "initial-tok", tokenID: "initial-id", expiresAt: .string("e")),
-                scope: .receipts, actor: "delegate", owner: "owner", ownerKey: DelegatedFixture.ownerKey,
-                issuedPermissions: [
-                    Permission.budgetReceiptsAdd.rawValue,
-                    Permission.budgetReceiptsView.rawValue,
-                    Permission.budgetReceiptsEdit.rawValue,
-                ]
-            )
-            await pairingAPI.setResults([.success(initialReply)], holdNext: false)
-            let app = AppState(api: mock, receiptPairing: pairing, sessionStore: session, events: { _ in AsyncStream { $0.finish() } })
-            await app.connect()
-            XCTAssertEqual(tokenStore.load()?.credential.tokenID, "initial-id", lateOutcome)
-
-            let heldResult: Result<ExchangedDeviceToken, any Error> = lateOutcome == "late-success"
-                ? .success(lateReply)
-                : .failure(DeviceExchangeError.http(status: 403, code: "budget_forbidden"))
-            await pairingAPI.setResults([heldResult], holdNext: true)
-            let manualTask = Task { try? await app.pairReceiptsByExchange() }
-            try await waitUntil("held fresh device exchange (\(lateOutcome))") { await pairingAPI.isHeld }
-
-            await mock.setCapabilities(Capabilities(user: "delegate"))
-            await app.refresh()
-            XCTAssertNil(app.budgetAPI, lateOutcome)
-
-            await pairingAPI.release()
-            _ = await manualTask.value
-
-            XCTAssertEqual(tokenStore.load()?.credential.tokenID, "initial-id", lateOutcome)
-            XCTAssertNil(app.budgetAPI, lateOutcome)
-            XCTAssertNil(app.notice, lateOutcome)
-            XCTAssertEqual(app.phase, .ready, lateOutcome)
-            let calls = await pairingAPI.calls
-            XCTAssertEqual(calls.filter {
-                if case .exchange = $0 { return true }
-                return false
-            }, [
-                .exchange(actor: "delegate", priorToken: nil),
-                .exchange(actor: "delegate", priorToken: nil),
-            ], lateOutcome)
-            if lateOutcome == "late-success" {
-                XCTAssertEqual(calls.filter {
-                    if case .revoke = $0 { return true }
-                    return false
-                }, [.revoke(tokenID: "stale-id")])
-                XCTAssertTrue(tokenStore.pending.isEmpty, lateOutcome)
-                XCTAssertTrue(tokenStore.loadUntrustedExchangeTokens().isEmpty, lateOutcome)
-            } else {
-                XCTAssertFalse(calls.contains(.revoke(tokenID: "stale-id")), lateOutcome)
+    func testFenceChangeClosesBudgetIncludingAHeldRead() async throws {
+        let viewOnly = Capabilities(
+            user: "owner",
+            ownBudget: .init(
+                permissions: [.budgetView, .budgetReceiptsAdd, .budgetReceiptsView,
+                              .budgetReceiptsEdit, .budgetReceiptsMatch],
+                canView: true, canUseReceipts: true, canManageDevices: true
+            ),
+            householdAvailable: true
+        )
+        let withoutMatch = Capabilities(
+            user: "owner",
+            ownBudget: .init(
+                permissions: [.budgetView, .budgetEdit, .budgetReceiptsAdd, .budgetReceiptsView, .budgetReceiptsEdit],
+                canView: true, canUseReceipts: true, canManageDevices: true
+            ),
+            householdAvailable: true
+        )
+        for scenario in ["token-idle", "token-held", "access-idle", "match-held"] {
+            let (app, store, budget, tokenStore, mock) = try await openOwnerBudget()
+            let held = scenario.hasSuffix("held")
+            let loading = Task { () -> Void in
+                guard held else { return }
+                await budget.armHold()
+                await store.nextMonth()
             }
+            if held {
+                try await waitUntil("held next month (\(scenario))") { await budget.isHeld }
+            }
+            if scenario.hasPrefix("token") {
+                try tokenStore.save(ownerToken(tokenID: "rotated-id", tokenValue: "rotated-token"))
+            } else if scenario.hasPrefix("match") {
+                await mock.setCapabilities(withoutMatch)
+            } else {
+                await mock.setCapabilities(viewOnly)
+            }
+            await app.refresh()
+            if held {
+                await budget.release()
+                await loading.value
+            } else {
+                await loading.value
+            }
+            XCTAssertTrue(store.isCleared, scenario)
+            XCTAssertFalse(store.isLoading, scenario)
+            XCTAssertFalse(store.isLoadingMore, scenario)
+            XCTAssertNil(store.overview, scenario)
+            XCTAssertNil(store.nextCursor, scenario)
         }
     }
 
-    func testUninstalledFreshExchangeRevokeFailureStaysPendingUntilRetry() async throws {
-        let session = try makeSession()
-        let narrow = DelegatedFixture.delegatedToken(
-            permissions: [.budgetReceiptsAdd, .budgetReceiptsView, .budgetReceiptsEdit],
-            scope: .receipts, tokenID: "narrow-id", tokenValue: "narrow-secret"
-        )
-        let stale = ExchangedDeviceToken(
-            credential: ReceiptDeviceToken(token: "stale-secret", tokenID: "stale-id", expiresAt: .string("e")),
-            scope: .device, actor: "delegate", owner: "owner", ownerKey: DelegatedFixture.ownerKey,
-            issuedPermissions: [Permission.budgetView.rawValue, Permission.budgetReceiptsAdd.rawValue]
-        )
-        let tokenStore = MemoryDeviceTokenStore(narrow)
-        let pairingAPI = DelegatedPairingStub()
-        await pairingAPI.failNextRevokes()
-        await pairingAPI.setResults([.success(stale)], holdNext: true)
-        let pairing = ReceiptPairing(api: pairingAPI, store: tokenStore, serverURL: { DelegatedFixture.origin })
-        pairing.bindSessionStore(session)
-        pairing.setServerFeatures(DelegatedFixture.fullFeatures, capabilities: DelegatedFixture.delegatedWithReceipts)
+    func testOwnerKeyChangeClosesOpenBudget() async throws {
+        let (app, store, _, tokenStore, _) = try await openOwnerBudget()
+        try tokenStore.save(ownerToken(ownerKey: DelegatedFixture.altOwnerKey, tokenID: "other-ledger", tokenValue: "other-ledger-token"))
+        await app.refresh()
+        XCTAssertTrue(store.isCleared)
+        XCTAssertNil(store.overview)
+        XCTAssertNotNil(app.budgetAPI)
+    }
 
-        let task = Task {
-            try? await pairing.exchange(
-                session: try XCTUnwrap(session.currentSnapshot()),
-                capabilities: DelegatedFixture.delegatedWithReceipts,
-                deviceName: "Test iPhone",
-                nativeBudgetEnabled: true,
-                receiptReviewEnabled: true,
-                reason: .refresh
-            )
+    func testFeatureRefreshDoesNotInterruptThermostatPowerOff() async throws {
+        let session = try makeSession(actor: "owner")
+        let tokenStore = MemoryDeviceTokenStore(ownerToken())
+        let pairing = ReceiptPairing(api: DelegatedPairingStub(), store: tokenStore, serverURL: { DelegatedFixture.origin })
+        let capabilities = Capabilities(
+            user: "owner", installation: [.iocView], ownBudget: DelegatedFixture.ownerBudget.ownBudget,
+            householdAvailable: true
+        )
+        let mock = MockHestiaAPI()
+        await mock.setFeatures(DelegatedFixture.fullFeatures)
+        await mock.setCapabilities(capabilities)
+        await mock.setDiscovery(.init(
+            devices: .init(additionalProperties: [:]),
+            globals: .init(cribTemp: 21, outdoorHumidity: 50, outdoorTemp: 10),
+            irButtons: [],
+            klima: .init(file: "k.ir", powerOn: .init(additionalProperties: ["cool": [18]]), presets: ["off"]),
+            klimaState: .init(mode: "cool", power: false, temp: 20),
+            mode: "standalone",
+            ruleVocab: .init(cmpOps: [], conditionTypes: [], frameActionOps: [], modes: [],
+                             presenceEvents: [], stateFields: .init(), sunEvents: [], triggerTypes: []),
+            summary: .init(confirmed: 0, total: 0, unknown: 0),
+            targetMode: "standalone"
+        ))
+        let app = AppState(api: mock, receiptPairing: pairing, sessionStore: session, events: { _ in AsyncStream { $0.finish() } })
+        await app.connect()
+        XCTAssertEqual(app.phase, .ready)
+
+        await mock.setHoldThermostat()
+        let device = IdentifiedDevice(id: "9", device: .init(setpoint: nil, _switch: nil, _type: "thermostat"))
+        let powerOff = Task { await app.setThermostatPower(device, on: false) }
+        try await waitUntil("thermostat setpoint is held") { await mock.isThermostatHeld }
+
+        var refreshed = DelegatedFixture.fullFeatures
+        refreshed.receiptDeviceEvidence = false
+        refreshed.receiptDeviceGroupDetail = false
+        await mock.setFeatures(refreshed)
+        await app.refresh()
+        XCTAssertEqual(app.serverFeatures?.receiptDeviceEvidence, false)
+        XCTAssertNotNil(app.budgetAPI)
+
+        await mock.releaseThermostat()
+        await powerOff.value
+        let calls = await mock.calls
+        let thermostat = calls.filter {
+            switch $0 {
+            case .setThermostat, .setThermostatPower: true
+            default: false
+            }
         }
-        try await waitUntil("held fresh widen") { await pairingAPI.isHeld }
-        pairing.setServerFeatures(DelegatedFixture.fullFeatures, capabilities: Capabilities(user: "delegate"))
-        await pairingAPI.release()
-        _ = await task.value
-
-        XCTAssertEqual(tokenStore.load()?.credential.tokenID, "narrow-id")
-        XCTAssertEqual(tokenStore.pending.map(\.credential.tokenID), ["stale-id"])
-        XCTAssertTrue(tokenStore.loadUntrustedExchangeTokens().isEmpty)
-        let failedCalls = await pairingAPI.calls
-        XCTAssertEqual(failedCalls, [
-            .exchange(actor: "delegate", priorToken: nil),
-            .revoke(tokenID: "stale-id"),
-        ])
-
-        pairing.refreshStatus()
-        try await waitUntil("pending fresh-token revocation retries") { tokenStore.pending.isEmpty }
-        XCTAssertEqual(tokenStore.load()?.credential.tokenID, "narrow-id")
-        let retriedCalls = await pairingAPI.calls
-        XCTAssertEqual(retriedCalls, [
-            .exchange(actor: "delegate", priorToken: nil),
-            .revoke(tokenID: "stale-id"),
-            .revoke(tokenID: "stale-id"),
-        ])
+        XCTAssertEqual(thermostat, [.setThermostat(9, 4), .setThermostatPower(9, false)])
     }
 
     func testOlderServerAndFeatureRollbackFallbackDiscardsCursorsAndClosesOnlyBudget() async throws {

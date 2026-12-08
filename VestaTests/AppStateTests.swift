@@ -54,6 +54,8 @@ actor MockHestiaAPI: HestiaAPI, ReceiptsAPI, ReceiptReviewAPI {
     private var receiptParseResult: Result<ReceiptParseResult, ReceiptError> = .failure(.forbidden)
     private var holdReceiptParse = false
     private var receiptParseGate: CheckedContinuation<Void, Never>?
+    private var holdThermostat = false
+    private var thermostatGate: CheckedContinuation<Void, Never>?
 
     func setWhoami(role: String?) {
         whoamiResult = .init(role: role, user: "u")
@@ -196,7 +198,21 @@ actor MockHestiaAPI: HestiaAPI, ReceiptsAPI, ReceiptReviewAPI {
         }
         if let error { throw error }
     }
-    func setThermostat(node: Int, celsius: Int) async throws { calls.append(.setThermostat(node, celsius)) }
+    func setHoldThermostat() { holdThermostat = true }
+    var isThermostatHeld: Bool { thermostatGate != nil }
+    func releaseThermostat() {
+        holdThermostat = false
+        thermostatGate?.resume()
+        thermostatGate = nil
+    }
+
+    func setThermostat(node: Int, celsius: Int) async throws {
+        calls.append(.setThermostat(node, celsius))
+        if holdThermostat {
+            holdThermostat = false
+            await withCheckedContinuation { thermostatGate = $0 }
+        }
+    }
     func setThermostatPower(node: Int, on: Bool) async throws { calls.append(.setThermostatPower(node, on)) }
     func sendIR(file: String, button: String) async throws { calls.append(.sendIR(file, button)) }
 

@@ -92,7 +92,6 @@ final class AppState {
     /// can't pair against the new session.
     private var sessionGeneration = 0
     private var capabilitiesGeneration = 0
-    private var featureGeneration = 0
     private var discoveryGeneration = 0
     private var refreshRevision = 0
     /// Bumped when a user refresh starts or the session resets; only the latest refresh may clear `isRefreshing`.
@@ -126,17 +125,17 @@ final class AppState {
     private struct Fence: Equatable {
         let discovery: DiscoveryFence
         let capabilities: Int
-        let features: Int
     }
 
-    /// What an open budget read is allowed to trust. Feature flags stay out of this:
-    /// a receipt-flag or `budgetDelegatedRead` change must not stall an owner store
-    /// whose session, access, and device credential are unchanged.
+    /// Session generation, budget access, and the installed device credential.
+    /// Feature flags stay out: a receipt flag or `budgetDelegatedRead` change must
+    /// not close an owner store whose access and credential are unchanged.
+    /// Any change of this fence closes Budget.
     private struct BudgetReadFence: Equatable {
         let sessionGeneration: Int
-        let session: BoundSession
         let access: BudgetAccess
-        let token: StoredReceiptDeviceToken
+        let tokenID: String
+        let ownerKey: String
     }
 
     private enum EventStage {
@@ -183,7 +182,7 @@ final class AppState {
     }
 
     private var currentFence: Fence {
-        Fence(discovery: currentDiscoveryFence, capabilities: capabilitiesGeneration, features: featureGeneration)
+        Fence(discovery: currentDiscoveryFence, capabilities: capabilitiesGeneration)
     }
 
     private func isCurrent(_ fence: Fence) -> Bool {
@@ -332,6 +331,18 @@ final class AppState {
         })
     }
 
+    /// Shown where Budget would be when a delegated grant exists but the installed
+    /// token does not carry `budget.view`. Pairing again is manual; nothing is exchanged.
+    var budgetPairingNotice: LocalizedStringResource? {
+        guard phase == .ready, budgetAccess?.role == .delegate, budgetAPI == nil else { return nil }
+        return "To see the shared budget, pair this device again in Settings."
+    }
+
+    /// Pair, unpair, and the five-device notice. Reachable for a budget grant as well as receipts.
+    var showsDevicePairingSettings: Bool {
+        receiptsAPI != nil || budgetAccess != nil
+    }
+
     private func isCurrentBudgetAPI(
         session: BoundSession,
         token: StoredReceiptDeviceToken,
@@ -341,40 +352,30 @@ final class AppState {
     ) -> Bool {
         guard generation == budgetGeneration,
               expectedSession == sessionGeneration,
-              session == sessionStore.currentSnapshot(),
-              budgetAccess == expectedAccess else { return false }
-        return token == receiptPairing.nativeBudgetCredential(for: session.origin, session: session)
+              budgetAccess == expectedAccess,
+              let live = receiptPairing.nativeBudgetCredential(for: session.origin, session: session),
+              let ownerKey = live.ownerKey else { return false }
+        return live.credential.tokenID == token.credential.tokenID && ownerKey == token.ownerKey
     }
 
     private func currentBudgetReadFence() -> BudgetReadFence? {
         guard let session = sessionStore.currentSnapshot(),
               let access = budgetAccess,
-              let token = receiptPairing.nativeBudgetCredential(for: session.origin, session: session) else { return nil }
+              let token = receiptPairing.nativeBudgetCredential(for: session.origin, session: session),
+              let ownerKey = token.ownerKey, !token.credential.tokenID.isEmpty else { return nil }
         return BudgetReadFence(
-            sessionGeneration: sessionGeneration, session: session, access: access, token: token
+            sessionGeneration: sessionGeneration, access: access,
+            tokenID: token.credential.tokenID, ownerKey: ownerKey
         )
     }
 
-    /// Close the open store when budget access is gone or the ledger changed.
-    /// A new credential or BudgetAccess on the same origin, actor, and owner
-    /// keeps the loaded month and points the store at a current API.
+    /// Any change of session, BudgetAccess, or the installed credential closes Budget.
     private func syncOpenBudgetBinding() {
         guard let store = activeBudgetStore, !store.isCleared else { return }
-        guard let fence = currentBudgetReadFence(), let api = budgetAPI,
-              let open = openBudgetFence, sameBudgetLedger(open, fence) else {
+        guard let fence = currentBudgetReadFence(), fence == openBudgetFence else {
             closeBudget()
             return
         }
-        guard fence != open else { return }
-        store.rebind(api: api, access: fence.access)
-        openBudgetFence = fence
-    }
-
-    private func sameBudgetLedger(_ open: BudgetReadFence, _ next: BudgetReadFence) -> Bool {
-        OriginMatcher.matches(open.session.origin, next.session.origin)
-            && open.session.actor == next.session.actor
-            && open.token.ownerKey == next.token.ownerKey
-            && open.token.owner == next.token.owner
     }
 
     func makeBudgetStore(now: Date = Date()) -> BudgetStore? {
@@ -859,21 +860,14 @@ final class AppState {
               capabilities.canUseReceipts || NativeBudgetGate.isEligible(enabled: nativeBudgetEnabled,
                                                                          features: serverFeatures, capabilities: capabilities)
         else { return }
-        let capturedSessionGeneration = sessionGeneration
-        let capturedAccessGeneration = capabilitiesGeneration
-        let capturedFeatureGeneration = featureGeneration
         let previous = currentReceiptScope
-        let budgetToken = receiptPairing.nativeBudgetCredential(for: session.origin, session: session)
         let reviewToken = receiptPairing.receiptReviewCredential(
             for: session.origin, session: session, enabled: receiptReviewEnabled
         )
         defer {
-            if session == sessionStore.currentSnapshot(),
-               capturedSessionGeneration == sessionGeneration {
+            if session == sessionStore.currentSnapshot() {
                 if previous != currentReceiptScope { receiptAccessGeneration += 1 }
-                if let budgetToken, budgetToken != receiptPairing.nativeBudgetCredential(for: session.origin, session: session) {
-                    syncOpenBudgetBinding()
-                }
+                syncOpenBudgetBinding()
                 if reviewToken != receiptPairing.receiptReviewCredential(
                     for: session.origin, session: session, enabled: receiptReviewEnabled
                 ) {
@@ -887,11 +881,7 @@ final class AppState {
                                               receiptReviewEnabled: receiptReviewEnabled, reason: reason,
                                               deniedCredential: deniedCredential)
         } catch DeviceExchangeError.http(403, "budget_forbidden") {
-            guard session == sessionStore.currentSnapshot(),
-                  capturedSessionGeneration == sessionGeneration,
-                  capturedAccessGeneration == capabilitiesGeneration,
-                  capturedFeatureGeneration == featureGeneration,
-                  !Task.isCancelled else { throw CancellationError() }
+            guard session == sessionStore.currentSnapshot(), !Task.isCancelled else { throw CancellationError() }
             if refreshOnDenial { reportDenial() }
             throw DevicePairingError.receipts(.forbidden)
         }
@@ -1166,7 +1156,6 @@ final class AppState {
     }
 
     private func setAuthorization(features: ServerFeatures?, capabilities nextCapabilities: Capabilities?) {
-        if authorization.features != features { featureGeneration += 1 }
         if authorization.capabilities != nextCapabilities { capabilitiesGeneration += 1 }
         authorization = (features, nextCapabilities)
     }
