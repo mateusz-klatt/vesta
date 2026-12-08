@@ -651,7 +651,9 @@ final class DelegatedBudgetTests: XCTestCase {
         XCTAssertEqual(app.budgetAccess?.role, .delegate)
         XCTAssertNil(app.budgetAPI)
         XCTAssertNil(app.receiptsAPI)
-        XCTAssertEqual(app.budgetPairingNotice?.key, "To see the shared budget, pair this device again in Settings.")
+        XCTAssertEqual(app.budgetPairingNotice?.key, "To see the shared budget, unpair this device and then pair it again in Settings.")
+        XCTAssertTrue(app.hasBoundDeviceForSettings)
+        XCTAssertFalse(app.offersRotatingDevicePair)
         XCTAssertTrue(app.showsDevicePairingSettings)
         XCTAssertEqual(tokenStore.load()?.credential.tokenID, "narrow-token-id")
         let calls = await pairingAPI.calls
@@ -676,7 +678,9 @@ final class DelegatedBudgetTests: XCTestCase {
 
         XCTAssertNil(app.receiptsAPI)
         XCTAssertEqual(app.budgetAccess?.role, .delegate)
-        XCTAssertEqual(app.receiptPairing.status, .paired)
+        XCTAssertEqual(app.receiptPairing.status, .notPaired)
+        XCTAssertTrue(app.hasBoundDeviceForSettings)
+        XCTAssertTrue(app.offersRotatingDevicePair)
         var presentation = ReceiptPairingPresentation()
         presentation.present(in: app)
         XCTAssertTrue(presentation.isPresented(accessGeneration: app.receiptAccessGeneration))
@@ -687,15 +691,127 @@ final class DelegatedBudgetTests: XCTestCase {
         try await app.unpairReceipts(target)
         XCTAssertNil(tokenStore.load())
         XCTAssertEqual(app.receiptPairing.status, .notPaired)
+        XCTAssertFalse(app.hasBoundDeviceForSettings)
         presentation.present(in: app)
         XCTAssertTrue(presentation.isPresented(accessGeneration: app.receiptAccessGeneration))
 
         try await app.pairReceiptsByExchange()
         XCTAssertEqual(tokenStore.load()?.credential, replacement)
-        XCTAssertEqual(app.receiptPairing.status, .paired)
+        XCTAssertEqual(app.receiptPairing.status, .notPaired)
+        XCTAssertTrue(app.hasBoundDeviceForSettings)
         let calls = await pairingAPI.calls
         XCTAssertEqual(calls, [
             .revoke(tokenID: installed.credential.tokenID),
+            .exchange(actor: "delegate", priorToken: nil),
+        ])
+    }
+
+    func testHomeDoesNotOpenTheScannerWithoutAReceiptCredential() async throws {
+        // Receipt use comes from the delegated budget grant. That grant is not this
+        // token's receipt ledger, so connect must not rotate it into `budget.receipts.add`.
+        let receiptAccess = Capabilities(
+            user: "delegate",
+            delegatedBudget: .init(
+                permissions: [.budgetView, .budgetReceiptsAdd, .budgetReceiptsView, .budgetReceiptsEdit],
+                canView: true, canUseReceipts: true
+            ),
+            householdAvailable: true
+        )
+        let session = try makeSession()
+        let narrow = DelegatedFixture.delegatedToken(
+            permissions: [.budgetView],
+            tokenID: "budget-only-token",
+            tokenValue: "budget-only-secret"
+        )
+        let pairingAPI = DelegatedPairingStub()
+        let tokenStore = MemoryDeviceTokenStore(narrow)
+        let pairing = ReceiptPairing(api: pairingAPI, store: tokenStore, serverURL: { DelegatedFixture.origin })
+        let mock = MockHestiaAPI()
+        await mock.setFeatures(DelegatedFixture.delegatedFeatures)
+        await mock.setCapabilities(receiptAccess)
+        let app = AppState(api: mock, receiptPairing: pairing, sessionStore: session, events: { _ in AsyncStream { $0.finish() } })
+        await app.connect()
+
+        XCTAssertNotNil(app.receiptsAPI)
+        XCTAssertTrue(app.hasBoundDeviceForSettings)
+        XCTAssertEqual(tokenStore.load()?.credential.tokenID, "budget-only-token")
+        XCTAssertEqual(app.receiptPairing.status, .notPaired)
+        XCTAssertFalse(app.canCaptureReceipt)
+        XCTAssertNil(app.receiptReviewAPI)
+        let calls = await pairingAPI.calls
+        XCTAssertEqual(calls, [])
+
+        let capable = DelegatedFixture.delegatedToken(permissions: [
+            .budgetView, .budgetReceiptsAdd, .budgetReceiptsView, .budgetReceiptsEdit,
+        ], tokenID: "receipt-token", tokenValue: "receipt-secret")
+        let capableAPI = DelegatedPairingStub()
+        let capablePairing = ReceiptPairing(
+            api: capableAPI, store: MemoryDeviceTokenStore(capable),
+            serverURL: { DelegatedFixture.origin }
+        )
+        let capableMock = MockHestiaAPI()
+        await capableMock.setFeatures(DelegatedFixture.delegatedFeatures)
+        await capableMock.setCapabilities(receiptAccess)
+        let capableApp = AppState(
+            api: capableMock, receiptPairing: capablePairing,
+            sessionStore: try makeSession(), events: { _ in AsyncStream { $0.finish() } }
+        )
+        await capableApp.connect()
+        XCTAssertEqual(capableApp.receiptPairing.status, .paired)
+        XCTAssertTrue(capableApp.canCaptureReceipt)
+        XCTAssertNotNil(capableApp.receiptReviewAPI)
+        let capableCalls = await capableAPI.calls
+        XCTAssertEqual(capableCalls, [])
+    }
+
+    func testUnpairThenPairUnlocksDelegatedBudgetFromANarrowToken() async throws {
+        let session = try makeSession()
+        let narrow = DelegatedFixture.delegatedToken(
+            permissions: [.budgetReceiptsAdd],
+            scope: .device,
+            tokenID: "narrow-token-id",
+            tokenValue: "narrow-token-secret"
+        )
+        let replacement = ReceiptDeviceToken(token: "budget-token", tokenID: "budget-token-id", expiresAt: .string("e"))
+        let tokenStore = MemoryDeviceTokenStore(narrow)
+        let pairingAPI = DelegatedPairingStub(results: [.success(.init(
+            credential: replacement, scope: .device, actor: "delegate", owner: "owner",
+            ownerKey: DelegatedFixture.ownerKey, issuedPermissions: [Permission.budgetView.rawValue]
+        ))])
+        let pairing = ReceiptPairing(api: pairingAPI, store: tokenStore, serverURL: { DelegatedFixture.origin })
+        let mock = MockHestiaAPI()
+        await mock.setFeatures(DelegatedFixture.delegatedFeatures)
+        await mock.setCapabilities(DelegatedFixture.delegatedReadOnly)
+        let app = AppState(api: mock, receiptPairing: pairing, sessionStore: session, events: { _ in AsyncStream { $0.finish() } })
+        await app.connect()
+
+        XCTAssertNil(app.budgetAPI)
+        XCTAssertNil(app.makeBudgetStore())
+        XCTAssertTrue(app.hasBoundDeviceForSettings)
+        XCTAssertFalse(app.offersRotatingDevicePair)
+        XCTAssertEqual(
+            app.budgetPairingNotice?.key,
+            "To see the shared budget, unpair this device and then pair it again in Settings."
+        )
+        let callsBefore = await pairingAPI.calls
+        XCTAssertEqual(callsBefore, [])
+
+        let target = try XCTUnwrap(app.receiptUnpairTarget())
+        try await app.unpairReceipts(target)
+        XCTAssertNil(tokenStore.load())
+        XCTAssertFalse(app.hasBoundDeviceForSettings)
+        XCTAssertEqual(app.receiptPairingAction, .pair)
+
+        try await app.pairReceiptsByExchange()
+        let installed = try XCTUnwrap(tokenStore.load())
+        XCTAssertEqual(installed.credential, replacement)
+        XCTAssertEqual(installed.issuedPermissions, [Permission.budgetView.rawValue])
+        XCTAssertNotNil(app.budgetAPI)
+        XCTAssertNil(app.budgetPairingNotice)
+        XCTAssertNotNil(app.makeBudgetStore())
+        let calls = await pairingAPI.calls
+        XCTAssertEqual(calls, [
+            .revoke(tokenID: narrow.credential.tokenID),
             .exchange(actor: "delegate", priorToken: nil),
         ])
     }

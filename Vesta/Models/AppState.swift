@@ -332,15 +332,32 @@ final class AppState {
     }
 
     /// Shown where Budget would be when a delegated grant exists but the installed
-    /// token does not carry `budget.view`. Pairing again is manual; nothing is exchanged.
+    /// token does not carry `budget.view`. Unpair, then pair, is manual; nothing is exchanged.
     var budgetPairingNotice: LocalizedStringResource? {
         guard phase == .ready, budgetAccess?.role == .delegate, budgetAPI == nil else { return nil }
-        return "To see the shared budget, pair this device again in Settings."
+        return "To see the shared budget, unpair this device and then pair it again in Settings."
     }
 
     /// Pair, unpair, and the five-device notice. Reachable for a budget grant as well as receipts.
     var showsDevicePairingSettings: Bool {
         receiptsAPI != nil || budgetAccess != nil
+    }
+
+    /// Home opens the receipt scanner only when the bound token can add receipts.
+    var canCaptureReceipt: Bool {
+        receiptsAPI != nil && receiptPairing.status == .paired
+    }
+
+    /// Settings lists Unpair for any bound device token, including a budget-only one.
+    var hasBoundDeviceForSettings: Bool {
+        receiptPairing.hasBoundDeviceSlot
+    }
+
+    /// A rotation keeps this token's permission ceiling, so it cannot add `budget.view`.
+    var offersRotatingDevicePair: Bool {
+        guard receiptPairingAction == .pair, hasBoundDeviceForSettings else { return false }
+        if budgetAccess?.role == .delegate, budgetAPI == nil { return false }
+        return true
     }
 
     private func isCurrentBudgetAPI(

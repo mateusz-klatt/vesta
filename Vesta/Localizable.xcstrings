@@ -79585,276 +79585,276 @@
         }
       }
     },
-    "To see the shared budget, pair this device again in Settings.": {
+    "To see the shared budget, unpair this device and then pair it again in Settings.": {
       "localizations": {
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "لمشاهدة الميزانية المشتركة، أعد إقران هذا الجهاز في الإعدادات."
+            "value": "لمشاهدة الميزانية المشتركة، ألغِ إقران هذا الجهاز ثم أعد إقرانه في الإعدادات."
           }
         },
         "bn": {
           "stringUnit": {
             "state": "translated",
-            "value": "শেয়ার করা বাজেট দেখতে, সেটিংসে এই ডিভাইসটি আবার পেয়ার করুন।"
+            "value": "শেয়ার করা বাজেট দেখতে, সেটিংসে এই ডিভাইসটি আনপেয়ার করুন, তারপর আবার পেয়ার করুন।"
           }
         },
         "bs": {
           "stringUnit": {
             "state": "translated",
-            "value": "Da vidite dijeljeni budžet, ponovo uparite ovaj uređaj u Postavkama."
+            "value": "Da vidite dijeljeni budžet, rasparite ovaj uređaj i zatim ga ponovo uparite u Postavkama."
           }
         },
         "cs": {
           "stringUnit": {
             "state": "translated",
-            "value": "Chcete-li zobrazit sdílený rozpočet, spárujte toto zařízení znovu v Nastavení."
+            "value": "Chcete-li zobrazit sdílený rozpočet, zrušte párování tohoto zařízení a potom ho v Nastavení znovu spárujte."
           }
         },
         "da": {
           "stringUnit": {
             "state": "translated",
-            "value": "For at se det delte budget skal du parre denne enhed igen under Indstillinger."
+            "value": "For at se det delte budget skal du ophæve parringen af denne enhed og derefter parre den igen under Indstillinger."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Um das geteilte Budget zu sehen, koppeln Sie dieses Gerät in den Einstellungen erneut."
+            "value": "Um das geteilte Budget zu sehen, heben Sie die Kopplung dieses Geräts auf und koppeln Sie es in den Einstellungen erneut."
           }
         },
         "el": {
           "stringUnit": {
             "state": "translated",
-            "value": "Για να δείτε τον κοινόχρηστο προϋπολογισμό, συζεύξτε ξανά αυτήν τη συσκευή στις Ρυθμίσεις."
+            "value": "Για να δείτε τον κοινόχρηστο προϋπολογισμό, καταργήστε τη σύζευξη αυτής της συσκευής και συζεύξτε την ξανά στις Ρυθμίσεις."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "To see the shared budget, pair this device again in Settings."
+            "value": "To see the shared budget, unpair this device and then pair it again in Settings."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Para ver el presupuesto compartido, empareja este dispositivo de nuevo en Ajustes."
+            "value": "Para ver el presupuesto compartido, desempareja este dispositivo y luego vuelve a emparejarlo en Ajustes."
           }
         },
         "fa": {
           "stringUnit": {
             "state": "translated",
-            "value": "برای دیدن بودجهٔ مشترک، این دستگاه را دوباره در تنظیمات جفت کنید."
+            "value": "برای دیدن بودجهٔ مشترک، جفت‌سازی این دستگاه را لغو کنید و سپس آن را دوباره در تنظیمات جفت کنید."
           }
         },
         "fi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Jos haluat nähdä jaetun budjetin, muodosta laitepari uudelleen Asetuksissa."
+            "value": "Jos haluat nähdä jaetun budjetin, poista tämän laitteen laitepari ja muodosta se uudelleen Asetuksissa."
           }
         },
         "fil": {
           "stringUnit": {
             "state": "translated",
-            "value": "Para makita ang ibinahaging badyet, ipares muli ang device na ito sa Settings."
+            "value": "Para makita ang ibinahaging badyet, i-unpair ang device na ito at ipares itong muli sa Settings."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Pour voir le budget partagé, apairez de nouveau cet appareil dans Réglages."
+            "value": "Pour voir le budget partagé, dissociez cet appareil, puis apairez-le de nouveau dans Réglages."
           }
         },
         "ga": {
           "stringUnit": {
             "state": "translated",
-            "value": "Chun an buiséad roinnte a fheiceáil, péireáil an gléas seo arís i Socruithe."
+            "value": "Chun an buiséad roinnte a fheiceáil, díphéireáil an gléas seo agus péireáil arís é i Socruithe."
           }
         },
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "כדי לראות את התקציב המשותף, צמדו שוב את המכשיר הזה בהגדרות."
+            "value": "כדי לראות את התקציב המשותף, בטלו את הצימוד של המכשיר הזה ואז צמדו אותו שוב בהגדרות."
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "साझा बजट देखने के लिए, इस डिवाइस को सेटिंग्स में फिर से पेयर करें।"
+            "value": "साझा बजट देखने के लिए, सेटिंग्स में इस डिवाइस को अनपेयर करें और फिर दोबारा पेयर करें।"
           }
         },
         "hr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Da biste vidjeli dijeljeni proračun, ponovno uparite ovaj uređaj u Postavkama."
+            "value": "Da biste vidjeli dijeljeni proračun, rasparite ovaj uređaj i zatim ga ponovno uparite u Postavkama."
           }
         },
         "hu": {
           "stringUnit": {
             "state": "translated",
-            "value": "A megosztott költségvetés megtekintéséhez párosítsa újra ezt az eszközt a Beállításokban."
+            "value": "A megosztott költségvetés megtekintéséhez szüntesse meg az eszköz párosítását, majd párosítsa újra a Beállításokban."
           }
         },
         "hy": {
           "stringUnit": {
             "state": "translated",
-            "value": "Համօգտագործվող բյուջեն տեսնելու համար այս սարքը կրկին զուգակցեք Կարգավորումներում։"
+            "value": "Համօգտագործվող բյուջեն տեսնելու համար ապազուգակցեք այս սարքը, ապա նորից զուգակցեք այն Կարգավորումներում։"
           }
         },
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "Untuk melihat anggaran bersama, sandingkan lagi perangkat ini di Pengaturan."
+            "value": "Untuk melihat anggaran bersama, batalkan sandingan perangkat ini, lalu sandingkan lagi di Pengaturan."
           }
         },
         "is": {
           "stringUnit": {
             "state": "translated",
-            "value": "Til að sjá sameiginlega fjárhagsáætlunina skaltu para þetta tæki aftur í Stillingum."
+            "value": "Til að sjá sameiginlega fjárhagsáætlunina skaltu aftengja þetta tæki og para það aftur í Stillingum."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Per vedere il budget condiviso, associa di nuovo questo dispositivo in Impostazioni."
+            "value": "Per vedere il budget condiviso, dissocia questo dispositivo e poi associalo di nuovo in Impostazioni."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "共有された予算を見るには、設定でもう一度このデバイスをペアリングしてください。"
+            "value": "共有された予算を見るには、設定でこのデバイスのペアリングを解除してから、もう一度ペアリングしてください。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "공유된 예산을 보려면 설정에서 이 기기를 다시 페어링하세요."
+            "value": "공유된 예산을 보려면 설정에서 이 기기의 페어링을 해제한 다음 다시 페어링하세요."
           }
         },
         "lt": {
           "stringUnit": {
             "state": "translated",
-            "value": "Norėdami matyti bendrą biudžetą, dar kartą susiekite šį įrenginį skiltyje Nustatymai."
+            "value": "Norėdami matyti bendrą biudžetą, atsiekite šį įrenginį ir vėl susiekite jį skiltyje Nustatymai."
           }
         },
         "lv": {
           "stringUnit": {
             "state": "translated",
-            "value": "Lai skatītu kopīgoto budžetu, vēlreiz savienojiet šo ierīci sadaļā Iestatījumi."
+            "value": "Lai skatītu kopīgoto budžetu, atvienojiet šo ierīci un pēc tam vēlreiz savienojiet to sadaļā Iestatījumi."
           }
         },
         "ms": {
           "stringUnit": {
             "state": "translated",
-            "value": "Untuk melihat belanjawan yang dikongsi, gandingkan semula peranti ini dalam Tetapan."
+            "value": "Untuk melihat belanjawan yang dikongsi, nyahgandingkan peranti ini, kemudian gandingkan semula dalam Tetapan."
           }
         },
         "my": {
           "stringUnit": {
             "state": "translated",
-            "value": "မျှဝေထားသော ဘတ်ဂျက်ကို ကြည့်ရန်၊ ဤစက်ကို ဆက်တင်တွင် ထပ်မံ ချိတ်ဆက်ပါ။"
+            "value": "မျှဝေထားသော ဘတ်ဂျက်ကို ကြည့်ရန်၊ ဆက်တင်တွင် ဤစက်ကို ချိတ်ဆက်မှုဖြုတ်ပြီးမှ ထပ်မံ ချိတ်ဆက်ပါ။"
           }
         },
         "nb": {
           "stringUnit": {
             "state": "translated",
-            "value": "For å se det delte budsjettet, koble denne enheten på nytt i Innstillinger."
+            "value": "For å se det delte budsjettet, opphev paringen av denne enheten og koble den til på nytt i Innstillinger."
           }
         },
         "nl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Koppel dit apparaat opnieuw in Instellingen om het gedeelde budget te zien."
+            "value": "Hef de koppeling van dit apparaat op en koppel het daarna opnieuw in Instellingen om het gedeelde budget te zien."
           }
         },
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Aby zobaczyć udostępniony budżet, sparuj to urządzenie ponownie w Ustawieniach."
+            "value": "Aby zobaczyć udostępniony budżet, usuń sparowanie tego urządzenia, a następnie sparuj je ponownie w Ustawieniach."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Para ver o orçamento compartilhado, emparelhe este dispositivo de novo em Ajustes."
+            "value": "Para ver o orçamento compartilhado, desemparelhe este dispositivo e emparelhe-o de novo em Ajustes."
           }
         },
         "ro": {
           "stringUnit": {
             "state": "translated",
-            "value": "Pentru a vedea bugetul partajat, asociază din nou acest dispozitiv în Setări."
+            "value": "Pentru a vedea bugetul partajat, anulează asocierea acestui dispozitiv și asociază-l din nou în Setări."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Чтобы увидеть общий бюджет, снова выполните сопряжение этого устройства в Настройках."
+            "value": "Чтобы увидеть общий бюджет, отмените сопряжение этого устройства, а затем снова выполните сопряжение в Настройках."
           }
         },
         "sk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ak chcete zobraziť zdieľaný rozpočet, spárujte toto zariadenie znova v Nastaveniach."
+            "value": "Ak chcete zobraziť zdieľaný rozpočet, zrušte párovanie tohto zariadenia a potom ho v Nastaveniach znova spárujte."
           }
         },
         "sq": {
           "stringUnit": {
             "state": "translated",
-            "value": "Për të parë buxhetin e ndarë, çiftoni përsëri këtë pajisje te Cilësimet."
+            "value": "Për të parë buxhetin e ndarë, shkëputni këtë pajisje dhe pastaj çiftojeni përsëri te Cilësimet."
           }
         },
         "sr-Latn": {
           "stringUnit": {
             "state": "translated",
-            "value": "Da biste videli deljeni budžet, ponovo uparite ovaj uređaj u Podešavanjima."
+            "value": "Da biste videli deljeni budžet, rasparite ovaj uređaj i zatim ga ponovo uparite u Podešavanjima."
           }
         },
         "sv": {
           "stringUnit": {
             "state": "translated",
-            "value": "Parkoppla den här enheten igen i Inställningar för att se den delade budgeten."
+            "value": "Ta bort parkopplingen för den här enheten och parkoppla den igen i Inställningar för att se den delade budgeten."
           }
         },
         "sw": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ili kuona bajeti iliyoshirikiwa, unganisha tena kifaa hiki katika Mipangilio."
+            "value": "Ili kuona bajeti iliyoshirikiwa, tenganisha kifaa hiki kisha ukiunganishe tena katika Mipangilio."
           }
         },
         "th": {
           "stringUnit": {
             "state": "translated",
-            "value": "หากต้องการดูงบประมาณที่แชร์ ให้จับคู่อุปกรณ์นี้อีกครั้งในการตั้งค่า"
+            "value": "หากต้องการดูงบประมาณที่แชร์ ให้เลิกจับคู่อุปกรณ์นี้ แล้วจับคู่อีกครั้งในการตั้งค่า"
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Paylaşılan bütçeyi görmek için bu aygıtı Ayarlar'da yeniden eşleştirin."
+            "value": "Paylaşılan bütçeyi görmek için bu aygıtın eşleştirmesini kaldırın ve Ayarlar'da yeniden eşleştirin."
           }
         },
         "uk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Щоб побачити спільний бюджет, знову виконайте сполучення цього пристрою в Параметрах."
+            "value": "Щоб побачити спільний бюджет, скасуйте сполучення цього пристрою, а потім знову виконайте сполучення в Параметрах."
           }
         },
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Để xem ngân sách được chia sẻ, hãy ghép nối lại thiết bị này trong Cài đặt."
+            "value": "Để xem ngân sách được chia sẻ, hãy hủy ghép nối thiết bị này rồi ghép nối lại trong Cài đặt."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "要查看共享的预算，请在“设置”中重新配对此设备。"
+            "value": "要查看共享的预算，请在“设置”中取消配对此设备，然后重新配对。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "若要查看共用的預算，請在「設定」中再次配對此裝置。"
+            "value": "若要查看共用的預算，請在「設定」中取消配對此裝置，然後再次配對。"
           }
         }
       }
