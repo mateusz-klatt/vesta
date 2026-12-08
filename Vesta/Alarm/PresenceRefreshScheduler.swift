@@ -24,6 +24,7 @@ final class BackgroundPresenceRefreshScheduler: PresenceRefreshScheduling {
 @MainActor
 final class InertPresenceLocation: PresenceLocationProviding {
     var authorization: PresenceLocationAuthorization { .notDetermined }
+    var monitoredHome: HomeLocation? { nil }
     var onEvent: (@MainActor (PresenceLocationEvent) -> Void)?
     func requestWhenInUse() {}
     func requestAlways() {}
@@ -37,6 +38,7 @@ final class InertPresenceLocation: PresenceLocationProviding {
 @MainActor
 final class MemoryPresenceHomeStore: PresenceHomeStoring {
     var isEnabled = false
+    var pendingState: ReportedPresence?
     private var home: HomeLocation?
 
     func loadHome() -> HomeLocation? { home }

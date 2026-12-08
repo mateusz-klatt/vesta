@@ -66,13 +66,18 @@ final class PresenceReporter {
         hasHome = store.isEnabled && store.loadHome() != nil
         authorization = location.authorization
         location.onEvent = { [weak self] event in self?.handle(event) }
-        if isMonitoringReady, let home = store.loadHome() {
-            location.startMonitoring(home: home, radius: AlarmPresenceContract.homeRadius)
-            scheduler?.schedule()
-        } else {
-            // Nothing stays monitored from an earlier opt-in that has since been turned off.
+        if isEnabled, let pending = store.pendingState {
+            // A wake recorded by an earlier process is delivered once a credential is usable.
+            desired = (pending, 0)
+        }
+        if isMonitoringReady {
+            startMonitoringIfReady()
+        } else if !isEnabled {
+            // Nothing stays monitored or scheduled from an earlier opt-in that has since been turned off.
             location.stopMonitoring()
-            if !isEnabled { store.clearHome() }
+            scheduler?.cancel()
+            store.clearHome()
+            store.pendingState = nil
         }
     }
 
@@ -122,16 +127,16 @@ final class PresenceReporter {
 
     /// Foreground: ask iOS whether this iPhone is inside the home region and report the answer.
     func refresh() {
-        guard isMonitoringReady, isAllowed() else { return }
         // A region wake recorded before a credential was usable (a cold background launch) is delivered now.
-        if desired != nil { startDrain() }
+        if isEnabled, desired != nil { startDrain() }
+        guard isMonitoringReady, isAllowed() else { return }
         awaitingState = true
         location.requestState()
     }
 
     /// The periodic refresh. Waits a bounded time for the state and the report, then reschedules.
     func backgroundRefresh() async {
-        guard isMonitoringReady else { return }
+        guard isEnabled, isMonitoringReady || desired != nil else { return }
         scheduler?.schedule()
         let captured = generation
         refresh()
@@ -155,6 +160,7 @@ final class PresenceReporter {
         location.stopMonitoring()
         scheduler?.cancel()
         store.clearHome()
+        store.pendingState = nil
         hasHome = false
         notice = nil
         reportingRefused = false
@@ -209,7 +215,10 @@ final class PresenceReporter {
 
     private func startMonitoringIfReady() {
         guard isMonitoringReady, let home = store.loadHome() else { return }
-        location.startMonitoring(home: home, radius: AlarmPresenceContract.homeRadius)
+        // Register only when the home point or the monitoring state changed, not on every publish.
+        if location.monitoredHome != home {
+            location.startMonitoring(home: home, radius: AlarmPresenceContract.homeRadius)
+        }
         scheduler?.schedule()
         refresh()
     }
@@ -217,9 +226,12 @@ final class PresenceReporter {
     // MARK: - Reporting
 
     private func report(_ state: ReportedPresence) {
-        guard isEnabled, hasHome, isAllowed() else { return }
+        // Opted in is enough to keep the place: a briefly unknown home or credential must not drop it.
+        guard isEnabled, isAllowed() else { return }
         revision += 1
         desired = (state, revision)
+        store.pendingState = state
+        scheduler?.schedule()
         startDrain()
     }
 
@@ -240,24 +252,27 @@ final class PresenceReporter {
         var attempt = 0
         while drainID == id, let next = desired {
             // Without a usable credential the newest state waits for the next foreground or refresh.
-            guard isEnabled, hasHome, isAllowed(), let api, let target = target() else { return }
+            guard isEnabled, isAllowed(), let api, let target = target() else { return }
             let captured = generation
             do {
                 _ = try await api.reportPresence(next.state, to: target)
                 guard captured == generation, drainID == id else { return }
                 attempt = 0
                 lastReported = next.state
-                if desired?.revision == next.revision { desired = nil }
+                if desired?.revision == next.revision {
+                    desired = nil
+                    store.pendingState = nil
+                }
             } catch {
                 guard captured == generation, drainID == id else { return }
                 let failure = error as? PresenceReportFailure
                 switch failure {
                 case .unauthorized:
                     reportingRefused = true
-                    desired = nil
+                    dropPending()
                     return
                 case .unavailable, .rejected:
-                    desired = nil
+                    dropPending()
                     return
                 case .retryable, nil:
                     attempt += 1
@@ -268,6 +283,11 @@ final class PresenceReporter {
                 }
             }
         }
+    }
+
+    private func dropPending() {
+        desired = nil
+        store.pendingState = nil
     }
 
     static func backoff(_ attempt: Int) -> TimeInterval {

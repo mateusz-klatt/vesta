@@ -59,15 +59,21 @@ private final class FakePresenceLocation: PresenceLocationProviding {
     private(set) var stateRequests = 0
     private(set) var monitored: (home: HomeLocation, radius: Double)?
     private(set) var stopCount = 0
+    private(set) var startCount = 0
+    var monitoredHome: HomeLocation? { monitored?.home }
 
-    init(authorization: PresenceLocationAuthorization = .always) {
+    init(authorization: PresenceLocationAuthorization = .always, alreadyMonitoring: HomeLocation? = nil) {
         self.authorization = authorization
+        monitored = alreadyMonitoring.map { ($0, 150) }
     }
 
     func requestWhenInUse() { whenInUseRequests += 1 }
     func requestAlways() { alwaysRequests += 1 }
     func currentLocation() async throws -> HomeLocation { try fix.get() }
-    func startMonitoring(home: HomeLocation, radius: Double) { monitored = (home, radius) }
+    func startMonitoring(home: HomeLocation, radius: Double) {
+        startCount += 1
+        monitored = (home, radius)
+    }
     func stopMonitoring() {
         monitored = nil
         stopCount += 1
@@ -341,7 +347,7 @@ final class PresenceReporterTests: XCTestCase {
         await reporter.backgroundRefresh()
         let calls = await api.states
         XCTAssertEqual(calls, [.away])
-        XCTAssertEqual(scheduler.scheduled, 2)
+        XCTAssertGreaterThanOrEqual(scheduler.scheduled, 2)
 
         // No answer from iOS: the wait stays bounded.
         location.answer = nil
@@ -447,6 +453,60 @@ final class PresenceReporterTests: XCTestCase {
         reporter.handle(.exited)
         try await waitUntil("rejected") { await api.states.count == 3 }
         XCTAssertNil(reporter.lastReported)
+    }
+
+    func testAPlaceRecordedByAnEarlierProcessIsDeliveredOnceAndCleared() async throws {
+        let store = MemoryPresenceHomeStore()
+        store.isEnabled = true
+        try store.saveHome(PresenceFixture.home)
+        let firstAPI = PresenceAPIRecorder()
+        let first = PresenceReporter(api: firstAPI, location: FakePresenceLocation(), store: store)
+        first.isAllowed = { true }
+        first.handle(.exited)
+        first.handle(.entered)
+        XCTAssertEqual(store.pendingState, .home, "The newest place is persisted before delivery")
+
+        // A new process: the same device storage, a credential now usable.
+        let api = PresenceAPIRecorder()
+        let location = FakePresenceLocation(alreadyMonitoring: PresenceFixture.home)
+        let second = PresenceReporter(api: api, location: location, store: store)
+        XCTAssertEqual(location.startCount, 0, "The region iOS already monitors is not registered again")
+        second.isAllowed = { true }
+        second.target = { PresenceFixture.target }
+        second.refresh()
+        try await waitUntil("persisted place delivered") { await api.states == [.home] }
+        try await waitUntil("cleared") { store.pendingState == nil }
+        let firstCalls = await firstAPI.states
+        XCTAssertEqual(firstCalls, [])
+    }
+
+    func testRegionIsRegisteredOnlyWhenHomeOrMonitoringChanges() async throws {
+        let location = FakePresenceLocation()
+        let (reporter, _) = try makeReporter(location: location)
+        XCTAssertEqual(location.startCount, 1)
+        reporter.handle(.authorizationChanged(.always))
+        reporter.handle(.authorizationChanged(.always))
+        reporter.refresh()
+        XCTAssertEqual(location.startCount, 1)
+
+        location.fix = .success(HomeLocation(latitude: 11, longitude: 21))
+        await reporter.setHomeHere()
+        XCTAssertEqual(location.startCount, 2)
+        XCTAssertEqual(location.monitored?.home, HomeLocation(latitude: 11, longitude: 21))
+    }
+
+    func testProvisionalAlwaysDowngradeShowsTheNoticeWithoutPromptingAgain() throws {
+        let location = FakePresenceLocation(authorization: .whenInUse)
+        let (reporter, _) = try makeReporter(enabled: false, home: nil, location: location)
+        reporter.setEnabled(true)
+        XCTAssertEqual(location.alwaysRequests, 1)
+        reporter.handle(.authorizationChanged(.always))
+        XCTAssertNil(reporter.notice)
+        // iOS later turns a provisional Always back into While Using.
+        reporter.handle(.authorizationChanged(.whenInUse))
+        XCTAssertEqual(reporter.notice, .needsAlways)
+        XCTAssertEqual(location.alwaysRequests, 1)
+        XCTAssertFalse(reporter.isMonitoringReady)
     }
 
     func testAWakeRecordedWithoutACredentialSendsOnlyTheNewestStateOnRefresh() async throws {
@@ -696,7 +756,9 @@ final class AlarmPresenceAppTests: XCTestCase {
 
     private func makeHarness(
         token: StoredReceiptDeviceToken?, capabilities: Capabilities? = PresenceFixture.capabilities(presence: true),
-        features: ServerFeatures = PresenceFixture.features, enabled: Bool = true, issuePresence: Bool = true
+        features: ServerFeatures = PresenceFixture.features, enabled: Bool = true, issuePresence: Bool = true,
+        withHome: Bool = true, location: FakePresenceLocation = FakePresenceLocation(),
+        scheduler: FakeScheduler = FakeScheduler()
     ) async throws -> Harness {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: "vesta.presence.\(UUID())"))
         let session = CredentialSessionStore(backendURLStore: BackendURLStore(userDefaults: defaults),
@@ -706,11 +768,10 @@ final class AlarmPresenceAppTests: XCTestCase {
         let pairingAPI = PresencePairingStub(issuePresence: issuePresence)
         let pairing = ReceiptPairing(api: pairingAPI, store: tokens, serverURL: { PresenceFixture.origin })
         let api = PresenceAPIRecorder()
-        let location = FakePresenceLocation()
         let store = MemoryPresenceHomeStore()
         store.isEnabled = enabled
-        if enabled { try store.saveHome(PresenceFixture.home) }
-        let presence = PresenceReporter(api: api, location: location, store: store)
+        if enabled, withHome { try store.saveHome(PresenceFixture.home) }
+        let presence = PresenceReporter(api: api, location: location, store: store, scheduler: scheduler)
         let mock = MockHestiaAPI()
         await mock.setFeatures(features)
         if let capabilities { await mock.setCapabilities(capabilities) }
@@ -843,6 +904,25 @@ final class AlarmPresenceAppTests: XCTestCase {
         let optIns = await harness.pairingAPI.optIns
         XCTAssertFalse(optIns.isEmpty)
         XCTAssertFalse(optIns.contains(true))
+    }
+
+    func testColdStartThenLogoutStopsARegionThisProcessDidNotRegister() async throws {
+        // A fresh process: opted in, but the home point is unreadable, so nothing in memory says
+        // monitoring is active, while iOS still monitors the region from an earlier process.
+        let location = FakePresenceLocation(alreadyMonitoring: PresenceFixture.home)
+        let scheduler = FakeScheduler()
+        let harness = try await makeHarness(token: PresenceFixture.token(presence: true), withHome: false,
+                                            location: location, scheduler: scheduler)
+        XCTAssertFalse(harness.app.presence.hasHome)
+        XCTAssertNotNil(location.monitored)
+
+        let signedOut = await harness.app.signOut()
+        XCTAssertTrue(signedOut)
+        XCTAssertNil(location.monitored)
+        XCTAssertGreaterThanOrEqual(location.stopCount, 1)
+        XCTAssertGreaterThanOrEqual(scheduler.cancelled, 1)
+        XCTAssertFalse(harness.store.isEnabled)
+        XCTAssertNil(harness.store.pendingState)
     }
 
     func testLogoutStopsMonitoringDeletesHomeAndClearsTheOptIn() async throws {

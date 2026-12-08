@@ -98,6 +98,8 @@ If your hestia server grants your account presence reporting, you can turn on
   occasionally in the background, Vesta sends `home` or `away` with this
   iPhone's device token — **only to your own hestia server**. No coordinates
   are ever included.
+  Until your server accepts it, the newest `home` or `away` is kept on this
+  iPhone so a missed delivery is retried.
 - **Enrolling.** When your account allows presence reporting, pairing this
   iPhone asks your server to add presence reporting to the device token, and
   your server then counts this iPhone when it decides whether the home is

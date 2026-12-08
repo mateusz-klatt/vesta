@@ -32,12 +32,15 @@ enum PresenceLocationError: Error, Equatable {
 @MainActor
 protocol PresenceLocationProviding: AnyObject {
     var authorization: PresenceLocationAuthorization { get }
+    /// The home region iOS is monitoring now, including one registered by an earlier process.
+    var monitoredHome: HomeLocation? { get }
     var onEvent: (@MainActor (PresenceLocationEvent) -> Void)? { get set }
     func requestWhenInUse()
     func requestAlways()
     /// One fix for "Set home here". No continuous GPS.
     func currentLocation() async throws -> HomeLocation
     func startMonitoring(home: HomeLocation, radius: Double)
+    /// Stops every region this app monitors, whatever this process believes is active.
     func stopMonitoring()
     func requestState()
 }
@@ -101,8 +104,16 @@ final class CoreLocationPresenceProvider: NSObject, PresenceLocationProviding {
         manager.startMonitoring(for: region)
     }
 
+    var monitoredHome: HomeLocation? {
+        guard let region = manager.monitoredRegions.first(where: { $0.identifier == Self.regionIdentifier })
+                as? CLCircularRegion else { return nil }
+        return HomeLocation(latitude: region.center.latitude, longitude: region.center.longitude)
+    }
+
     func stopMonitoring() {
-        for region in manager.monitoredRegions where region.identifier == Self.regionIdentifier {
+        // All regions, not only the home one: Vesta monitors nothing else, and a region left by an
+        // earlier process must not keep waking a signed-out or opted-out iPhone.
+        for region in manager.monitoredRegions {
             manager.stopMonitoring(for: region)
         }
     }
@@ -164,6 +175,8 @@ extension CoreLocationPresenceProvider: CLLocationManagerDelegate {
 @MainActor
 protocol PresenceHomeStoring: AnyObject {
     var isEnabled: Bool { get set }
+    /// The newest region state not yet accepted by hestia, kept across a process exit.
+    var pendingState: ReportedPresence? { get set }
     func loadHome() -> HomeLocation?
     func saveHome(_ home: HomeLocation) throws
     func clearHome()
@@ -176,6 +189,7 @@ final class KeychainPresenceHomeStore: PresenceHomeStoring {
     private static let service = "ie.klatt.vesta.presence"
     private static let account = "home"
     private static let enabledKey = "vesta.presence.enabled"
+    private static let pendingKey = "vesta.presence.pending"
     private let defaults: UserDefaults
 
     init(defaults: UserDefaults = .standard) {
@@ -185,6 +199,11 @@ final class KeychainPresenceHomeStore: PresenceHomeStoring {
     var isEnabled: Bool {
         get { defaults.bool(forKey: Self.enabledKey) }
         set { defaults.set(newValue, forKey: Self.enabledKey) }
+    }
+
+    var pendingState: ReportedPresence? {
+        get { defaults.string(forKey: Self.pendingKey).flatMap(ReportedPresence.init(rawValue:)) }
+        set { defaults.set(newValue?.rawValue, forKey: Self.pendingKey) }
     }
 
     private static var query: [String: Any] {
