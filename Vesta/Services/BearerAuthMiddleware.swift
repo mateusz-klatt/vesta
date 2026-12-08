@@ -19,6 +19,10 @@ struct BearerAuthMiddleware: ClientMiddleware {
     private let reviewEvidence: Bool
     private let reviewListFilter: ReceiptReviewListFilter?
     private let reviewContract: ReceiptReviewContract
+    /// When set, device exchange sends this contract instead of the delegated-budget version.
+    private let exchangeContractVersion: String?
+    /// The origin and device credential one presence report was captured with.
+    private let presence: PresenceReportTarget?
 
     init(session: BoundSession? = nil,
          receiptPairing: ReceiptPairing? = nil,
@@ -31,7 +35,9 @@ struct BearerAuthMiddleware: ClientMiddleware {
          reviewTransactionPicker: Bool = false,
          reviewEvidence: Bool = false,
          reviewListFilter: ReceiptReviewListFilter? = nil,
-         reviewContract: ReceiptReviewContract = .legacy) {
+         reviewContract: ReceiptReviewContract = .legacy,
+         exchangeContractVersion: String? = nil,
+         presence: PresenceReportTarget? = nil) {
         self.session = session
         self.receiptPairing = receiptPairing
         self.receiptScope = receiptScope
@@ -44,6 +50,8 @@ struct BearerAuthMiddleware: ClientMiddleware {
         self.reviewEvidence = reviewEvidence
         self.reviewListFilter = reviewListFilter
         self.reviewContract = reviewContract
+        self.exchangeContractVersion = exchangeContractVersion
+        self.presence = presence
     }
 
     private static let receiptOperations: Set<String> = [
@@ -152,7 +160,8 @@ struct BearerAuthMiddleware: ClientMiddleware {
                   let session, session.actor != nil, !session.token.isEmpty,
                   OriginMatcher.matches(baseURL, session.origin) else { throw DeviceExchangeError.invalidSession }
             request.headerFields[.authorization] = "Bearer \(session.token)"
-            if let contractVersion = Self.endpointContractVersions[operationID] {
+            let contractVersion = exchangeContractVersion ?? Self.endpointContractVersions[operationID]
+            if let contractVersion {
                 request.headerFields[Self.contractHeader] = contractVersion
             }
             let (response, responseBody) = try await next(request, body, baseURL)
@@ -191,6 +200,9 @@ struct BearerAuthMiddleware: ClientMiddleware {
                 throw BudgetError.from(status: response.status.code, code: code)
             }
             return (response, responseBody)
+        }
+        if operationID == Operations.ReportAlarmPresence.id || path == AlarmPresenceContract.path[...] {
+            return try await interceptPresence(request, body: body, baseURL: baseURL, operationID: operationID, next: next)
         }
         guard requiresDevice else {
             request.headerFields[.authorization] = nil
@@ -264,6 +276,35 @@ struct BearerAuthMiddleware: ClientMiddleware {
             await receiptPairing?.invalidate(pairedDevice)
         }
         throw error
+    }
+
+    /// Presence uses only the device token it was bound to and no contract header (hestia #436).
+    private func interceptPresence(
+        _ request: HTTPRequest, body: HTTPBody?, baseURL: URL, operationID: String,
+        next: @Sendable (HTTPRequest, HTTPBody?, URL) async throws -> (HTTPResponse, HTTPBody?)
+    ) async throws -> (HTTPResponse, HTTPBody?) {
+        var request = request
+        request.headerFields[.cookie] = nil
+        request.headerFields[.authorization] = nil
+        request.headerFields[Self.contractHeader] = nil
+        guard operationID == Operations.ReportAlarmPresence.id, request.method == .post,
+              request.path == AlarmPresenceContract.path, let presence,
+              OriginMatcher.matches(baseURL, presence.origin), !presence.credential.token.isEmpty else {
+            throw PresenceReportFailure.unauthorized
+        }
+        request.headerFields[.authorization] = "Bearer \(presence.credential.token)"
+        let (response, responseBody) = try await next(request, body, baseURL)
+        switch response.status.code {
+        case 200: return (response, responseBody)
+        case 404: throw PresenceReportFailure.unavailable
+        case 401, 403: throw PresenceReportFailure.unauthorized
+        case 400, 413, 415: throw PresenceReportFailure.rejected
+        case 429:
+            throw PresenceReportFailure.retryable(delay: HTTPRetryAfter.delay(
+                response.headerFields[Self.retryAfterHeader], now: Date(), maximum: 300
+            ))
+        default: throw PresenceReportFailure.retryable(delay: nil)
+        }
     }
 
     private static func errorCode(in body: HTTPBody?) async -> String? {

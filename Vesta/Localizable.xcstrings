@@ -80132,6 +80132,2472 @@
           }
         }
       }
+    },
+    "Away alarm": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "إنذار الغياب"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "অনুপস্থিতি অ্যালার্ম"
+          }
+        },
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alarm odsustva"
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alarm nepřítomnosti"
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fraværsalarm"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abwesenheitsalarm"
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Συναγερμός απουσίας"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Away alarm"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alarma de ausencia"
+          }
+        },
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "هشدار غیبت"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Poissaolohälytys"
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alarm kapag wala"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alarme d’absence"
+          }
+        },
+        "ga": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aláram as baile"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "אזעקת היעדרות"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "अनुपस्थिति अलार्म"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alarm odsutnosti"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Távolléti riasztó"
+          }
+        },
+        "hy": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Բացակայության ազդանշան"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alarm saat pergi"
+          }
+        },
+        "is": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fjarveruviðvörun"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allarme assenza"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不在アラーム"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "부재 알람"
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nebuvimo signalizacija"
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prombūtnes trauksme"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Penggera ketiadaan"
+          }
+        },
+        "my": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "အိမ်မရှိချိန် အချက်ပေးစနစ်"
+          }
+        },
+        "nb": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fraværsalarm"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Afwezigheidsalarm"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alarm pod nieobecność"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alarme de ausência"
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alarmă de absență"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сигнализация отсутствия"
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alarm neprítomnosti"
+          }
+        },
+        "sq": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alarmi i mungesës"
+          }
+        },
+        "sr-Latn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alarm odsustva"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Frånvarolarm"
+          }
+        },
+        "sw": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kengele ya kutokuwepo"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "สัญญาณเตือนเมื่อไม่อยู่บ้าน"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yokluk alarmı"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сигналізація відсутності"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Báo động khi vắng nhà"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "离家警报"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "離家警報"
+          }
+        }
+      }
+    },
+    "Report when I’m away": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "الإبلاغ عند غيابي"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "আমি বাইরে থাকলে জানাও"
+          }
+        },
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Javi kad nisam kod kuće"
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hlásit, když nejsem doma"
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Meld, når jeg er væk"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Melden, wenn ich weg bin"
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ειδοποίηση όταν λείπω"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Report when I’m away"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Avisar cuando no esté en casa"
+          }
+        },
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "گزارش وقتی خانه نیستم"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ilmoita, kun olen poissa"
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Iulat kapag wala ako sa bahay"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Signaler quand je suis absent"
+          }
+        },
+        "ga": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tuairiscigh nuair atáim as baile"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "לדווח כשאני לא בבית"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "जब मैं बाहर रहूँ तो बताएँ"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Javi kad nisam kod kuće"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jelentés, ha nem vagyok otthon"
+          }
+        },
+        "hy": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Հայտնել, երբ տանը չեմ"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Laporkan saat saya pergi"
+          }
+        },
+        "is": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tilkynna þegar ég er að heiman"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Segnala quando sono fuori casa"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不在時に通知する"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "집을 비우면 알리기"
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pranešti, kai manęs nėra namie"
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ziņot, kad esmu prom"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Laporkan apabila saya tiada di rumah"
+          }
+        },
+        "my": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ကျွန်ုပ် အိမ်မရှိချိန် အသိပေးရန်"
+          }
+        },
+        "nb": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Meld når jeg er borte"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Melden als ik weg ben"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zgłaszaj, gdy mnie nie ma"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Avisar quando eu sair"
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Raportează când sunt plecat"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сообщать, когда меня нет дома"
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hlásiť, keď nie som doma"
+          }
+        },
+        "sq": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Njofto kur nuk jam në shtëpi"
+          }
+        },
+        "sr-Latn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Javi kad nisam kod kuće"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rapportera när jag är borta"
+          }
+        },
+        "sw": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ripoti nisipokuwa nyumbani"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "แจ้งเมื่อฉันไม่อยู่บ้าน"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Evde olmadığımda bildir"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Повідомляти, коли мене немає вдома"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Báo khi tôi vắng nhà"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "我离家时报告"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "我離家時回報"
+          }
+        }
+      }
+    },
+    "Set home here": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تعيين المنزل هنا"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "এখানে বাড়ি সেট করুন"
+          }
+        },
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Postavi dom ovdje"
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nastavit domov zde"
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Angiv hjem her"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zuhause hier festlegen"
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ορισμός σπιτιού εδώ"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Set home here"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fijar casa aquí"
+          }
+        },
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تنظیم خانه در اینجا"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aseta koti tähän"
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Itakda rito ang bahay"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Définir le domicile ici"
+          }
+        },
+        "ga": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Socraigh an baile anseo"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "להגדיר כאן את הבית"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "घर यहाँ सेट करें"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Postavi dom ovdje"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Otthon beállítása itt"
+          }
+        },
+        "hy": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Սահմանել տունն այստեղ"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tetapkan rumah di sini"
+          }
+        },
+        "is": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stilla heimili hér"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Imposta casa qui"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ここを自宅に設定"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "여기를 집으로 설정"
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nustatyti namus čia"
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Iestatīt mājas šeit"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tetapkan rumah di sini"
+          }
+        },
+        "my": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ဤနေရာကို အိမ်အဖြစ် သတ်မှတ်ရန်"
+          }
+        },
+        "nb": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Angi hjem her"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Thuis hier instellen"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ustaw dom tutaj"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Definir casa aqui"
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Setează casa aici"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Задать дом здесь"
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nastaviť domov tu"
+          }
+        },
+        "sq": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cakto shtëpinë këtu"
+          }
+        },
+        "sr-Latn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Postavi dom ovde"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ange hem här"
+          }
+        },
+        "sw": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Weka nyumbani hapa"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ตั้งบ้านที่นี่"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Evi burada ayarla"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Задати дім тут"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đặt nhà tại đây"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "将此处设为家"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "將此處設為家"
+          }
+        }
+      }
+    },
+    "Home is set": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تم تعيين المنزل"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "বাড়ি সেট করা আছে"
+          }
+        },
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dom je postavljen"
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Domov je nastaven"
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hjem er angivet"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zuhause ist festgelegt"
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Το σπίτι έχει οριστεί"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Home is set"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Casa fijada"
+          }
+        },
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "خانه تنظیم شده است"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Koti on asetettu"
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nakatakda na ang bahay"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Domicile défini"
+          }
+        },
+        "ga": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tá an baile socraithe"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "הבית הוגדר"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "घर सेट है"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dom je postavljen"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Otthon beállítva"
+          }
+        },
+        "hy": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Տունը սահմանված է"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rumah sudah ditetapkan"
+          }
+        },
+        "is": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Heimili er stillt"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Casa impostata"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自宅は設定済みです"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "집이 설정됨"
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Namai nustatyti"
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mājas ir iestatītas"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rumah sudah ditetapkan"
+          }
+        },
+        "my": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "အိမ် သတ်မှတ်ပြီး"
+          }
+        },
+        "nb": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hjem er angitt"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Thuis is ingesteld"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dom jest ustawiony"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Casa definida"
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Casa este setată"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Дом задан"
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Domov je nastavený"
+          }
+        },
+        "sq": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shtëpia është caktuar"
+          }
+        },
+        "sr-Latn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dom je postavljen"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hemmet är angivet"
+          }
+        },
+        "sw": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nyumbani kumewekwa"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ตั้งบ้านแล้ว"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ev ayarlandı"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Дім задано"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã đặt nhà"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已设置家"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已設定家"
+          }
+        }
+      }
+    },
+    "Your home location stays on this iPhone. Vesta only tells hestia whether you’re home or away.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "يبقى موقع منزلك على هذا الـ iPhone. لا تُخبر Vesta خادم hestia إلا بما إذا كنت في المنزل أو خارجه."
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "আপনার বাড়ির অবস্থান এই iPhone-এই থাকে। Vesta hestia-কে শুধু জানায় আপনি বাড়িতে আছেন নাকি বাইরে।"
+          }
+        },
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lokacija vašeg doma ostaje na ovom iPhoneu. Vesta hestiji javlja samo jeste li kod kuće ili ne."
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Poloha vašeho domova zůstává v tomto iPhonu. Vesta sděluje hestii jen to, zda jste doma, nebo pryč."
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Placeringen af dit hjem bliver på denne iPhone. Vesta fortæller kun hestia, om du er hjemme eller væk."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der Standort Ihres Zuhauses bleibt auf diesem iPhone. Vesta teilt hestia nur mit, ob Sie zu Hause oder unterwegs sind."
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Η τοποθεσία του σπιτιού σας μένει σε αυτό το iPhone. Η Vesta ενημερώνει το hestia μόνο αν είστε στο σπίτι ή λείπετε."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your home location stays on this iPhone. Vesta only tells hestia whether you’re home or away."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La ubicación de tu casa se queda en este iPhone. Vesta solo le dice a hestia si estás en casa o fuera."
+          }
+        },
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "موقعیت خانهٔ شما روی همین iPhone می‌ماند. Vesta فقط به hestia می‌گوید که در خانه هستید یا بیرون."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kotisi sijainti pysyy tässä iPhonessa. Vesta kertoo hestialle vain, oletko kotona vai poissa."
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nananatili sa iPhone na ito ang lokasyon ng bahay mo. Sinasabi lang ng Vesta sa hestia kung nasa bahay ka o wala."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L’emplacement de votre domicile reste sur cet iPhone. Vesta indique seulement à hestia si vous êtes chez vous ou absent."
+          }
+        },
+        "ga": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fanann suíomh do bhaile ar an iPhone seo. Ní insíonn Vesta do hestia ach an bhfuil tú sa bhaile nó as baile."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "מיקום הבית שלך נשאר ב‑iPhone הזה. Vesta מדווחת ל‑hestia רק אם את/ה בבית או מחוץ לבית."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "आपके घर की लोकेशन इसी iPhone पर रहती है। Vesta hestia को सिर्फ़ यह बताता है कि आप घर पर हैं या बाहर।"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lokacija vašeg doma ostaje na ovom iPhoneu. Vesta hestiji javlja samo jeste li kod kuće ili niste."
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Az otthona helye ezen az iPhone-on marad. A Vesta csak azt jelzi a hestiának, hogy otthon van-e vagy távol."
+          }
+        },
+        "hy": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ձեր տան դիրքը մնում է այս iPhone-ում։ Vesta-ն hestia-ին հայտնում է միայն՝ տանն եք, թե ոչ։"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lokasi rumah Anda tetap di iPhone ini. Vesta hanya memberi tahu hestia apakah Anda di rumah atau pergi."
+          }
+        },
+        "is": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Staðsetning heimilisins helst á þessum iPhone. Vesta segir hestia aðeins hvort þú sért heima eða að heiman."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La posizione di casa tua resta su questo iPhone. Vesta comunica a hestia solo se sei a casa o fuori."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自宅の位置はこのiPhoneにのみ保存されます。Vestaがhestiaに伝えるのは、在宅か不在かだけです。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "집 위치는 이 iPhone에만 저장됩니다. Vesta는 hestia에 집에 있는지 외출 중인지만 알립니다."
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jūsų namų vieta lieka šiame „iPhone“. „Vesta“ hestiai praneša tik, ar esate namie, ar ne."
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jūsu māju atrašanās vieta paliek šajā iPhone. Vesta hestia paziņo tikai to, vai esat mājās vai prom."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lokasi rumah anda kekal pada iPhone ini. Vesta hanya memberitahu hestia sama ada anda di rumah atau tiada."
+          }
+        },
+        "my": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "သင့်အိမ်တည်နေရာသည် ဤ iPhone ပေါ်တွင်သာ ရှိနေပါသည်။ Vesta သည် hestia ကို သင် အိမ်တွင်ရှိမရှိကိုသာ ပြောပါသည်။"
+          }
+        },
+        "nb": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Plasseringen til hjemmet ditt blir på denne iPhonen. Vesta forteller bare hestia om du er hjemme eller borte."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "De locatie van je huis blijft op deze iPhone. Vesta laat hestia alleen weten of je thuis of weg bent."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lokalizacja Twojego domu zostaje na tym iPhonie. Vesta przekazuje hestii tylko, czy jesteś w domu, czy poza nim."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A localização da sua casa fica neste iPhone. O Vesta só informa ao hestia se você está em casa ou fora."
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Locația casei tale rămâne pe acest iPhone. Vesta îi spune lui hestia doar dacă ești acasă sau plecat."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Местоположение вашего дома остаётся на этом iPhone. Vesta сообщает hestia только, дома вы или нет."
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Poloha vášho domova zostáva v tomto iPhone. Vesta oznamuje hestii len to, či ste doma, alebo preč."
+          }
+        },
+        "sq": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vendndodhja e shtëpisë suaj mbetet në këtë iPhone. Vesta i tregon hestia-s vetëm nëse jeni në shtëpi apo jashtë."
+          }
+        },
+        "sr-Latn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lokacija vašeg doma ostaje na ovom iPhone-u. Vesta hestiji javlja samo da li ste kod kuće ili ne."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Platsen för ditt hem stannar på den här iPhonen. Vesta berättar bara för hestia om du är hemma eller borta."
+          }
+        },
+        "sw": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mahali pa nyumba yako hubaki kwenye iPhone hii. Vesta huiambia hestia tu kama uko nyumbani au haupo."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ตำแหน่งบ้านของคุณอยู่บน iPhone เครื่องนี้เท่านั้น Vesta บอก hestia เพียงว่าคุณอยู่บ้านหรือไม่อยู่"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Evinizin konumu bu iPhone'da kalır. Vesta, hestia'ya yalnızca evde mi yoksa dışarıda mı olduğunuzu söyler."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Розташування вашого дому залишається на цьому iPhone. Vesta повідомляє hestia лише, чи ви вдома, чи ні."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vị trí nhà bạn chỉ lưu trên iPhone này. Vesta chỉ cho hestia biết bạn đang ở nhà hay vắng nhà."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你家的位置只保存在这台 iPhone 上。Vesta 只告诉 hestia 你在家还是离家。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你家的位置只會保留在這部 iPhone 上。Vesta 只會告訴 hestia 你在家還是離家。"
+          }
+        }
+      }
+    },
+    "To report when you’re away, unpair this device and then pair it again in Settings.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "للإبلاغ عند غيابك، ألغِ إقران هذا الجهاز ثم أعد إقرانه في الإعدادات."
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "আপনি বাইরে থাকলে জানাতে, সেটিংসে এই ডিভাইসটি আনপেয়ার করুন, তারপর আবার পেয়ার করুন।"
+          }
+        },
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Da biste javljali kad niste kod kuće, rasparite ovaj uređaj i zatim ga ponovo uparite u Postavkama."
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chcete-li hlásit, když nejste doma, zrušte párování tohoto zařízení a potom ho v Nastavení znovu spárujte."
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "For at melde, når du er væk, skal du ophæve parringen af denne enhed og derefter parre den igen under Indstillinger."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Um zu melden, wenn Sie weg sind, heben Sie die Kopplung dieses Geräts auf und koppeln Sie es in den Einstellungen erneut."
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Για να ειδοποιείτε όταν λείπετε, καταργήστε τη σύζευξη αυτής της συσκευής και συζεύξτε την ξανά στις Ρυθμίσεις."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "To report when you’re away, unpair this device and then pair it again in Settings."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Para avisar cuando no estés en casa, desempareja este dispositivo y luego vuelve a emparejarlo en Ajustes."
+          }
+        },
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "برای گزارش وقتی خانه نیستید، جفت‌سازی این دستگاه را لغو کنید و سپس آن را دوباره در تنظیمات جفت کنید."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jos haluat ilmoittaa poissaolostasi, poista tämän laitteen laitepari ja muodosta se uudelleen Asetuksissa."
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Para maiulat kapag wala ka sa bahay, i-unpair ang device na ito at ipares itong muli sa Settings."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pour signaler votre absence, dissociez cet appareil, puis apairez-le de nouveau dans Réglages."
+          }
+        },
+        "ga": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chun tuairisciú nuair atá tú as baile, díphéireáil an gléas seo agus péireáil arís é i Socruithe."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "כדי לדווח כשאינך בבית, בטלו את הצימוד של המכשיר הזה ואז צמדו אותו שוב בהגדרות."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "बाहर होने पर रिपोर्ट करने के लिए, सेटिंग्स में इस डिवाइस को अनपेयर करें और फिर दोबारा पेयर करें।"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Da biste javljali kad niste kod kuće, rasparite ovaj uređaj i zatim ga ponovno uparite u Postavkama."
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A távollét jelentéséhez szüntesse meg az eszköz párosítását, majd párosítsa újra a Beállításokban."
+          }
+        },
+        "hy": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Որպեսզի հայտնեք, երբ տանը չեք, ապազուգակցեք այս սարքը, ապա նորից զուգակցեք այն Կարգավորումներում։"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Untuk melapor saat Anda pergi, batalkan sandingan perangkat ini, lalu sandingkan lagi di Pengaturan."
+          }
+        },
+        "is": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Til að tilkynna þegar þú ert að heiman skaltu aftengja þetta tæki og para það aftur í Stillingum."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Per segnalare quando sei fuori casa, dissocia questo dispositivo e poi associalo di nuovo in Impostazioni."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不在時に通知するには、設定でこのデバイスのペアリングを解除してから、もう一度ペアリングしてください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "외출 시 알리려면 설정에서 이 기기의 페어링을 해제한 다음 다시 페어링하세요."
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kad praneštumėte, kai nesate namie, atsiekite šį įrenginį ir vėl susiekite jį skiltyje Nustatymai."
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lai ziņotu, kad esat prom, atvienojiet šo ierīci un pēc tam vēlreiz savienojiet to sadaļā Iestatījumi."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Untuk melaporkan apabila anda tiada di rumah, nyahgandingkan peranti ini, kemudian gandingkan semula dalam Tetapan."
+          }
+        },
+        "my": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "အိမ်မရှိချိန် အသိပေးရန်၊ ဆက်တင်တွင် ဤစက်ကို ချိတ်ဆက်မှုဖြုတ်ပြီးမှ ထပ်မံ ချိတ်ဆက်ပါ။"
+          }
+        },
+        "nb": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "For å melde når du er borte, opphev paringen av denne enheten og koble den til på nytt i Innstillinger."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hef de koppeling van dit apparaat op en koppel het daarna opnieuw in Instellingen om te melden wanneer je weg bent."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aby zgłaszać, gdy nie ma Cię w domu, usuń sparowanie tego urządzenia, a następnie sparuj je ponownie w Ustawieniach."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Para avisar quando você sair, desemparelhe este dispositivo e emparelhe-o de novo em Ajustes."
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pentru a raporta când ești plecat, anulează asocierea acestui dispozitiv și asociază-l din nou în Setări."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Чтобы сообщать, когда вас нет дома, отмените сопряжение этого устройства, а затем снова выполните сопряжение в Настройках."
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ak chcete hlásiť, keď nie ste doma, zrušte párovanie tohto zariadenia a potom ho v Nastaveniach znova spárujte."
+          }
+        },
+        "sq": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Për të njoftuar kur nuk jeni në shtëpi, shkëputni këtë pajisje dhe pastaj çiftojeni përsëri te Cilësimet."
+          }
+        },
+        "sr-Latn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Da biste javljali kad niste kod kuće, rasparite ovaj uređaj i zatim ga ponovo uparite u Podešavanjima."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ta bort parkopplingen för den här enheten och parkoppla den igen i Inställningar för att rapportera när du är borta."
+          }
+        },
+        "sw": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ili kuripoti usipokuwa nyumbani, tenganisha kifaa hiki kisha ukiunganishe tena katika Mipangilio."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "หากต้องการแจ้งเมื่อคุณไม่อยู่บ้าน ให้เลิกจับคู่อุปกรณ์นี้ แล้วจับคู่อีกครั้งในการตั้งค่า"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Evde olmadığınızda bildirmek için bu aygıtın eşleştirmesini kaldırın ve Ayarlar'da yeniden eşleştirin."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Щоб повідомляти, коли вас немає вдома, скасуйте сполучення цього пристрою, а потім знову виконайте сполучення в Параметрах."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Để báo khi bạn vắng nhà, hãy hủy ghép nối thiết bị này rồi ghép nối lại trong Cài đặt."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "要在离家时报告，请在“设置”中取消配对此设备，然后重新配对。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "若要在離家時回報，請在「設定」中取消配對此裝置，然後再次配對。"
+          }
+        }
+      }
+    },
+    "To report when you’re away, pair this device in Settings.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "للإبلاغ عند غيابك، أقرن هذا الجهاز في الإعدادات."
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "আপনি বাইরে থাকলে জানাতে, সেটিংসে এই ডিভাইসটি পেয়ার করুন।"
+          }
+        },
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Da biste javljali kad niste kod kuće, uparite ovaj uređaj u Postavkama."
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chcete-li hlásit, když nejste doma, spárujte toto zařízení v Nastavení."
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "For at melde, når du er væk, skal du parre denne enhed under Indstillinger."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Um zu melden, wenn Sie weg sind, koppeln Sie dieses Gerät in den Einstellungen."
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Για να ειδοποιείτε όταν λείπετε, συζεύξτε αυτήν τη συσκευή στις Ρυθμίσεις."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "To report when you’re away, pair this device in Settings."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Para avisar cuando no estés en casa, empareja este dispositivo en Ajustes."
+          }
+        },
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "برای گزارش وقتی خانه نیستید، این دستگاه را در تنظیمات جفت کنید."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jos haluat ilmoittaa poissaolostasi, muodosta laitepari Asetuksissa."
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Para maiulat kapag wala ka sa bahay, ipares ang device na ito sa Settings."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pour signaler votre absence, apairez cet appareil dans Réglages."
+          }
+        },
+        "ga": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chun tuairisciú nuair atá tú as baile, péireáil an gléas seo i Socruithe."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "כדי לדווח כשאינך בבית, צמדו את המכשיר הזה בהגדרות."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "बाहर होने पर रिपोर्ट करने के लिए, इस डिवाइस को सेटिंग्स में पेयर करें।"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Da biste javljali kad niste kod kuće, uparite ovaj uređaj u Postavkama."
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A távollét jelentéséhez párosítsa ezt az eszközt a Beállításokban."
+          }
+        },
+        "hy": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Որպեսզի հայտնեք, երբ տանը չեք, այս սարքը զուգակցեք Կարգավորումներում։"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Untuk melapor saat Anda pergi, sandingkan perangkat ini di Pengaturan."
+          }
+        },
+        "is": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Til að tilkynna þegar þú ert að heiman skaltu para þetta tæki í Stillingum."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Per segnalare quando sei fuori casa, associa questo dispositivo in Impostazioni."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不在時に通知するには、設定でこのデバイスをペアリングしてください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "외출 시 알리려면 설정에서 이 기기를 페어링하세요."
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kad praneštumėte, kai nesate namie, susiekite šį įrenginį skiltyje Nustatymai."
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lai ziņotu, kad esat prom, savienojiet šo ierīci sadaļā Iestatījumi."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Untuk melaporkan apabila anda tiada di rumah, gandingkan peranti ini dalam Tetapan."
+          }
+        },
+        "my": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "အိမ်မရှိချိန် အသိပေးရန်၊ ဤစက်ကို ဆက်တင်တွင် ချိတ်ဆက်ပါ။"
+          }
+        },
+        "nb": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "For å melde når du er borte, koble til denne enheten i Innstillinger."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Koppel dit apparaat in Instellingen om te melden wanneer je weg bent."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aby zgłaszać, gdy nie ma Cię w domu, sparuj to urządzenie w Ustawieniach."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Para avisar quando você sair, emparelhe este dispositivo em Ajustes."
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pentru a raporta când ești plecat, asociază acest dispozitiv în Setări."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Чтобы сообщать, когда вас нет дома, выполните сопряжение этого устройства в Настройках."
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ak chcete hlásiť, keď nie ste doma, spárujte toto zariadenie v Nastaveniach."
+          }
+        },
+        "sq": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Për të njoftuar kur nuk jeni në shtëpi, çiftoni këtë pajisje te Cilësimet."
+          }
+        },
+        "sr-Latn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Da biste javljali kad niste kod kuće, uparite ovaj uređaj u Podešavanjima."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Parkoppla den här enheten i Inställningar för att rapportera när du är borta."
+          }
+        },
+        "sw": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ili kuripoti usipokuwa nyumbani, unganisha kifaa hiki katika Mipangilio."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "หากต้องการแจ้งเมื่อคุณไม่อยู่บ้าน ให้จับคู่อุปกรณ์นี้ในการตั้งค่า"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Evde olmadığınızda bildirmek için bu aygıtı Ayarlar'da eşleştirin."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Щоб повідомляти, коли вас немає вдома, виконайте сполучення цього пристрою в Параметрах."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Để báo khi bạn vắng nhà, hãy ghép nối thiết bị này trong Cài đặt."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "要在离家时报告，请在“设置”中配对此设备。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "若要在離家時回報，請在「設定」中配對此裝置。"
+          }
+        }
+      }
+    },
+    "To report when you’re away, set Vesta’s location access to Always in iOS Settings.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "للإبلاغ عند غيابك، اضبط وصول Vesta إلى الموقع على «دائمًا» في إعدادات iOS."
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "আপনি বাইরে থাকলে জানাতে, iOS সেটিংসে Vesta-র লোকেশন অ্যাক্সেস \"সবসময়\" করুন।"
+          }
+        },
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Da biste javljali kad niste kod kuće, u iOS Postavkama postavite Vestin pristup lokaciji na „Uvijek”."
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chcete-li hlásit, když nejste doma, nastavte v Nastavení iOS přístup Vesty k poloze na „Vždy“."
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "For at melde, når du er væk, skal du give Vesta adgang til lokalitet \"Altid\" i iOS-indstillinger."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Um zu melden, wenn Sie weg sind, stellen Sie Vestas Standortzugriff in den iOS-Einstellungen auf „Immer“."
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Για να ειδοποιείτε όταν λείπετε, ορίστε την πρόσβαση της Vesta στην τοποθεσία σε «Πάντα» στις Ρυθμίσεις του iOS."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "To report when you’re away, set Vesta’s location access to Always in iOS Settings."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Para avisar cuando no estés en casa, configura el acceso de Vesta a la ubicación como «Siempre» en los Ajustes de iOS."
+          }
+        },
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "برای گزارش وقتی خانه نیستید، دسترسی Vesta به موقعیت مکانی را در تنظیمات iOS روی «همیشه» بگذارید."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jos haluat ilmoittaa poissaolostasi, salli Vestalle sijainti valinnalla ”Aina” iOS:n Asetuksissa."
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Para maiulat kapag wala ka sa bahay, itakda sa \"Palagi\" ang access ng Vesta sa lokasyon sa iOS Settings."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pour signaler votre absence, réglez l’accès de Vesta à la position sur « Toujours » dans les Réglages d’iOS."
+          }
+        },
+        "ga": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chun tuairisciú nuair atá tú as baile, socraigh rochtain Vesta ar shuíomh go \"I gcónaí\" i Socruithe iOS."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "כדי לדווח כשאינך בבית, הגדירו את הגישה של Vesta למיקום ל„תמיד” בהגדרות של iOS."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "बाहर होने पर रिपोर्ट करने के लिए, iOS सेटिंग्स में Vesta की लोकेशन एक्सेस को \"हमेशा\" पर सेट करें।"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Da biste javljali kad niste kod kuće, u iOS Postavkama postavite Vestin pristup lokaciji na „Uvijek”."
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A távollét jelentéséhez állítsa a Vesta helyhozzáférését „Mindig” értékre az iOS Beállításaiban."
+          }
+        },
+        "hy": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Որպեսզի հայտնեք, երբ տանը չեք, iOS-ի Կարգավորումներում Vesta-ի տեղորոշման հասանելիությունը դրեք «Միշտ»։"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Untuk melapor saat Anda pergi, atur akses lokasi Vesta ke \"Selalu\" di Pengaturan iOS."
+          }
+        },
+        "is": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Til að tilkynna þegar þú ert að heiman skaltu stilla staðsetningaraðgang Vesta á „Alltaf“ í iOS-stillingum."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Per segnalare quando sei fuori casa, imposta l’accesso di Vesta alla posizione su «Sempre» nelle Impostazioni di iOS."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不在時に通知するには、iOSの設定でVestaの位置情報へのアクセスを「常に」にしてください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "외출 시 알리려면 iOS 설정에서 Vesta의 위치 접근을 '항상'으로 설정하세요."
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kad praneštumėte, kai nesate namie, „iOS“ nustatymuose nustatykite „Vesta“ prieigą prie vietos į „Visada“."
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lai ziņotu, kad esat prom, iOS iestatījumos iestatiet Vesta piekļuvi atrašanās vietai uz “Vienmēr”."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Untuk melaporkan apabila anda tiada di rumah, tetapkan akses lokasi Vesta kepada \"Sentiasa\" dalam Tetapan iOS."
+          }
+        },
+        "my": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "အိမ်မရှိချိန် အသိပေးရန်၊ iOS ဆက်တင်တွင် Vesta ၏ တည်နေရာ ဝင်ရောက်ခွင့်ကို \"အမြဲ\" ဟု သတ်မှတ်ပါ။"
+          }
+        },
+        "nb": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "For å melde når du er borte, sett Vestas tilgang til posisjon til «Alltid» i iOS-innstillingene."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zet de locatietoegang van Vesta op ‘Altijd’ in de iOS-instellingen om te melden wanneer je weg bent."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aby zgłaszać, gdy nie ma Cię w domu, ustaw w Ustawieniach iOS dostęp Vesty do lokalizacji na „Zawsze”."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Para avisar quando você sair, defina o acesso do Vesta à localização como “Sempre” nos Ajustes do iOS."
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pentru a raporta când ești plecat, setează accesul Vesta la localizare pe „Întotdeauna” în Setările iOS."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Чтобы сообщать, когда вас нет дома, установите для Vesta доступ к геопозиции «Всегда» в Настройках iOS."
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ak chcete hlásiť, keď nie ste doma, nastavte v Nastaveniach iOS prístup Vesty k polohe na „Vždy“."
+          }
+        },
+        "sq": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Për të njoftuar kur nuk jeni në shtëpi, vendosni qasjen e Vesta-s te vendndodhja në \"Gjithmonë\" te Cilësimet e iOS."
+          }
+        },
+        "sr-Latn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Da biste javljali kad niste kod kuće, u iOS Podešavanjima postavite Vestin pristup lokaciji na „Uvek”."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ställ in Vestas platsåtkomst på ”Alltid” i iOS-inställningarna för att rapportera när du är borta."
+          }
+        },
+        "sw": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ili kuripoti usipokuwa nyumbani, weka ufikiaji wa mahali wa Vesta kuwa \"Kila Wakati\" katika Mipangilio ya iOS."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "หากต้องการแจ้งเมื่อคุณไม่อยู่บ้าน ให้ตั้งค่าการเข้าถึงตำแหน่งของ Vesta เป็น \"ตลอดเวลา\" ในการตั้งค่า iOS"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Evde olmadığınızda bildirmek için iOS Ayarlar'da Vesta'nın konum erişimini \"Her Zaman\" olarak ayarlayın."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Щоб повідомляти, коли вас немає вдома, установіть для Vesta доступ до геолокації «Завжди» в Параметрах iOS."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Để báo khi bạn vắng nhà, hãy đặt quyền truy cập vị trí của Vesta thành \"Luôn luôn\" trong Cài đặt iOS."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "要在离家时报告，请在 iOS“设置”中将 Vesta 的位置访问权限设为“始终”。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "若要在離家時回報，請在 iOS「設定」中將 Vesta 的位置取用權限設為「永遠」。"
+          }
+        }
+      }
+    },
+    "Couldn’t use your location. Try again.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تعذّر استخدام موقعك. حاول مرة أخرى."
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "আপনার অবস্থান ব্যবহার করা যায়নি। আবার চেষ্টা করুন।"
+          }
+        },
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nije moguće koristiti vašu lokaciju. Pokušajte ponovo."
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vaši polohu nelze použít. Zkuste to znovu."
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Din placering kunne ikke bruges. Prøv igen."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ihr Standort konnte nicht verwendet werden. Versuchen Sie es erneut."
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Δεν ήταν δυνατή η χρήση της τοποθεσίας σας. Δοκιμάστε ξανά."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn’t use your location. Try again."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se ha podido usar tu ubicación. Inténtalo de nuevo."
+          }
+        },
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "استفاده از موقعیت شما ممکن نشد. دوباره امتحان کنید."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sijaintiasi ei voitu käyttää. Yritä uudelleen."
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hindi magamit ang lokasyon mo. Subukang muli."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible d’utiliser votre position. Réessayez."
+          }
+        },
+        "ga": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Níorbh fhéidir do shuíomh a úsáid. Bain triail eile as."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "לא ניתן היה להשתמש במיקום שלך. נסו שוב."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "आपकी लोकेशन का उपयोग नहीं हो सका। फिर से कोशिश करें।"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nije moguće upotrijebiti vašu lokaciju. Pokušajte ponovno."
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nem sikerült használni a helyzetét. Próbálja újra."
+          }
+        },
+        "hy": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Չհաջողվեց օգտագործել ձեր տեղադրությունը։ Կրկին փորձեք։"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tidak dapat menggunakan lokasi Anda. Coba lagi."
+          }
+        },
+        "is": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ekki tókst að nota staðsetninguna þína. Reyndu aftur."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossibile usare la tua posizione. Riprova."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "位置情報を使用できませんでした。もう一度お試しください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "위치를 사용할 수 없습니다. 다시 시도하세요."
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nepavyko panaudoti jūsų vietos. Bandykite dar kartą."
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Neizdevās izmantot jūsu atrašanās vietu. Mēģiniet vēlreiz."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tidak dapat menggunakan lokasi anda. Cuba lagi."
+          }
+        },
+        "my": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "သင့်တည်နေရာကို အသုံးမပြုနိုင်ပါ။ ထပ်စမ်းကြည့်ပါ။"
+          }
+        },
+        "nb": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kunne ikke bruke posisjonen din. Prøv igjen."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Je locatie kon niet worden gebruikt. Probeer het opnieuw."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nie udało się użyć Twojej lokalizacji. Spróbuj ponownie."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível usar sua localização. Tente novamente."
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Locația ta nu a putut fi folosită. Încearcă din nou."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось использовать вашу геопозицию. Повторите попытку."
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vašu polohu sa nepodarilo použiť. Skúste to znova."
+          }
+        },
+        "sq": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vendndodhja juaj nuk mund të përdorej. Provoni përsëri."
+          }
+        },
+        "sr-Latn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nije moguće koristiti vašu lokaciju. Pokušajte ponovo."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Det gick inte att använda din plats. Försök igen."
+          }
+        },
+        "sw": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Imeshindwa kutumia mahali ulipo. Jaribu tena."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ใช้ตำแหน่งของคุณไม่ได้ ลองอีกครั้ง"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Konumunuz kullanılamadı. Yeniden deneyin."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не вдалося використати вашу геолокацію. Спробуйте ще раз."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không thể dùng vị trí của bạn. Hãy thử lại."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法使用你的位置。请重试。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無法使用你的位置。請再試一次。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

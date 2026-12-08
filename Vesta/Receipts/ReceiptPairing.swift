@@ -45,6 +45,8 @@ final class ReceiptPairing {
     private var pairingCancelled = false
     private var detachedRevocations: [StoredReceiptDeviceToken] = []
     private var pendingExchangeWrites: [ExchangeWrite] = []
+    /// Sessions signed out or replaced by another account while an exchange may still be in flight.
+    private var endedSessions: [BoundSession] = []
     /// Hestia's 0.74 receipt detail cooldowns, one per device session.
     @ObservationIgnored let evidenceDetailCooldown: ReceiptEvidenceDetailCooldown
 
@@ -187,6 +189,38 @@ final class ReceiptPairing {
               let token = activeCredential(for: origin, session: session),
               NativeBudgetGate.allowsDevice(token, origin: origin, actor: session.actor, access: access) else { return nil }
         return token
+    }
+
+    /// The installed device token when hestia issued it `presence.report` for this session's actor and origin.
+    /// Before this launch's capabilities load (a background region wake), the token's own grant decides;
+    /// once they load without `presence.report`, nothing reports.
+    /// `afterSessionExpiry` accepts the session that a 401 or expiry ended. That is not a logout: the device
+    /// token stays valid, so presence keeps reporting with it until the user signs in again or signs out.
+    func presenceCredential(for session: BoundSession?, afterSessionExpiry: Bool = false) -> StoredReceiptDeviceToken? {
+        guard let session, let actor = session.actor, !actor.isEmpty, !isRevoking, status != .pairAgain,
+              let token = try? store.load(), token.provenance == .exchanged, token.actor == actor,
+              token.ownerKey?.isEmpty == false, !token.credential.token.isEmpty,
+              token.issuedPermissions?.contains(Permission.presenceReport.rawValue) == true,
+              OriginMatcher.matches(token.server, session.origin),
+              let protected = try? protectsFromUse(token), !protected,
+              let rollback = try? store.loadRollbackQuarantine(), !rollback.contains(where: token.matchesBearer)
+        else { return nil }
+        if let sessionStore {
+            let current = sessionStore.currentSnapshot()
+            guard current == session || (afterSessionExpiry && current == nil) else { return nil }
+        }
+        if authorizationSession == session {
+            if let publishedFeatures, !publishedFeatures.supports(.deviceExchange) || rollbackSession == session { return nil }
+            if let publishedCapabilities, !publishedCapabilities.installation.contains(.presenceReport) { return nil }
+        }
+        return token
+    }
+
+    /// True when the installed token was issued without `presence.report`. A rotation keeps the
+    /// token's ceiling, so only Unpair and a fresh pair can add it.
+    func boundTokenLacksPresence(for session: BoundSession?) -> Bool {
+        guard let session, let token = activeCredential(for: server, session: session) else { return false }
+        return token.issuedPermissions?.contains(Permission.presenceReport.rawValue) != true
     }
 
     func receiptReviewCredential(for origin: URL, session: BoundSession?, enabled: Bool,
@@ -504,11 +538,16 @@ extension ReceiptPairing {
     func exchange(session: BoundSession, capabilities: Capabilities, deviceName: String,
                   nativeBudgetEnabled: Bool = false, receiptReviewEnabled: Bool = false,
                   reason: ExchangeReason = .automatic,
-                  deniedCredential: StoredReceiptDeviceToken? = nil) async throws {
+                  deniedCredential: StoredReceiptDeviceToken? = nil,
+                  presenceOptIn: Bool = false) async throws {
         guard !isBusy, let actor = session.actor, !actor.isEmpty,
               sessionStore?.currentSnapshot() == session, supportsExchange(in: session),
               capabilities.user == nil || capabilities.user == actor,
               publishedCapabilities.map({ $0 == capabilities }) ?? true else { return }
+        // `presenceOptIn` is the user's persisted intent. A fresh pair asks for presence only with the intent
+        // on and a presence.report grant (hestia rejects the key before 0.90.0, which never grants it): issuing
+        // presence.report enrolls this iPhone in the household quorum, where a silent device blocks auto-arm.
+        let freshOptIn = presenceOptIn && capabilities.installation.contains(.presenceReport)
         let budgetEligible = NativeBudgetGate.isEligible(enabled: nativeBudgetEnabled, features: publishedFeatures,
                                                          capabilities: capabilities)
         let reviewEligible = ReceiptReviewGate.isEligible(enabled: receiptReviewEnabled, capabilities: capabilities)
@@ -555,7 +594,8 @@ extension ReceiptPairing {
            !retryingRejectedRequest, reason == .automatic || reason == .refresh,
            try !store.loadRollbackQuarantine().contains(where: eligibleActive.matchesBearer),
            !needsSameLedgerScopeUpgrade(eligibleActive, capabilities: capabilities,
-                                        budgetEligible: budgetEligible, reviewEligible: reviewEligible) { return }
+                                        budgetEligible: budgetEligible, reviewEligible: reviewEligible),
+           !(Self.carriesPresence(eligibleActive) && !presenceOptIn) { return }
         if reason == .ceilingExpansion {
             // A pending journal is recovered by the normal exchange path. A 403
             // rotates only when this same bearer is still active and selected,
@@ -598,7 +638,10 @@ extension ReceiptPairing {
             let result: ExchangedDeviceToken
             rejectedRequestSession = nil
             do {
-                result = try await api.exchange(session: session, deviceName: deviceName, priorToken: prior.credential)
+                // A rotation keeps presence.report only with the intent on and the prior token carrying it.
+                // Without the key hestia drops the grant and unenrolls this iPhone (toggle off).
+                result = try await api.exchange(session: session, deviceName: deviceName, priorToken: prior.credential,
+                                                presenceOptIn: freshOptIn && Self.carriesPresence(prior))
             } catch {
                 guard isCurrentExchange(session, revision: revision), try store.load() == active else {
                     try saveRotation(record.transitioning(to: .outcomeUnknown))
@@ -609,7 +652,8 @@ extension ReceiptPairing {
                     // bearer in hand for exact cleanup after a distinct fresh success.
                     try discardInvalidPrior(record)
                     try await issueFresh(session: session, actor: actor, deviceName: deviceName, isOwner: knownOwner,
-                                         invalidPrior: prior, revision: revision, startingActive: store.load())
+                                         invalidPrior: prior, revision: revision, startingActive: store.load(),
+                                         presenceOptIn: freshOptIn)
                     return
                 }
                 recordRequestRejection(error, session: session)
@@ -623,7 +667,18 @@ extension ReceiptPairing {
             guard isCurrentExchange(session, revision: revision),
                   try matchesActiveSlot(active, retaining: replacement) else {
                 try quarantineUntrusted(replacement)
-                try saveRotation(record.transitioning(to: .outcomeUnknown))
+                if endedSessions.contains(session), Self.carriesPresence(replacement),
+                   validReplacement(replacement, for: record) {
+                    // hestia committed a presence rotation after sign-out: revoke exactly the replacement it
+                    // issued, so the device does not stay in the quorum. Other late rotations keep the journal
+                    // for recovery when that account signs in again.
+                    try removeRotation(record)
+                    if let stale = try store.load(), stale.matchesDevice(replacement),
+                       !isBound(stale, to: sessionStore?.currentSnapshot()) { try store.clear() }
+                    try await revokeLateReplacement(replacement)
+                } else {
+                    try saveRotation(record.transitioning(to: .outcomeUnknown))
+                }
                 throw CancellationError()
             }
             guard validReplacement(replacement, for: record) else {
@@ -638,17 +693,18 @@ extension ReceiptPairing {
             try promoteRotation(replaced)
         } else {
             try await issueFresh(session: session, actor: actor, deviceName: deviceName, isOwner: knownOwner,
-                                 invalidPrior: nil, revision: revision, startingActive: active)
+                                 invalidPrior: nil, revision: revision, startingActive: active, presenceOptIn: freshOptIn)
         }
     }
 
     private func issueFresh(session: BoundSession, actor: String, deviceName: String, isOwner: Bool,
                             invalidPrior: StoredReceiptDeviceToken?, revision: Int,
-                            startingActive: StoredReceiptDeviceToken?) async throws {
+                            startingActive: StoredReceiptDeviceToken?, presenceOptIn: Bool) async throws {
         let result: ExchangedDeviceToken
         rejectedRequestSession = nil
         do {
-            result = try await api.exchange(session: session, deviceName: deviceName, priorToken: nil)
+            result = try await api.exchange(session: session, deviceName: deviceName, priorToken: nil,
+                                            presenceOptIn: presenceOptIn)
         } catch {
             guard isCurrentExchange(session, revision: revision), try store.load() == startingActive else {
                 throw CancellationError()
@@ -662,6 +718,9 @@ extension ReceiptPairing {
         guard isCurrentExchange(session, revision: revision),
               try matchesActiveSlot(startingActive, retaining: replacement) else {
             try quarantineUntrusted(replacement)
+            if endedSessions.contains(session), Self.carriesPresence(replacement), validExchange(replacement, actor: actor) {
+                try await revokeLateReplacement(replacement)
+            }
             throw CancellationError()
         }
         guard validExchange(replacement, actor: actor) else {
@@ -691,6 +750,19 @@ extension ReceiptPairing {
         }
     }
 
+    /// Called when a session is signed out or replaced by another account. An exchange that completes
+    /// for it afterwards revokes what hestia issued instead of leaving it live.
+    func endSession(_ session: BoundSession?) {
+        guard let session, !endedSessions.contains(session) else { return }
+        endedSessions.append(session)
+        if endedSessions.count > 8 { endedSessions.removeFirst() }
+    }
+
+    private func revokeLateReplacement(_ replacement: StoredReceiptDeviceToken) async throws {
+        try store.addPendingRevocation(replacement, preservingExisting: true)
+        try await revokeDetached(replacement)
+    }
+
     private func matchesActiveSlot(_ expected: StoredReceiptDeviceToken?, retaining replacement: StoredReceiptDeviceToken) throws -> Bool {
         do {
             return try store.load() == expected
@@ -698,6 +770,10 @@ extension ReceiptPairing {
             try quarantineUntrusted(replacement)
             throw error
         }
+    }
+
+    private static func carriesPresence(_ token: StoredReceiptDeviceToken) -> Bool {
+        token.issuedPermissions?.contains(Permission.presenceReport.rawValue) == true
     }
 
     private func isCurrentExchange(_ session: BoundSession, revision: Int) -> Bool {

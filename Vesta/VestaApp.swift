@@ -29,6 +29,9 @@ struct VestaApp: App {
             default: break
             }
         }
+        .backgroundTask(.appRefresh(BackgroundPresenceRefreshScheduler.identifier)) { [presence = app.presence] in
+            await presence.backgroundRefresh()
+        }
     }
 
     /// `.id(language)` re-mounts the view tree on a language change so UIKit-bridged

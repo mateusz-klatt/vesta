@@ -87,7 +87,7 @@ actor APIClient: HestiaAPI {
     private let backendURLStore: BackendURLStore
     private let sessionStore: CredentialSessionStore?
     private let receiptPairing: ReceiptPairing?
-    private let transport: any ClientTransport
+    let transport: any ClientTransport
     private let probeTransport: any ClientTransport
     private let budgetScopeOverride: ReceiptSessionScope?
     let budgetEnabled: @Sendable () -> Bool

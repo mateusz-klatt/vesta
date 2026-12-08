@@ -74,6 +74,8 @@ final class AppState {
         sessionStore.currentSnapshot()?.origin ?? backendURLStore.currentEffectiveURL()
     }
     let receiptPairing: ReceiptPairing
+    /// Away-alarm presence from the device-only home geofence (hestia #436).
+    let presence: PresenceReporter
     private let makeEvents: @Sendable (SSESessionSnapshot) -> AsyncStream<EventStream.Event>
     private let eventRetryDelay: @Sendable (Duration) async throws -> Void
     private(set) var eventTask: Task<Void, Never>?
@@ -116,6 +118,10 @@ final class AppState {
     private var receiptReviewGeneration = 0
     private var handledReceiptReviewDenialGeneration: Int?
     private weak var activeAgendaStore: AgendaStore?
+    private var presenceUnenrollPending = false
+    /// The session a 401 or expiry ended. Presence keeps using its still-valid device token until the
+    /// next sign-in or an explicit sign-out; neither the token nor the intent is touched.
+    private var expiredPresenceSession: BoundSession?
 
     private struct DiscoveryFence: Equatable {
         let session: Int
@@ -251,6 +257,8 @@ final class AppState {
     /// so an exchange or scope change between confirmation and this call never revokes a newer credential.
     func unpairReceipts(_ target: ReceiptUnpairTarget) async throws {
         guard target.accessGeneration == receiptAccessGeneration else { return }
+        // Stop before the revocation await. The opt-in stays, so pairing again asks hestia for presence.
+        presence.stop(clearingOptIn: false)
         try await receiptPairing.unpair(expected: target.token)
     }
 
@@ -360,7 +368,80 @@ final class AppState {
     var offersRotatingDevicePair: Bool {
         guard receiptPairingAction == .pair, hasBoundDeviceForSettings else { return false }
         if budgetAccess?.role == .delegate, budgetAPI == nil { return false }
+        // A rotation keeps the token's ceiling, so it cannot add presence.report either.
+        if presenceOptInNotice != nil { return false }
         return true
+    }
+
+    // MARK: - Away alarm presence
+
+    /// Settings shows **Away alarm** only for a signed-in actor whose capabilities grant
+    /// `presence.report` on a hestia with the device exchange. Older servers never grant it.
+    var showsPresenceSettings: Bool {
+        guard phase == .ready, let capabilities, !capabilities.isAuthOff,
+              capabilities.installation.contains(.presenceReport),
+              serverFeatures?.supports(.deviceExchange) == true,
+              sessionStore.currentSnapshot()?.actor?.isEmpty == false else { return false }
+        return true
+    }
+
+    /// Like the shared-budget notice: an opted-in iPhone whose token lacks presence.report must pair afresh.
+    var presenceOptInNotice: LocalizedStringResource? {
+        guard showsPresenceSettings, presence.isEnabled else { return nil }
+        let session = sessionStore.currentSnapshot()
+        if hasBoundDeviceForSettings {
+            guard presence.reportingRefused || receiptPairing.boundTokenLacksPresence(for: session) else { return nil }
+            return "To report when you’re away, unpair this device and then pair it again in Settings."
+        }
+        return "To report when you’re away, pair this device in Settings."
+    }
+
+    /// The **Report when I’m away** toggle. Turning it off stops reporting at once, then rotates the device
+    /// token without `presence_opt_in` so hestia unenrolls this iPhone. A failed rotation retries on foreground.
+    func setPresenceEnabled(_ enabled: Bool) {
+        if enabled { presence.bind(account: presenceAccount) }
+        presence.setEnabled(enabled)
+        if !enabled {
+            presenceUnenrollPending = true
+            unenrollPresenceIfNeeded()
+        }
+    }
+
+    /// The account the persisted intent and home point belong to.
+    private var presenceAccount: String? {
+        sessionStore.currentSnapshot().flatMap { session in
+            session.actor.map { "\(session.origin.absoluteString)\n\($0)" }
+        }
+    }
+
+    /// With the intent off, a token still carrying presence.report rotates once without the opt-in.
+    /// A busy exchange defers this until it settles; a failed rotation retries on foreground.
+    private func unenrollPresenceIfNeeded() {
+        guard presenceUnenrollPending, !presence.isEnabled, !receiptPairing.isBusy else { return }
+        presenceUnenrollPending = false
+        guard let session = sessionStore.currentSnapshot(),
+              let token = try? receiptPairing.currentActiveToken(),
+              token.issuedPermissions?.contains(Permission.presenceReport.rawValue) == true else { return }
+        let generation = sessionGeneration
+        Task { [weak self] in
+            guard let self, generation == sessionGeneration, session == sessionStore.currentSnapshot() else { return }
+            try? await exchangeDeviceToken(reason: .refresh)
+        }
+    }
+
+    private var presenceAllowedByCapabilities: Bool {
+        guard let capabilities else { return true }
+        return !capabilities.isAuthOff && capabilities.installation.contains(.presenceReport)
+    }
+
+    private func presenceTarget() -> PresenceReportTarget? {
+        if let session = sessionStore.currentSnapshot() {
+            guard let token = receiptPairing.presenceCredential(for: session) else { return nil }
+            return PresenceReportTarget(origin: session.origin, credential: token.credential)
+        }
+        guard let expired = expiredPresenceSession,
+              let token = receiptPairing.presenceCredential(for: expired, afterSessionExpiry: true) else { return nil }
+        return PresenceReportTarget(origin: expired.origin, credential: token.credential)
     }
 
     private func isCurrentBudgetAPI(
@@ -568,7 +649,8 @@ final class AppState {
          logoutQueue: LogoutRetryQueue? = nil,
          redeemQRLogin: (@Sendable (URL, String) async throws -> QRLoginResponse)? = nil,
          events: @escaping @Sendable (SSESessionSnapshot) -> AsyncStream<EventStream.Event> = { EventStream.changes(snapshot: $0) },
-         eventRetryDelay: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }) {
+         eventRetryDelay: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
+         presence: PresenceReporter? = nil) {
         let backendURLStore = sessionStore.backendURLStore
         let receiptPairing = receiptPairing ?? ReceiptPairing(serverURL: { backendURLStore.currentEffectiveURL() })
         self.sessionStore = sessionStore
@@ -580,6 +662,11 @@ final class AppState {
             send: { await resolvedAPI.remoteLogout(token: $0, origin: $1) },
             isLive: { [sessionStore] token in sessionStore.currentSnapshot()?.token == token }
         ))
+        // An injected API (tests) never touches the device's location or Keychain unless it brings a reporter.
+        self.presence = presence ?? (api != nil
+            ? PresenceReporter(api: nil, location: InertPresenceLocation(), store: MemoryPresenceHomeStore())
+            : PresenceReporter(api: resolvedAPI as? any PresenceReportingAPI, location: CoreLocationPresenceProvider(),
+                               store: KeychainPresenceHomeStore(), scheduler: BackgroundPresenceRefreshScheduler()))
         self.redeemQRLogin = redeemQRLogin ?? QRLoginAPI().redeem
         self.makeEvents = events
         self.eventRetryDelay = eventRetryDelay
@@ -587,6 +674,8 @@ final class AppState {
         tempScale = TempScale(rawValue: UserDefaults.standard.string(forKey: Self.tempScaleKey) ?? "C") ?? .celsius
         appLanguage = UserDefaults.standard.string(forKey: Self.languageKey)
         receiptPairing.bindSessionStore(sessionStore)
+        self.presence.target = { [weak self] in self?.presenceTarget() }
+        self.presence.isAllowed = { [weak self] in self?.presenceAllowedByCapabilities ?? false }
     }
 
     // MARK: - Session
@@ -831,6 +920,14 @@ final class AppState {
         backendURLString = committed.origin.absoluteString
         prepareInitialAuth(features: preloadedProbe ?? serverFeatures)
         let detached = stagedDevice.flatMap { receiptPairing.finishStagedDetachment($0) }
+        // Another account or server: the previous opt-in and home point do not carry over.
+        if stagedDevice != nil { presence.stop(clearingOptIn: true) }
+        if let oldSession, oldSession.actor != committed.actor || !OriginMatcher.matches(oldSession.origin, committed.origin) {
+            receiptPairing.endSession(oldSession)
+        }
+        expiredPresenceSession = nil
+        // Consent and home belong to one account: another user or server never inherits them.
+        presence.bind(account: presenceAccount)
         let logout = oldSession.flatMap { old -> BoundSession? in
             let sameOrigin = OriginMatcher.matches(old.origin, committed.origin)
             guard !sameOrigin || (old.actor != committed.actor && old.token != committed.token) else { return nil }
@@ -863,6 +960,7 @@ final class AppState {
         }
         guard isCurrent(fence), matchesRefresh(refreshSnapshot) else { return }
         try? await exchangeDeviceToken(reason: .automatic)
+        if isCurrent(fence) { presence.refresh() }
     }
 
     /// Manual pair. True when this call installed or replaced the device token.
@@ -903,11 +1001,19 @@ final class AppState {
                 }
             }
         }
+        defer {
+            // Reconcile with the current intent once this exchange settles, and send a place that was
+            // waiting for the newly installed bearer.
+            if session == sessionStore.currentSnapshot() {
+                unenrollPresenceIfNeeded()
+                presence.deliverPending()
+            }
+        }
         do {
             try await receiptPairing.exchange(session: session, capabilities: capabilities, deviceName: ReceiptPairing.deviceName,
                                               nativeBudgetEnabled: nativeBudgetEnabled,
                                               receiptReviewEnabled: receiptReviewEnabled, reason: reason,
-                                              deniedCredential: deniedCredential)
+                                              deniedCredential: deniedCredential, presenceOptIn: presence.isEnabled)
         } catch DeviceExchangeError.http(403, "budget_forbidden") {
             guard session == sessionStore.currentSnapshot(), !Task.isCancelled else { throw CancellationError() }
             if refreshOnDenial { reportDenial() }
@@ -952,6 +1058,11 @@ final class AppState {
         rejectedLegacyBearer = false
         retryInvalidation = false
         backendURLString = activeOrigin.absoluteString
+        expiredPresenceSession = nil
+        if !preservesOrigin {
+            presence.stop(clearingOptIn: true)
+            receiptPairing.endSession(oldSession)
+        }
         let detachedDevice = preservesOrigin ? nil : receiptPairing.finishStagedDetachment(stagedDevice)
         return CleanupSnapshot(oldSession: oldSession, detachedDevice: detachedDevice)
     }
@@ -987,6 +1098,7 @@ final class AppState {
     }
 
     private func invalidateSession(features: ServerFeatures? = nil) {
+        if let current = sessionStore.currentSnapshot() { expiredPresenceSession = current }
         do {
             try clearInvalidatedSession()
         } catch {
@@ -1181,6 +1293,13 @@ final class AppState {
         else { activeReceiptReviewStore?.updateMatchAccess() }
         applyIOCGrant(published?.canViewIOC == true)
         openReceiptFlow?.updateMatchAccess()
+        // Fail closed: capabilities that no longer grant presence.report (or an older hestia) end reporting.
+        if let published, !published.installation.contains(.presenceReport), presence.isEnabled || presence.hasHome {
+            presence.stop(clearingOptIn: true)
+        } else if published != nil {
+            presence.bind(account: presenceAccount)
+            presence.deliverPending()
+        }
     }
 
     private func setAuthorization(features: ServerFeatures?, capabilities nextCapabilities: Capabilities?) {
@@ -1298,6 +1417,7 @@ final class AppState {
                   lifecycle == lifecycleGeneration else { return }
             if canViewIOC { startEvents() }
             try? await exchangeDeviceToken(reason: .refresh)
+            if isCurrent(fence) { presence.refresh() }
         }
     }
 
