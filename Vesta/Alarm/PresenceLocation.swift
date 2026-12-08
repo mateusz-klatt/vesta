@@ -45,7 +45,7 @@ protocol PresenceLocationProviding: AnyObject {
 /// Region monitoring (entry and exit) around the stored home point.
 @MainActor
 final class CoreLocationPresenceProvider: NSObject, PresenceLocationProviding {
-    static let regionIdentifier = "ie.klatt.vesta.presence.home"
+    nonisolated static let regionIdentifier = "ie.klatt.vesta.presence.home"
 
     private let manager: CLLocationManager
     private var locationWaiters: [CheckedContinuation<HomeLocation, any Error>] = []
@@ -60,7 +60,7 @@ final class CoreLocationPresenceProvider: NSObject, PresenceLocationProviding {
 
     var authorization: PresenceLocationAuthorization { Self.map(manager.authorizationStatus) }
 
-    static func map(_ status: CLAuthorizationStatus) -> PresenceLocationAuthorization {
+    nonisolated static func map(_ status: CLAuthorizationStatus) -> PresenceLocationAuthorization {
         switch status {
         case .notDetermined: .notDetermined
         case .authorizedWhenInUse: .whenInUse
@@ -69,7 +69,7 @@ final class CoreLocationPresenceProvider: NSObject, PresenceLocationProviding {
         }
     }
 
-    static func presence(for state: CLRegionState) -> ReportedPresence? {
+    nonisolated static func presence(for state: CLRegionState) -> ReportedPresence? {
         switch state {
         case .inside: .home
         case .outside: .away
