@@ -25,7 +25,7 @@ private enum PresenceFixture {
     static func capabilities(presence: Bool) -> Capabilities {
         Capabilities(
             user: "owner",
-            installation: presence ? [.iocView, .presenceReport] : [.iocView],
+            installation: presence ? [.presenceReport] : [],
             ownBudget: .init(permissions: ownerPermissions, canView: true, canUseReceipts: true, canManageDevices: true),
             householdAvailable: true
         )
