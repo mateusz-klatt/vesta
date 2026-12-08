@@ -706,6 +706,83 @@ final class DelegatedBudgetTests: XCTestCase {
         ])
     }
 
+    func testBudgetPairingNoticeMatchesWhetherADeviceIsBound() async throws {
+        let emptySession = try makeSession()
+        let emptyPairing = ReceiptPairing(
+            api: DelegatedPairingStub(), store: MemoryDeviceTokenStore(),
+            serverURL: { DelegatedFixture.origin }
+        )
+        let emptyMock = MockHestiaAPI()
+        await emptyMock.setFeatures(DelegatedFixture.delegatedFeatures)
+        await emptyMock.setCapabilities(DelegatedFixture.delegatedReadOnly)
+        let empty = AppState(
+            api: emptyMock, receiptPairing: emptyPairing, sessionStore: emptySession,
+            events: { _ in AsyncStream { $0.finish() } }
+        )
+        await empty.connect()
+        XCTAssertEqual(empty.phase, .ready)
+        XCTAssertNil(empty.budgetAPI)
+        XCTAssertFalse(empty.hasBoundDeviceForSettings)
+        XCTAssertEqual(empty.budgetPairingNotice?.key, "To see the shared budget, pair this device in Settings.")
+
+        let boundSession = try makeSession()
+        let narrow = DelegatedFixture.delegatedToken(
+            permissions: [.budgetReceiptsAdd], scope: .device,
+            tokenID: "narrow-token-id", tokenValue: "narrow-token-secret"
+        )
+        let boundPairing = ReceiptPairing(
+            api: DelegatedPairingStub(), store: MemoryDeviceTokenStore(narrow),
+            serverURL: { DelegatedFixture.origin }
+        )
+        let boundMock = MockHestiaAPI()
+        await boundMock.setFeatures(DelegatedFixture.delegatedFeatures)
+        await boundMock.setCapabilities(DelegatedFixture.delegatedReadOnly)
+        let bound = AppState(
+            api: boundMock, receiptPairing: boundPairing, sessionStore: boundSession,
+            events: { _ in AsyncStream { $0.finish() } }
+        )
+        await bound.connect()
+        XCTAssertTrue(bound.hasBoundDeviceForSettings)
+        XCTAssertNil(bound.budgetAPI)
+        XCTAssertEqual(
+            bound.budgetPairingNotice?.key,
+            "To see the shared budget, unpair this device and then pair it again in Settings."
+        )
+    }
+
+    func testBudgetOnlyRotationReportsTheInstalledExchange() async throws {
+        let session = try makeSession()
+        let installed = DelegatedFixture.delegatedToken(
+            permissions: [.budgetView], tokenID: "budget-token-id", tokenValue: "budget-token"
+        )
+        let replacement = ReceiptDeviceToken(token: "rotated-token", tokenID: installed.credential.tokenID, expiresAt: .string("e"))
+        let tokenStore = MemoryDeviceTokenStore(installed)
+        let pairingAPI = DelegatedPairingStub(results: [.success(.init(
+            credential: replacement, scope: .device, actor: "delegate", owner: "owner",
+            ownerKey: DelegatedFixture.ownerKey, issuedPermissions: [Permission.budgetView.rawValue]
+        ))])
+        let pairing = ReceiptPairing(api: pairingAPI, store: tokenStore, serverURL: { DelegatedFixture.origin })
+        let mock = MockHestiaAPI()
+        await mock.setFeatures(DelegatedFixture.delegatedFeatures)
+        await mock.setCapabilities(DelegatedFixture.delegatedReadOnly)
+        let app = AppState(api: mock, receiptPairing: pairing, sessionStore: session, events: { _ in AsyncStream { $0.finish() } })
+        await app.connect()
+
+        XCTAssertNotNil(app.budgetAPI)
+        XCTAssertEqual(app.receiptPairing.status, .notPaired)
+        XCTAssertTrue(app.offersRotatingDevicePair)
+        let callsBefore = await pairingAPI.calls
+        XCTAssertEqual(callsBefore, [])
+
+        let installedExchange = try await app.pairReceiptsByExchange()
+        XCTAssertTrue(installedExchange)
+        XCTAssertEqual(tokenStore.load()?.credential, replacement)
+        XCTAssertEqual(app.receiptPairing.status, .notPaired)
+        XCTAssertNotNil(app.budgetAPI)
+        let calls = await pairingAPI.calls
+        XCTAssertEqual(calls, [.exchange(actor: "delegate", priorToken: installed.credential.token)])
+    }
+
     func testHomeDoesNotOpenTheScannerWithoutAReceiptCredential() async throws {
         // Receipt use comes from the delegated budget grant. That grant is not this
         // token's receipt ledger, so connect must not rotate it into `budget.receipts.add`.

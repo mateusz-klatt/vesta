@@ -89,11 +89,7 @@ struct ReceiptPairingView: View {
         message = nil
         Task {
             do {
-                let budgetWasClosed = app.budgetAPI == nil
-                try await app.pairReceiptsByExchange()
-                if app.receiptPairing.status == .paired || (budgetWasClosed && app.budgetAPI != nil) {
-                    dismiss()
-                }
+                if try await app.pairReceiptsByExchange() { dismiss() }
             } catch is CancellationError {
                 dismiss()
             } catch let error as DevicePairingError {

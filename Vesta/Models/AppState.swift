@@ -332,10 +332,13 @@ final class AppState {
     }
 
     /// Shown where Budget would be when a delegated grant exists but the installed
-    /// token does not carry `budget.view`. Unpair, then pair, is manual; nothing is exchanged.
+    /// token does not carry `budget.view`. Nothing is exchanged until the user pairs.
     var budgetPairingNotice: LocalizedStringResource? {
         guard phase == .ready, budgetAccess?.role == .delegate, budgetAPI == nil else { return nil }
-        return "To see the shared budget, unpair this device and then pair it again in Settings."
+        if hasBoundDeviceForSettings {
+            return "To see the shared budget, unpair this device and then pair it again in Settings."
+        }
+        return "To see the shared budget, pair this device in Settings."
     }
 
     /// Pair, unpair, and the five-device notice. Reachable for a budget grant as well as receipts.
@@ -862,8 +865,13 @@ final class AppState {
         try? await exchangeDeviceToken(reason: .automatic)
     }
 
-    func pairReceiptsByExchange() async throws {
+    /// Manual pair. True when this call installed or replaced the device token.
+    @discardableResult
+    func pairReceiptsByExchange() async throws -> Bool {
+        let before = try receiptPairing.currentActiveToken()
         try await exchangeDeviceToken(reason: .manual)
+        let after = try receiptPairing.currentActiveToken()
+        return after != nil && after != before
     }
 
     @discardableResult
