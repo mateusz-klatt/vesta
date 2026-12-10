@@ -98,6 +98,9 @@ protocol DeviceTokenStoring {
     func saveUntrustedExchangeTokens(_ tokens: [StoredReceiptDeviceToken]) throws
     func loadDeviceExchangeLimits() throws -> [DeviceExchangeLimit]
     func saveDeviceExchangeLimits(_ limits: [DeviceExchangeLimit]) throws
+    /// Moves every item this store owns to its current accessibility class. Idempotent; false while
+    /// an item cannot be updated yet (for example the iPhone is locked), so the caller retries later.
+    func migrateAccessibility() -> Bool
 }
 
 private let pendingRevocationLimit = 5
@@ -113,6 +116,7 @@ extension DeviceTokenStoring {
     func saveUntrustedExchangeTokens(_ tokens: [StoredReceiptDeviceToken]) throws { throw DevicePairingError.storage }
     func loadDeviceExchangeLimits() throws -> [DeviceExchangeLimit] { [] }
     func saveDeviceExchangeLimits(_ limits: [DeviceExchangeLimit]) throws { throw DevicePairingError.storage }
+    func migrateAccessibility() -> Bool { true }
 
     func addPendingRevocation(_ token: StoredReceiptDeviceToken, preservingExisting: Bool = false) throws {
         var pending = try loadPendingRevocations()
@@ -141,7 +145,7 @@ protocol DeviceTokenKeychain {
     func delete(_ query: [String: Any]) -> OSStatus
 }
 
-private struct SystemDeviceTokenKeychain: DeviceTokenKeychain {
+struct SystemDeviceTokenKeychain: DeviceTokenKeychain {
     func copyMatching(_ query: [String: Any]) -> (status: OSStatus, item: CFTypeRef?) {
         var item: CFTypeRef?
         let status = SecItemCopyMatching(query as CFDictionary, &item)
@@ -162,6 +166,13 @@ private struct SystemDeviceTokenKeychain: DeviceTokenKeychain {
 }
 
 struct KeychainDeviceTokenStore: DeviceTokenStoring {
+    /// Readable after the first unlock since boot, so a region wake on a locked iPhone can still report
+    /// presence with the device token. Never synced to iCloud and never restored onto another device.
+    static let accessibility = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly as String
+    /// Every item suffix this store writes, after the base account.
+    static let itemSuffixes = ["", "-pending-revocations", "-revocation-overflow", "-rotation-journal",
+                               "-rollback-quarantine", "-untrusted-exchanges", "-exchange-limits", "-device-name"]
+
     private let account: String
     private let keychain: any DeviceTokenKeychain
 
@@ -195,7 +206,7 @@ struct KeychainDeviceTokenStore: DeviceTokenStoring {
     fileprivate func saveData(_ data: Data, query: [String: Any]) throws {
         let attributes: [String: Any] = [
             kSecValueData as String: data,
-            kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly,
+            kSecAttrAccessible as String: Self.accessibility,
         ]
         let status = keychain.update(query, attributes: attributes)
         if status == errSecSuccess { return }
@@ -211,6 +222,17 @@ struct KeychainDeviceTokenStore: DeviceTokenStoring {
     private func removeData(_ query: [String: Any]) throws {
         let status = keychain.delete(query)
         guard status == errSecSuccess || status == errSecItemNotFound else { throw DevicePairingError.storage }
+    }
+
+    func migrateAccessibility() -> Bool {
+        var complete = true
+        for suffix in Self.itemSuffixes {
+            // Only the accessibility changes, so the stored token survives even if a later item fails.
+            let status = keychain.update(itemQuery(account: account + suffix),
+                                         attributes: [kSecAttrAccessible as String: Self.accessibility])
+            if status != errSecSuccess, status != errSecItemNotFound { complete = false }
+        }
+        return complete
     }
 
     func load() throws -> StoredReceiptDeviceToken? {

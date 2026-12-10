@@ -98,8 +98,13 @@ If your hestia server grants your account presence reporting, you can turn on
   occasionally in the background, Vesta sends `home` or `away` with this
   iPhone's device token — **only to your own hestia server**. No coordinates
   are ever included.
-  Until your server accepts it, the newest `home` or `away` is kept on this
-  iPhone so a missed delivery is retried.
+  A missed delivery is retried while Vesta runs. The `home` or `away` itself
+  is never stored.
+- **Kept on this device only.** The switch, the account it belongs to,
+  and the device token are kept in the device-only
+  iOS Keychain, readable after the first unlock so a locked iPhone can still
+  report. They are never synced to iCloud and never restored from a backup
+  onto another iPhone, which has to turn the switch on again.
 - **Enrolling.** Only while the switch is on does pairing this iPhone ask your
   server to add presence reporting to the device token. Your server then
   counts this iPhone when it decides whether the home is empty. Turning the
@@ -115,7 +120,10 @@ If your server can't confirm the sign-out, the token stays in the Keychain's
 pending sign-out list until a later retry succeeds.
 Device credential records may remain in the Keychain for rotation recovery or
 revocation. You can manage paired devices in your hestia server’s device list.
-Deleting the app removes its local settings.
+Deleting the app removes its local settings, but iOS can keep Keychain items.
+The away-alarm switch and home point can therefore survive deletion and be used
+again if you reinstall Vesta on the same device (iOS asks for location access
+again). Turn the switch off or sign out before deleting the app to remove them.
 
 ## Contact
 

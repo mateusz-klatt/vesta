@@ -128,6 +128,7 @@ struct SettingsView: View {
                     Button("Sign out", role: .destructive) {
                         Task { if await app.signOut() { dismiss() } }
                     }
+                    if let error = app.sessionStorageError { Text(error.message).foregroundStyle(Theme.textSecondary) }
                 }
             }
             .navigationTitle("Settings")
