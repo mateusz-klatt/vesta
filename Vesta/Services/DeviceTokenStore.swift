@@ -169,8 +169,6 @@ struct KeychainDeviceTokenStore: DeviceTokenStoring {
     /// Readable after the first unlock since boot, so a region wake on a locked iPhone can still report
     /// presence with the device token. Never synced to iCloud and never restored onto another device.
     static let accessibility = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly as String
-    /// The class every item used before #97. `migrateAccessibility()` moves items off it.
-    static let legacyAccessibility = kSecAttrAccessibleWhenUnlockedThisDeviceOnly as String
     /// Every item suffix this store writes, after the base account.
     static let itemSuffixes = ["", "-pending-revocations", "-revocation-overflow", "-rotation-journal",
                                "-rollback-quarantine", "-untrusted-exchanges", "-exchange-limits", "-device-name"]

@@ -120,7 +120,10 @@ If your server can't confirm the sign-out, the token stays in the Keychain's
 pending sign-out list until a later retry succeeds.
 Device credential records may remain in the Keychain for rotation recovery or
 revocation. You can manage paired devices in your hestia server’s device list.
-Deleting the app removes its local settings.
+Deleting the app removes its local settings, but iOS can keep Keychain items.
+The away-alarm switch and home point can therefore survive deletion and be used
+again if you reinstall Vesta on the same device (iOS asks for location access
+again). Turn the switch off or sign out before deleting the app to remove them.
 
 ## Contact
 

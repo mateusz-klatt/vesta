@@ -226,6 +226,16 @@ struct PresenceBinding: Codable, Equatable, Sendable {
     let origin: URL
     let actor: String
 
+    init(origin: URL, actor: String) {
+        self.origin = origin
+        self.actor = actor
+    }
+
+    init?(session: BoundSession?) {
+        guard let session, let actor = session.actor, !actor.isEmpty else { return nil }
+        self.init(origin: session.origin, actor: actor)
+    }
+
     /// The digest stored as the account the intent and home point belong to.
     var accountDigest: String {
         SHA256.hash(data: Data("\(origin.absoluteString)\n\(actor)".utf8)).map { String(format: "%02x", $0) }.joined()
@@ -238,13 +248,13 @@ protocol PresenceHomeStoring: AnyObject {
     /// False while the device-only record cannot be read (for example before the first unlock since
     /// boot). Nothing may be cleared or overwritten from defaults then; the caller reloads later.
     var isAvailable: Bool { get }
-    var isEnabled: Bool { get set }
-    /// A digest of the (origin, actor) the intent and home belong to.
-    var account: String? { get set }
-    /// The account in clear, for a report sent before the session record is readable.
-    var binding: PresenceBinding? { get set }
-    /// The newest region state not yet accepted by hestia, kept across a process exit.
-    var pendingState: ReportedPresence? { get set }
+    /// The last record known to be persisted.
+    var record: PresenceDeviceRecord { get }
+    /// Persists a change. False when it could not be written: `record` then keeps its last persisted value.
+    @discardableResult
+    func update(_ change: (inout PresenceDeviceRecord) -> Void) -> Bool
+    /// Withdraws the opt-in with everything tied to it. Unlike `update`, it never comes back after a relaunch.
+    func clearConsent()
     /// Reads the device-only record again after it was unavailable.
     func reload()
     func loadHome() -> HomeLocation?
@@ -255,6 +265,30 @@ protocol PresenceHomeStoring: AnyObject {
 extension PresenceHomeStoring {
     var isAvailable: Bool { true }
     func reload() {}
+
+    var isEnabled: Bool {
+        get { record.isEnabled }
+        set { update { $0.isEnabled = newValue } }
+    }
+
+    /// A digest of the (origin, actor) the intent and home belong to.
+    var account: String? {
+        get { record.account }
+        set { update { $0.account = newValue } }
+    }
+
+    /// The account in clear, for a report sent without a session. Present only with an active opt-in, and
+    /// removed before a sign-out or account switch commits, so without a session it means the session expired.
+    var binding: PresenceBinding? {
+        get { record.binding }
+        set { update { $0.binding = newValue } }
+    }
+
+    /// The newest region state not yet accepted by hestia, kept across a process exit.
+    var pendingState: ReportedPresence? {
+        get { record.pendingState }
+        set { update { $0.pendingState = newValue } }
+    }
 }
 
 /// The opt-in, account, binding and pending state the reporter persists, as one device-only item.
@@ -284,37 +318,27 @@ final class KeychainPresenceHomeStore: PresenceHomeStoring {
     /// UserDefaults keys used before #97. They are backed up, so they are never trusted.
     static let legacyDefaultsKeys = ["vesta.presence.enabled", "vesta.presence.pending", "vesta.presence.account"]
 
+    /// Set while an opt-out is not yet in the Keychain. It can only withdraw consent, so a restored copy is harmless.
+    static let optedOutKey = "vesta.presence.optedOut"
+
+    private let defaults: UserDefaults
     private let keychain: any DeviceTokenKeychain
-    private var record = PresenceDeviceRecord()
+    private(set) var record = PresenceDeviceRecord()
     private(set) var isAvailable = false
 
     init(defaults: UserDefaults = .standard, keychain: any DeviceTokenKeychain = SystemDeviceTokenKeychain()) {
+        self.defaults = defaults
         self.keychain = keychain
         for key in Self.legacyDefaultsKeys { defaults.removeObject(forKey: key) }
         reload()
     }
 
-    var isEnabled: Bool {
-        get { record.isEnabled }
-        set { update { $0.isEnabled = newValue } }
-    }
-
-    var account: String? {
-        get { record.account }
-        set { update { $0.account = newValue } }
-    }
-
-    var binding: PresenceBinding? {
-        get { record.binding }
-        set { update { $0.binding = newValue } }
-    }
-
-    var pendingState: ReportedPresence? {
-        get { record.pendingState }
-        set { update { $0.pendingState = newValue } }
-    }
-
     func reload() {
+        guard finishOptOut() else {
+            record = PresenceDeviceRecord()
+            isAvailable = true
+            return
+        }
         switch read(Self.stateAccount) {
         case .found(let data):
             // A record this build cannot decode is treated as absent: the user opts in again.
@@ -329,18 +353,38 @@ final class KeychainPresenceHomeStore: PresenceHomeStoring {
         }
     }
 
-    private func update(_ change: (inout PresenceDeviceRecord) -> Void) {
-        // Never overwrite a record that could not be read with defaults.
-        guard isAvailable else { return }
+    @discardableResult
+    func update(_ change: (inout PresenceDeviceRecord) -> Void) -> Bool {
+        // Never overwrite a record that could not be read, or an opt-out that is not stored yet.
+        guard isAvailable, finishOptOut() else { return false }
         var next = record
         change(&next)
-        guard next != record else { return }
+        guard next != record else { return true }
+        guard persist(next) else { return false }
         record = next
-        guard let data = try? JSONEncoder().encode(next), write(data, account: Self.stateAccount) else {
-            // Fail safe: without the record nothing is reported and the user opts in again.
-            _ = keychain.delete(Self.query(Self.stateAccount))
-            return
-        }
+        return true
+    }
+
+    func clearConsent() {
+        record = PresenceDeviceRecord()
+        // Recorded first, so neither a process exit nor a failing Keychain brings the opt-in back.
+        defaults.set(true, forKey: Self.optedOutKey)
+        finishOptOut()
+    }
+
+    /// True once no opt-out waits for the Keychain.
+    @discardableResult
+    private func finishOptOut() -> Bool {
+        guard defaults.bool(forKey: Self.optedOutKey) else { return true }
+        let status = keychain.delete(Self.query(Self.stateAccount))
+        guard status == errSecSuccess || status == errSecItemNotFound || persist(PresenceDeviceRecord()) else { return false }
+        defaults.removeObject(forKey: Self.optedOutKey)
+        return true
+    }
+
+    private func persist(_ record: PresenceDeviceRecord) -> Bool {
+        guard let data = try? JSONEncoder().encode(record) else { return false }
+        return write(data, account: Self.stateAccount)
     }
 
     func loadHome() -> HomeLocation? {

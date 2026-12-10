@@ -53,6 +53,8 @@ final class PresenceReporter {
     @ObservationIgnored private var requestedAlways = false
     /// The device-only store was unreadable at launch (locked before the first unlock).
     @ObservationIgnored private var awaitingStore = false
+    /// The signed-in account, kept to reconcile a record that becomes readable later.
+    @ObservationIgnored private var currentAccount: PresenceBinding?
 
     init(api: (any PresenceReportingAPI)?,
          location: any PresenceLocationProviding,
@@ -79,6 +81,7 @@ final class PresenceReporter {
             return
         }
         awaitingStore = false
+        if let currentAccount { reconcile(currentAccount) }
         isEnabled = store.isEnabled
         hasHome = store.isEnabled && store.loadHome() != nil
         if isEnabled, let pending = store.pendingState {
@@ -117,13 +120,14 @@ final class PresenceReporter {
 
     // MARK: - Settings
 
-    func setEnabled(_ enabled: Bool) {
+    func setEnabled(_ enabled: Bool, for binding: PresenceBinding? = nil) {
         guard enabled else {
             stop(clearingOptIn: true)
             return
         }
-        guard reloadIfNeeded(), !isEnabled else { return }
-        store.isEnabled = true
+        let consent = PresenceDeviceRecord(isEnabled: true, account: binding?.accountDigest, binding: binding)
+        // An opt-in that cannot be stored stays off.
+        guard reloadIfNeeded(), !isEnabled, store.update({ $0 = consent }) else { return }
         isEnabled = true
         reportingRefused = false
         notice = nil
@@ -159,15 +163,50 @@ final class PresenceReporter {
     }
 
     /// Ties the intent, home point, and pending place to one (origin, actor). Another account or server
-    /// never inherits them: a mismatch stops and clears everything before the new account is recorded.
+    /// never inherits them: a mismatch stops and clears everything. A record that is unreadable now is
+    /// reconciled before it can enable anything.
     func bind(_ binding: PresenceBinding?) {
-        guard let binding, reloadIfNeeded() else { return }
+        guard let binding else { return }
+        currentAccount = binding
+        if awaitingStore { reloadIfNeeded() } else { reconcile(binding) }
+    }
+
+    private func reconcile(_ binding: PresenceBinding) {
         let key = binding.accountDigest
-        if let bound = store.account, bound != key, isEnabled || hasHome || store.pendingState != nil {
+        if let bound = store.account, bound != key, store.isEnabled || hasHome || store.pendingState != nil {
             stop(clearingOptIn: true)
         }
-        store.account = key
-        store.binding = binding
+        guard store.isEnabled else { return }
+        store.update {
+            $0.account = key
+            $0.binding = binding
+        }
+    }
+
+    /// The opt-in of exactly this account.
+    func isEnabled(for binding: PresenceBinding?) -> Bool {
+        guard isEnabled, let binding else { return false }
+        return store.account == binding.accountDigest
+    }
+
+    /// Call before a sign-out or a switch to another account than `next` commits: durably removes the
+    /// binding, so a process exit right after the commit cannot report to the old account. Returns the
+    /// removed binding; `bind` it again if the session did not change after all.
+    func suspendBinding(unless next: PresenceBinding? = nil) -> PresenceBinding? {
+        guard reloadIfNeeded() else {
+            // Unreadable: a sign-out withdraws consent outright, a login reconciles once it is readable.
+            if next == nil { stop(clearingOptIn: true) }
+            return nil
+        }
+        guard let binding, binding != next else { return nil }
+        if store.update({ $0.binding = nil }) { return binding }
+        stop(clearingOptIn: true)
+        return nil
+    }
+
+    /// No session was restored. An opt-in without its binding is a sign-out that was interrupted.
+    func finishInterruptedSignOut() {
+        if isEnabled, binding == nil { stop(clearingOptIn: true) }
     }
 
     // MARK: - Lifecycle
@@ -185,7 +224,10 @@ final class PresenceReporter {
     /// Called whenever authorization resolves, independent of any screen.
     func deliverPending() {
         reloadIfNeeded()
-        if isEnabled, desired != nil { startDrain() }
+        guard isEnabled else { return }
+        // Retries a vote (or its removal) whose write failed.
+        store.pendingState = desired?.state
+        if desired != nil { startDrain() }
     }
 
     /// The periodic refresh. Waits a bounded time for the state and the report, then reschedules.
@@ -220,8 +262,7 @@ final class PresenceReporter {
         notice = nil
         reportingRefused = false
         if clearingOptIn {
-            store.isEnabled = false
-            store.binding = nil
+            store.clearConsent()
             isEnabled = false
         }
     }

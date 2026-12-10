@@ -214,6 +214,10 @@ final class ReceiptPairing {
               let protected = try? protectsFromUse(token), !protected,
               let rollback = try? store.loadRollbackQuarantine(), !rollback.contains(where: token.matchesBearer)
         else { return nil }
+        // Without a live session, a token staged for revocation belongs to a sign-out or switch that was interrupted.
+        if afterSessionExpiry {
+            guard let pending = try? store.loadPendingRevocations(), !pending.contains(where: token.matchesBearer) else { return nil }
+        }
         if let sessionStore {
             let current = sessionStore.currentSnapshot()
             guard current == session || (afterSessionExpiry && current == nil) else { return nil }

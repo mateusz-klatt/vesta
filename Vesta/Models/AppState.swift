@@ -400,7 +400,7 @@ final class AppState {
     /// token without `presence_opt_in` so hestia unenrolls this iPhone. A failed rotation retries on foreground.
     func setPresenceEnabled(_ enabled: Bool) {
         if enabled { presence.bind(presenceBinding) }
-        presence.setEnabled(enabled)
+        presence.setEnabled(enabled, for: presenceBinding)
         if !enabled {
             presenceUnenrollPending = true
             unenrollPresenceIfNeeded()
@@ -409,9 +409,7 @@ final class AppState {
 
     /// The account the persisted intent and home point belong to.
     private var presenceBinding: PresenceBinding? {
-        sessionStore.currentSnapshot().flatMap { session in
-            session.actor.flatMap { $0.isEmpty ? nil : PresenceBinding(origin: session.origin, actor: $0) }
-        }
+        PresenceBinding(session: sessionStore.currentSnapshot())
     }
 
     /// With the intent off, a token still carrying presence.report rotates once without the opt-in.
@@ -443,11 +441,11 @@ final class AppState {
             guard let token = receiptPairing.presenceCredential(for: expired, afterSessionExpiry: true) else { return nil }
             return PresenceReportTarget(origin: expired.origin, credential: token.credential)
         }
-        // A cold region wake on a locked iPhone: the session record is readable only while unlocked, so
-        // this launch has not restored it (or the restore failed as locked). The device-only binding names
-        // the account the opt-in belongs to, and only a device token issued presence.report for exactly
+        // No session: a cold region wake on a locked iPhone cannot read it yet (it is readable only while
+        // unlocked), or it expired in an earlier launch. The device-only binding names the account the opt-in
+        // belongs to (a sign-out removes it first), and only a device token issued presence.report for exactly
         // that origin and actor may report. The session bearer itself is never needed here.
-        guard needsSessionRestore, let binding = presence.binding else { return nil }
+        guard let binding = presence.binding else { return nil }
         let bound = BoundSession(origin: binding.origin, actor: binding.actor, token: "")
         guard let token = receiptPairing.presenceCredential(for: bound, afterSessionExpiry: true) else { return nil }
         return PresenceReportTarget(origin: binding.origin, credential: token.credential)
@@ -808,6 +806,7 @@ final class AppState {
         retryPendingLogouts()
         // Record the restored account's device-only binding for a later locked wake.
         presence.bind(presenceBinding)
+        if sessionStore.currentSnapshot() == nil { presence.finishInterruptedSignOut() }
     }
 
     private func isCurrentRestore(_ snapshot: RefreshSnapshot, attempt: Int) -> Bool {
@@ -916,8 +915,16 @@ final class AppState {
         var stagedDevice: StoredReceiptDeviceToken?
         // Preserve the V2b receipt handoff across crashes. The authoritative
         // Keychain write still precedes publishing the replacement session.
-        let committed = try sessionStore.commitAuthoritative(origin: origin, actor: actor, token: token) { replacement in
-            stagedDevice = try receiptPairing.prepareForLogin(from: oldSession, to: replacement)
+        var suspended: PresenceBinding?
+        let committed: BoundSession
+        do {
+            committed = try sessionStore.commitAuthoritative(origin: origin, actor: actor, token: token) { replacement in
+                suspended = presence.suspendBinding(unless: PresenceBinding(session: replacement))
+                stagedDevice = try receiptPairing.prepareForLogin(from: oldSession, to: replacement)
+            }
+        } catch {
+            presence.bind(suspended)
+            throw error
         }
         #if VESTA_UAT
         UATSeam.recordSessionJTI(for: committed.token)
@@ -1025,7 +1032,8 @@ final class AppState {
             try await receiptPairing.exchange(session: session, capabilities: capabilities, deviceName: ReceiptPairing.deviceName,
                                               nativeBudgetEnabled: nativeBudgetEnabled,
                                               receiptReviewEnabled: receiptReviewEnabled, reason: reason,
-                                              deniedCredential: deniedCredential, presenceOptIn: presence.isEnabled)
+                                              deniedCredential: deniedCredential,
+                                              presenceOptIn: presence.isEnabled(for: presenceBinding))
         } catch DeviceExchangeError.http(403, "budget_forbidden") {
             guard session == sessionStore.currentSnapshot(), !Task.isCancelled else { throw CancellationError() }
             if refreshOnDenial { reportDenial() }
@@ -1055,13 +1063,21 @@ final class AppState {
         let originalOrigin = activeOrigin
         var stagedDevice: StoredReceiptDeviceToken?
         var preservesOrigin = false
-        let oldSession = try sessionStore.clearAuthoritative(savingOverride: savingOverride) { old in
-            preservesOrigin = savingOverride.map { OriginMatcher.matches($0, old?.origin ?? originalOrigin) } ?? false
-            if preservesOrigin {
-                try receiptPairing.prepareCodeReauthentication(from: old)
-            } else {
-                stagedDevice = try receiptPairing.stageActiveDetachment(receiptPairing.currentActiveToken())
+        var suspended: PresenceBinding?
+        let oldSession: BoundSession?
+        do {
+            oldSession = try sessionStore.clearAuthoritative(savingOverride: savingOverride) { old in
+                preservesOrigin = savingOverride.map { OriginMatcher.matches($0, old?.origin ?? originalOrigin) } ?? false
+                if preservesOrigin {
+                    try receiptPairing.prepareCodeReauthentication(from: old)
+                } else {
+                    suspended = presence.suspendBinding()
+                    stagedDevice = try receiptPairing.stageActiveDetachment(receiptPairing.currentActiveToken())
+                }
             }
+        } catch {
+            presence.bind(suspended)
+            throw error
         }
         sessionGeneration += 1
         receiptPairing.evidenceDetailCooldown.clear()
