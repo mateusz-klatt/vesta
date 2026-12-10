@@ -188,9 +188,12 @@ final class PresenceReporter {
     }
 
     private func reconcile(_ binding: PresenceBinding) {
-        guard isEnabled else {
+        guard isEnabled, !withdrawn else {
             // Retries an opt-out whose write failed.
-            if store.isEnabled { store.clearConsent() }
+            if store.isEnabled || withdrawn, store.clearConsent() {
+                withdrawn = false
+                isEnabled = false
+            }
             return
         }
         let key = binding.accountDigest

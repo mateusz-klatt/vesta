@@ -316,6 +316,8 @@ final class KeychainPresenceHomeStore: PresenceHomeStoring {
     static let legacyEnabledKey = "vesta.presence.enabled"
     static let legacyAccountKey = "vesta.presence.account"
     static let legacyPendingKey = "vesta.presence.pending"
+    /// Set until a withdrawn opt-in is really gone from the Keychain. It can only ever turn presence off.
+    static let optedOutKey = "vesta.presence.optedOut"
 
     private struct StoredHome: Codable {
         let latitude: Double
@@ -337,6 +339,11 @@ final class KeychainPresenceHomeStore: PresenceHomeStoring {
     }
 
     func reload() {
+        guard finishOptOut() else {
+            record = PresenceDeviceRecord()
+            isAvailable = true
+            return
+        }
         switch read(Self.stateAccount) {
         case .found(let data):
             // A record this build cannot decode is treated as absent: the user opts in again.
@@ -387,7 +394,7 @@ final class KeychainPresenceHomeStore: PresenceHomeStoring {
     @discardableResult
     func update(_ change: (inout PresenceDeviceRecord) -> Void) -> Bool {
         // Never overwrite a record that could not be read.
-        guard isAvailable else { return false }
+        guard isAvailable, finishOptOut() else { return false }
         var next = record
         change(&next)
         guard next != record else { return true }
@@ -399,10 +406,19 @@ final class KeychainPresenceHomeStore: PresenceHomeStoring {
 
     @discardableResult
     func clearConsent() -> Bool {
+        // Marked first, so a Keychain that fails now cannot bring the opt-in back in a later launch.
+        defaults.set(true, forKey: Self.optedOutKey)
+        return finishOptOut()
+    }
+
+    /// True once no withdrawn opt-in is left in the Keychain.
+    private func finishOptOut() -> Bool {
+        guard defaults.bool(forKey: Self.optedOutKey) else { return true }
         discardLegacy()
         let status = keychain.delete(Self.query(Self.stateAccount))
         guard status == errSecSuccess || status == errSecItemNotFound || persist(PresenceDeviceRecord()) else { return false }
         record = PresenceDeviceRecord()
+        defaults.removeObject(forKey: Self.optedOutKey)
         return true
     }
 

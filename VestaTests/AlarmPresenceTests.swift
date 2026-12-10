@@ -1708,20 +1708,81 @@ final class PresenceLockedKeychainTests: XCTestCase {
         keychain.failWrites = true
         keychain.failDeletes = true
         reporter.setEnabled(false)
-        XCTAssertTrue(reporter.isEnabled, "The switch agrees with what a relaunch would load")
+        XCTAssertTrue(reporter.isEnabled, "Not completed until the stored opt-in is gone")
         XCTAssertEqual(reporter.notice, .optOutFailed)
         XCTAssertEqual(reporter.notice?.message.key, DevicePairingError.storage.message.key)
         XCTAssertFalse(reporter.isMonitoringReady)
         XCTAssertNil(location.monitored, "Nothing wakes Vesta meanwhile")
-        XCTAssertTrue(KeychainPresenceHomeStore(defaults: defaults, keychain: keychain).isEnabled)
-        XCTAssertTrue(defaults.dictionaryRepresentation().keys.allSatisfy { !$0.hasPrefix("vesta.presence") },
-                      "No opt-out waits in UserDefaults, which reaches the disk later")
+        XCTAssertFalse(KeychainPresenceHomeStore(defaults: defaults, keychain: keychain).isEnabled,
+                       "The marker turns it off in a later launch")
 
         keychain.failWrites = false
         reporter.setEnabled(false)
         XCTAssertFalse(reporter.isEnabled, "Overwriting the record is enough when deleting it still fails")
         XCTAssertNil(reporter.notice)
         XCTAssertFalse(KeychainPresenceHomeStore(defaults: defaults, keychain: keychain).isEnabled)
+        XCTAssertNil(defaults.object(forKey: KeychainPresenceHomeStore.optedOutKey))
+    }
+
+    func testAFailedOptOutCompletesOnceTheKeychainRecovers() throws {
+        let defaults = try defaults()
+        let keychain = LockableKeychain()
+        let store = KeychainPresenceHomeStore(defaults: defaults, keychain: keychain)
+        let reporter = PresenceReporter(api: nil, location: FakePresenceLocation(), store: store)
+        reporter.setEnabled(true, for: Self.binding)
+        keychain.failWrites = true
+        keychain.failDeletes = true
+        reporter.setEnabled(false)
+        reporter.bind(Self.binding)
+        XCTAssertTrue(reporter.isEnabled)
+        keychain.failWrites = false
+        keychain.failDeletes = false
+        reporter.bind(Self.binding)
+        XCTAssertFalse(reporter.isEnabled)
+        XCTAssertEqual(keychain.items, [:])
+    }
+
+    func testASignOutDuringAKeychainFailureNeverBringsTheConsentBackForTheSameAccount() async throws {
+        // Storage that recovers before the relaunch, and storage that recovers only after signing in again.
+        for recoversBeforeSignIn in [true, false] {
+            let phone = try enrolledPhone(token: false)
+            try KeychainDeviceTokenStore(keychain: phone.deviceKeychain).save(PresenceFixture.token(presence: false))
+            let launch = await phone.launch()
+            await launch.app.bootstrap()
+            XCTAssertTrue(launch.app.presence.isEnabled)
+            phone.presenceKeychain.failWrites = true
+            phone.presenceKeychain.failDeletes = true
+            let signedOut = await launch.app.signOut()
+            XCTAssertTrue(signedOut)
+            XCTAssertNotNil(phone.presenceKeychain.item(service: KeychainPresenceHomeStore.service,
+                                                        account: KeychainPresenceHomeStore.stateAccount),
+                            "Neither deleted nor overwritten")
+
+            func recover() {
+                phone.presenceKeychain.failWrites = false
+                phone.presenceKeychain.failDeletes = false
+            }
+            if recoversBeforeSignIn { recover() }
+            let relaunched = await phone.launch()
+            await relaunched.app.bootstrap()
+            await relaunched.app.login(user: "owner", password: "fake-password")
+            XCTAssertEqual(relaunched.app.phase, .ready)
+            XCTAssertFalse(relaunched.app.presence.isEnabled)
+            recover()
+            await relaunched.app.refresh()
+            XCTAssertFalse(relaunched.app.presence.isEnabled)
+            let optIns = await relaunched.pairingAPI.optIns
+            XCTAssertFalse(optIns.contains(true))
+
+            let cold = await phone.launch()
+            await cold.app.bootstrap()
+            XCTAssertFalse(cold.app.presence.isEnabled)
+            XCTAssertFalse(cold.app.presence.hasHome)
+            XCTAssertNil(phone.defaults.object(forKey: KeychainPresenceHomeStore.optedOutKey), "Cleanup is done")
+            XCTAssertNil(phone.presenceStore.loadHome())
+            cold.app.setPresenceEnabled(true)
+            XCTAssertTrue(phone.presenceStore.isEnabled, "Fresh consent works again")
+        }
     }
 
     func testAnOptInThatCannotBeStoredStaysOff() throws {
@@ -2040,6 +2101,25 @@ final class PresenceLockedKeychainTests: XCTestCase {
             phone.presenceKeychain.lock = .unlocked
             launch.app.presence.refresh()
             XCTAssertFalse(launch.app.presence.isEnabled, "A withdrawn opt-in is not loaded back")
+        }
+    }
+
+    func testOnlyAnExchangeThatAskedForPresenceCountsAsOneThatMayReport() async throws {
+        for optedIn in [false, true] {
+            let phone = try enrolledPhone(token: false)
+            if !optedIn { phone.presenceKeychain.items = [:] }
+            let launch = await phone.launch()
+            await launch.pairingAPI.hold()
+            let connecting = Task { await launch.app.bootstrap() }
+            try await waitUntil("held exchange") { await launch.pairingAPI.isHeld }
+            let asked = await launch.pairingAPI.optIns
+            XCTAssertEqual(asked, [optedIn])
+            XCTAssertEqual(launch.pairing.mayReportPresence, optedIn)
+            let signedOut = await launch.app.signOut()
+            XCTAssertTrue(signedOut)
+            await launch.pairingAPI.release()
+            await connecting.value
+            XCTAssertFalse(launch.pairing.mayReportPresence)
         }
     }
 

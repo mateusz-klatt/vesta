@@ -27,6 +27,8 @@ final class ReceiptPairing {
     private(set) var deviceLimit: DeviceExchangeLimit?
     private(set) var hasEvictedPendingRevocations = false
     private var isPairing = false
+    /// The exchange in flight asked for presence.report.
+    private var isPairingPresence = false
     private var isRevoking = false
     private var isRetryingPendingRevocations = false
     var isBusy: Bool { isPairing || isRevoking }
@@ -359,7 +361,7 @@ final class ReceiptPairing {
 
     /// False only when no token, installed or still being exchanged, could report presence.
     var mayReportPresence: Bool {
-        guard !isPairing, pendingExchangeWrites.isEmpty else { return true }
+        guard !isPairingPresence, pendingExchangeWrites.isEmpty else { return true }
         do {
             var tokens = try store.loadRotationJournal().flatMap { [$0.priorToken, $0.replacement] }
             tokens.append(try store.load())
@@ -649,9 +651,11 @@ extension ReceiptPairing {
 
         let revision = exchangeAuthorizationRevision
         isPairing = true
+        isPairingPresence = freshOptIn
         pairingCancelled = false
         defer {
             isPairing = false
+            isPairingPresence = false
             refreshDisplayedStatus()
         }
         pairingNotice = nil
