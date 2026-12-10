@@ -23,14 +23,18 @@ developer or to any third party:
   the server it belongs to, in the device-only iOS Keychain (at most 8 of them).
   It retries the sign-out with that server only, and deletes the token once the
   server confirms or rejects it.
-- **Your preferences** (language and temperature unit).
+- **Your preferences** (language, temperature unit, and whether alarm
+  notifications are on, with a random installation id and a one-way
+  fingerprint of the push registration).
 
 ## Where your data goes
 
 Vesta communicates **only** with the hestia server whose address you provide. Your
 home data (devices, rooms, temperatures, etc.) lives on that server, which you or
 the person who set it up control. Vesta sends commands to, and reads status from,
-that server and nowhere else.
+that server and nowhere else. If you turn on alarm notifications, iOS also
+registers this iPhone with Apple's push service so your server can send alerts
+(see **Alarm notifications** below).
 
 ## Signing in with a QR code
 
@@ -107,6 +111,28 @@ If your hestia server grants your account presence reporting, you can turn on
 - **Turning it off.** Turning the switch off, unpairing this iPhone, or signing
   out stops location monitoring, deletes the home point, and sends nothing
   further.
+
+### Alarm notifications (optional)
+
+If your account may view the alarm, you can turn on **Alarm notifications** in
+Settings. It is off until you turn it on, and only then does Vesta ask iOS for
+permission to show notifications.
+
+- **The push token goes only to your hestia server.** With your permission,
+  iOS gives Vesta an Apple Push Notification service (APNs) token. Vesta sends
+  that token, a random installation id, and whether it is a development or
+  production build **only to your own hestia server**. Vesta does not store the
+  token; it keeps only a one-way fingerprint of it, so it can send a changed
+  token again.
+- **The APNs path.** When an alarm fires, your hestia server asks Apple's push
+  service to deliver a generic alert ("Alarm: activity at home") to this
+  iPhone. The alert names no sensor, room, or person. Apple's push service
+  handles the delivery under Apple's privacy policy; the developer of Vesta
+  never sees the token or the alert. Tapping the alert opens the alarm screen,
+  which reads the details from your hestia server.
+- **Turning it off.** Turning the switch off, unpairing this iPhone, or signing
+  out deletes the registration from your server and unregisters this iPhone
+  from push notifications.
 
 ## Removing your data
 

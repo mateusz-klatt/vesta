@@ -11,6 +11,7 @@ struct HomeView: View {
     @State private var budgetStore: BudgetStore?
     @State private var reviewStore: ReceiptReviewStore?
     @State private var agendaStore: AgendaStore?
+    @State private var alarmStore: AlarmStore?
 
     var body: some View {
         NavigationStack {
@@ -86,6 +87,15 @@ struct HomeView: View {
                         .disabled(app.receiptPairing.isBusy)
                     }
                 }
+                if app.canViewAlarm {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button { alarmStore = app.makeAlarmStore() } label: {
+                            Image(systemName: "shield.lefthalf.filled")
+                        }
+                        .accessibilityLabel("Alarm")
+                        .accessibilityIdentifier("home.alarm")
+                    }
+                }
                 if app.calendarAPI != nil {
                     ToolbarItem(placement: .topBarTrailing) {
                         Button { agendaStore = app.makeAgendaStore(calendar: calendar) } label: {
@@ -121,6 +131,23 @@ struct HomeView: View {
                     ReceiptReviewView(store: reviewStore, onClose: closeReceiptReview).appLanguage(app.appLanguage)
                 }
             }
+            .sheet(isPresented: Binding(get: { alarmStore != nil }, set: { if !$0 { closeAlarm() } })) {
+                if let alarmStore {
+                    AlarmView(store: alarmStore, onClose: closeAlarm).appLanguage(app.appLanguage)
+                }
+            }
+            .onChange(of: app.canViewAlarm) { _, allowed in
+                if !allowed { closeAlarm() }
+            }
+            .onChange(of: alarmStore?.isCleared) { _, cleared in
+                if cleared == true { closeAlarm() }
+            }
+            .onChange(of: app.alarmScreenRequestReady, initial: true) { _, ready in
+                if ready { openAlarmFromNotification() }
+            }
+            .onChange(of: receiptFlow == nil) { _, idle in
+                if idle, app.alarmScreenRequestReady { openAlarmFromNotification() }
+            }
             .onChange(of: app.receiptReviewAPI == nil) { _, unavailable in
                 if unavailable { closeReceiptReview() }
             }
@@ -144,12 +171,14 @@ struct HomeView: View {
                     closeBudget()
                     closeReceiptReview()
                     closeAgenda()
+                    closeAlarm()
                 }
             }
             .onDisappear {
                 closeBudget()
                 closeReceiptReview()
                 closeAgenda()
+                closeAlarm()
             }
             .onChange(of: app.receiptAccessGeneration) { _, generation in
                 if receiptFlow?.accessGeneration != generation { closeReceipt() }
@@ -185,6 +214,27 @@ struct HomeView: View {
     private func closeAgenda() {
         app.closeAgenda()
         agendaStore = nil
+    }
+
+    private func closeAlarm() {
+        app.closeAlarm()
+        alarmStore = nil
+    }
+
+    /// A notification tap: dismiss other sheets (never a receipt in progress), then show the alarm screen.
+    private func openAlarmFromNotification() {
+        guard receiptFlow == nil else { return }
+        let covered = showSettings || budgetStore != nil || reviewStore != nil || agendaStore != nil
+        showSettings = false
+        closeBudget()
+        closeReceiptReview()
+        closeAgenda()
+        Task {
+            // A sheet that is still dismissing would swallow the new presentation.
+            if covered { try? await Task.sleep(for: .milliseconds(500)) }
+            guard receiptFlow == nil, let store = app.takePendingAlarmScreen() else { return }
+            alarmStore = store
+        }
     }
 }
 

@@ -454,6 +454,97 @@ final class AppState {
         return PresenceReportTarget(origin: expired.origin, credential: token.credential)
     }
 
+    // MARK: - Away alarm screen and push
+
+    /// The alarm screen needs `alarm.view` from a signed-in actor. Older servers never grant it, so the
+    /// screen and the push toggle stay hidden there without a request.
+    var canViewAlarm: Bool {
+        guard alarmAPI != nil, let capabilities, !capabilities.isAuthOff,
+              capabilities.installation.contains(.alarmView),
+              sessionStore.currentSnapshot()?.actor?.isEmpty == false else { return false }
+        return true
+    }
+
+    /// `alarm.control`: without it the mode and acknowledgements are read-only.
+    var canControlAlarm: Bool {
+        canViewAlarm && capabilities?.installation.contains(.alarmControl) == true
+    }
+
+    /// **Alarm notifications** in Settings. hestia delivers alarm pushes only to accounts with `alarm.view`.
+    var showsAlarmPushSettings: Bool { phase == .ready && alarmPushAllowedByCapabilities }
+
+    /// Settings shows the **Away alarm** section for either presence reporting or alarm notifications.
+    var showsAwayAlarmSettings: Bool { showsPresenceSettings || showsAlarmPushSettings }
+
+    private var alarmPushAllowedByCapabilities: Bool {
+        guard let capabilities, !capabilities.isAuthOff, capabilities.installation.contains(.alarmView),
+              sessionStore.currentSnapshot()?.actor?.isEmpty == false else { return false }
+        return true
+    }
+
+    private func alarmTarget() -> AlarmSessionTarget? {
+        guard let session = sessionStore.currentSnapshot(), session.actor?.isEmpty == false,
+              !session.token.isEmpty else { return nil }
+        return AlarmSessionTarget(origin: session.origin, token: session.token)
+    }
+
+    /// The **Alarm notifications** toggle.
+    func setAlarmPushEnabled(_ enabled: Bool) async {
+        if enabled { alarmPush.bind(account: presenceAccount) }
+        await alarmPush.setEnabled(enabled)
+    }
+
+    /// Opens the alarm screen bound to the current session, or nil without `alarm.view`.
+    func makeAlarmStore() -> AlarmStore? {
+        guard phase == .ready, canViewAlarm, let api = alarmAPI, let target = alarmTarget() else { return nil }
+        closeAlarm()
+        let session = sessionGeneration
+        let store = AlarmStore(
+            api: api, target: target,
+            canControl: { [weak self] in self?.canControlAlarm ?? false },
+            isCurrent: { [weak self] in
+                guard let self else { return false }
+                return sessionGeneration == session && alarmTarget() == target && canViewAlarm
+            },
+            onForbidden: { [weak self] in
+                guard let self, sessionGeneration == session else { return }
+                closeAlarm()
+                _ = beginCapabilityRefresh(source: .denial)
+            },
+            onUnauthorized: { [weak self] in
+                guard let self, sessionGeneration == session else { return }
+                invalidateSession()
+            }
+        )
+        activeAlarmStore = store
+        return store
+    }
+
+    func closeAlarm() {
+        activeAlarmStore?.clear()
+        activeAlarmStore = nil
+    }
+
+    /// Home opens the alarm screen for a notification tap once the session is ready and grants are known.
+    var alarmScreenRequestReady: Bool { pendingAlarmScreen && phase == .ready && capabilities != nil }
+
+    /// Consumes a pending notification tap: the store to show, or nil (dropped without `alarm.view`).
+    func takePendingAlarmScreen() -> AlarmStore? {
+        guard alarmScreenRequestReady else { return nil }
+        pendingAlarmScreen = false
+        return makeAlarmStore()
+    }
+
+    /// App-delegate and notification-center callbacks, relayed by ``AlarmPushInbox``.
+    func handleAlarmPush(_ event: AlarmPushInbox.Event) {
+        switch event {
+        case .registered(let token): alarmPush.didRegister(deviceToken: token)
+        case .registrationFailed: alarmPush.didFailToRegister()
+        case .opened: pendingAlarmScreen = true
+        case .received: activeAlarmStore?.liveEventReceived()
+        }
+    }
+
     private func isCurrentBudgetAPI(
         session: BoundSession,
         token: StoredReceiptDeviceToken,
@@ -1141,6 +1232,7 @@ final class AppState {
         sessionGeneration += 1
         clearAuthorization(keeping: features ?? serverFeatures)
         phase = .needsAuth
+        closeAlarm()
         if !retryInvalidation { receiptPairing.retryInterruptedDetach() }
     }
 
