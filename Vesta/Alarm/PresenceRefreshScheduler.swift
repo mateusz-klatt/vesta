@@ -40,6 +40,7 @@ final class MemoryPresenceHomeStore: PresenceHomeStoring {
     var isEnabled = false
     var pendingState: ReportedPresence?
     var account: String?
+    var binding: PresenceBinding?
     private var home: HomeLocation?
 
     func loadHome() -> HomeLocation? { home }

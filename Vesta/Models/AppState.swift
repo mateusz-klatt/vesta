@@ -399,7 +399,7 @@ final class AppState {
     /// The **Report when I’m away** toggle. Turning it off stops reporting at once, then rotates the device
     /// token without `presence_opt_in` so hestia unenrolls this iPhone. A failed rotation retries on foreground.
     func setPresenceEnabled(_ enabled: Bool) {
-        if enabled { presence.bind(account: presenceAccount) }
+        if enabled { presence.bind(presenceBinding) }
         presence.setEnabled(enabled)
         if !enabled {
             presenceUnenrollPending = true
@@ -408,9 +408,9 @@ final class AppState {
     }
 
     /// The account the persisted intent and home point belong to.
-    private var presenceAccount: String? {
+    private var presenceBinding: PresenceBinding? {
         sessionStore.currentSnapshot().flatMap { session in
-            session.actor.map { "\(session.origin.absoluteString)\n\($0)" }
+            session.actor.flatMap { $0.isEmpty ? nil : PresenceBinding(origin: session.origin, actor: $0) }
         }
     }
 
@@ -439,9 +439,18 @@ final class AppState {
             guard let token = receiptPairing.presenceCredential(for: session) else { return nil }
             return PresenceReportTarget(origin: session.origin, credential: token.credential)
         }
-        guard let expired = expiredPresenceSession,
-              let token = receiptPairing.presenceCredential(for: expired, afterSessionExpiry: true) else { return nil }
-        return PresenceReportTarget(origin: expired.origin, credential: token.credential)
+        if let expired = expiredPresenceSession {
+            guard let token = receiptPairing.presenceCredential(for: expired, afterSessionExpiry: true) else { return nil }
+            return PresenceReportTarget(origin: expired.origin, credential: token.credential)
+        }
+        // A cold region wake on a locked iPhone: the session record is readable only while unlocked, so
+        // this launch has not restored it (or the restore failed as locked). The device-only binding names
+        // the account the opt-in belongs to, and only a device token issued presence.report for exactly
+        // that origin and actor may report. The session bearer itself is never needed here.
+        guard needsSessionRestore, let binding = presence.binding else { return nil }
+        let bound = BoundSession(origin: binding.origin, actor: binding.actor, token: "")
+        guard let token = receiptPairing.presenceCredential(for: bound, afterSessionExpiry: true) else { return nil }
+        return PresenceReportTarget(origin: binding.origin, credential: token.credential)
     }
 
     private func isCurrentBudgetAPI(
@@ -685,6 +694,7 @@ final class AppState {
     func bootstrap() async {
         guard !didBootstrap else { return }
         didBootstrap = true
+        receiptPairing.migrateStorageAccessibility()
         #if DEBUG
         // Screenshot/demo bootstrap: `-vesta.url <url> [-vesta.user u -vesta.pass p]`.
         // DEBUG-only — stripped from Release builds.
@@ -796,6 +806,8 @@ final class AppState {
         backendURLString = activeOrigin.absoluteString
         receiptPairing.retryInterruptedDetach()
         retryPendingLogouts()
+        // Record the restored account's device-only binding for a later locked wake.
+        presence.bind(presenceBinding)
     }
 
     private func isCurrentRestore(_ snapshot: RefreshSnapshot, attempt: Int) -> Bool {
@@ -927,7 +939,7 @@ final class AppState {
         }
         expiredPresenceSession = nil
         // Consent and home belong to one account: another user or server never inherits them.
-        presence.bind(account: presenceAccount)
+        presence.bind(presenceBinding)
         let logout = oldSession.flatMap { old -> BoundSession? in
             let sameOrigin = OriginMatcher.matches(old.origin, committed.origin)
             guard !sameOrigin || (old.actor != committed.actor && old.token != committed.token) else { return nil }
@@ -1297,7 +1309,7 @@ final class AppState {
         if let published, !published.installation.contains(.presenceReport), presence.isEnabled || presence.hasHome {
             presence.stop(clearingOptIn: true)
         } else if published != nil {
-            presence.bind(account: presenceAccount)
+            presence.bind(presenceBinding)
             presence.deliverPending()
         }
     }
@@ -1403,6 +1415,7 @@ final class AppState {
     func enterForeground() {
         isInForeground = true
         lifecycleGeneration += 1
+        receiptPairing.migrateStorageAccessibility()
         if didBootstrap, needsSessionRestore {
             Task { [weak self] in await self?.connect(configuredOnly: true) }
             return

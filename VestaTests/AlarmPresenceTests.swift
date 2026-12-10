@@ -569,20 +569,23 @@ final class PresenceReporterTests: XCTestCase {
 
     func testIntentAndHomeAreBoundToOneAccount() throws {
         let (reporter, store) = try makeReporter()
-        reporter.bind(account: nil)
+        reporter.bind(nil)
         XCTAssertNil(store.account)
-        reporter.bind(account: "https://hestia.example\nowner")
+        reporter.bind(PresenceBinding(origin: PresenceFixture.origin, actor: "owner"))
         let bound = store.account
         XCTAssertNotNil(bound)
         XCTAssertFalse(bound?.contains("owner") ?? true, "Only a digest is stored")
-        reporter.bind(account: "https://hestia.example\nowner")
+        reporter.bind(PresenceBinding(origin: PresenceFixture.origin, actor: "owner"))
         XCTAssertTrue(reporter.isEnabled)
+        XCTAssertEqual(reporter.binding, PresenceBinding(origin: PresenceFixture.origin, actor: "owner"))
 
-        reporter.bind(account: "https://hestia.example\nsecond")
+        reporter.bind(PresenceBinding(origin: PresenceFixture.origin, actor: "second"))
         XCTAssertFalse(reporter.isEnabled)
         XCTAssertFalse(store.isEnabled)
         XCTAssertNil(store.loadHome())
         XCTAssertNotEqual(store.account, bound)
+        XCTAssertEqual(store.binding, PresenceBinding(origin: PresenceFixture.origin, actor: "second"))
+        XCTAssertNil(reporter.binding, "Not opted in: no binding is offered for a report")
     }
 
     func testAWakeRecordedWithoutACredentialSendsOnlyTheNewestStateOnRefresh() async throws {
@@ -1215,13 +1218,27 @@ final class PresenceSystemAdapterTests: XCTestCase {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: "vesta.presence.store.\(UUID())"))
         let store = KeychainPresenceHomeStore(defaults: defaults)
         store.clearHome()
-        defer { store.clearHome() }
+        store.isEnabled = false
+        store.pendingState = nil
+        defer {
+            store.clearHome()
+            SecItemDelete([kSecClass as String: kSecClassGenericPassword,
+                           kSecAttrService as String: KeychainPresenceHomeStore.service,
+                           kSecAttrAccount as String: KeychainPresenceHomeStore.stateAccount] as CFDictionary)
+        }
+        XCTAssertTrue(store.isAvailable)
         XCTAssertFalse(store.isEnabled)
         XCTAssertNil(store.pendingState)
         store.isEnabled = true
         store.pendingState = .away
         XCTAssertTrue(store.isEnabled)
         XCTAssertEqual(store.pendingState, .away)
+        let reread = KeychainPresenceHomeStore(defaults: defaults)
+        XCTAssertTrue(reread.isEnabled, "The opt-in survives a relaunch in the Keychain")
+        XCTAssertEqual(reread.pendingState, .away)
+        XCTAssertTrue(defaults.dictionaryRepresentation().keys.allSatisfy { !$0.hasPrefix("vesta.presence") },
+                      "Nothing about presence goes to UserDefaults")
+        store.isEnabled = false
         store.pendingState = nil
         XCTAssertNil(store.pendingState)
 

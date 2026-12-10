@@ -1,4 +1,3 @@
-import CryptoKit
 import Foundation
 import Observation
 
@@ -52,6 +51,8 @@ final class PresenceReporter {
     @ObservationIgnored private var drainTask: Task<Void, Never>?
     @ObservationIgnored private var awaitingState = false
     @ObservationIgnored private var requestedAlways = false
+    /// The device-only store was unreadable at launch (locked before the first unlock).
+    @ObservationIgnored private var awaitingStore = false
 
     init(api: (any PresenceReportingAPI)?,
          location: any PresenceLocationProviding,
@@ -63,10 +64,23 @@ final class PresenceReporter {
         self.store = store
         self.scheduler = scheduler
         self.sleep = sleep
-        isEnabled = store.isEnabled
-        hasHome = store.isEnabled && store.loadHome() != nil
+        isEnabled = false
+        hasHome = false
         authorization = location.authorization
         location.onEvent = { [weak self] event in self?.handle(event) }
+        loadFromStore()
+    }
+
+    /// Restores the persisted intent, home point and pending place. While the device-only store is
+    /// unreadable (before the first unlock since boot) nothing is cleared; a later refresh loads it.
+    private func loadFromStore() {
+        guard store.isAvailable else {
+            awaitingStore = true
+            return
+        }
+        awaitingStore = false
+        isEnabled = store.isEnabled
+        hasHome = store.isEnabled && store.loadHome() != nil
         if isEnabled, let pending = store.pendingState {
             // A wake recorded by an earlier process is delivered once a credential is usable.
             desired = (pending, 0)
@@ -82,6 +96,22 @@ final class PresenceReporter {
         }
     }
 
+    /// Loads the store once it became readable. True when it is usable now.
+    @discardableResult
+    private func reloadIfNeeded() -> Bool {
+        guard awaitingStore else { return true }
+        store.reload()
+        guard store.isAvailable else { return false }
+        loadFromStore()
+        return true
+    }
+
+    /// The account a report may use before this launch has read the session record, or nil when not opted in.
+    var binding: PresenceBinding? {
+        guard isEnabled, let binding = store.binding, store.account == binding.accountDigest else { return nil }
+        return binding
+    }
+
     /// Opted in, a home point is set, and iOS lets the region wake Vesta.
     var isMonitoringReady: Bool { isEnabled && hasHome && authorization == .always }
 
@@ -92,7 +122,7 @@ final class PresenceReporter {
             stop(clearingOptIn: true)
             return
         }
-        guard !isEnabled else { return }
+        guard reloadIfNeeded(), !isEnabled else { return }
         store.isEnabled = true
         isEnabled = true
         reportingRefused = false
@@ -130,19 +160,21 @@ final class PresenceReporter {
 
     /// Ties the intent, home point, and pending place to one (origin, actor). Another account or server
     /// never inherits them: a mismatch stops and clears everything before the new account is recorded.
-    func bind(account: String?) {
-        guard let account else { return }
-        let key = SHA256.hash(data: Data(account.utf8)).map { String(format: "%02x", $0) }.joined()
+    func bind(_ binding: PresenceBinding?) {
+        guard let binding, reloadIfNeeded() else { return }
+        let key = binding.accountDigest
         if let bound = store.account, bound != key, isEnabled || hasHome || store.pendingState != nil {
             stop(clearingOptIn: true)
         }
         store.account = key
+        store.binding = binding
     }
 
     // MARK: - Lifecycle
 
     /// Foreground: ask iOS whether this iPhone is inside the home region and report the answer.
     func refresh() {
+        reloadIfNeeded()
         deliverPending()
         guard isMonitoringReady, isAllowed() else { return }
         awaitingState = true
@@ -152,11 +184,13 @@ final class PresenceReporter {
     /// Sends a place recorded while access or the credential was not yet usable, as soon as it is.
     /// Called whenever authorization resolves, independent of any screen.
     func deliverPending() {
+        reloadIfNeeded()
         if isEnabled, desired != nil { startDrain() }
     }
 
     /// The periodic refresh. Waits a bounded time for the state and the report, then reschedules.
     func backgroundRefresh() async {
+        reloadIfNeeded()
         guard isEnabled, isMonitoringReady || desired != nil else { return }
         scheduler?.schedule()
         let captured = generation
@@ -187,6 +221,7 @@ final class PresenceReporter {
         reportingRefused = false
         if clearingOptIn {
             store.isEnabled = false
+            store.binding = nil
             isEnabled = false
         }
     }
@@ -211,8 +246,12 @@ final class PresenceReporter {
                 startMonitoringIfReady()
             case .notDetermined: break
             }
-        case .entered: report(.home)
-        case .exited: report(.away)
+        case .entered:
+            reloadIfNeeded()
+            report(.home)
+        case .exited:
+            reloadIfNeeded()
+            report(.away)
         case .determined(let state):
             awaitingState = false
             if let state { report(state) }
