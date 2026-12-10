@@ -47,6 +47,8 @@ final class ReceiptPairing {
     private var pendingExchangeWrites: [ExchangeWrite] = []
     /// Sessions signed out or replaced by another account while an exchange may still be in flight.
     private var endedSessions: [BoundSession] = []
+    /// Set once every device-token item uses the after-first-unlock class (#97).
+    private var migratedAccessibility = false
     /// Hestia's 0.74 receipt detail cooldowns, one per device session.
     @ObservationIgnored let evidenceDetailCooldown: ReceiptEvidenceDetailCooldown
 
@@ -76,6 +78,13 @@ final class ReceiptPairing {
         }
         schedulePendingRevocationRetry()
         refreshDisplayedStatus()
+    }
+
+    /// Re-classes device-token items written before #97, so a locked iPhone can still report presence.
+    /// Idempotent and lossless (only the accessibility attribute changes); a locked attempt retries later.
+    func migrateStorageAccessibility() {
+        guard !migratedAccessibility else { return }
+        migratedAccessibility = store.migrateAccessibility()
     }
 
     func retryInterruptedDetach() {

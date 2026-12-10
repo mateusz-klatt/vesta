@@ -1,4 +1,5 @@
 import CoreLocation
+import CryptoKit
 import Foundation
 import Security
 
@@ -218,75 +219,171 @@ extension CoreLocationPresenceProvider: CLLocationManagerDelegate {
     }
 }
 
+/// The (origin, actor) the opt-in belongs to. A cold region wake on a locked iPhone cannot read the
+/// session record (unlocked-only), so it finds the device token through this binding instead.
+/// It holds no credential.
+struct PresenceBinding: Codable, Equatable, Sendable {
+    let origin: URL
+    let actor: String
+
+    /// The digest stored as the account the intent and home point belong to.
+    var accountDigest: String {
+        SHA256.hash(data: Data("\(origin.absoluteString)\n\(actor)".utf8)).map { String(format: "%02x", $0) }.joined()
+    }
+}
+
 /// Device-only storage for the away-alarm opt-in and home point.
 @MainActor
 protocol PresenceHomeStoring: AnyObject {
+    /// False while the device-only record cannot be read (for example before the first unlock since
+    /// boot). Nothing may be cleared or overwritten from defaults then; the caller reloads later.
+    var isAvailable: Bool { get }
     var isEnabled: Bool { get set }
     /// A digest of the (origin, actor) the intent and home belong to.
     var account: String? { get set }
+    /// The account in clear, for a report sent before the session record is readable.
+    var binding: PresenceBinding? { get set }
     /// The newest region state not yet accepted by hestia, kept across a process exit.
     var pendingState: ReportedPresence? { get set }
+    /// Reads the device-only record again after it was unavailable.
+    func reload()
     func loadHome() -> HomeLocation?
     func saveHome(_ home: HomeLocation) throws
     func clearHome()
 }
 
-/// The opt-in flag lives in UserDefaults. The home point lives in the Keychain, readable after
-/// the first unlock (region wakes arrive while locked) and never migrated off this device.
+extension PresenceHomeStoring {
+    var isAvailable: Bool { true }
+    func reload() {}
+}
+
+/// The opt-in, account, binding and pending state the reporter persists, as one device-only item.
+struct PresenceDeviceRecord: Codable, Equatable, Sendable {
+    var isEnabled = false
+    var account: String?
+    var binding: PresenceBinding?
+    /// Kept as a raw string so a value written by a newer build is dropped instead of failing the record.
+    var pending: String?
+
+    var pendingState: ReportedPresence? {
+        get { pending.flatMap(ReportedPresence.init(rawValue:)) }
+        set { pending = newValue?.rawValue }
+    }
+}
+
+/// Everything lives in the Keychain as this-device-only items readable after the first unlock, so a
+/// region wake on a locked iPhone can report and a backup restored onto another iPhone carries neither
+/// the consent nor a pending place. Values an earlier build kept in UserDefaults are deleted, never
+/// migrated: that iPhone has to opt in again.
 @MainActor
 final class KeychainPresenceHomeStore: PresenceHomeStoring {
-    private static let service = "ie.klatt.vesta.presence"
-    private static let account = "home"
-    private static let enabledKey = "vesta.presence.enabled"
-    private static let pendingKey = "vesta.presence.pending"
-    private static let accountKey = "vesta.presence.account"
-    private let defaults: UserDefaults
+    static let service = "ie.klatt.vesta.presence"
+    static let homeAccount = "home"
+    static let stateAccount = "state"
+    static let accessibility = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly as String
+    /// UserDefaults keys used before #97. They are backed up, so they are never trusted.
+    static let legacyDefaultsKeys = ["vesta.presence.enabled", "vesta.presence.pending", "vesta.presence.account"]
 
-    init(defaults: UserDefaults = .standard) {
-        self.defaults = defaults
+    private let keychain: any DeviceTokenKeychain
+    private var record = PresenceDeviceRecord()
+    private(set) var isAvailable = false
+
+    init(defaults: UserDefaults = .standard, keychain: any DeviceTokenKeychain = SystemDeviceTokenKeychain()) {
+        self.keychain = keychain
+        for key in Self.legacyDefaultsKeys { defaults.removeObject(forKey: key) }
+        reload()
     }
 
     var isEnabled: Bool {
-        get { defaults.bool(forKey: Self.enabledKey) }
-        set { defaults.set(newValue, forKey: Self.enabledKey) }
+        get { record.isEnabled }
+        set { update { $0.isEnabled = newValue } }
     }
 
     var account: String? {
-        get { defaults.string(forKey: Self.accountKey) }
-        set { defaults.set(newValue, forKey: Self.accountKey) }
+        get { record.account }
+        set { update { $0.account = newValue } }
+    }
+
+    var binding: PresenceBinding? {
+        get { record.binding }
+        set { update { $0.binding = newValue } }
     }
 
     var pendingState: ReportedPresence? {
-        get { defaults.string(forKey: Self.pendingKey).flatMap(ReportedPresence.init(rawValue:)) }
-        set { defaults.set(newValue?.rawValue, forKey: Self.pendingKey) }
+        get { record.pendingState }
+        set { update { $0.pendingState = newValue } }
     }
 
-    private static var query: [String: Any] {
-        [kSecClass as String: kSecClassGenericPassword,
-         kSecAttrService as String: service,
-         kSecAttrAccount as String: account]
+    func reload() {
+        switch read(Self.stateAccount) {
+        case .found(let data):
+            // A record this build cannot decode is treated as absent: the user opts in again.
+            record = (try? JSONDecoder().decode(PresenceDeviceRecord.self, from: data)) ?? PresenceDeviceRecord()
+            isAvailable = true
+        case .absent:
+            record = PresenceDeviceRecord()
+            isAvailable = true
+        case .unavailable:
+            record = PresenceDeviceRecord()
+            isAvailable = false
+        }
+    }
+
+    private func update(_ change: (inout PresenceDeviceRecord) -> Void) {
+        // Never overwrite a record that could not be read with defaults.
+        guard isAvailable else { return }
+        var next = record
+        change(&next)
+        guard next != record else { return }
+        record = next
+        guard let data = try? JSONEncoder().encode(next), write(data, account: Self.stateAccount) else {
+            // Fail safe: without the record nothing is reported and the user opts in again.
+            _ = keychain.delete(Self.query(Self.stateAccount))
+            return
+        }
     }
 
     func loadHome() -> HomeLocation? {
-        var query = Self.query
-        query[kSecReturnData as String] = true
-        query[kSecMatchLimit as String] = kSecMatchLimitOne
-        var item: CFTypeRef?
-        guard SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess, let data = item as? Data,
+        guard case .found(let data) = read(Self.homeAccount),
               let home = try? JSONDecoder().decode(HomeLocation.self, from: data), home.isValid else { return nil }
         return home
     }
 
     func saveHome(_ home: HomeLocation) throws {
-        let data = try JSONEncoder().encode(home)
-        clearHome()
-        var item = Self.query
-        item[kSecValueData as String] = data
-        item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-        guard SecItemAdd(item as CFDictionary, nil) == errSecSuccess else { throw DevicePairingError.storage }
+        guard write(try JSONEncoder().encode(home), account: Self.homeAccount) else { throw DevicePairingError.storage }
     }
 
     func clearHome() {
-        SecItemDelete(Self.query as CFDictionary)
+        _ = keychain.delete(Self.query(Self.homeAccount))
+    }
+
+    private enum ReadResult {
+        case found(Data), absent, unavailable
+    }
+
+    private static func query(_ account: String) -> [String: Any] {
+        [kSecClass as String: kSecClassGenericPassword,
+         kSecAttrService as String: service,
+         kSecAttrAccount as String: account]
+    }
+
+    private func read(_ account: String) -> ReadResult {
+        var query = Self.query(account)
+        query[kSecReturnData as String] = true
+        query[kSecMatchLimit as String] = kSecMatchLimitOne
+        let (status, item) = keychain.copyMatching(query)
+        if status == errSecItemNotFound { return .absent }
+        guard status == errSecSuccess, let data = item as? Data else { return .unavailable }
+        return .found(data)
+    }
+
+    private func write(_ data: Data, account: String) -> Bool {
+        let query = Self.query(account)
+        let attributes: [String: Any] = [kSecValueData as String: data, kSecAttrAccessible as String: Self.accessibility]
+        let status = keychain.update(query, attributes: attributes)
+        if status == errSecSuccess { return true }
+        guard status == errSecItemNotFound else { return false }
+        let added = keychain.add(query.merging(attributes) { _, value in value })
+        return (added == errSecDuplicateItem ? keychain.update(query, attributes: attributes) : added) == errSecSuccess
     }
 }
