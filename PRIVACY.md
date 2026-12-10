@@ -100,6 +100,11 @@ If your hestia server grants your account presence reporting, you can turn on
   are ever included.
   Until your server accepts it, the newest `home` or `away` is kept on this
   iPhone so a missed delivery is retried.
+- **Kept on this device only.** The switch, the account it belongs to, the
+  pending `home` or `away`, and the device token are kept in the device-only
+  iOS Keychain, readable after the first unlock so a locked iPhone can still
+  report. They are never synced to iCloud and never restored from a backup
+  onto another iPhone, which has to turn the switch on again.
 - **Enrolling.** Only while the switch is on does pairing this iPhone ask your
   server to add presence reporting to the device token. Your server then
   counts this iPhone when it decides whether the home is empty. Turning the
