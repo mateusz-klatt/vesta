@@ -1,0 +1,968 @@
+import Foundation
+import HTTPTypes
+import OpenAPIRuntime
+import Synchronization
+import XCTest
+@testable import Vesta
+
+private enum AlarmFixture {
+    static let origin = URL(string: "https://hestia.example")!
+    static let otherOrigin = URL(string: "https://hestia.example:8443")!
+    static let sessionToken = "v2.alarm.session"
+    static let target = AlarmSessionTarget(origin: origin, token: sessionToken)
+    static let installID = "0b3c6a52-9d1e-4f7a-8c2b-5e6f7a8b9c0d"
+    static let apnsToken = Data(repeating: 0xab, count: 32)
+    static let apnsHex = String(repeating: "ab", count: 32)
+    static let otherToken = Data(repeating: 0x0c, count: 32)
+    static let contractHeader = HTTPField.Name("X-Hestia-Contract-Version")!
+
+    static let features = ServerFeatures(authContract: 2, features: [.capabilities], qrOrigin: nil, isLegacy: false)
+
+    static func capabilities(view: Bool, control: Bool = false, ioc: Bool = false) -> Capabilities {
+        var installation: Set<Permission> = []
+        if view { installation.insert(.alarmView) }
+        if control { installation.insert(.alarmControl) }
+        if ioc { installation.insert(.iocView) }
+        return Capabilities(user: "owner", installation: installation)
+    }
+
+    static let statusJSON = """
+    {"mode":"auto","mode_set_by":"owner","mode_set_at":1765000000.5,"effective_armed":false,
+     "household":"occupied","members":[{"username":"owner","presence":"home"}],"last_event":null}
+    """
+
+    static func event(_ id: String, acked: Bool = false) -> AlarmEventRecordWire {
+        AlarmEventRecordWire(id: id, node: 7, kind: .door, occurredAt: 1_765_000_100, state: .fired,
+                             ackedBy: acked ? "owner" : nil, ackedAt: acked ? 1_765_000_200 : nil)
+    }
+
+    static func status(mode: AlarmMode = .auto, lastEvent: AlarmEventRecordWire? = nil) -> AlarmStatusWire {
+        AlarmStatusWire(mode: mode, modeSetBy: "owner", modeSetAt: 1_765_000_000, effectiveArmed: mode == .armed,
+                        household: .occupied, members: [.init(username: "owner", presence: .home)], lastEvent: lastEvent)
+    }
+}
+
+/// One ordered log across the API stub and the notification seam.
+private final class CallLog: Sendable {
+    private let entries = Mutex<[String]>([])
+    func append(_ entry: String) { entries.withLock { $0.append(entry) } }
+    var all: [String] { entries.withLock { $0 } }
+    func count(_ prefix: String) -> Int { all.filter { $0.hasPrefix(prefix) }.count }
+}
+
+private final class Locked<Value: Sendable>: Sendable {
+    private let value: Mutex<Value>
+    init(_ value: Value) { self.value = Mutex(value) }
+    func withLock<R>(_ body: (inout Value) -> R) -> R { value.withLock { body(&$0) } }
+}
+
+private actor Gate {
+    private var continuation: CheckedContinuation<Void, Never>?
+    private var armed = false
+    var isWaiting: Bool { continuation != nil }
+    func arm() { armed = true }
+    func passIfArmed() async {
+        guard armed else { return }
+        armed = false
+        await withCheckedContinuation { continuation = $0 }
+    }
+    func release() {
+        continuation?.resume()
+        continuation = nil
+    }
+}
+
+private actor AlarmAPIStub: AlarmAPI, AlarmPushAPI {
+    let log: CallLog
+    var statusResult: Result<AlarmStatusWire, AlarmAPIError> = .success(AlarmFixture.status())
+    var pages: [String?: AlarmEventsPageWire] = [nil: .init(events: [AlarmFixture.event("e1")], nextCursor: nil)]
+    var modeError: AlarmAPIError?
+    var ackError: AlarmAPIError?
+    var registerError: AlarmAPIError?
+    private(set) var registrations: [(AlarmPushRegistration, AlarmSessionTarget)] = []
+    private(set) var unregistrations: [(String, AlarmSessionTarget)] = []
+    private(set) var statusLoads = 0
+    let modeGate = Gate()
+    let ackGate = Gate()
+    let deleteGate = Gate()
+
+    init(log: CallLog) { self.log = log }
+
+    func setStatus(_ result: Result<AlarmStatusWire, AlarmAPIError>) { statusResult = result }
+    func setPage(_ page: AlarmEventsPageWire, cursor: String?) { pages[cursor] = page }
+    func setModeError(_ error: AlarmAPIError?) { modeError = error }
+    func setAckError(_ error: AlarmAPIError?) { ackError = error }
+    func setRegisterError(_ error: AlarmAPIError?) { registerError = error }
+
+    func alarmStatus(at target: AlarmSessionTarget) async throws -> AlarmStatusWire {
+        statusLoads += 1
+        log.append("GET status")
+        return try statusResult.get()
+    }
+
+    func alarmEvents(cursor: String?, limit: Int, at target: AlarmSessionTarget) async throws -> AlarmEventsPageWire {
+        log.append("GET events \(cursor ?? "-")")
+        return pages[cursor] ?? .init(events: [], nextCursor: nil)
+    }
+
+    func setAlarmMode(_ mode: AlarmSettableMode, at target: AlarmSessionTarget) async throws -> AlarmModeResultWire {
+        log.append("PUT mode \(mode.rawValue)")
+        await modeGate.passIfArmed()
+        if let modeError { throw modeError }
+        return .init(ok: true, mode: mode.mode, effectiveArmed: mode == .armed, household: .occupied)
+    }
+
+    func acknowledgeAlarmEvent(id: String, at target: AlarmSessionTarget) async throws -> AlarmEventRecordWire {
+        log.append("POST ack \(id)")
+        await ackGate.passIfArmed()
+        if let ackError { throw ackError }
+        return AlarmFixture.event(id, acked: true)
+    }
+
+    func registerAlarmPush(_ registration: AlarmPushRegistration, at target: AlarmSessionTarget) async throws {
+        log.append("POST push \(registration.token)")
+        registrations.append((registration, target))
+        if let registerError { throw registerError }
+    }
+
+    func unregisterAlarmPush(installID: String, at target: AlarmSessionTarget) async throws {
+        log.append("DELETE push \(target.token)")
+        unregistrations.append((installID, target))
+        await deleteGate.passIfArmed()
+    }
+
+    var registeredTokens: [String] { registrations.map(\.0.token) }
+}
+
+@MainActor
+private final class FakeNotificationSeam: NotificationPermissionRequesting, RemoteNotificationRegistering {
+    let log: CallLog
+    var granted = true
+    private(set) var permissionRequests = 0
+    private var holding = false
+    private var gate: CheckedContinuation<Void, Never>?
+
+    init(log: CallLog) { self.log = log }
+
+    var isHeld: Bool { gate != nil }
+    func hold() { holding = true }
+    func release() {
+        gate?.resume()
+        gate = nil
+    }
+
+    func requestAuthorization() async -> Bool {
+        permissionRequests += 1
+        log.append("permission")
+        if holding {
+            holding = false
+            await withCheckedContinuation { gate = $0 }
+        }
+        return granted
+    }
+
+    func registerForRemoteNotifications() { log.append("register") }
+    func unregisterForRemoteNotifications() { log.append("unregister") }
+}
+
+// MARK: - Registrar
+
+@MainActor
+final class AlarmPushRegistrarTests: XCTestCase {
+    private var log: CallLog!
+    private var api: AlarmAPIStub!
+    private var seam: FakeNotificationSeam!
+    private var store: MemoryAlarmPushStore!
+    private var currentTarget: AlarmSessionTarget? = AlarmFixture.target
+    private var allowed = true
+
+    override func setUp() async throws {
+        log = CallLog()
+        api = AlarmAPIStub(log: log)
+        seam = FakeNotificationSeam(log: log)
+        store = MemoryAlarmPushStore(installID: AlarmFixture.installID)
+        currentTarget = AlarmFixture.target
+        allowed = true
+    }
+
+    private func makeRegistrar() -> AlarmPushRegistrar {
+        let registrar = AlarmPushRegistrar(api: api, permission: seam, registering: seam, store: store, environment: .sandbox)
+        registrar.target = { [unowned self] in currentTarget }
+        registrar.isAllowed = { [unowned self] in allowed }
+        return registrar
+    }
+
+    private func enableAndRegister(_ registrar: AlarmPushRegistrar) async throws {
+        await registrar.setEnabled(true)
+        registrar.didRegister(deviceToken: AlarmFixture.apnsToken)
+        try await waitUntil("registered") { await self.api.registeredTokens == [AlarmFixture.apnsHex] }
+        try await waitUntil("recorded") { self.store.registeredFingerprint != nil }
+    }
+
+    func testPermissionDeniedRegistersNothingAndPostsNothing() async throws {
+        seam.granted = false
+        let registrar = makeRegistrar()
+        await registrar.setEnabled(true)
+        XCTAssertFalse(registrar.isEnabled)
+        XCTAssertFalse(store.isEnabled)
+        XCTAssertEqual(registrar.notice, .permissionDenied)
+        registrar.didRegister(deviceToken: AlarmFixture.apnsToken)
+        XCTAssertEqual(log.all, ["permission"], "No APNs registration and no POST without permission")
+        let tokens = await api.registeredTokens
+        XCTAssertEqual(tokens, [])
+    }
+
+    func testOptInRegistersAndPostsTheTokenOnceWithTheSessionTarget() async throws {
+        let registrar = makeRegistrar()
+        try await enableAndRegister(registrar)
+        XCTAssertTrue(registrar.isEnabled)
+        XCTAssertTrue(store.isEnabled)
+        let registrations = await api.registrations
+        let registration = try XCTUnwrap(registrations.first)
+        XCTAssertEqual(registration.0, AlarmPushRegistration(installID: AlarmFixture.installID,
+                                                             token: AlarmFixture.apnsHex, environment: .sandbox))
+        XCTAssertEqual(registration.1, AlarmFixture.target)
+
+        // The same token again (foreground refresh) is not posted twice.
+        registrar.refresh()
+        registrar.didRegister(deviceToken: AlarmFixture.apnsToken)
+        try await Task.sleep(for: .milliseconds(20))
+        let tokens = await api.registeredTokens
+        XCTAssertEqual(tokens, [AlarmFixture.apnsHex])
+        XCTAssertEqual(log.count("register"), 2)
+    }
+
+    func testAChangedTokenIsPostedAgain() async throws {
+        let registrar = makeRegistrar()
+        try await enableAndRegister(registrar)
+        registrar.didRegister(deviceToken: AlarmFixture.otherToken)
+        let other = String(repeating: "0c", count: 32)
+        try await waitUntil("re-registered") { await self.api.registeredTokens == [AlarmFixture.apnsHex, other] }
+    }
+
+    func testToggleOffDeletesThenUnregisters() async throws {
+        let registrar = makeRegistrar()
+        try await enableAndRegister(registrar)
+        await registrar.setEnabled(false)
+        XCTAssertFalse(registrar.isEnabled)
+        XCTAssertFalse(store.isEnabled)
+        XCTAssertNil(store.registeredFingerprint)
+        let deletes = await api.unregistrations
+        XCTAssertEqual(deletes.map(\.0), [AlarmFixture.installID])
+        XCTAssertEqual(deletes.map(\.1), [AlarmFixture.target])
+        XCTAssertEqual(Array(log.all.suffix(2)), ["DELETE push \(AlarmFixture.sessionToken)", "unregister"])
+        // A late token from iOS is ignored once off.
+        registrar.didRegister(deviceToken: AlarmFixture.otherToken)
+        try await Task.sleep(for: .milliseconds(20))
+        XCTAssertEqual(log.count("POST push"), 1)
+    }
+
+    func testDoubleTapWhileThePromptIsOpenAsksOnce() async throws {
+        seam.hold()
+        let registrar = makeRegistrar()
+        let first = Task { await registrar.setEnabled(true) }
+        try await waitUntil("prompt open") { self.seam.isHeld }
+        XCTAssertTrue(registrar.isBusy)
+        await registrar.setEnabled(true)
+        await registrar.setEnabled(false)
+        seam.release()
+        await first.value
+        XCTAssertEqual(seam.permissionRequests, 1)
+        XCTAssertTrue(registrar.isEnabled)
+        XCTAssertEqual(log.count("register"), 1)
+    }
+
+    func testStopDuringThePromptLeavesItOffAndNotBusy() async throws {
+        seam.hold()
+        let registrar = makeRegistrar()
+        let first = Task { await registrar.setEnabled(true) }
+        try await waitUntil("prompt open") { self.seam.isHeld }
+        registrar.stop(target: AlarmFixture.target)
+        seam.release()
+        await first.value
+        XCTAssertFalse(registrar.isEnabled)
+        XCTAssertFalse(registrar.isBusy)
+        XCTAssertEqual(log.count("register"), 0)
+    }
+
+    func testOlderServerTurnsItOffWithANotice() async throws {
+        await api.setRegisterError(.unavailable)
+        let registrar = makeRegistrar()
+        await registrar.setEnabled(true)
+        registrar.didRegister(deviceToken: AlarmFixture.apnsToken)
+        try await waitUntil("turned off") { !registrar.isEnabled }
+        XCTAssertEqual(registrar.notice, .unavailable)
+        try await waitUntil("unregistered") { self.log.count("unregister") == 1 }
+    }
+
+    func testTransientFailureKeepsTheIntentAndRetriesOnTheNextRefresh() async throws {
+        await api.setRegisterError(.transient)
+        let registrar = makeRegistrar()
+        await registrar.setEnabled(true)
+        registrar.didRegister(deviceToken: AlarmFixture.apnsToken)
+        try await waitUntil("failed") { registrar.notice == .failed }
+        XCTAssertTrue(registrar.isEnabled)
+        XCTAssertNil(store.registeredFingerprint)
+        await api.setRegisterError(nil)
+        registrar.refresh()
+        registrar.didRegister(deviceToken: AlarmFixture.apnsToken)
+        try await waitUntil("retried") { self.store.registeredFingerprint != nil }
+        XCTAssertNil(registrar.notice)
+        XCTAssertEqual(log.count("POST push"), 2)
+    }
+
+    func testInvalidTokenAndRegistrationFailureShowANotice() async throws {
+        let registrar = makeRegistrar()
+        registrar.didFailToRegister()
+        XCTAssertNil(registrar.notice, "Ignored while off")
+        await registrar.setEnabled(true)
+        registrar.didRegister(deviceToken: Data([1, 2, 3]))
+        XCTAssertEqual(registrar.notice, .failed)
+        registrar.didFailToRegister()
+        XCTAssertEqual(registrar.notice, .failed)
+        XCTAssertEqual(log.count("POST push"), 0)
+    }
+
+    func testNothingIsSentWithoutAGrantOrSession() async throws {
+        allowed = false
+        let registrar = makeRegistrar()
+        await registrar.setEnabled(true)
+        XCTAssertFalse(registrar.isEnabled)
+        XCTAssertEqual(seam.permissionRequests, 0)
+        allowed = true
+        currentTarget = nil
+        await registrar.setEnabled(true)
+        XCTAssertEqual(seam.permissionRequests, 0)
+    }
+
+    func testAnotherAccountDropsTheIntentWithoutUsingTheOldSession() async throws {
+        let registrar = makeRegistrar()
+        registrar.bind(account: "https://hestia.example\nowner")
+        try await enableAndRegister(registrar)
+        registrar.bind(account: "https://hestia.example\nowner")
+        XCTAssertTrue(registrar.isEnabled)
+        registrar.bind(account: "https://hestia.example\nguest")
+        XCTAssertFalse(registrar.isEnabled)
+        try await waitUntil("unregistered") { self.log.count("unregister") == 1 }
+        let deletes = await api.unregistrations
+        XCTAssertEqual(deletes.count, 0)
+    }
+
+    func testRelaunchKeepsTheIntentAndBuildEnvironmentIsSandboxInDebug() {
+        store.isEnabled = true
+        let registrar = makeRegistrar()
+        XCTAssertTrue(registrar.isEnabled)
+        registrar.refresh()
+        XCTAssertEqual(log.all, ["register"])
+        XCTAssertEqual(AlarmPushRegistrar.buildEnvironment, .sandbox)
+        XCTAssertEqual(AlarmPushRegistrar.Notice.permissionDenied.message.key,
+                       "To get alarm notifications, allow notifications for Vesta in iOS Settings.")
+        XCTAssertNotEqual(AlarmPushRegistrar.Notice.failed.message.key, AlarmPushRegistrar.Notice.unavailable.message.key)
+    }
+
+    func testDefaultsStoreKeepsAStableInstallIDAndNoToken() throws {
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: "vesta.alarmPush.\(UUID())"))
+        let store = DefaultsAlarmPushStore(defaults: defaults)
+        let id = store.installID
+        XCTAssertNotNil(UUID(uuidString: id))
+        XCTAssertEqual(id, id.lowercased())
+        XCTAssertEqual(store.installID, id)
+        store.isEnabled = true
+        store.account = "a"
+        store.registeredFingerprint = "f"
+        XCTAssertTrue(store.isEnabled)
+        XCTAssertEqual(store.account, "a")
+        XCTAssertEqual(store.registeredFingerprint, "f")
+        let values = defaults.dictionaryRepresentation().values.compactMap { $0 as? String }
+        XCTAssertFalse(values.contains(AlarmFixture.apnsHex))
+    }
+
+    func testInboxQueuesUntilAttached() {
+        let inbox = AlarmPushInbox()
+        inbox.post(.opened)
+        inbox.post(.registered(AlarmFixture.apnsToken))
+        var received: [AlarmPushInbox.Event] = []
+        inbox.attach { received.append($0) }
+        inbox.post(.received)
+        XCTAssertEqual(received, [.opened, .registered(AlarmFixture.apnsToken), .received])
+        let inert = InertNotificationSeam()
+        inert.registerForRemoteNotifications()
+        inert.unregisterForRemoteNotifications()
+    }
+}
+
+// MARK: - Store
+
+@MainActor
+final class AlarmStoreTests: XCTestCase {
+    private var log: CallLog!
+    private var api: AlarmAPIStub!
+    private var control = true
+    private var current = true
+    private var forbidden = 0
+    private var unauthorized = 0
+
+    override func setUp() async throws {
+        log = CallLog()
+        api = AlarmAPIStub(log: log)
+        control = true
+        current = true
+        forbidden = 0
+        unauthorized = 0
+    }
+
+    private func makeStore() -> AlarmStore {
+        AlarmStore(api: api, target: AlarmFixture.target, pageSize: 2,
+                   canControl: { [unowned self] in control }, isCurrent: { [unowned self] in current },
+                   onForbidden: { [unowned self] in forbidden += 1 }, onUnauthorized: { [unowned self] in unauthorized += 1 })
+    }
+
+    func testLoadShowsStatusAndEventsAndPagesWithTheCursor() async throws {
+        await api.setPage(.init(events: [AlarmFixture.event("e1"), AlarmFixture.event("e2")], nextCursor: "c1"), cursor: nil)
+        await api.setPage(.init(events: [AlarmFixture.event("e2"), AlarmFixture.event("e3")], nextCursor: nil), cursor: "c1")
+        let store = makeStore()
+        await store.load()
+        XCTAssertEqual(store.status, AlarmFixture.status())
+        XCTAssertEqual(store.events.map(\.id), ["e1", "e2"])
+        XCTAssertTrue(store.hasMoreEvents)
+        XCTAssertFalse(store.isLoading)
+        await store.loadMore()
+        XCTAssertEqual(store.events.map(\.id), ["e1", "e2", "e3"], "A repeated event is not listed twice")
+        XCTAssertFalse(store.hasMoreEvents)
+        await store.loadMore()
+        XCTAssertEqual(log.count("GET events"), 2)
+    }
+
+    func testFailuresMapToNoticesAndCallbacks() async throws {
+        let store = makeStore()
+        await api.setStatus(.failure(.transient))
+        await store.load()
+        XCTAssertEqual(store.failure, .load)
+        await api.setStatus(.failure(.unavailable))
+        await store.load()
+        XCTAssertEqual(store.failure, .unavailable)
+        await api.setStatus(.failure(.rateLimited(retryAfter: 3)))
+        await store.load()
+        XCTAssertEqual(store.failure, .rateLimited)
+        await api.setStatus(.failure(.forbidden))
+        await store.load()
+        XCTAssertEqual(forbidden, 1)
+        await api.setStatus(.failure(.unauthorized))
+        await store.load()
+        XCTAssertEqual(unauthorized, 1)
+        await api.setStatus(.success(AlarmFixture.status()))
+        await store.load()
+        XCTAssertNil(store.failure)
+        for failure in [AlarmStore.Failure.load, .mode, .acknowledge, .rateLimited, .unavailable] {
+            XCTAssertFalse(failure.message.key.isEmpty)
+        }
+    }
+
+    func testArmAndDisarmAskForConfirmationAndAutoAppliesAtOnce() async throws {
+        let store = makeStore()
+        await store.load()
+        store.requestMode(.auto)
+        XCTAssertNil(store.pendingConfirmation, "Already auto: nothing to do")
+        store.requestMode(.armed)
+        XCTAssertEqual(store.pendingConfirmation, .armed)
+        store.cancelPendingMode()
+        XCTAssertNil(store.pendingConfirmation)
+        XCTAssertEqual(log.count("PUT mode"), 0)
+        store.requestMode(.disarmed)
+        await api.setStatus(.success(AlarmFixture.status(mode: .disarmed)))
+        await store.confirmPendingMode()
+        XCTAssertEqual(log.count("PUT mode disarmed"), 1)
+        XCTAssertEqual(store.status?.mode, .disarmed)
+        try await waitUntil("status reloaded") { await self.api.statusLoads >= 2 }
+        try await waitUntil("idle") { !store.isLoading }
+        store.requestMode(.auto)
+        try await waitUntil("auto sent") { self.log.count("PUT mode auto") == 1 }
+        await store.confirmPendingMode()
+        XCTAssertEqual(log.count("PUT mode"), 2)
+    }
+
+    func testModeDoubleTapSendsOnce() async throws {
+        let store = makeStore()
+        await store.load()
+        await api.modeGate.arm()
+        let first = Task { await store.setMode(.armed) }
+        try await waitUntil("in flight") { await self.api.modeGate.isWaiting }
+        XCTAssertEqual(store.changingMode, .armed)
+        await store.setMode(.armed)
+        await store.setMode(.disarmed)
+        store.requestMode(.disarmed)
+        XCTAssertNil(store.pendingConfirmation)
+        await api.modeGate.release()
+        await first.value
+        XCTAssertEqual(log.count("PUT mode"), 1)
+        XCTAssertNil(store.changingMode)
+        XCTAssertEqual(store.status?.mode, .armed)
+        XCTAssertEqual(store.status?.effectiveArmed, true)
+    }
+
+    func testModeFailureShowsANotice() async throws {
+        let store = makeStore()
+        await store.load()
+        await api.setModeError(.rejected)
+        await store.setMode(.armed)
+        XCTAssertEqual(store.failure, .mode)
+        XCTAssertEqual(store.status?.mode, .auto)
+    }
+
+    func testAcknowledgeDoubleTapSendsOnceAndUpdatesTheEvent() async throws {
+        await api.setStatus(.success(AlarmFixture.status(lastEvent: AlarmFixture.event("e1"))))
+        let store = makeStore()
+        await store.load()
+        let event = try XCTUnwrap(store.events.first)
+        await api.ackGate.arm()
+        let first = Task { await store.acknowledge(event) }
+        try await waitUntil("in flight") { await self.api.ackGate.isWaiting }
+        XCTAssertTrue(store.acknowledging.contains("e1"))
+        await store.acknowledge(event)
+        await api.ackGate.release()
+        await first.value
+        XCTAssertEqual(log.count("POST ack"), 1)
+        XCTAssertTrue(store.events[0].isAcknowledged)
+        XCTAssertEqual(store.status?.lastEvent?.isAcknowledged, true)
+        XCTAssertTrue(store.acknowledging.isEmpty)
+        await store.acknowledge(store.events[0])
+        XCTAssertEqual(log.count("POST ack"), 1, "An acknowledged event is not sent again")
+    }
+
+    func testAcknowledgeConflictReloadsAndOtherFailuresShowANotice() async throws {
+        let store = makeStore()
+        await store.load()
+        let event = try XCTUnwrap(store.events.first)
+        await api.setAckError(.conflict)
+        await store.acknowledge(event)
+        try await waitUntil("reloaded") { await self.api.statusLoads >= 2 }
+        await api.setAckError(.notFound)
+        await store.acknowledge(event)
+        try await waitUntil("reloaded again") { await self.api.statusLoads >= 3 }
+        await api.setAckError(.transient)
+        await store.acknowledge(event)
+        XCTAssertEqual(store.failure, .acknowledge)
+    }
+
+    func testReadOnlyWithoutControlSendsNothing() async throws {
+        control = false
+        let store = makeStore()
+        await store.load()
+        XCTAssertFalse(store.canControl)
+        store.requestMode(.armed)
+        await store.setMode(.armed)
+        await store.acknowledge(AlarmFixture.event("e1"))
+        XCTAssertNil(store.pendingConfirmation)
+        XCTAssertEqual(log.count("PUT"), 0)
+        XCTAssertEqual(log.count("POST"), 0)
+    }
+
+    func testClearAndAStaleSessionDiscardLateResults() async throws {
+        let store = makeStore()
+        await store.load()
+        await api.modeGate.arm()
+        let pending = Task { await store.setMode(.armed) }
+        try await waitUntil("in flight") { await self.api.modeGate.isWaiting }
+        store.clear()
+        XCTAssertTrue(store.isCleared)
+        XCTAssertFalse(store.canControl)
+        await api.modeGate.release()
+        await pending.value
+        XCTAssertEqual(store.status?.mode, .auto, "A response after clear changes nothing")
+        await store.load()
+        store.liveEventReceived()
+        let loads = await api.statusLoads
+        XCTAssertEqual(loads, 1)
+
+        current = false
+        let stale = makeStore()
+        await stale.load()
+        XCTAssertNil(stale.status)
+    }
+}
+
+// MARK: - Wire and client
+
+final class AlarmWireTests: XCTestCase {
+    func testStatusAndEventsDecodeAndUnknownEnumsDegrade() throws {
+        let status = try JSONDecoder().decode(AlarmStatusWire.self, from: Data(AlarmFixture.statusJSON.utf8))
+        XCTAssertEqual(status.mode, .auto)
+        XCTAssertEqual(status.household, .occupied)
+        XCTAssertEqual(status.members, [.init(username: "owner", presence: .home)])
+        XCTAssertNil(status.lastEvent)
+        XCTAssertNil(try JSONDecoder().decode(AlarmStatusWire.self, from: Data("""
+        {"mode":"auto","mode_set_by":null,"mode_set_at":1,"effective_armed":false,"household":"empty",
+         "members":[],"last_event":null}
+        """.utf8)).modeSetBy)
+
+        let future = """
+        {"mode":"vacation","mode_set_by":null,"mode_set_at":1,"effective_armed":true,"household":"partial",
+         "members":[{"username":"guest","presence":"elsewhere"}],
+         "last_event":{"id":"e9","node":3,"kind":"glass","occurred_at":2,"state":"silenced","acked_by":null,"acked_at":null}}
+        """
+        let degraded = try JSONDecoder().decode(AlarmStatusWire.self, from: Data(future.utf8))
+        XCTAssertEqual(degraded.mode, .unknown)
+        XCTAssertEqual(degraded.household, .unknown)
+        XCTAssertEqual(degraded.members.first?.presence, .unknown)
+        XCTAssertEqual(degraded.lastEvent?.kind, .unknown)
+        XCTAssertEqual(degraded.lastEvent?.state, .unknown)
+
+        let page = try JSONDecoder().decode(AlarmEventsPageWire.self, from: Data("""
+        {"events":[{"id":"e1","node":7,"kind":"motion","occurred_at":1765000100.25,"state":"pending",
+                    "acked_by":"owner","acked_at":1765000200}],"next_cursor":null}
+        """.utf8))
+        XCTAssertEqual(page.events.first?.kind, .motion)
+        XCTAssertEqual(page.events.first?.isAcknowledged, true)
+        XCTAssertEqual(page.events.first?.occurredDate, Date(timeIntervalSince1970: 1_765_000_100.25))
+        XCTAssertNil(page.nextCursor)
+    }
+
+    func testPresentationCoversEveryValue() {
+        for mode in [AlarmMode.auto, .armed, .disarmed, .unknown] { XCTAssertFalse(AlarmPresentation.mode(mode).key.isEmpty) }
+        for value in [AlarmHousehold.empty, .occupied, .unknown] { XCTAssertFalse(AlarmPresentation.household(value).key.isEmpty) }
+        for value in [PresenceState.home, .away, .unknown] { XCTAssertFalse(AlarmPresentation.presence(value).key.isEmpty) }
+        for value in [AlarmEventKind.door, .motion, .unknown] { XCTAssertFalse(AlarmPresentation.kind(value).key.isEmpty) }
+        for value in [AlarmEventState.pending, .fired, .cancelled, .unknown] {
+            XCTAssertFalse(AlarmPresentation.state(value).key.isEmpty)
+        }
+        XCTAssertEqual(AlarmSettableMode.armed.mode, .armed)
+    }
+
+    func testAlarmSSEFrameIsItsOwnEvent() {
+        XCTAssertEqual(EventStream.event(for: #"{"type":"alarm","id":"e1","kind":"door","node":7,"ts":1,"state":"fired"}"#),
+                       .alarm)
+        XCTAssertEqual(EventStream.event(for: #"{"type":"state","node":7}"#), .change(node: 7))
+        XCTAssertEqual(EventStream.event(for: "not json"), .change(node: nil))
+        let snapshot = SSESessionSnapshot(origin: AlarmFixture.origin, contractVersion: AlarmContract.liveEventVersion)
+        XCTAssertEqual(snapshot.contractVersion, "0.90.0")
+        XCTAssertNil(SSESessionSnapshot(origin: AlarmFixture.origin).contractVersion)
+    }
+}
+
+private final class AlarmTransport: ClientTransport, @unchecked Sendable {
+    struct Record: Sendable {
+        let method: HTTPRequest.Method
+        let path: String?
+        let authorization: String?
+        let cookie: String?
+        let contract: String?
+        let body: [String: String]
+    }
+
+    private let lock = NSLock()
+    private var recorded: [Record] = []
+    var status = 200
+    var json = #"{"ok":true}"#
+    var retryAfter: String?
+
+    var records: [Record] { lock.withLock { recorded } }
+
+    func send(_ request: HTTPRequest, body: HTTPBody?, baseURL: URL, operationID: String) async throws -> (HTTPResponse, HTTPBody?) {
+        var decoded: [String: String] = [:]
+        if let body {
+            let data = try await Data(collecting: body, upTo: 4096)
+            decoded = (try? JSONDecoder().decode([String: String].self, from: data)) ?? [:]
+        }
+        lock.withLock {
+            recorded.append(Record(method: request.method, path: request.path, authorization: request.headerFields[.authorization],
+                                   cookie: request.headerFields[.cookie],
+                                   contract: request.headerFields[AlarmFixture.contractHeader], body: decoded))
+        }
+        var response = HTTPResponse(status: .init(code: status))
+        response.headerFields[.contentType] = "application/json"
+        if let retryAfter { response.headerFields[HTTPField.Name("Retry-After")!] = retryAfter }
+        return (response, HTTPBody(json))
+    }
+}
+
+final class AlarmClientTests: XCTestCase {
+    func testPushRegistrationUsesTheSessionBearerAndThePushContract() async throws {
+        let transport = AlarmTransport()
+        let client = APIClient(transport: transport)
+        let registration = AlarmPushRegistration(installID: AlarmFixture.installID, token: AlarmFixture.apnsHex,
+                                                 environment: .production)
+        try await client.registerAlarmPush(registration, at: AlarmFixture.target)
+        try await client.unregisterAlarmPush(installID: AlarmFixture.installID, at: AlarmFixture.target)
+        let records = transport.records
+        XCTAssertEqual(records.map(\.method), [.post, .delete])
+        XCTAssertEqual(records.map(\.path), ["/api/alarm/push-token", "/api/alarm/push-token"])
+        XCTAssertEqual(records.map(\.authorization), ["Bearer \(AlarmFixture.sessionToken)", "Bearer \(AlarmFixture.sessionToken)"])
+        XCTAssertEqual(records.map(\.contract), ["0.91.0", "0.91.0"])
+        XCTAssertEqual(records[0].body, ["device_install_id": AlarmFixture.installID, "provider": "apns",
+                                         "token": AlarmFixture.apnsHex, "env": "production"])
+        XCTAssertEqual(records[1].body, ["device_install_id": AlarmFixture.installID])
+    }
+
+    func testScreenRequestsCarryNoContractHeaderAndDecode() async throws {
+        let transport = AlarmTransport()
+        let client = APIClient(transport: transport)
+        transport.json = AlarmFixture.statusJSON
+        let status = try await client.alarmStatus(at: AlarmFixture.target)
+        XCTAssertEqual(status.household, .occupied)
+        transport.json = #"{"events":[],"next_cursor":"c2"}"#
+        let page = try await client.alarmEvents(cursor: "c1", limit: 50, at: AlarmFixture.target)
+        XCTAssertEqual(page.nextCursor, "c2")
+        transport.json = #"{"ok":true,"mode":"armed","effective_armed":true,"household":"empty"}"#
+        let mode = try await client.setAlarmMode(.armed, at: AlarmFixture.target)
+        XCTAssertEqual(mode.household, .empty)
+        transport.json = #"{"ok":true,"event":{"id":"e1","node":7,"kind":"door","occurred_at":1,"state":"fired","acked_by":"owner","acked_at":2}}"#
+        let acked = try await client.acknowledgeAlarmEvent(id: "e1", at: AlarmFixture.target)
+        XCTAssertTrue(acked.isAcknowledged)
+
+        let records = transport.records
+        XCTAssertEqual(records.map(\.path), ["/api/alarm/status", "/api/alarm/events?limit=50&cursor=c1",
+                                             "/api/alarm/mode", "/api/alarm/events/ack"])
+        XCTAssertEqual(records.map(\.method), [.get, .get, .put, .post])
+        XCTAssertTrue(records.allSatisfy { $0.contract == nil && $0.cookie == nil })
+        XCTAssertEqual(records[2].body, ["mode": "armed"])
+        XCTAssertEqual(records[3].body, ["id": "e1"])
+    }
+
+    func testFailuresMapBeforeDecoding() async throws {
+        let cases: [(Int, String, String?, AlarmAPIError)] = [
+            (400, #"{"ok":false,"error":"contract_version_invalid"}"#, nil, .unavailable),
+            (400, #"{"ok":false,"error":"alarm_invalid_request"}"#, nil, .rejected),
+            (401, "{}", nil, .unauthorized),
+            (403, "{}", nil, .forbidden),
+            (404, "{}", nil, .unavailable),
+            (404, #"{"ok":false,"error":"alarm_event_missing"}"#, nil, .notFound),
+            (409, "{}", nil, .conflict),
+            (413, "{}", nil, .rejected),
+            (429, "{}", "7", .rateLimited(retryAfter: 7)),
+            (503, "{}", nil, .transient),
+        ]
+        for (status, json, retryAfter, expected) in cases {
+            let transport = AlarmTransport()
+            transport.status = status
+            transport.json = json
+            transport.retryAfter = retryAfter
+            let client = APIClient(transport: transport)
+            do {
+                _ = try await client.acknowledgeAlarmEvent(id: "e1", at: AlarmFixture.target)
+                XCTFail("\(status) should throw")
+            } catch {
+                XCTAssertEqual(error as? AlarmAPIError, expected, "\(status) \(json)")
+            }
+        }
+    }
+
+    func testARequestIsRefusedAtAnotherOriginOrWithoutABearer() async throws {
+        let transport = AlarmTransport()
+        let client = APIClient(transport: transport)
+        let middleware = AlarmSessionMiddleware(target: AlarmFixture.target)
+        do {
+            _ = try await middleware.intercept(HTTPRequest(method: .get, scheme: nil, authority: nil, path: "/api/alarm/status"),
+                                               body: nil, baseURL: AlarmFixture.otherOrigin, operationID: "getAlarmStatus") { _, _, _ in
+                XCTFail("Must not send")
+                return (HTTPResponse(status: .ok), nil)
+            }
+            XCTFail("Should throw")
+        } catch {
+            XCTAssertEqual(error as? AlarmAPIError, .unauthorized)
+        }
+        do {
+            _ = try await client.alarmStatus(at: AlarmSessionTarget(origin: AlarmFixture.origin, token: ""))
+            XCTFail("Should throw")
+        } catch {
+            XCTAssertEqual(error as? AlarmAPIError, .unauthorized)
+        }
+        XCTAssertTrue(transport.records.isEmpty)
+    }
+}
+
+// MARK: - App
+
+@MainActor
+final class AlarmAppTests: XCTestCase {
+    private struct Harness {
+        let app: AppState
+        let api: AlarmAPIStub
+        let seam: FakeNotificationSeam
+        let log: CallLog
+        let mock: MockHestiaAPI
+    }
+
+    private func makeHarness(capabilities: Capabilities?, features: ServerFeatures = AlarmFixture.features,
+                             events: @escaping @Sendable (SSESessionSnapshot) -> AsyncStream<EventStream.Event> = { _ in
+                                 AsyncStream { $0.finish() } },
+                             discovery: Bool = false) async throws -> Harness {
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: "vesta.alarm.\(UUID())"))
+        let session = CredentialSessionStore(backendURLStore: BackendURLStore(userDefaults: defaults),
+                                             keychain: TestSessionKeychain())
+        try session.commitAuthoritative(origin: AlarmFixture.origin, actor: "owner", token: AlarmFixture.sessionToken)
+        let log = CallLog()
+        let api = AlarmAPIStub(log: log)
+        let seam = FakeNotificationSeam(log: log)
+        let push = AlarmPushRegistrar(api: api, permission: seam, registering: seam,
+                                      store: MemoryAlarmPushStore(installID: AlarmFixture.installID), environment: .sandbox)
+        let mock = MockHestiaAPI()
+        await mock.setFeatures(features)
+        if let capabilities { await mock.setCapabilities(capabilities) }
+        if discovery {
+            await mock.setDiscovery(.init(
+                devices: .init(additionalProperties: [:]),
+                globals: .init(cribTemp: 21, outdoorHumidity: 50, outdoorTemp: 10),
+                irButtons: [],
+                klima: .init(file: "k.ir", powerOn: .init(additionalProperties: ["cool": [18]]), presets: ["off"]),
+                klimaState: .init(mode: "cool", power: false, temp: 20),
+                mode: "standalone",
+                ruleVocab: .init(cmpOps: [], conditionTypes: [], frameActionOps: [], modes: [],
+                                 presenceEvents: [], stateFields: .init(), sunEvents: [], triggerTypes: []),
+                summary: .init(confirmed: 0, total: 0, unknown: 0),
+                targetMode: "standalone"
+            ))
+        }
+        let pairing = ReceiptPairing(store: MemoryDeviceTokenStore(nil), serverURL: { AlarmFixture.origin })
+        let app = AppState(api: mock, receiptPairing: pairing, sessionStore: session, events: events,
+                           alarmAPI: api, alarmPush: push)
+        await app.connect()
+        return Harness(app: app, api: api, seam: seam, log: log, mock: mock)
+    }
+
+    private func enablePush(_ harness: Harness) async throws {
+        await harness.app.setAlarmPushEnabled(true)
+        harness.app.handleAlarmPush(.registered(AlarmFixture.apnsToken))
+        try await waitUntil("registered") { await harness.api.registeredTokens == [AlarmFixture.apnsHex] }
+    }
+
+    func testAlarmViewShowsTheScreenAndToggleAndControlIsSeparate() async throws {
+        let harness = try await makeHarness(capabilities: AlarmFixture.capabilities(view: true))
+        let app = harness.app
+        XCTAssertEqual(app.phase, .ready)
+        XCTAssertTrue(app.canViewAlarm)
+        XCTAssertFalse(app.canControlAlarm)
+        XCTAssertTrue(app.showsAlarmPushSettings)
+        XCTAssertTrue(app.showsAwayAlarmSettings)
+        let store = try XCTUnwrap(app.makeAlarmStore())
+        XCTAssertFalse(store.canControl, "Without alarm.control the mode is read-only")
+        await store.load()
+        XCTAssertNotNil(store.status)
+        app.closeAlarm()
+        XCTAssertTrue(store.isCleared)
+
+        let control = try await makeHarness(capabilities: AlarmFixture.capabilities(view: true, control: true))
+        XCTAssertTrue(control.app.canControlAlarm)
+        XCTAssertEqual(control.app.makeAlarmStore()?.canControl, true)
+    }
+
+    func testWithoutAlarmViewEverythingIsHidden() async throws {
+        let harness = try await makeHarness(capabilities: AlarmFixture.capabilities(view: false, control: true))
+        let app = harness.app
+        XCTAssertFalse(app.canViewAlarm)
+        XCTAssertFalse(app.showsAlarmPushSettings)
+        XCTAssertFalse(app.showsAwayAlarmSettings)
+        XCTAssertNil(app.makeAlarmStore())
+        await app.setAlarmPushEnabled(true)
+        XCTAssertEqual(harness.seam.permissionRequests, 0)
+        app.handleAlarmPush(.opened)
+        XCTAssertNil(app.takePendingAlarmScreen(), "A tap without alarm.view opens nothing")
+        XCTAssertFalse(app.pendingAlarmScreen)
+    }
+
+    func testOlderServerHidesTheAlarmWithoutRequests() async throws {
+        let harness = try await makeHarness(capabilities: nil, features: .legacy)
+        let app = harness.app
+        XCTAssertFalse(app.canViewAlarm)
+        XCTAssertFalse(app.showsAlarmPushSettings)
+        XCTAssertNil(app.makeAlarmStore())
+        XCTAssertEqual(harness.log.all, [])
+    }
+
+    func testANotificationTapRoutesToTheAlarmScreen() async throws {
+        let harness = try await makeHarness(capabilities: AlarmFixture.capabilities(view: true))
+        let app = harness.app
+        XCTAssertFalse(app.alarmScreenRequestReady)
+        XCTAssertNil(app.takePendingAlarmScreen())
+        AlarmPushInbox.shared.attach { [weak app] in app?.handleAlarmPush($0) }
+        AlarmPushInbox.shared.post(.opened)
+        XCTAssertTrue(app.alarmScreenRequestReady)
+        let store = try XCTUnwrap(app.takePendingAlarmScreen())
+        XCTAssertFalse(app.pendingAlarmScreen)
+        await store.load()
+        let loads = await harness.api.statusLoads
+        app.handleAlarmPush(.received)
+        try await waitUntil("refreshed by the foreground push") { await harness.api.statusLoads > loads }
+        AlarmPushInbox.shared.attach { _ in }
+    }
+
+    func testRegistrationAndTheTokenFlowThroughTheApp() async throws {
+        let harness = try await makeHarness(capabilities: AlarmFixture.capabilities(view: true))
+        try await enablePush(harness)
+        harness.app.handleAlarmPush(.registrationFailed)
+        XCTAssertEqual(harness.app.alarmPush.notice, .failed)
+        harness.app.enterForeground()
+        try await waitUntil("foreground re-register") { harness.log.count("register") >= 2 }
+        harness.app.enterBackground()
+    }
+
+    func testLogoutDeletesTheRegistrationBeforeRevokingTheSession() async throws {
+        let harness = try await makeHarness(capabilities: AlarmFixture.capabilities(view: true))
+        try await enablePush(harness)
+        await harness.api.deleteGate.arm()
+        let signOut = Task { await harness.app.signOut() }
+        try await waitUntil("delete in flight") { await harness.api.deleteGate.isWaiting }
+        let early = await harness.mock.logoutCredentials
+        XCTAssertEqual(early, [], "The session is revoked only after the push delete")
+        await harness.api.deleteGate.release()
+        let signedOut = await signOut.value
+        XCTAssertTrue(signedOut)
+        let deletes = await harness.api.unregistrations
+        XCTAssertEqual(deletes.map(\.1), [AlarmFixture.target])
+        let logouts = await harness.mock.logoutCredentials
+        XCTAssertEqual(logouts.map(\.token), [AlarmFixture.sessionToken])
+        XCTAssertFalse(harness.app.alarmPush.isEnabled)
+        XCTAssertEqual(harness.log.all.last, "unregister")
+    }
+
+    func testUnpairDeletesTheRegistrationWithTheSession() async throws {
+        let harness = try await makeHarness(capabilities: AlarmFixture.capabilities(view: true))
+        try await enablePush(harness)
+        let token = StoredReceiptDeviceToken(
+            server: AlarmFixture.origin, provenance: .exchanged, actor: "owner", owner: "owner",
+            ownerKey: String(repeating: "q", count: 43), issuedPermissions: [], lastUsableCeiling: [], deviceScope: .device,
+            credential: ReceiptDeviceToken(token: "alarm-device-token", tokenID: "alarm-token-id", expiresAt: .string("e"))
+        )
+        try? await harness.app.unpairReceipts(.init(accessGeneration: harness.app.receiptAccessGeneration, token: token))
+        try await waitUntil("deleted") { await harness.api.unregistrations.count == 1 }
+        XCTAssertFalse(harness.app.alarmPush.isEnabled)
+        try await waitUntil("unregistered") { harness.log.all.last == "unregister" }
+    }
+
+    func testLosingAlarmViewStopsPushLocallyAndClosesTheScreen() async throws {
+        let harness = try await makeHarness(capabilities: AlarmFixture.capabilities(view: true))
+        try await enablePush(harness)
+        let store = try XCTUnwrap(harness.app.makeAlarmStore())
+        await harness.mock.setCapabilities(AlarmFixture.capabilities(view: false))
+        harness.app.enterForeground()
+        try await waitUntil("grant removed") { !harness.app.canViewAlarm }
+        XCTAssertTrue(store.isCleared)
+        XCTAssertFalse(harness.app.alarmPush.isEnabled)
+        let deletes = await harness.api.unregistrations
+        XCTAssertEqual(deletes.count, 0, "Without alarm.view hestia would refuse the delete")
+        harness.app.enterBackground()
+    }
+
+    func testTheLiveAlarmFrameRefreshesTheOpenScreenAndIsNegotiated() async throws {
+        let snapshots = Locked<[SSESessionSnapshot]>([])
+        let continuation = Locked<AsyncStream<EventStream.Event>.Continuation?>(nil)
+        let harness = try await makeHarness(
+            capabilities: AlarmFixture.capabilities(view: true, ioc: true),
+            events: { snapshot in
+                snapshots.withLock { $0.append(snapshot) }
+                let (stream, cont) = AsyncStream.makeStream(of: EventStream.Event.self)
+                continuation.withLock { $0 = cont }
+                return stream
+            },
+            discovery: true
+        )
+        let app = harness.app
+        try await waitUntil("stream open") { continuation.withLock { $0 != nil } }
+        XCTAssertEqual(snapshots.withLock { $0.first?.contractVersion }, AlarmContract.liveEventVersion)
+        let store = try XCTUnwrap(app.makeAlarmStore())
+        await store.load()
+        let loads = await harness.api.statusLoads
+        _ = continuation.withLock { $0?.yield(.alarm) }
+        try await waitUntil("refreshed by the alarm frame") { await harness.api.statusLoads > loads }
+        app.enterBackground()
+    }
+}
