@@ -160,14 +160,13 @@ final class AlarmPushRegistrar {
         notice = .failed
     }
 
-    /// Toggle off, unpair, logout, or a removed grant: clear the intent, delete the registration on hestia
-    /// with `target` (when there is one), then unregister from APNs. Returns the newest pending write,
-    /// this cleanup or an earlier one.
+    /// Toggle off, unpair, logout, or a removed grant: clear the intent, unregister from APNs at once, and
+    /// queue the delete on hestia with `target` (when there is one). Returns the newest pending write,
+    /// this delete or an earlier one.
     @discardableResult
     func stop(target stopTarget: AlarmSessionTarget?) -> Task<Void, Never>? {
         let deleting = mayBeRegistered || uploadTask != nil
         generation += 1
-        let captured = generation
         // An in-flight POST is left to finish: cancelling it would not stop hestia from committing it late.
         uploadTask = nil
         desiredToken = nil
@@ -176,19 +175,13 @@ final class AlarmPushRegistrar {
         store.isEnabled = false
         store.registeredFingerprint = nil
         mayBeRegistered = false
-        guard deleting else {
-            registering.unregisterForRemoteNotifications()
-            return lastWrite
-        }
+        // Right away, not after the writes: hestia may be slow, and alerts must end now. A later re-enable
+        // registers again.
+        registering.unregisterForRemoteNotifications()
+        guard deleting, let api, let stopTarget else { return lastWrite }
         let installID = store.installID
-        let api = api
-        return enqueueWrite { [weak self] in
-            if let api, let stopTarget {
-                try? await api.unregisterAlarmPush(installID: installID, at: stopTarget)
-            }
-            // A re-enable while the delete was in flight keeps its own APNs registration.
-            guard let self, captured == generation, !isEnabled else { return }
-            registering.unregisterForRemoteNotifications()
+        return enqueueWrite {
+            try? await api.unregisterAlarmPush(installID: installID, at: stopTarget)
         }
     }
 

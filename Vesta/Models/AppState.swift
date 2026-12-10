@@ -82,6 +82,8 @@ final class AppState {
     @ObservationIgnored private weak var activeAlarmStore: AlarmStore?
     /// A notification tap asked for the alarm screen; Home opens it once the session is ready.
     private(set) var pendingAlarmScreen = false
+    /// The pairing sheets on screen, each until it has finished dismissing.
+    private var pairingSheets: Set<UUID> = []
     private let makeEvents: @Sendable (SSESessionSnapshot) -> AsyncStream<EventStream.Event>
     private let eventRetryDelay: @Sendable (Duration) async throws -> Void
     private(set) var eventTask: Task<Void, Never>?
@@ -490,7 +492,9 @@ final class AppState {
     }
 
     /// Opens the alarm screen bound to the current session, or nil without `alarm.view`.
-    func makeAlarmStore() -> AlarmStore? {
+    func makeAlarmStore(
+        pollSleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
+    ) -> AlarmStore? {
         guard phase == .ready, canViewAlarm, let api = alarmAPI, let target = alarmTarget() else { return nil }
         closeAlarm()
         let session = sessionGeneration
@@ -501,6 +505,12 @@ final class AppState {
                 guard let self else { return false }
                 return sessionGeneration == session && alarmTarget() == target && canViewAlarm
             },
+            // Without `ioc.view`, or while the stream is down, no live frame reaches the screen.
+            needsPolling: { [weak self] in
+                guard let self else { return false }
+                return isInForeground && !isEventStreamConnected
+            },
+            sleep: pollSleep,
             onForbidden: { [weak self] in
                 guard let self, sessionGeneration == session else { return }
                 closeAlarm()
@@ -523,10 +533,27 @@ final class AppState {
     /// Home opens the alarm screen for a notification tap once the session is ready and grants are known.
     var alarmScreenRequestReady: Bool { pendingAlarmScreen && phase == .ready && capabilities != nil }
 
-    /// Consumes a pending notification tap: the store to show, or nil (dropped without `alarm.view`).
-    /// While another sheet covers Home the tap stays pending.
+    /// Whether Home may open the alarm screen for a pending tap now. Without `alarm.view` the tap is
+    /// dropped, even behind a sheet; otherwise it waits until a covering or pairing sheet is gone.
+    func canOpenPendingAlarmScreen(isCovered: Bool = false) -> Bool {
+        guard alarmScreenRequestReady else { return false }
+        guard canViewAlarm else {
+            pendingAlarmScreen = false
+            return false
+        }
+        return !isCovered && !isPairingSheetUp
+    }
+
+    /// Any pairing sheet, opened from Home, Settings, or a receipt: a notification tap never interrupts one.
+    var isPairingSheetUp: Bool { !pairingSheets.isEmpty }
+
+    func pairingSheetAppeared(_ id: UUID) { pairingSheets.insert(id) }
+
+    func pairingSheetDisappeared(_ id: UUID) { pairingSheets.remove(id) }
+
+    /// Consumes a pending notification tap: the store to show, or nil.
     func takePendingAlarmScreen(isCovered: Bool = false) -> AlarmStore? {
-        guard !isCovered, alarmScreenRequestReady else { return nil }
+        guard canOpenPendingAlarmScreen(isCovered: isCovered) else { return nil }
         pendingAlarmScreen = false
         return makeAlarmStore()
     }
@@ -1421,7 +1448,11 @@ final class AppState {
             presence.deliverPending()
         }
         // Fail closed: without alarm.view (or on an older hestia) the screen closes and push stops locally.
-        if !canViewAlarm { closeAlarm() }
+        if !canViewAlarm {
+            closeAlarm()
+            // A tap still waiting behind a sheet must not open the screen after a later grant.
+            if published != nil { pendingAlarmScreen = false }
+        }
         if let published, !published.canViewAlarm, alarmPush.isEnabled {
             alarmPush.stop(target: nil)
         } else if published != nil {
@@ -1851,6 +1882,10 @@ final class AppState {
         openEventContract = nil
     }
 
+    var isEventStreamConnected: Bool {
+        if case .connected = eventStage { true } else { false }
+    }
+
     /// Only a hestia that grants alarm.view (0.90.0+) is asked for the live alarm frame.
     private var desiredEventContract: String? { canViewAlarm ? AlarmContract.liveEventVersion : nil }
 
@@ -1918,6 +1953,8 @@ final class AppState {
             case .connected:
                 eventStage = .connected
                 backoff = .seconds(1)
+                // Alarm frames sent while the stream was down are lost, and polling stops now.
+                activeAlarmStore?.liveEventReceived()
             case .change(let node):
                 if let node { markChanged(String(node)) }
                 switch await loadDiscovery() {

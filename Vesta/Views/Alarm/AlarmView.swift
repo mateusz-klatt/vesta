@@ -30,7 +30,10 @@ struct AlarmView: View {
                 ToolbarItem(placement: .topBarTrailing) { Button("Done", action: onClose) }
             }
             .refreshable { await store.load() }
-            .task { await store.load() }
+            .task {
+                await store.load()
+                await store.refreshWhileVisible()
+            }
             .confirmationDialog(
                 confirmationTitle,
                 isPresented: Binding(get: { store.pendingConfirmation != nil },

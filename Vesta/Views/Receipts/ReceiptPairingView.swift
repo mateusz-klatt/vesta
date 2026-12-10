@@ -19,14 +19,13 @@ struct ReceiptPairingPresentation {
 }
 
 extension View {
-    func receiptPairingSheet(_ presentation: Binding<ReceiptPairingPresentation>, app: AppState,
-                             onDismiss: (() -> Void)? = nil) -> some View {
+    func receiptPairingSheet(_ presentation: Binding<ReceiptPairingPresentation>, app: AppState) -> some View {
         let generation = app.receiptAccessGeneration
         let isPresented = Binding(
             get: { presentation.wrappedValue.isPresented(accessGeneration: generation) },
             set: { if !$0 { presentation.wrappedValue.dismiss(accessGeneration: generation) } }
         )
-        return sheet(isPresented: isPresented, onDismiss: onDismiss) {
+        return sheet(isPresented: isPresented) {
             ReceiptPairingView().appLanguage(app.appLanguage)
         }
     }
@@ -45,6 +44,7 @@ struct ReceiptPairingView: View {
     @Environment(AppState.self) private var app
     @Environment(\.dismiss) private var dismiss
     @State private var message: LocalizedStringResource?
+    @State private var sheetID = UUID()
 
     var body: some View {
         NavigationStack {
@@ -83,6 +83,8 @@ struct ReceiptPairingView: View {
             }
         }
         .interactiveDismissDisabled(app.receiptPairing.isBusy)
+        .onAppear { app.pairingSheetAppeared(sheetID) }
+        .onDisappear { app.pairingSheetDisappeared(sheetID) }
     }
 
     private func submit() {

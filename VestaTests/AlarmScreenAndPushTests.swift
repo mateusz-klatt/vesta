@@ -73,6 +73,21 @@ private actor Gate {
     }
 }
 
+/// A sleep that ends on `tick()` or cancellation.
+private final class PollClock: Sendable {
+    private let recorded = Locked<[Duration]>([])
+    private let ticks: AsyncStream<Void>
+    private let continuation: AsyncStream<Void>.Continuation
+    init() { (ticks, continuation) = AsyncStream.makeStream(of: Void.self) }
+    var sleeps: [Duration] { recorded.withLock { $0 } }
+    func tick() { continuation.yield() }
+    @Sendable func sleep(_ duration: Duration) async throws {
+        recorded.withLock { $0.append(duration) }
+        for await _ in ticks { return }
+        throw CancellationError()
+    }
+}
+
 private actor AlarmAPIStub: AlarmAPI, AlarmPushAPI {
     let log: CallLog
     var statusResult: Result<AlarmStatusWire, AlarmAPIError> = .success(AlarmFixture.status())
@@ -88,7 +103,15 @@ private actor AlarmAPIStub: AlarmAPI, AlarmPushAPI {
     let deleteGate = Gate()
     let registerGate = Gate()
     let statusGate = Gate()
+    let eventsGate = Gate()
+    private var gatedCursor: String?
+    private var pageErrors: [String: AlarmAPIError] = [:]
     var deleteError: AlarmAPIError?
+    func holdEvents(at cursor: String) async {
+        gatedCursor = cursor
+        await eventsGate.arm()
+    }
+    func setPageError(_ error: AlarmAPIError?, cursor: String) { pageErrors[cursor] = error }
     func setDeleteError(_ error: AlarmAPIError?) { deleteError = error }
 
     init(log: CallLog) { self.log = log }
@@ -109,6 +132,10 @@ private actor AlarmAPIStub: AlarmAPI, AlarmPushAPI {
 
     func alarmEvents(cursor: String?, limit: Int, at target: AlarmSessionTarget) async throws -> AlarmEventsPageWire {
         log.append("GET events \(cursor ?? "-")")
+        if let cursor {
+            if cursor == gatedCursor { await eventsGate.passIfArmed() }
+            if let error = pageErrors[cursor] { throw error }
+        }
         return pages[cursor] ?? .init(events: [], nextCursor: nil)
     }
 
@@ -251,7 +278,7 @@ final class AlarmPushRegistrarTests: XCTestCase {
         try await waitUntil("re-registered") { await self.api.registeredTokens == [AlarmFixture.apnsHex, other] }
     }
 
-    func testToggleOffDeletesThenUnregisters() async throws {
+    func testToggleOffUnregistersAndDeletes() async throws {
         let registrar = makeRegistrar()
         try await enableAndRegister(registrar)
         await registrar.setEnabled(false)
@@ -261,7 +288,7 @@ final class AlarmPushRegistrarTests: XCTestCase {
         let deletes = await api.unregistrations
         XCTAssertEqual(deletes.map(\.0), [AlarmFixture.installID])
         XCTAssertEqual(deletes.map(\.1), [AlarmFixture.target])
-        XCTAssertEqual(Array(log.all.suffix(3)), ["DELETE push \(AlarmFixture.sessionToken)", "DELETE done", "unregister"])
+        XCTAssertEqual(Array(log.all.suffix(3)), ["unregister", "DELETE push \(AlarmFixture.sessionToken)", "DELETE done"])
         // A late token from iOS is ignored once off.
         registrar.didRegister(deviceToken: AlarmFixture.otherToken)
         try await Task.sleep(for: .milliseconds(20))
@@ -276,11 +303,12 @@ final class AlarmPushRegistrarTests: XCTestCase {
         try await waitUntil("post in flight") { await self.api.registerGate.isWaiting }
         let cleanup = try XCTUnwrap(registrar.stop(target: AlarmFixture.target))
         for _ in 0..<50 { await Task.yield() }
+        XCTAssertEqual(log.all.last, "unregister", "APNs does not wait for the held POST")
         XCTAssertEqual(log.count("DELETE"), 0, "hestia could still commit the POST after a DELETE")
         await api.registerGate.release()
         await cleanup.value
-        XCTAssertEqual(Array(log.all.suffix(4)),
-                       ["POST done", "DELETE push \(AlarmFixture.sessionToken)", "DELETE done", "unregister"])
+        XCTAssertEqual(Array(log.all.suffix(3)),
+                       ["POST done", "DELETE push \(AlarmFixture.sessionToken)", "DELETE done"])
         XCTAssertNil(store.registeredFingerprint)
     }
 
@@ -298,7 +326,8 @@ final class AlarmPushRegistrarTests: XCTestCase {
         await cleanup.value
         try await waitUntil("registered again") { self.store.registeredFingerprint != nil }
         XCTAssertEqual(Array(log.all.suffix(3)), ["DELETE done", "POST push \(AlarmFixture.apnsHex)", "POST done"])
-        XCTAssertEqual(log.count("unregister"), 0)
+        XCTAssertEqual(log.all.filter { $0.hasSuffix("register") }, ["register", "unregister", "register"],
+                       "A quick off and on ends registered")
         XCTAssertTrue(registrar.isEnabled)
     }
 
@@ -310,7 +339,8 @@ final class AlarmPushRegistrarTests: XCTestCase {
         XCTAssertFalse(registrar.isEnabled)
         XCTAssertFalse(registrar.isBusy)
         XCTAssertNil(store.registeredFingerprint)
-        XCTAssertEqual(Array(log.all.suffix(2)), ["DELETE done", "unregister"])
+        XCTAssertEqual(log.all.last, "DELETE done")
+        XCTAssertEqual(log.count("unregister"), 1)
     }
 
     func testDoubleTapWhileThePromptIsOpenAsksOnce() async throws {
@@ -589,6 +619,137 @@ final class AlarmStoreTests: XCTestCase {
         XCTAssertEqual(log.count("POST ack"), 0)
         XCTAssertTrue(AlarmFixture.event("e1").canAcknowledge)
         XCTAssertFalse(AlarmFixture.event("e1", acked: true).canAcknowledge)
+    }
+
+    private func ids(_ names: String...) -> [AlarmEventRecordWire] { names.map { AlarmFixture.event($0) } }
+
+    /// Two loaded pages (e1...e4, next cursor c2); hestia then holds a newer e0.
+    private func makeTwoPageStore() async -> AlarmStore {
+        await api.setPage(.init(events: ids("e1", "e2"), nextCursor: "c1"), cursor: nil)
+        await api.setPage(.init(events: ids("e3", "e4"), nextCursor: "c2"), cursor: "c1")
+        let store = makeStore()
+        await store.load()
+        await store.loadMore()
+        await api.setPage(.init(events: ids("e0", "e1"), nextCursor: "n1"), cursor: nil)
+        await api.setPage(.init(events: ids("e2", "e3"), nextCursor: "n2"), cursor: "n1")
+        await api.setPage(.init(events: ids("e4"), nextCursor: nil), cursor: "n2")
+        return store
+    }
+
+    func testALiveRefreshKeepsTheLoadedPagesAndSwapsInOneStep() async throws {
+        let store = await makeTwoPageStore()
+        XCTAssertEqual(store.events.map(\.id), ["e1", "e2", "e3", "e4"])
+        await api.holdEvents(at: "n1")
+        let refresh = Task { await store.refreshLive() }
+        try await waitUntil("second page in flight") { await self.api.eventsGate.isWaiting }
+        XCTAssertEqual(store.events.map(\.id), ["e1", "e2", "e3", "e4"])
+        XCTAssertEqual(store.nextCursor, "c2")
+        await api.eventsGate.release()
+        await refresh.value
+        XCTAssertEqual(store.events.map(\.id), ["e0", "e1", "e2", "e3"])
+        XCTAssertEqual(store.nextCursor, "n2")
+
+        await store.load()
+        XCTAssertEqual(store.events.map(\.id), ["e0", "e1"], "Pull to refresh starts over")
+        XCTAssertEqual(store.nextCursor, "n1")
+    }
+
+    func testAFailedLaterPageKeepsTheOldList() async throws {
+        let store = await makeTwoPageStore()
+        await api.setPageError(.transient, cursor: "n1")
+        await store.refreshLive()
+        XCTAssertEqual(store.events.map(\.id), ["e1", "e2", "e3", "e4"])
+        XCTAssertEqual(store.nextCursor, "c2")
+        XCTAssertEqual(store.failure, .load)
+        XCTAssertFalse(store.isLoading)
+    }
+
+    func testLoadMoreDuringARefreshWaitsAndUsesItsCursor() async throws {
+        let store = await makeTwoPageStore()
+        await api.holdEvents(at: "n1")
+        let refresh = Task { await store.refreshLive() }
+        try await waitUntil("refresh in flight") { await self.api.eventsGate.isWaiting }
+        let more = Task { await store.loadMore() }
+        try await waitUntil("load more waiting") { store.isLoadingMore }
+        await api.eventsGate.release()
+        await refresh.value
+        await more.value
+        XCTAssertEqual(store.events.map(\.id), ["e0", "e1", "e2", "e3", "e4"])
+        XCTAssertFalse(store.hasMoreEvents)
+        XCTAssertFalse(store.isLoadingMore)
+        XCTAssertEqual(log.count("GET events c2"), 0)
+    }
+
+    func testARefreshDuringLoadMoreRunsItAgain() async throws {
+        let store = await makeTwoPageStore()
+        await api.holdEvents(at: "c2")
+        let more = Task { await store.loadMore() }
+        try await waitUntil("load more in flight") { await self.api.eventsGate.isWaiting }
+        await store.refreshLive()
+        await api.eventsGate.release()
+        await more.value
+        XCTAssertEqual(store.events.map(\.id), ["e0", "e1", "e2", "e3", "e4"])
+        XCTAssertFalse(store.hasMoreEvents)
+    }
+
+    func testClosingTheScreenEndsAWaitingLoadMore() async throws {
+        let store = await makeTwoPageStore()
+        await api.holdEvents(at: "n1")
+        let refresh = Task { await store.refreshLive() }
+        try await waitUntil("refresh in flight") { await self.api.eventsGate.isWaiting }
+        let more = Task { await store.loadMore() }
+        try await waitUntil("load more waiting") { store.isLoadingMore }
+        store.clear()
+        await more.value
+        await api.eventsGate.release()
+        await refresh.value
+        XCTAssertEqual(store.events.map(\.id), ["e1", "e2", "e3", "e4"])
+    }
+
+    func testALiveRefreshReadsAtMostFivePages() async throws {
+        for page in 0..<7 {
+            await api.setPage(.init(events: ids("a\(page)", "b\(page)"), nextCursor: "p\(page + 1)"),
+                              cursor: page == 0 ? nil : "p\(page)")
+        }
+        let store = makeStore()
+        await store.load()
+        for _ in 0..<5 { await store.loadMore() }
+        XCTAssertEqual(store.events.count, 12)
+        await store.refreshLive()
+        XCTAssertEqual(store.events.count, 10)
+        XCTAssertEqual(store.nextCursor, "p5")
+    }
+
+    func testALiveRefreshCarriesOutTheResetItReplaces() async throws {
+        let store = await makeTwoPageStore()
+        await api.statusGate.arm()
+        let pull = Task { await store.load() }
+        try await waitUntil("pull in flight") { await self.api.statusGate.isWaiting }
+        await store.refreshLive()
+        await api.statusGate.release()
+        await pull.value
+        XCTAssertEqual(store.events.map(\.id), ["e0", "e1"])
+    }
+
+    func testPollingRefreshesOnlyWhileNoStreamIsConnected() async throws {
+        let polling = Locked(true)
+        let clock = PollClock()
+        let store = AlarmStore(api: api, target: AlarmFixture.target, canControl: { true },
+                               needsPolling: { polling.withLock { $0 } }, sleep: clock.sleep)
+        let visible = Task { await store.refreshWhileVisible() }
+        try await waitUntil("sleeping") { clock.sleeps.count == 1 }
+        XCTAssertEqual(clock.sleeps, [.seconds(30)])
+        XCTAssertEqual(log.count("GET status"), 0)
+        clock.tick()
+        try await waitUntil("polled") { clock.sleeps.count == 2 }
+        XCTAssertEqual(log.count("GET status"), 1)
+        polling.withLock { $0 = false }
+        clock.tick()
+        try await waitUntil("skipped") { clock.sleeps.count == 3 }
+        XCTAssertEqual(log.count("GET status"), 1)
+        visible.cancel()
+        await visible.value
+        XCTAssertEqual(log.count("GET status"), 1, "Closing the screen ends polling")
     }
 
     func testModeDoubleTapSendsOnce() async throws {
@@ -1001,7 +1162,7 @@ final class AlarmAppTests: XCTestCase {
         AlarmPushInbox.shared.attach { [weak app] in app?.handleAlarmPush($0) }
         AlarmPushInbox.shared.post(.opened)
         XCTAssertTrue(app.alarmScreenRequestReady)
-        XCTAssertNil(app.takePendingAlarmScreen(isCovered: true), "The pairing sheet is up")
+        XCTAssertNil(app.takePendingAlarmScreen(isCovered: true), "A receipt is open")
         XCTAssertTrue(app.alarmScreenRequestReady, "Kept until that sheet is dismissed")
         let store = try XCTUnwrap(app.takePendingAlarmScreen())
         XCTAssertFalse(app.pendingAlarmScreen)
@@ -1010,6 +1171,88 @@ final class AlarmAppTests: XCTestCase {
         app.handleAlarmPush(.received)
         try await waitUntil("refreshed by the foreground push") { await harness.api.statusLoads > loads }
         AlarmPushInbox.shared.attach { _ in }
+    }
+
+    func testAHeldTapIsDroppedByADenialEvenBehindASheet() async throws {
+        let harness = try await makeHarness(capabilities: AlarmFixture.capabilities(view: true))
+        let app = harness.app
+        app.handleAlarmPush(.opened)
+        XCTAssertFalse(app.canOpenPendingAlarmScreen(isCovered: true))
+        XCTAssertTrue(app.pendingAlarmScreen)
+        await harness.mock.setCapabilities(AlarmFixture.capabilities(view: false))
+        await app.refresh()
+        XCTAssertFalse(app.pendingAlarmScreen, "A later grant must not open it")
+
+        app.handleAlarmPush(.opened)
+        XCTAssertFalse(app.canOpenPendingAlarmScreen(isCovered: true))
+        XCTAssertFalse(app.pendingAlarmScreen, "Already denied: dropped before the coverage check")
+    }
+
+    func testAnyPairingSheetHoldsATap() async throws {
+        let harness = try await makeHarness(capabilities: AlarmFixture.capabilities(view: true))
+        let app = harness.app
+        let home = UUID()
+        let settings = UUID()
+        app.pairingSheetAppeared(home)
+        app.pairingSheetAppeared(settings)
+        app.pairingSheetAppeared(settings)
+        app.handleAlarmPush(.opened)
+        XCTAssertNil(app.takePendingAlarmScreen())
+        app.pairingSheetDisappeared(home)
+        XCTAssertTrue(app.isPairingSheetUp)
+        XCTAssertFalse(app.canOpenPendingAlarmScreen())
+        app.pairingSheetDisappeared(settings)
+        XCTAssertFalse(app.isPairingSheetUp)
+        XCTAssertTrue(app.canOpenPendingAlarmScreen())
+        XCTAssertNotNil(app.takePendingAlarmScreen())
+    }
+
+    func testAViewerWithoutIOCPollsTheOpenScreen() async throws {
+        let harness = try await makeHarness(capabilities: AlarmFixture.capabilities(view: true))
+        let clock = PollClock()
+        let store = try XCTUnwrap(harness.app.makeAlarmStore(pollSleep: clock.sleep))
+        let visible = Task { await store.refreshWhileVisible() }
+        try await waitUntil("sleeping") { clock.sleeps.count == 1 }
+        clock.tick()
+        try await waitUntil("polled") { clock.sleeps.count == 2 }
+        XCTAssertEqual(harness.log.count("GET status"), 1)
+        harness.app.enterBackground()
+        clock.tick()
+        try await waitUntil("skipped in the background") { clock.sleeps.count == 3 }
+        XCTAssertEqual(harness.log.count("GET status"), 1)
+        visible.cancel()
+        await visible.value
+    }
+
+    func testAConnectedStreamCatchesUpAndReplacesPolling() async throws {
+        let continuation = Locked<AsyncStream<EventStream.Event>.Continuation?>(nil)
+        let harness = try await makeHarness(
+            capabilities: AlarmFixture.capabilities(view: true, ioc: true),
+            events: { _ in
+                let (stream, cont) = AsyncStream.makeStream(of: EventStream.Event.self)
+                continuation.withLock { $0 = cont }
+                return stream
+            },
+            discovery: true
+        )
+        let app = harness.app
+        try await waitUntil("stream open") { continuation.withLock { $0 != nil } }
+        let clock = PollClock()
+        let store = try XCTUnwrap(app.makeAlarmStore(pollSleep: clock.sleep))
+        let visible = Task { await store.refreshWhileVisible() }
+        try await waitUntil("sleeping") { clock.sleeps.count == 1 }
+        clock.tick()
+        try await waitUntil("polled while connecting") { clock.sleeps.count == 2 }
+        XCTAssertEqual(harness.log.count("GET status"), 1)
+        _ = continuation.withLock { $0?.yield(.connected) }
+        try await waitUntil("caught up on connect") { harness.log.count("GET status") == 2 }
+        XCTAssertTrue(app.isEventStreamConnected)
+        clock.tick()
+        try await waitUntil("skipped") { clock.sleeps.count == 3 }
+        XCTAssertEqual(harness.log.count("GET status"), 2)
+        visible.cancel()
+        await visible.value
+        app.enterBackground()
     }
 
     func testRegistrationAndTheTokenFlowThroughTheApp() async throws {
@@ -1030,6 +1273,7 @@ final class AlarmAppTests: XCTestCase {
         try await waitUntil("delete in flight") { await harness.api.deleteGate.isWaiting }
         let early = await harness.mock.logoutCredentials
         XCTAssertEqual(early, [], "The session is revoked only after the push delete")
+        XCTAssertEqual(harness.log.count("unregister"), 1, "APNs does not wait for the held delete")
         await harness.api.deleteGate.release()
         let signedOut = await signOut.value
         XCTAssertTrue(signedOut)
@@ -1038,7 +1282,6 @@ final class AlarmAppTests: XCTestCase {
         let logouts = await harness.mock.logoutCredentials
         XCTAssertEqual(logouts.map(\.token), [AlarmFixture.sessionToken])
         XCTAssertFalse(harness.app.alarmPush.isEnabled)
-        XCTAssertEqual(harness.log.all.last, "unregister")
     }
 
     func testLogoutJoinsADeleteThatWasAlreadyPending() async throws {
@@ -1068,9 +1311,21 @@ final class AlarmAppTests: XCTestCase {
         let logouts = await harness.mock.logoutCredentials
         XCTAssertEqual(logouts.map(\.token), [AlarmFixture.sessionToken])
         XCTAssertFalse(harness.app.alarmPush.isEnabled)
+        XCTAssertEqual(harness.log.count("unregister"), 1, "Unregistered before sign-out ends")
         try await waitUntil("delete sent") { await harness.api.deleteGate.isWaiting }
         await harness.api.deleteGate.release()
-        try await waitUntil("unregistered") { harness.log.all.last == "unregister" }
+    }
+
+    func testAnExpiredSessionKeepsTheAPNsRegistration() async throws {
+        let harness = try await makeHarness(capabilities: AlarmFixture.capabilities(view: true))
+        try await enablePush(harness)
+        let store = try XCTUnwrap(harness.app.makeAlarmStore())
+        await harness.api.setStatus(.failure(.unauthorized))
+        await store.load()
+        try await waitUntil("session ended") { harness.app.phase == .needsAuth }
+        XCTAssertTrue(harness.app.alarmPush.isEnabled)
+        XCTAssertEqual(harness.log.count("unregister"), 0)
+        XCTAssertEqual(harness.log.count("DELETE"), 0)
     }
 
     func testUnpairDeletesTheRegistrationWithTheSession() async throws {
@@ -1084,7 +1339,7 @@ final class AlarmAppTests: XCTestCase {
         try? await harness.app.unpairReceipts(.init(accessGeneration: harness.app.receiptAccessGeneration, token: token))
         try await waitUntil("deleted") { await harness.api.unregistrations.count == 1 }
         XCTAssertFalse(harness.app.alarmPush.isEnabled)
-        try await waitUntil("unregistered") { harness.log.all.last == "unregister" }
+        XCTAssertEqual(harness.log.count("unregister"), 1)
     }
 
     func testLosingAlarmViewStopsPushLocallyAndClosesTheScreen() async throws {
