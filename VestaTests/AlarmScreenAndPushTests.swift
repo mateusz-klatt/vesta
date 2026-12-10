@@ -285,6 +285,7 @@ final class AlarmPushRegistrarTests: XCTestCase {
         XCTAssertFalse(registrar.isEnabled)
         XCTAssertFalse(store.isEnabled)
         XCTAssertNil(store.registeredFingerprint)
+        try await waitUntil("deleted") { self.log.all.last == "DELETE done" }
         let deletes = await api.unregistrations
         XCTAssertEqual(deletes.map(\.0), [AlarmFixture.installID])
         XCTAssertEqual(deletes.map(\.1), [AlarmFixture.target])
@@ -316,14 +317,15 @@ final class AlarmPushRegistrarTests: XCTestCase {
         let registrar = makeRegistrar()
         try await enableAndRegister(registrar)
         await api.deleteGate.arm()
-        let cleanup = try XCTUnwrap(registrar.stop(target: AlarmFixture.target))
+        await registrar.setEnabled(false)
+        XCTAssertFalse(registrar.isBusy, "A slow delete does not hold the toggle")
         try await waitUntil("delete in flight") { await self.api.deleteGate.isWaiting }
         await registrar.setEnabled(true)
+        XCTAssertTrue(registrar.isEnabled)
         registrar.didRegister(deviceToken: AlarmFixture.apnsToken)
         for _ in 0..<50 { await Task.yield() }
         XCTAssertEqual(log.count("POST push"), 1)
         await api.deleteGate.release()
-        await cleanup.value
         try await waitUntil("registered again") { self.store.registeredFingerprint != nil }
         XCTAssertEqual(Array(log.all.suffix(3)), ["DELETE done", "POST push \(AlarmFixture.apnsHex)", "POST done"])
         XCTAssertEqual(log.all.filter { $0.hasSuffix("register") }, ["register", "unregister", "register"],
@@ -339,8 +341,8 @@ final class AlarmPushRegistrarTests: XCTestCase {
         XCTAssertFalse(registrar.isEnabled)
         XCTAssertFalse(registrar.isBusy)
         XCTAssertNil(store.registeredFingerprint)
-        XCTAssertEqual(log.all.last, "DELETE done")
         XCTAssertEqual(log.count("unregister"), 1)
+        try await waitUntil("delete answered") { self.log.all.last == "DELETE done" }
     }
 
     func testDoubleTapWhileThePromptIsOpenAsksOnce() async throws {
@@ -680,16 +682,63 @@ final class AlarmStoreTests: XCTestCase {
         XCTAssertEqual(log.count("GET events c2"), 0)
     }
 
-    func testARefreshDuringLoadMoreRunsItAgain() async throws {
+    func testLiveTriggersDuringAReloadRunOneRefreshAfterIt() async throws {
+        let store = await makeTwoPageStore()
+        await api.holdEvents(at: "n1")
+        let refresh = Task { await store.refreshLive() }
+        try await waitUntil("reload in flight") { await self.api.eventsGate.isWaiting }
+        for _ in 0..<3 { await store.refreshLive() }
+        XCTAssertEqual(log.count("GET status"), 2, "A flapping stream cannot discard the reload")
+        await api.eventsGate.release()
+        await refresh.value
+        XCTAssertEqual(store.events.map(\.id), ["e0", "e1", "e2", "e3"])
+        try await waitUntil("one refresh after it") { self.log.count("GET status") == 3 && !store.isLoading }
+        for _ in 0..<50 { await Task.yield() }
+        XCTAssertEqual(log.count("GET status"), 3)
+    }
+
+    func testAQueuedLoadMoreRunsBeforeTheQueuedRefresh() async throws {
+        let store = await makeTwoPageStore()
+        await api.holdEvents(at: "n1")
+        let refresh = Task { await store.refreshLive() }
+        try await waitUntil("reload in flight") { await self.api.eventsGate.isWaiting }
+        let more = Task { await store.loadMore() }
+        try await waitUntil("load more waiting") { store.isLoadingMore }
+        await store.refreshLive()
+        await api.eventsGate.release()
+        await refresh.value
+        await more.value
+        try await waitUntil("refreshed last") { self.log.count("GET status") == 3 && !store.isLoading }
+        let calls = log.all
+        let page = try XCTUnwrap(calls.firstIndex(of: "GET events n2"))
+        let last = try XCTUnwrap(calls.lastIndex(of: "GET status"))
+        XCTAssertLessThan(page, last)
+        XCTAssertEqual(store.events.map(\.id), ["e0", "e1", "e2", "e3", "e4"])
+    }
+
+    func testALiveTriggerDoesNotInterruptLoadMore() async throws {
         let store = await makeTwoPageStore()
         await api.holdEvents(at: "c2")
         let more = Task { await store.loadMore() }
         try await waitUntil("load more in flight") { await self.api.eventsGate.isWaiting }
         await store.refreshLive()
+        XCTAssertEqual(log.count("GET status"), 1)
         await api.eventsGate.release()
         await more.value
-        XCTAssertEqual(store.events.map(\.id), ["e0", "e1", "e2", "e3", "e4"])
-        XCTAssertFalse(store.hasMoreEvents)
+        try await waitUntil("refreshed after it") { self.log.count("GET status") == 2 && !store.isLoading }
+        XCTAssertEqual(log.count("GET events c2"), 1)
+    }
+
+    func testAPullDuringLoadMoreRunsItAgain() async throws {
+        let store = await makeTwoPageStore()
+        await api.holdEvents(at: "c2")
+        let more = Task { await store.loadMore() }
+        try await waitUntil("load more in flight") { await self.api.eventsGate.isWaiting }
+        await store.load()
+        await api.eventsGate.release()
+        await more.value
+        XCTAssertEqual(store.events.map(\.id), ["e0", "e1", "e2", "e3"])
+        XCTAssertEqual(store.nextCursor, "n2")
     }
 
     func testClosingTheScreenEndsAWaitingLoadMore() async throws {
@@ -720,12 +769,13 @@ final class AlarmStoreTests: XCTestCase {
         XCTAssertEqual(store.nextCursor, "p5")
     }
 
-    func testALiveRefreshCarriesOutTheResetItReplaces() async throws {
+    func testAWriteDuringAPullReloadsFromPageOne() async throws {
         let store = await makeTwoPageStore()
         await api.statusGate.arm()
         let pull = Task { await store.load() }
         try await waitUntil("pull in flight") { await self.api.statusGate.isWaiting }
-        await store.refreshLive()
+        await store.setMode(.armed)
+        try await waitUntil("reloaded") { self.log.count("GET status") == 3 && !store.isLoading }
         await api.statusGate.release()
         await pull.value
         XCTAssertEqual(store.events.map(\.id), ["e0", "e1"])
@@ -1188,20 +1238,49 @@ final class AlarmAppTests: XCTestCase {
         XCTAssertFalse(app.pendingAlarmScreen, "Already denied: dropped before the coverage check")
     }
 
+    func testAnExplicitForbiddenDropsAHeldTap() async throws {
+        let harness = try await makeHarness(capabilities: AlarmFixture.capabilities(view: true))
+        let app = harness.app
+        app.handleAlarmPush(.opened)
+        XCTAssertFalse(app.canOpenPendingAlarmScreen(isCovered: true))
+        await harness.mock.setCapabilitiesError(.forbidden)
+        await app.refresh()
+        XCTAssertFalse(app.pendingAlarmScreen)
+        await harness.mock.setCapabilities(AlarmFixture.capabilities(view: true))
+        await app.refresh()
+        XCTAssertTrue(app.canViewAlarm)
+        XCTAssertNil(app.takePendingAlarmScreen(), "The restored grant opens nothing")
+    }
+
+    func testATapOnTheOpenScreenKeepsAndRefreshesItsStore() async throws {
+        let harness = try await makeHarness(capabilities: AlarmFixture.capabilities(view: true))
+        let app = harness.app
+        let store = try XCTUnwrap(app.makeAlarmStore())
+        await store.load()
+        app.handleAlarmPush(.opened)
+        XCTAssertIdentical(app.takePendingAlarmScreen(), store)
+        XCTAssertFalse(store.isCleared)
+        try await waitUntil("refreshed") { harness.log.count("GET status") == 2 }
+        app.closeAlarm()
+        app.handleAlarmPush(.opened)
+        let reopened = try XCTUnwrap(app.takePendingAlarmScreen())
+        XCTAssertFalse(reopened === store)
+    }
+
     func testAnyPairingSheetHoldsATap() async throws {
         let harness = try await makeHarness(capabilities: AlarmFixture.capabilities(view: true))
         let app = harness.app
         let home = UUID()
         let settings = UUID()
-        app.pairingSheetAppeared(home)
-        app.pairingSheetAppeared(settings)
-        app.pairingSheetAppeared(settings)
+        app.pairingSheetRequested(home)
+        app.pairingSheetRequested(settings)
+        app.pairingSheetShown(settings)
         app.handleAlarmPush(.opened)
         XCTAssertNil(app.takePendingAlarmScreen())
-        app.pairingSheetDisappeared(home)
+        app.pairingSheetDismissed(home)
         XCTAssertTrue(app.isPairingSheetUp)
         XCTAssertFalse(app.canOpenPendingAlarmScreen())
-        app.pairingSheetDisappeared(settings)
+        app.pairingSheetDismissed(settings)
         XCTAssertFalse(app.isPairingSheetUp)
         XCTAssertTrue(app.canOpenPendingAlarmScreen())
         XCTAssertNotNil(app.takePendingAlarmScreen())

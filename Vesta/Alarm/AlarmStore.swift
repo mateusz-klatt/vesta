@@ -36,6 +36,7 @@ final class AlarmStore {
     @ObservationIgnored private var generation = 0
     @ObservationIgnored private var loadRevision = 0
     @ObservationIgnored private var resetRequested = false
+    @ObservationIgnored private var refreshAgain = false
     @ObservationIgnored private var loadMoreWaiter: CheckedContinuation<Void, Never>?
     @ObservationIgnored private let needsPolling: @MainActor () -> Bool
     @ObservationIgnored private let sleep: @Sendable (Duration) async throws -> Void
@@ -77,8 +78,22 @@ final class AlarmStore {
     }
 
     /// A live frame, a push, a poll, or a finished write: reads as many rows again as are loaded.
+    /// During a reload or a Load more it only asks for one refresh afterwards, so frequent triggers
+    /// cannot keep discarding a longer read.
     func refreshLive() async {
+        guard !isCleared else { return }
+        guard !isLoading, !isLoadingMore else {
+            refreshAgain = true
+            return
+        }
         await reload()
+    }
+
+    /// Runs the refresh asked for meanwhile. A queued Load more goes first.
+    private func startQueuedRefresh() {
+        guard refreshAgain, !isCleared, !isLoading, !isLoadingMore else { return }
+        refreshAgain = false
+        liveEventReceived()
     }
 
     /// A live `alarm` frame or a push received in the foreground.
@@ -106,16 +121,18 @@ final class AlarmStore {
     /// A newer reload or a clear discards this one's result.
     private func reload() async {
         guard !isCleared else { return }
+        refreshAgain = false
         loadRevision += 1
         let revision = loadRevision
         let captured = generation
-        // A reset that a live refresh replaces is carried out by that refresh.
+        // A reset cancelled by a write is carried out by the reload that follows it.
         let wanted = resetRequested ? 0 : events.count
         isLoading = true
         defer {
             if revision == loadRevision, captured == generation {
                 resetRequested = false
                 finishLoading()
+                startQueuedRefresh()
             }
         }
         do {
@@ -159,7 +176,12 @@ final class AlarmStore {
         guard !isCleared, !isLoadingMore, nextCursor != nil else { return }
         let captured = generation
         isLoadingMore = true
-        defer { if captured == generation { isLoadingMore = false } }
+        defer {
+            if captured == generation {
+                isLoadingMore = false
+                startQueuedRefresh()
+            }
+        }
         while isLive(captured) {
             if isLoading {
                 // `isLoadingMore` admits one caller, so there is never a second waiter.
@@ -299,6 +321,7 @@ final class AlarmStore {
     func clear() {
         generation += 1
         isCleared = true
+        refreshAgain = false
         finishLoading()
         isLoadingMore = false
         changingMode = nil

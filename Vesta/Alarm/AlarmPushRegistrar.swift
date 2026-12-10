@@ -43,7 +43,7 @@ final class AlarmPushRegistrar {
     }
 
     private(set) var isEnabled: Bool
-    /// A toggle change is in flight; the switch is disabled so a double tap acts once.
+    /// The permission prompt is open; the switch is disabled so a double tap acts once.
     private(set) var isBusy = false
     private(set) var notice: Notice?
 
@@ -99,9 +99,8 @@ final class AlarmPushRegistrar {
         if enabled {
             await enable()
         } else {
-            isBusy = true
-            await stop(target: target())?.value
-            isBusy = false
+            // The delete is queued, not awaited: a slow hestia must not block switching back on.
+            stop(target: target())
         }
     }
 

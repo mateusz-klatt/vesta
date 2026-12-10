@@ -30,7 +30,7 @@ struct AlarmView: View {
                 ToolbarItem(placement: .topBarTrailing) { Button("Done", action: onClose) }
             }
             .refreshable { await store.load() }
-            .task {
+            .task(id: ObjectIdentifier(store)) {
                 await store.load()
                 await store.refreshWhileVisible()
             }

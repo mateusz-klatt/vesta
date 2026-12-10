@@ -2,11 +2,14 @@ import SwiftUI
 
 @MainActor
 struct ReceiptPairingPresentation {
+    /// Holds a notification tap in `AppState` from the request until the sheet has dismissed.
+    let id = UUID()
     private var presentedAt: Int?
 
     mutating func present(in app: AppState) {
         guard app.showsDevicePairingSettings else { return }
         presentedAt = app.receiptAccessGeneration
+        app.pairingSheetRequested(id)
     }
 
     func isPresented(accessGeneration: Int) -> Bool {
@@ -25,9 +28,13 @@ extension View {
             get: { presentation.wrappedValue.isPresented(accessGeneration: generation) },
             set: { if !$0 { presentation.wrappedValue.dismiss(accessGeneration: generation) } }
         )
-        return sheet(isPresented: isPresented) {
+        let id = presentation.wrappedValue.id
+        return sheet(isPresented: isPresented, onDismiss: { app.pairingSheetDismissed(id) }) {
             ReceiptPairingView().appLanguage(app.appLanguage)
+                .onAppear { app.pairingSheetShown(id) }
         }
+        // A presenter that goes away takes its sheet along, and may skip the sheet's `onDismiss`.
+        .onDisappear { app.pairingSheetDismissed(id) }
     }
 
     func receiptNewDeviceAlert(app: AppState, enabled: Bool) -> some View {
@@ -44,7 +51,6 @@ struct ReceiptPairingView: View {
     @Environment(AppState.self) private var app
     @Environment(\.dismiss) private var dismiss
     @State private var message: LocalizedStringResource?
-    @State private var sheetID = UUID()
 
     var body: some View {
         NavigationStack {
@@ -83,8 +89,6 @@ struct ReceiptPairingView: View {
             }
         }
         .interactiveDismissDisabled(app.receiptPairing.isBusy)
-        .onAppear { app.pairingSheetAppeared(sheetID) }
-        .onDisappear { app.pairingSheetDisappeared(sheetID) }
     }
 
     private func submit() {

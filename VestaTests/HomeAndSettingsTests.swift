@@ -14,7 +14,10 @@ final class HomeAndSettingsTests: XCTestCase {
         var settingsPairing = ReceiptPairingPresentation()
         XCTAssertNotNil(app.receiptsAPI)
         homePairing.present(in: app)
+        app.pairingSheetDismissed(homePairing.id)
+        XCTAssertFalse(app.isPairingSheetUp)
         settingsPairing.present(in: app)
+        XCTAssertTrue(app.isPairingSheetUp, "Held from the request, before the sheet shows")
         XCTAssertTrue(homePairing.isPresented(accessGeneration: app.receiptAccessGeneration))
         XCTAssertTrue(settingsPairing.isPresented(accessGeneration: app.receiptAccessGeneration))
 
@@ -23,6 +26,7 @@ final class HomeAndSettingsTests: XCTestCase {
 
         XCTAssertEqual(app.phase, .ready)
         XCTAssertNil(app.receiptsAPI)
+        XCTAssertFalse(app.isPairingSheetUp, "A request that never showed holds nothing")
         XCTAssertFalse(homePairing.isPresented(accessGeneration: app.receiptAccessGeneration))
         XCTAssertFalse(settingsPairing.isPresented(accessGeneration: app.receiptAccessGeneration))
 

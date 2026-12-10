@@ -82,8 +82,8 @@ final class AppState {
     @ObservationIgnored private weak var activeAlarmStore: AlarmStore?
     /// A notification tap asked for the alarm screen; Home opens it once the session is ready.
     private(set) var pendingAlarmScreen = false
-    /// The pairing sheets on screen, each until it has finished dismissing.
-    private var pairingSheets: Set<UUID> = []
+    /// The pairing sheets requested or on screen, each until it has finished dismissing.
+    private var pairingSheets: [UUID: (accessGeneration: Int, isShown: Bool)] = [:]
     private let makeEvents: @Sendable (SSESessionSnapshot) -> AsyncStream<EventStream.Event>
     private let eventRetryDelay: @Sendable (Duration) async throws -> Void
     private(set) var eventTask: Task<Void, Never>?
@@ -545,16 +545,28 @@ final class AppState {
     }
 
     /// Any pairing sheet, opened from Home, Settings, or a receipt: a notification tap never interrupts one.
-    var isPairingSheetUp: Bool { !pairingSheets.isEmpty }
+    /// It counts from the request. A request whose receipt access ended before the sheet showed never shows.
+    var isPairingSheetUp: Bool {
+        pairingSheets.values.contains { $0.isShown || $0.accessGeneration == receiptAccessGeneration }
+    }
 
-    func pairingSheetAppeared(_ id: UUID) { pairingSheets.insert(id) }
+    func pairingSheetRequested(_ id: UUID) {
+        pairingSheets[id] = (receiptAccessGeneration, pairingSheets[id]?.isShown ?? false)
+    }
 
-    func pairingSheetDisappeared(_ id: UUID) { pairingSheets.remove(id) }
+    func pairingSheetShown(_ id: UUID) { pairingSheets[id] = (receiptAccessGeneration, true) }
+
+    func pairingSheetDismissed(_ id: UUID) { pairingSheets[id] = nil }
 
     /// Consumes a pending notification tap: the store to show, or nil.
     func takePendingAlarmScreen(isCovered: Bool = false) -> AlarmStore? {
         guard canOpenPendingAlarmScreen(isCovered: isCovered) else { return nil }
         pendingAlarmScreen = false
+        // The screen is already open: refresh it instead of replacing the store it shows.
+        if let open = activeAlarmStore, !open.isCleared {
+            open.liveEventReceived()
+            return open
+        }
         return makeAlarmStore()
     }
 
@@ -1391,6 +1403,7 @@ final class AppState {
                 invalidateSession(features: features)
             case .forbidden:
                 publishAuthorization(features: features, capabilities: nil)
+                pendingAlarmScreen = false
                 if phase == .connecting {
                     phase = .failed(.forbidden)
                 } else {
