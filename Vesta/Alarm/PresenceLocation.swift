@@ -256,6 +256,10 @@ protocol PresenceHomeStoring: AnyObject {
     /// Withdraws the opt-in with everything tied to it. False when the stored opt-in could not be removed.
     @discardableResult
     func clearConsent() -> Bool
+    /// The account digest of an opt-in an earlier build stored on this very iPhone, until `resolveLegacy`.
+    var legacyAccount: String? { get }
+    /// Carries the legacy opt-in over to `binding` if it is the same account, and discards it otherwise.
+    func resolveLegacy(for binding: PresenceBinding)
     /// Reads the device-only record again after it was unavailable.
     func reload()
     func loadHome() -> HomeLocation?
@@ -265,6 +269,8 @@ protocol PresenceHomeStoring: AnyObject {
 
 extension PresenceHomeStoring {
     var isAvailable: Bool { true }
+    var legacyAccount: String? { nil }
+    func resolveLegacy(for binding: PresenceBinding) {}
     func reload() {}
 
     var isEnabled: Bool {
@@ -292,28 +298,41 @@ struct PresenceDeviceRecord: Codable, Equatable, Sendable {
     var isEnabled = false
     var account: String?
     var binding: PresenceBinding?
+    /// Identifies one opt-in of one account. A home point stored under another one is ignored.
+    /// Nil for an opt-in carried over from an earlier build, whose home point has none either.
+    var consentID: UUID?
 }
 
 /// Everything lives in the Keychain as this-device-only items readable after the first unlock, so a
 /// region wake on a locked iPhone can report and a backup restored onto another iPhone does not carry
-/// the consent. Values an earlier build kept in UserDefaults are deleted, never
-/// migrated: that iPhone has to opt in again.
+/// the consent. An opt-in an earlier build kept in UserDefaults may come from such a backup, so it counts
+/// only next to that build's home point, which never leaves the iPhone. Otherwise the user opts in again.
 @MainActor
 final class KeychainPresenceHomeStore: PresenceHomeStoring {
     static let service = "ie.klatt.vesta.presence"
     static let homeAccount = "home"
     static let stateAccount = "state"
     static let accessibility = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly as String
-    /// UserDefaults keys used before #97. They are backed up, so they are never trusted.
-    static let legacyDefaultsKeys = ["vesta.presence.enabled", "vesta.presence.pending", "vesta.presence.account"]
+    static let legacyEnabledKey = "vesta.presence.enabled"
+    static let legacyAccountKey = "vesta.presence.account"
+    static let legacyPendingKey = "vesta.presence.pending"
 
+    private struct StoredHome: Codable {
+        let latitude: Double
+        let longitude: Double
+        let consentID: UUID?
+    }
+
+    private let defaults: UserDefaults
     private let keychain: any DeviceTokenKeychain
     private(set) var record = PresenceDeviceRecord()
     private(set) var isAvailable = false
+    private(set) var legacyAccount: String?
 
     init(defaults: UserDefaults = .standard, keychain: any DeviceTokenKeychain = SystemDeviceTokenKeychain()) {
+        self.defaults = defaults
         self.keychain = keychain
-        for key in Self.legacyDefaultsKeys { defaults.removeObject(forKey: key) }
+        defaults.removeObject(forKey: Self.legacyPendingKey)
         reload()
     }
 
@@ -323,13 +342,46 @@ final class KeychainPresenceHomeStore: PresenceHomeStoring {
             // A record this build cannot decode is treated as absent: the user opts in again.
             record = (try? JSONDecoder().decode(PresenceDeviceRecord.self, from: data)) ?? PresenceDeviceRecord()
             isAvailable = true
+            discardLegacy()
         case .absent:
             record = PresenceDeviceRecord()
-            isAvailable = true
+            isAvailable = loadLegacy()
         case .unavailable:
             record = PresenceDeviceRecord()
             isAvailable = false
         }
+    }
+
+    /// False when it cannot be told yet whether the legacy opt-in belongs to this iPhone.
+    private func loadLegacy() -> Bool {
+        guard defaults.bool(forKey: Self.legacyEnabledKey), let account = defaults.string(forKey: Self.legacyAccountKey) else {
+            discardLegacy()
+            return true
+        }
+        switch read(Self.homeAccount) {
+        case .found(let data):
+            guard let home = try? JSONDecoder().decode(StoredHome.self, from: data), home.consentID == nil else { fallthrough }
+            legacyAccount = account
+            return true
+        case .absent:
+            discardLegacy()
+            return true
+        case .unavailable:
+            return false
+        }
+    }
+
+    func resolveLegacy(for binding: PresenceBinding) {
+        guard let legacyAccount else { return }
+        guard legacyAccount == binding.accountDigest else { return discardLegacy() }
+        // A failed write keeps the legacy opt-in for the next attempt.
+        update { $0 = PresenceDeviceRecord(isEnabled: true, account: legacyAccount, binding: binding) }
+    }
+
+    private func discardLegacy() {
+        legacyAccount = nil
+        defaults.removeObject(forKey: Self.legacyEnabledKey)
+        defaults.removeObject(forKey: Self.legacyAccountKey)
     }
 
     @discardableResult
@@ -341,11 +393,13 @@ final class KeychainPresenceHomeStore: PresenceHomeStoring {
         guard next != record else { return true }
         guard persist(next) else { return false }
         record = next
+        discardLegacy()
         return true
     }
 
     @discardableResult
     func clearConsent() -> Bool {
+        discardLegacy()
         let status = keychain.delete(Self.query(Self.stateAccount))
         guard status == errSecSuccess || status == errSecItemNotFound || persist(PresenceDeviceRecord()) else { return false }
         record = PresenceDeviceRecord()
@@ -359,12 +413,15 @@ final class KeychainPresenceHomeStore: PresenceHomeStoring {
 
     func loadHome() -> HomeLocation? {
         guard case .found(let data) = read(Self.homeAccount),
-              let home = try? JSONDecoder().decode(HomeLocation.self, from: data), home.isValid else { return nil }
-        return home
+              let stored = try? JSONDecoder().decode(StoredHome.self, from: data),
+              stored.consentID == record.consentID else { return nil }
+        let home = HomeLocation(latitude: stored.latitude, longitude: stored.longitude)
+        return home.isValid ? home : nil
     }
 
     func saveHome(_ home: HomeLocation) throws {
-        guard write(try JSONEncoder().encode(home), account: Self.homeAccount) else { throw DevicePairingError.storage }
+        let stored = StoredHome(latitude: home.latitude, longitude: home.longitude, consentID: record.consentID)
+        guard write(try JSONEncoder().encode(stored), account: Self.homeAccount) else { throw DevicePairingError.storage }
     }
 
     func clearHome() {

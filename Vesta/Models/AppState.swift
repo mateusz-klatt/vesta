@@ -928,7 +928,8 @@ final class AppState {
         let committed: BoundSession
         do {
             committed = try sessionStore.commitAuthoritative(origin: origin, actor: actor, token: token) { replacement in
-                suspended = try presence.suspendBinding(unless: PresenceBinding(session: replacement))
+                suspended = try presence.suspendBinding(unless: PresenceBinding(session: replacement),
+                                                        required: receiptPairing.mayReportPresence)
                 stagedDevice = try receiptPairing.prepareForLogin(from: oldSession, to: replacement)
             }
         } catch {
@@ -1082,7 +1083,7 @@ final class AppState {
                 if preservesOrigin {
                     try receiptPairing.prepareCodeReauthentication(from: old)
                 } else {
-                    suspended = try presence.suspendBinding()
+                    suspended = try presence.suspendBinding(required: receiptPairing.mayReportPresence)
                     stagedDevice = try receiptPairing.stageActiveDetachment(receiptPairing.currentActiveToken())
                 }
             }
@@ -1450,6 +1451,8 @@ final class AppState {
         retrySessionPersistence()
         if !needsSessionRestore, !retryInvalidation { receiptPairing.retryInterruptedDetach() }
         if !needsSessionRestore { retryPendingLogouts() }
+        // An expired session still reports with the device token.
+        if phase == .needsAuth { presence.refresh() }
         guard let refresh = beginCapabilityRefresh(source: .foreground) else { return }
         let lifecycle = lifecycleGeneration
         Task { [weak self] in

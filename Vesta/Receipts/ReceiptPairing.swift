@@ -357,6 +357,18 @@ final class ReceiptPairing {
         return expected
     }
 
+    /// False only when no token, installed or still being exchanged, could report presence.
+    var mayReportPresence: Bool {
+        guard !isPairing, pendingExchangeWrites.isEmpty else { return true }
+        do {
+            var tokens = try store.loadRotationJournal().flatMap { [$0.priorToken, $0.replacement] }
+            tokens.append(try store.load())
+            return tokens.compactMap { $0 }.contains(where: Self.carriesPresence)
+        } catch {
+            return true
+        }
+    }
+
     /// Undoes the staging of a session change that did not commit, for the account that stays.
     func keepPresenceCredential(for binding: PresenceBinding) throws {
         guard let active = try store.load(), Self.carriesPresence(active), active.actor == binding.actor,

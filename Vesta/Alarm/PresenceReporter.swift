@@ -53,6 +53,8 @@ final class PresenceReporter {
     @ObservationIgnored private var requestedAlways = false
     /// The device-only store was unreadable at launch (locked before the first unlock).
     @ObservationIgnored private var awaitingStore = false
+    /// An opt-in was withdrawn but could not be removed from the store.
+    @ObservationIgnored private var withdrawn = false
     /// The signed-in account, kept to reconcile a record that becomes readable later.
     @ObservationIgnored private var currentAccount: PresenceBinding?
 
@@ -81,12 +83,13 @@ final class PresenceReporter {
             return
         }
         awaitingStore = false
-        isEnabled = store.isEnabled
+        if let currentAccount { store.resolveLegacy(for: currentAccount) }
+        isEnabled = store.isEnabled && !withdrawn
         if let currentAccount { reconcile(currentAccount) }
         hasHome = isEnabled && store.loadHome() != nil
         if isMonitoringReady {
             startMonitoringIfReady()
-        } else if !isEnabled {
+        } else if !isEnabled, store.legacyAccount == nil {
             // Nothing stays monitored or scheduled from an earlier opt-in that has since been turned off.
             location.stopMonitoring()
             scheduler?.cancel()
@@ -95,7 +98,7 @@ final class PresenceReporter {
     }
 
     /// False while the stored intent is unknown, so nothing may act on it being off.
-    func isIntentKnown() -> Bool { reloadIfNeeded() }
+    func isIntentKnown() -> Bool { reloadIfNeeded() && store.legacyAccount == nil }
 
     /// Loads the store once it became readable. True when it is usable now.
     @discardableResult
@@ -131,9 +134,11 @@ final class PresenceReporter {
             }
             return
         }
-        let consent = PresenceDeviceRecord(isEnabled: true, account: binding?.accountDigest, binding: binding)
+        let consent = PresenceDeviceRecord(isEnabled: true, account: binding?.accountDigest, binding: binding,
+                                           consentID: UUID())
         // An opt-in that cannot be stored stays off.
         guard reloadIfNeeded(), !isEnabled, store.update({ $0 = consent }) else { return }
+        withdrawn = false
         isEnabled = true
         reportingRefused = false
         notice = nil
@@ -173,7 +178,13 @@ final class PresenceReporter {
     func bind(_ binding: PresenceBinding?) {
         guard let binding else { return }
         currentAccount = binding
-        if awaitingStore { reloadIfNeeded() } else { reconcile(binding) }
+        if awaitingStore {
+            reloadIfNeeded()
+        } else if store.legacyAccount != nil {
+            loadFromStore()
+        } else {
+            reconcile(binding)
+        }
     }
 
     private func reconcile(_ binding: PresenceBinding) {
@@ -201,12 +212,16 @@ final class PresenceReporter {
 
     /// Call before a sign-out or a switch to another account than `next` commits: durably removes the
     /// binding, so a process exit right after the commit cannot report to the old account. Throws when that
-    /// is not certain, and the session must not change then. Returns the removed binding, to bind again if
+    /// is not certain and `required`, and the session must not change then. Returns the removed binding, to bind again if
     /// the session did not change after all.
-    func suspendBinding(unless next: PresenceBinding? = nil) throws -> PresenceBinding? {
-        guard reloadIfNeeded() else { throw DevicePairingError.storage }
-        guard let bound = store.binding, bound != next else { return nil }
-        guard store.update({ $0.binding = nil }) else { throw DevicePairingError.storage }
+    func suspendBinding(unless next: PresenceBinding? = nil, required: Bool) throws -> PresenceBinding? {
+        let isReadable = reloadIfNeeded()
+        if isReadable, store.binding == nil || store.binding == next { return nil }
+        let bound = store.binding
+        guard isReadable, store.update({ $0.binding = nil }) else {
+            guard required else { return nil }
+            throw DevicePairingError.storage
+        }
         return bound
     }
 
@@ -272,7 +287,8 @@ final class PresenceReporter {
         reportingRefused = false
         guard clearingOptIn else { return true }
         isEnabled = false
-        return store.clearConsent()
+        withdrawn = !store.clearConsent()
+        return !withdrawn
     }
 
     // MARK: - Location events
