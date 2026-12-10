@@ -357,6 +357,13 @@ final class ReceiptPairing {
         return expected
     }
 
+    /// Undoes the staging of a session change that did not commit, for the account that stays.
+    func keepPresenceCredential(for binding: PresenceBinding) throws {
+        guard let active = try store.load(), Self.carriesPresence(active), active.actor == binding.actor,
+              OriginMatcher.matches(active.server, binding.origin) else { return }
+        try store.removePendingRevocation(active)
+    }
+
     func finishStagedDetachment(_ expected: StoredReceiptDeviceToken?) -> StoredReceiptDeviceToken? {
         do {
             return try finishActiveDetachment(expected)

@@ -98,10 +98,10 @@ If your hestia server grants your account presence reporting, you can turn on
   occasionally in the background, Vesta sends `home` or `away` with this
   iPhone's device token — **only to your own hestia server**. No coordinates
   are ever included.
-  Until your server accepts it, the newest `home` or `away` is kept on this
-  iPhone so a missed delivery is retried.
-- **Kept on this device only.** The switch, the account it belongs to, the
-  pending `home` or `away`, and the device token are kept in the device-only
+  A missed delivery is retried while Vesta runs. The `home` or `away` itself
+  is never stored.
+- **Kept on this device only.** The switch, the account it belongs to,
+  and the device token are kept in the device-only
   iOS Keychain, readable after the first unlock so a locked iPhone can still
   report. They are never synced to iCloud and never restored from a backup
   onto another iPhone, which has to turn the switch on again.

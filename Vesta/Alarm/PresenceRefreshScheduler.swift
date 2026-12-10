@@ -45,7 +45,11 @@ final class MemoryPresenceHomeStore: PresenceHomeStoring {
         change(&record)
         return true
     }
-    func clearConsent() { record = PresenceDeviceRecord() }
+    @discardableResult
+    func clearConsent() -> Bool {
+        record = PresenceDeviceRecord()
+        return true
+    }
     func loadHome() -> HomeLocation? { home }
     func saveHome(_ home: HomeLocation) throws { self.home = home }
     func clearHome() { home = nil }

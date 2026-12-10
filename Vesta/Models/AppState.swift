@@ -412,6 +412,15 @@ final class AppState {
         PresenceBinding(session: sessionStore.currentSnapshot())
     }
 
+    /// Binds the opt-in to the account whose session is in place. After a session change that never committed,
+    /// its device token is first taken off the revocation list; until that succeeds nothing reports without a session.
+    private func resumePresence(_ binding: PresenceBinding?) {
+        guard let binding else { return }
+        if presence.isSuspended(for: binding),
+           (try? receiptPairing.keepPresenceCredential(for: binding)) == nil { return }
+        presence.bind(binding)
+    }
+
     /// With the intent off, a token still carrying presence.report rotates once without the opt-in.
     /// A busy exchange defers this until it settles; a failed rotation retries on foreground.
     private func unenrollPresenceIfNeeded() {
@@ -805,7 +814,7 @@ final class AppState {
         receiptPairing.retryInterruptedDetach()
         retryPendingLogouts()
         // Record the restored account's device-only binding for a later locked wake.
-        presence.bind(presenceBinding)
+        resumePresence(presenceBinding)
         if sessionStore.currentSnapshot() == nil { presence.finishInterruptedSignOut() }
     }
 
@@ -919,11 +928,11 @@ final class AppState {
         let committed: BoundSession
         do {
             committed = try sessionStore.commitAuthoritative(origin: origin, actor: actor, token: token) { replacement in
-                suspended = presence.suspendBinding(unless: PresenceBinding(session: replacement))
+                suspended = try presence.suspendBinding(unless: PresenceBinding(session: replacement))
                 stagedDevice = try receiptPairing.prepareForLogin(from: oldSession, to: replacement)
             }
         } catch {
-            presence.bind(suspended)
+            resumePresence(suspended)
             throw error
         }
         #if VESTA_UAT
@@ -946,7 +955,7 @@ final class AppState {
         }
         expiredPresenceSession = nil
         // Consent and home belong to one account: another user or server never inherits them.
-        presence.bind(presenceBinding)
+        resumePresence(presenceBinding)
         let logout = oldSession.flatMap { old -> BoundSession? in
             let sameOrigin = OriginMatcher.matches(old.origin, committed.origin)
             guard !sameOrigin || (old.actor != committed.actor && old.token != committed.token) else { return nil }
@@ -1005,6 +1014,8 @@ final class AppState {
               capabilities.canUseReceipts || NativeBudgetGate.isEligible(enabled: nativeBudgetEnabled,
                                                                          features: serverFeatures, capabilities: capabilities)
         else { return }
+        // An unreadable opt-in is not an opt-out: exchanging now would drop presence.report from the token.
+        guard presence.isIntentKnown() else { throw DevicePairingError.storage }
         let previous = currentReceiptScope
         let reviewToken = receiptPairing.receiptReviewCredential(
             for: session.origin, session: session, enabled: receiptReviewEnabled
@@ -1071,12 +1082,12 @@ final class AppState {
                 if preservesOrigin {
                     try receiptPairing.prepareCodeReauthentication(from: old)
                 } else {
-                    suspended = presence.suspendBinding()
+                    suspended = try presence.suspendBinding()
                     stagedDevice = try receiptPairing.stageActiveDetachment(receiptPairing.currentActiveToken())
                 }
             }
         } catch {
-            presence.bind(suspended)
+            resumePresence(suspended)
             throw error
         }
         sessionGeneration += 1
@@ -1325,7 +1336,7 @@ final class AppState {
         if let published, !published.installation.contains(.presenceReport), presence.isEnabled || presence.hasHome {
             presence.stop(clearingOptIn: true)
         } else if published != nil {
-            presence.bind(presenceBinding)
+            resumePresence(presenceBinding)
             presence.deliverPending()
         }
     }

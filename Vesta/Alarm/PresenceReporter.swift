@@ -18,7 +18,7 @@ protocol PresenceRefreshScheduling: AnyObject {
 @Observable
 final class PresenceReporter {
     enum Notice: Equatable {
-        case locationDenied, needsAlways, locationFailed, monitoringFailed
+        case locationDenied, needsAlways, locationFailed, monitoringFailed, optOutFailed
     }
 
     static let maxRetryAttempts = 3
@@ -73,7 +73,7 @@ final class PresenceReporter {
         loadFromStore()
     }
 
-    /// Restores the persisted intent, home point and pending place. While the device-only store is
+    /// Restores the persisted intent and home point. While the device-only store is
     /// unreadable (before the first unlock since boot) nothing is cleared; a later refresh loads it.
     private func loadFromStore() {
         guard store.isAvailable else {
@@ -81,13 +81,9 @@ final class PresenceReporter {
             return
         }
         awaitingStore = false
-        if let currentAccount { reconcile(currentAccount) }
         isEnabled = store.isEnabled
-        hasHome = store.isEnabled && store.loadHome() != nil
-        if isEnabled, let pending = store.pendingState {
-            // A wake recorded by an earlier process is delivered once a credential is usable.
-            desired = (pending, 0)
-        }
+        if let currentAccount { reconcile(currentAccount) }
+        hasHome = isEnabled && store.loadHome() != nil
         if isMonitoringReady {
             startMonitoringIfReady()
         } else if !isEnabled {
@@ -95,9 +91,11 @@ final class PresenceReporter {
             location.stopMonitoring()
             scheduler?.cancel()
             store.clearHome()
-            store.pendingState = nil
         }
     }
+
+    /// False while the stored intent is unknown, so nothing may act on it being off.
+    func isIntentKnown() -> Bool { reloadIfNeeded() }
 
     /// Loads the store once it became readable. True when it is usable now.
     @discardableResult
@@ -115,6 +113,9 @@ final class PresenceReporter {
         return binding
     }
 
+    /// The newest place hestia has not accepted yet. Kept in memory only: a relaunch asks iOS for the current one.
+    var unsentState: ReportedPresence? { desired?.state }
+
     /// Opted in, a home point is set, and iOS lets the region wake Vesta.
     var isMonitoringReady: Bool { isEnabled && hasHome && authorization == .always }
 
@@ -122,7 +123,12 @@ final class PresenceReporter {
 
     func setEnabled(_ enabled: Bool, for binding: PresenceBinding? = nil) {
         guard enabled else {
-            stop(clearingOptIn: true)
+            let wasEnabled = isEnabled
+            if !stop(clearingOptIn: true), wasEnabled {
+                // Nothing is monitored now, but the stored opt-in would return after a relaunch: not turned off.
+                isEnabled = true
+                notice = .optOutFailed
+            }
             return
         }
         let consent = PresenceDeviceRecord(isEnabled: true, account: binding?.accountDigest, binding: binding)
@@ -154,7 +160,6 @@ final class PresenceReporter {
             // A place recorded for the previous home must not be sent for the new one.
             revision += 1
             desired = nil
-            store.pendingState = nil
             startMonitoringIfReady()
         } catch {
             guard captured == generation else { return }
@@ -172,11 +177,16 @@ final class PresenceReporter {
     }
 
     private func reconcile(_ binding: PresenceBinding) {
-        let key = binding.accountDigest
-        if let bound = store.account, bound != key, store.isEnabled || hasHome || store.pendingState != nil {
-            stop(clearingOptIn: true)
+        guard isEnabled else {
+            // Retries an opt-out whose write failed.
+            if store.isEnabled { store.clearConsent() }
+            return
         }
-        guard store.isEnabled else { return }
+        let key = binding.accountDigest
+        if let bound = store.account, bound != key {
+            stop(clearingOptIn: true)
+            return
+        }
         store.update {
             $0.account = key
             $0.binding = binding
@@ -190,18 +200,19 @@ final class PresenceReporter {
     }
 
     /// Call before a sign-out or a switch to another account than `next` commits: durably removes the
-    /// binding, so a process exit right after the commit cannot report to the old account. Returns the
-    /// removed binding; `bind` it again if the session did not change after all.
-    func suspendBinding(unless next: PresenceBinding? = nil) -> PresenceBinding? {
-        guard reloadIfNeeded() else {
-            // Unreadable: a sign-out withdraws consent outright, a login reconciles once it is readable.
-            if next == nil { stop(clearingOptIn: true) }
-            return nil
-        }
-        guard let binding, binding != next else { return nil }
-        if store.update({ $0.binding = nil }) { return binding }
-        stop(clearingOptIn: true)
-        return nil
+    /// binding, so a process exit right after the commit cannot report to the old account. Throws when that
+    /// is not certain, and the session must not change then. Returns the removed binding, to bind again if
+    /// the session did not change after all.
+    func suspendBinding(unless next: PresenceBinding? = nil) throws -> PresenceBinding? {
+        guard reloadIfNeeded() else { throw DevicePairingError.storage }
+        guard let bound = store.binding, bound != next else { return nil }
+        guard store.update({ $0.binding = nil }) else { throw DevicePairingError.storage }
+        return bound
+    }
+
+    /// This account's opt-in, with its binding removed for a session change that has not committed.
+    func isSuspended(for binding: PresenceBinding) -> Bool {
+        isEnabled(for: binding) && store.binding == nil
     }
 
     /// No session was restored. An opt-in without its binding is a sign-out that was interrupted.
@@ -224,10 +235,7 @@ final class PresenceReporter {
     /// Called whenever authorization resolves, independent of any screen.
     func deliverPending() {
         reloadIfNeeded()
-        guard isEnabled else { return }
-        // Retries a vote (or its removal) whose write failed.
-        store.pendingState = desired?.state
-        if desired != nil { startDrain() }
+        if isEnabled, desired != nil { startDrain() }
     }
 
     /// The periodic refresh. Waits a bounded time for the state and the report, then reschedules.
@@ -245,7 +253,9 @@ final class PresenceReporter {
 
     /// Disable, unpair, logout, or a removed grant: stop monitoring, delete the home point, and send nothing more.
     /// `clearingOptIn` is false for Unpair, so the next pairing still asks hestia for presence.
-    func stop(clearingOptIn: Bool) {
+    /// False when the stored opt-in could not be removed.
+    @discardableResult
+    func stop(clearingOptIn: Bool) -> Bool {
         generation += 1
         revision += 1
         desired = nil
@@ -257,14 +267,12 @@ final class PresenceReporter {
         location.stopMonitoring()
         scheduler?.cancel()
         store.clearHome()
-        store.pendingState = nil
         hasHome = false
         notice = nil
         reportingRefused = false
-        if clearingOptIn {
-            store.clearConsent()
-            isEnabled = false
-        }
+        guard clearingOptIn else { return true }
+        isEnabled = false
+        return store.clearConsent()
     }
 
     // MARK: - Location events
@@ -331,7 +339,6 @@ final class PresenceReporter {
         guard isEnabled, isAllowed() else { return }
         revision += 1
         desired = (state, revision)
-        store.pendingState = state
         scheduler?.schedule()
         startDrain()
     }
@@ -363,7 +370,6 @@ final class PresenceReporter {
                 lastReported = next.state
                 if desired?.revision == next.revision {
                     desired = nil
-                    store.pendingState = nil
                 }
             } catch {
                 guard captured == generation, drainID == id else { return }
@@ -394,7 +400,6 @@ final class PresenceReporter {
 
     private func dropPending() {
         desired = nil
-        store.pendingState = nil
     }
 
     static func backoff(_ attempt: Int) -> TimeInterval {
@@ -413,6 +418,7 @@ extension PresenceReporter.Notice {
             "To report when you’re away, set Vesta’s location access to Always in iOS Settings."
         case .locationFailed, .monitoringFailed:
             "Couldn’t use your location. Try again."
+        case .optOutFailed: DevicePairingError.storage.message
         }
     }
 }
