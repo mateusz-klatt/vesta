@@ -75,7 +75,7 @@ final class AlarmStore {
             status = loadedStatus
             events = page.events
             nextCursor = page.nextCursor
-            if failure == .load || failure == .unavailable { failure = nil }
+            if failure == .load || failure == .unavailable || failure == .rateLimited { failure = nil }
         } catch {
             guard isLive(captured), revision == loadRevision else { return }
             handle(error, as: .load)
