@@ -18,10 +18,11 @@ private enum AlarmFixture {
 
     static let features = ServerFeatures(authContract: 2, features: [.capabilities], qrOrigin: nil, isLegacy: false)
 
-    static func capabilities(view: Bool, control: Bool = false, ioc: Bool = false) -> Capabilities {
+    static func capabilities(view: Bool, control: Bool = false, ioc: Bool = false, manager: Bool = true) -> Capabilities {
         var installation: Set<Permission> = []
         if view { installation.insert(.alarmView) }
         if control { installation.insert(.alarmControl) }
+        if manager { installation.insert(.systemManageUsers) }
         if ioc { installation.insert(.iocView) }
         return Capabilities(user: "owner", installation: installation)
     }
@@ -31,8 +32,8 @@ private enum AlarmFixture {
      "household":"occupied","members":[{"username":"owner","presence":"home"}],"last_event":null}
     """
 
-    static func event(_ id: String, acked: Bool = false) -> AlarmEventRecordWire {
-        AlarmEventRecordWire(id: id, node: 7, kind: .door, occurredAt: 1_765_000_100, state: .fired,
+    static func event(_ id: String, acked: Bool = false, state: AlarmEventState = .fired) -> AlarmEventRecordWire {
+        AlarmEventRecordWire(id: id, node: 7, kind: .door, occurredAt: 1_765_000_100, state: state,
                              ackedBy: acked ? "owner" : nil, ackedAt: acked ? 1_765_000_200 : nil)
     }
 
@@ -85,6 +86,10 @@ private actor AlarmAPIStub: AlarmAPI, AlarmPushAPI {
     let modeGate = Gate()
     let ackGate = Gate()
     let deleteGate = Gate()
+    let registerGate = Gate()
+    let statusGate = Gate()
+    var deleteError: AlarmAPIError?
+    func setDeleteError(_ error: AlarmAPIError?) { deleteError = error }
 
     init(log: CallLog) { self.log = log }
 
@@ -97,7 +102,9 @@ private actor AlarmAPIStub: AlarmAPI, AlarmPushAPI {
     func alarmStatus(at target: AlarmSessionTarget) async throws -> AlarmStatusWire {
         statusLoads += 1
         log.append("GET status")
-        return try statusResult.get()
+        let result = statusResult
+        await statusGate.passIfArmed()
+        return try result.get()
     }
 
     func alarmEvents(cursor: String?, limit: Int, at target: AlarmSessionTarget) async throws -> AlarmEventsPageWire {
@@ -122,6 +129,8 @@ private actor AlarmAPIStub: AlarmAPI, AlarmPushAPI {
     func registerAlarmPush(_ registration: AlarmPushRegistration, at target: AlarmSessionTarget) async throws {
         log.append("POST push \(registration.token)")
         registrations.append((registration, target))
+        await registerGate.passIfArmed()
+        log.append("POST done")
         if let registerError { throw registerError }
     }
 
@@ -129,6 +138,8 @@ private actor AlarmAPIStub: AlarmAPI, AlarmPushAPI {
         log.append("DELETE push \(target.token)")
         unregistrations.append((installID, target))
         await deleteGate.passIfArmed()
+        log.append("DELETE done")
+        if let deleteError { throw deleteError }
     }
 
     var registeredTokens: [String] { registrations.map(\.0.token) }
@@ -250,11 +261,56 @@ final class AlarmPushRegistrarTests: XCTestCase {
         let deletes = await api.unregistrations
         XCTAssertEqual(deletes.map(\.0), [AlarmFixture.installID])
         XCTAssertEqual(deletes.map(\.1), [AlarmFixture.target])
-        XCTAssertEqual(Array(log.all.suffix(2)), ["DELETE push \(AlarmFixture.sessionToken)", "unregister"])
+        XCTAssertEqual(Array(log.all.suffix(3)), ["DELETE push \(AlarmFixture.sessionToken)", "DELETE done", "unregister"])
         // A late token from iOS is ignored once off.
         registrar.didRegister(deviceToken: AlarmFixture.otherToken)
         try await Task.sleep(for: .milliseconds(20))
         XCTAssertEqual(log.count("POST push"), 1)
+    }
+
+    func testOffDuringAnInFlightPostDeletesOnlyAfterItFinishes() async throws {
+        await api.registerGate.arm()
+        let registrar = makeRegistrar()
+        await registrar.setEnabled(true)
+        registrar.didRegister(deviceToken: AlarmFixture.apnsToken)
+        try await waitUntil("post in flight") { await self.api.registerGate.isWaiting }
+        let cleanup = try XCTUnwrap(registrar.stop(target: AlarmFixture.target))
+        for _ in 0..<50 { await Task.yield() }
+        XCTAssertEqual(log.count("DELETE"), 0, "hestia could still commit the POST after a DELETE")
+        await api.registerGate.release()
+        await cleanup.value
+        XCTAssertEqual(Array(log.all.suffix(4)),
+                       ["POST done", "DELETE push \(AlarmFixture.sessionToken)", "DELETE done", "unregister"])
+        XCTAssertNil(store.registeredFingerprint)
+    }
+
+    func testReEnableDuringAPendingDeletePostsOnlyAfterItAndStaysRegistered() async throws {
+        let registrar = makeRegistrar()
+        try await enableAndRegister(registrar)
+        await api.deleteGate.arm()
+        let cleanup = try XCTUnwrap(registrar.stop(target: AlarmFixture.target))
+        try await waitUntil("delete in flight") { await self.api.deleteGate.isWaiting }
+        await registrar.setEnabled(true)
+        registrar.didRegister(deviceToken: AlarmFixture.apnsToken)
+        for _ in 0..<50 { await Task.yield() }
+        XCTAssertEqual(log.count("POST push"), 1)
+        await api.deleteGate.release()
+        await cleanup.value
+        try await waitUntil("registered again") { self.store.registeredFingerprint != nil }
+        XCTAssertEqual(Array(log.all.suffix(3)), ["DELETE done", "POST push \(AlarmFixture.apnsHex)", "POST done"])
+        XCTAssertEqual(log.count("unregister"), 0)
+        XCTAssertTrue(registrar.isEnabled)
+    }
+
+    func testAFailedDeleteStillTurnsPushOffAndUnregisters() async throws {
+        await api.setDeleteError(.transient)
+        let registrar = makeRegistrar()
+        try await enableAndRegister(registrar)
+        await registrar.setEnabled(false)
+        XCTAssertFalse(registrar.isEnabled)
+        XCTAssertFalse(registrar.isBusy)
+        XCTAssertNil(store.registeredFingerprint)
+        XCTAssertEqual(Array(log.all.suffix(2)), ["DELETE done", "unregister"])
     }
 
     func testDoubleTapWhileThePromptIsOpenAsksOnce() async throws {
@@ -470,15 +526,69 @@ final class AlarmStoreTests: XCTestCase {
         XCTAssertEqual(log.count("PUT mode"), 0)
         store.requestMode(.disarmed)
         await api.setStatus(.success(AlarmFixture.status(mode: .disarmed)))
-        await store.confirmPendingMode()
+        await store.confirmMode(.disarmed)?.value
+        XCTAssertNil(store.pendingConfirmation)
         XCTAssertEqual(log.count("PUT mode disarmed"), 1)
         XCTAssertEqual(store.status?.mode, .disarmed)
         try await waitUntil("status reloaded") { await self.api.statusLoads >= 2 }
         try await waitUntil("idle") { !store.isLoading }
         store.requestMode(.auto)
         try await waitUntil("auto sent") { self.log.count("PUT mode auto") == 1 }
-        await store.confirmPendingMode()
         XCTAssertEqual(log.count("PUT mode"), 2)
+    }
+
+    func testDismissingTheDialogDoesNotLoseTheConfirmedMode() async throws {
+        let store = makeStore()
+        await store.load()
+        store.requestMode(.armed)
+        // SwiftUI dismisses around the button action, before any task of its own can run.
+        store.cancelPendingMode()
+        let sent = store.confirmMode(.armed)
+        XCTAssertEqual(store.changingMode, .armed, "Reserved synchronously")
+        XCTAssertNil(store.confirmMode(.armed), "A second tap is refused")
+        store.cancelPendingMode()
+        await sent?.value
+        XCTAssertEqual(log.count("PUT mode"), 1)
+        XCTAssertEqual(store.status?.mode, .armed)
+
+        let closing = store.confirmMode(.disarmed)
+        store.clear()
+        await closing?.value
+        XCTAssertEqual(log.count("PUT mode"), 1, "Closed before sending")
+    }
+
+    func testAReloadStartedBeforeAnAckCannotUndoIt() async throws {
+        await api.setStatus(.success(AlarmFixture.status(lastEvent: AlarmFixture.event("e1"))))
+        let store = makeStore()
+        await store.load()
+        let event = try XCTUnwrap(store.events.first)
+        await api.statusGate.arm()
+        let stale = Task { await store.load() }
+        try await waitUntil("reload in flight") { await self.api.statusGate.isWaiting }
+        let acked = AlarmFixture.event("e1", acked: true)
+        await api.setStatus(.success(AlarmFixture.status(lastEvent: acked)))
+        await api.setPage(.init(events: [acked], nextCursor: nil), cursor: nil)
+        await store.acknowledge(event)
+        XCTAssertEqual(store.status?.lastEvent?.isAcknowledged, true)
+        await api.statusGate.release()
+        await stale.value
+        XCTAssertEqual(store.status?.lastEvent?.isAcknowledged, true, "The read predates the ack")
+        try await waitUntil("a fresh reload replaces the discarded one") { await self.api.statusLoads == 3 }
+        try await waitUntil("idle") { !store.isLoading }
+        XCTAssertEqual(store.events.map(\.isAcknowledged), [true])
+    }
+
+    func testOnlyAFiredEventCanBeAcknowledged() async throws {
+        let store = makeStore()
+        await store.load()
+        for state in [AlarmEventState.pending, .cancelled, .unknown] {
+            let event = AlarmFixture.event("e1", state: state)
+            XCTAssertFalse(event.canAcknowledge)
+            await store.acknowledge(event)
+        }
+        XCTAssertEqual(log.count("POST ack"), 0)
+        XCTAssertTrue(AlarmFixture.event("e1").canAcknowledge)
+        XCTAssertFalse(AlarmFixture.event("e1", acked: true).canAcknowledge)
     }
 
     func testModeDoubleTapSendsOnce() async throws {
@@ -785,7 +895,9 @@ final class AlarmAppTests: XCTestCase {
     private func makeHarness(capabilities: Capabilities?, features: ServerFeatures = AlarmFixture.features,
                              events: @escaping @Sendable (SSESessionSnapshot) -> AsyncStream<EventStream.Event> = { _ in
                                  AsyncStream { $0.finish() } },
-                             discovery: Bool = false) async throws -> Harness {
+                             discovery: Bool = false,
+                             pushSleep: @escaping @Sendable (Duration) async throws -> Void = {
+                                 try await Task.sleep(for: $0) }) async throws -> Harness {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: "vesta.alarm.\(UUID())"))
         let session = CredentialSessionStore(backendURLStore: BackendURLStore(userDefaults: defaults),
                                              keychain: TestSessionKeychain())
@@ -794,7 +906,8 @@ final class AlarmAppTests: XCTestCase {
         let api = AlarmAPIStub(log: log)
         let seam = FakeNotificationSeam(log: log)
         let push = AlarmPushRegistrar(api: api, permission: seam, registering: seam,
-                                      store: MemoryAlarmPushStore(installID: AlarmFixture.installID), environment: .sandbox)
+                                      store: MemoryAlarmPushStore(installID: AlarmFixture.installID), environment: .sandbox,
+                                      sleep: pushSleep)
         let mock = MockHestiaAPI()
         await mock.setFeatures(features)
         if let capabilities { await mock.setCapabilities(capabilities) }
@@ -859,6 +972,18 @@ final class AlarmAppTests: XCTestCase {
         XCTAssertFalse(app.pendingAlarmScreen)
     }
 
+    func testAlarmGrantsWithoutManageUsersShowNothing() async throws {
+        let harness = try await makeHarness(
+            capabilities: AlarmFixture.capabilities(view: true, control: true, manager: false))
+        let app = harness.app
+        XCTAssertFalse(app.canViewAlarm)
+        XCTAssertFalse(app.canControlAlarm)
+        XCTAssertFalse(app.showsAlarmPushSettings)
+        XCTAssertNil(app.makeAlarmStore())
+        await app.setAlarmPushEnabled(true)
+        XCTAssertEqual(harness.log.all, [], "hestia would refuse every alarm request")
+    }
+
     func testOlderServerHidesTheAlarmWithoutRequests() async throws {
         let harness = try await makeHarness(capabilities: nil, features: .legacy)
         let app = harness.app
@@ -876,6 +1001,8 @@ final class AlarmAppTests: XCTestCase {
         AlarmPushInbox.shared.attach { [weak app] in app?.handleAlarmPush($0) }
         AlarmPushInbox.shared.post(.opened)
         XCTAssertTrue(app.alarmScreenRequestReady)
+        XCTAssertNil(app.takePendingAlarmScreen(isCovered: true), "The pairing sheet is up")
+        XCTAssertTrue(app.alarmScreenRequestReady, "Kept until that sheet is dismissed")
         let store = try XCTUnwrap(app.takePendingAlarmScreen())
         XCTAssertFalse(app.pendingAlarmScreen)
         await store.load()
@@ -914,6 +1041,38 @@ final class AlarmAppTests: XCTestCase {
         XCTAssertEqual(harness.log.all.last, "unregister")
     }
 
+    func testLogoutJoinsADeleteThatWasAlreadyPending() async throws {
+        let harness = try await makeHarness(capabilities: AlarmFixture.capabilities(view: true))
+        try await enablePush(harness)
+        await harness.api.deleteGate.arm()
+        let off = Task { await harness.app.setAlarmPushEnabled(false) }
+        try await waitUntil("delete in flight") { await harness.api.deleteGate.isWaiting }
+        let signOut = Task { await harness.app.signOut() }
+        try await waitUntil("signed out locally") { harness.app.phase == .needsAuth }
+        for _ in 0..<50 { await Task.yield() }
+        let early = await harness.mock.logoutCredentials
+        XCTAssertEqual(early, [], "The earlier delete still needs the bearer")
+        await harness.api.deleteGate.release()
+        await off.value
+        _ = await signOut.value
+        let logouts = await harness.mock.logoutCredentials
+        XCTAssertEqual(logouts.map(\.token), [AlarmFixture.sessionToken])
+    }
+
+    func testLogoutDoesNotWaitForeverForAStuckDelete() async throws {
+        let harness = try await makeHarness(capabilities: AlarmFixture.capabilities(view: true), pushSleep: { _ in })
+        try await enablePush(harness)
+        await harness.api.deleteGate.arm()
+        let signedOut = await harness.app.signOut()
+        XCTAssertTrue(signedOut)
+        let logouts = await harness.mock.logoutCredentials
+        XCTAssertEqual(logouts.map(\.token), [AlarmFixture.sessionToken])
+        XCTAssertFalse(harness.app.alarmPush.isEnabled)
+        try await waitUntil("delete sent") { await harness.api.deleteGate.isWaiting }
+        await harness.api.deleteGate.release()
+        try await waitUntil("unregistered") { harness.log.all.last == "unregister" }
+    }
+
     func testUnpairDeletesTheRegistrationWithTheSession() async throws {
         let harness = try await makeHarness(capabilities: AlarmFixture.capabilities(view: true))
         try await enablePush(harness)
@@ -940,6 +1099,26 @@ final class AlarmAppTests: XCTestCase {
         let deletes = await harness.api.unregistrations
         XCTAssertEqual(deletes.count, 0, "Without alarm.view hestia would refuse the delete")
         harness.app.enterBackground()
+    }
+
+    func testAnOpenStreamRestartsWhenAlarmViewIsGranted() async throws {
+        let contracts = Locked<[String?]>([])
+        let harness = try await makeHarness(
+            capabilities: AlarmFixture.capabilities(view: false, ioc: true),
+            events: { snapshot in
+                contracts.withLock { $0.append(snapshot.contractVersion) }
+                return AsyncStream { $0.yield(.connected) }
+            },
+            discovery: true
+        )
+        let app = harness.app
+        try await waitUntil("stream open") { contracts.withLock { $0 } == [nil] }
+        await app.refresh()
+        XCTAssertEqual(contracts.withLock { $0 }, [nil], "Same contract: the stream stays")
+        await harness.mock.setCapabilities(AlarmFixture.capabilities(view: true, ioc: true))
+        await app.refresh()
+        try await waitUntil("reopened") { contracts.withLock { $0 } == [nil, AlarmContract.liveEventVersion] }
+        app.enterBackground()
     }
 
     func testTheLiveAlarmFrameRefreshesTheOpenScreenAndIsNegotiated() async throws {

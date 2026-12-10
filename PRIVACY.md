@@ -131,8 +131,10 @@ permission to show notifications.
   never sees the token or the alert. Tapping the alert opens the alarm screen,
   which reads the details from your hestia server.
 - **Turning it off.** Turning the switch off, unpairing this iPhone, or signing
-  out deletes the registration from your server and unregisters this iPhone
-  from push notifications.
+  out asks your server to delete the registration and unregisters this iPhone
+  from push notifications. If your server can't be reached or refuses, the
+  registration may stay there for a while; Apple then rejects alerts sent to
+  it, and your server drops it the next time it tries.
 
 ## Removing your data
 

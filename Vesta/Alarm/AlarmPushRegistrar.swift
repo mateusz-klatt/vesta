@@ -60,6 +60,9 @@ final class AlarmPushRegistrar {
     @ObservationIgnored private var generation = 0
     @ObservationIgnored private var desiredToken: String?
     @ObservationIgnored private var uploadTask: Task<Void, Never>?
+    /// The newest POST or DELETE. Each waits for the one before, so hestia sees this install's writes in order.
+    @ObservationIgnored private var lastWrite: Task<Void, Never>?
+    @ObservationIgnored private let sleep: @Sendable (Duration) async throws -> Void
     /// A POST was sent in this generation, so hestia may hold a registration even if it was not confirmed.
     @ObservationIgnored private var mayBeRegistered = false
 
@@ -67,7 +70,9 @@ final class AlarmPushRegistrar {
          permission: any NotificationPermissionRequesting,
          registering: any RemoteNotificationRegistering,
          store: any AlarmPushPreferenceStoring,
-         environment: AlarmPushRegistration.Environment = AlarmPushRegistrar.buildEnvironment) {
+         environment: AlarmPushRegistration.Environment = AlarmPushRegistrar.buildEnvironment,
+         sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }) {
+        self.sleep = sleep
         self.api = api
         self.permission = permission
         self.registering = registering
@@ -156,14 +161,14 @@ final class AlarmPushRegistrar {
     }
 
     /// Toggle off, unpair, logout, or a removed grant: clear the intent, delete the registration on hestia
-    /// with `target` (when there is one), then unregister from APNs. Returns the cleanup, which a logout
-    /// awaits before it revokes the session it uses.
+    /// with `target` (when there is one), then unregister from APNs. Returns the newest pending write,
+    /// this cleanup or an earlier one.
     @discardableResult
     func stop(target stopTarget: AlarmSessionTarget?) -> Task<Void, Never>? {
         let deleting = mayBeRegistered || uploadTask != nil
         generation += 1
         let captured = generation
-        uploadTask?.cancel()
+        // An in-flight POST is left to finish: cancelling it would not stop hestia from committing it late.
         uploadTask = nil
         desiredToken = nil
         notice = nil
@@ -173,11 +178,11 @@ final class AlarmPushRegistrar {
         mayBeRegistered = false
         guard deleting else {
             registering.unregisterForRemoteNotifications()
-            return nil
+            return lastWrite
         }
         let installID = store.installID
         let api = api
-        return Task { [weak self] in
+        return enqueueWrite { [weak self] in
             if let api, let stopTarget {
                 try? await api.unregisterAlarmPush(installID: installID, at: stopTarget)
             }
@@ -192,8 +197,38 @@ final class AlarmPushRegistrar {
     private func startUpload() {
         guard uploadTask == nil else { return }
         let captured = generation
-        uploadTask = Task { [weak self] in
+        uploadTask = enqueueWrite { [weak self] in
             await self?.upload(generation: captured)
+        }
+    }
+
+    private func enqueueWrite(_ write: @escaping @MainActor () async -> Void) -> Task<Void, Never> {
+        let previous = lastWrite
+        let task = Task {
+            await previous?.value
+            await write()
+        }
+        lastWrite = task
+        return task
+    }
+
+    /// Waits, at most `limit`, for the writes pending now. A logout joins this before it revokes the
+    /// bearer those writes use.
+    func joinPendingWrites(limit: Duration = .seconds(5)) -> Task<Void, Never>? {
+        guard let lastWrite else { return nil }
+        let sleep = sleep
+        return Task {
+            let (settled, signal) = AsyncStream.makeStream(of: Void.self)
+            Task {
+                await lastWrite.value
+                signal.finish()
+            }
+            let timer = Task {
+                try? await sleep(limit)
+                signal.finish()
+            }
+            for await _ in settled {}
+            timer.cancel()
         }
     }
 

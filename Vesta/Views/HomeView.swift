@@ -12,6 +12,8 @@ struct HomeView: View {
     @State private var reviewStore: ReceiptReviewStore?
     @State private var agendaStore: AgendaStore?
     @State private var alarmStore: AlarmStore?
+    /// From presenting the pairing sheet until it has finished dismissing.
+    @State private var isPairingSheetUp = false
 
     var body: some View {
         NavigationStack {
@@ -110,7 +112,13 @@ struct HomeView: View {
                 }
             }
             .sheet(isPresented: $showSettings) { SettingsView().appLanguage(app.appLanguage) }
-            .receiptPairingSheet($pairingPresentation, app: app)
+            .receiptPairingSheet($pairingPresentation, app: app) {
+                isPairingSheetUp = false
+                if app.alarmScreenRequestReady { openAlarmFromNotification() }
+            }
+            .onChange(of: pairingPresentation.isPresented(accessGeneration: app.receiptAccessGeneration)) { _, presented in
+                if presented { isPairingSheetUp = true }
+            }
             .receiptNewDeviceAlert(app: app, enabled: !showSettings && receiptFlow == nil && reviewStore == nil &&
                                    !pairingPresentation.isPresented(accessGeneration: app.receiptAccessGeneration))
             .sheet(isPresented: Binding(get: { agendaStore != nil }, set: { if !$0 { closeAgenda() } })) {
@@ -221,9 +229,15 @@ struct HomeView: View {
         alarmStore = nil
     }
 
-    /// A notification tap: dismiss other sheets (never a receipt in progress), then show the alarm screen.
+    /// Sheets a notification tap never interrupts; the route waits until they close.
+    private var holdsAlarmRoute: Bool {
+        receiptFlow != nil || isPairingSheetUp
+            || pairingPresentation.isPresented(accessGeneration: app.receiptAccessGeneration)
+    }
+
+    /// A notification tap: dismiss other sheets (never a receipt or pairing in progress), then show the alarm screen.
     private func openAlarmFromNotification() {
-        guard receiptFlow == nil else { return }
+        guard !holdsAlarmRoute else { return }
         let covered = showSettings || budgetStore != nil || reviewStore != nil || agendaStore != nil
         showSettings = false
         closeBudget()
@@ -232,7 +246,7 @@ struct HomeView: View {
         Task {
             // A sheet that is still dismissing would swallow the new presentation.
             if covered { try? await Task.sleep(for: .milliseconds(500)) }
-            guard receiptFlow == nil, let store = app.takePendingAlarmScreen() else { return }
+            guard let store = app.takePendingAlarmScreen(isCovered: holdsAlarmRoute) else { return }
             alarmStore = store
         }
     }

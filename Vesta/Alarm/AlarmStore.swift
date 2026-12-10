@@ -113,16 +113,18 @@ final class AlarmStore {
     func requestMode(_ mode: AlarmSettableMode) {
         guard canControl, changingMode == nil, status?.mode != mode.mode else { return }
         if mode == .auto {
-            Task { [weak self] in await self?.setMode(mode) }
+            startMode(mode)
         } else {
             pendingConfirmation = mode
         }
     }
 
-    func confirmPendingMode() async {
-        guard let mode = pendingConfirmation else { return }
+    /// The dialog's button. The mode comes from the button and is reserved before this returns, so the
+    /// dialog clearing `pendingConfirmation` as it dismisses cannot lose the choice.
+    @discardableResult
+    func confirmMode(_ mode: AlarmSettableMode) -> Task<Void, Never>? {
         pendingConfirmation = nil
-        await setMode(mode)
+        return startMode(mode)
     }
 
     func cancelPendingMode() {
@@ -131,13 +133,24 @@ final class AlarmStore {
 
     /// Sends one mode change. A second tap while it is in flight sends nothing.
     func setMode(_ mode: AlarmSettableMode) async {
-        guard canControl, changingMode == nil else { return }
-        let captured = generation
+        await startMode(mode)?.value
+    }
+
+    @discardableResult
+    private func startMode(_ mode: AlarmSettableMode) -> Task<Void, Never>? {
+        guard canControl, changingMode == nil else { return nil }
         changingMode = mode
+        let captured = generation
+        return Task { await sendMode(mode, generation: captured) }
+    }
+
+    private func sendMode(_ mode: AlarmSettableMode, generation captured: Int) async {
         defer { if captured == generation { changingMode = nil } }
+        guard isLive(captured) else { return }
         do {
             let result = try await api.setAlarmMode(mode, at: target)
             guard isLive(captured) else { return }
+            invalidateReads()
             if let status {
                 self.status = AlarmStatusWire(
                     mode: result.mode, modeSetBy: status.modeSetBy, modeSetAt: status.modeSetAt,
@@ -157,15 +170,18 @@ final class AlarmStore {
     // MARK: - Acknowledge
 
     func acknowledge(_ event: AlarmEventRecordWire) async {
-        guard canControl, !event.isAcknowledged, !acknowledging.contains(event.id) else { return }
+        guard canControl, event.canAcknowledge, !acknowledging.contains(event.id) else { return }
         let captured = generation
         acknowledging.insert(event.id)
         defer { if captured == generation { acknowledging.remove(event.id) } }
         do {
             let updated = try await api.acknowledgeAlarmEvent(id: event.id, at: target)
             guard isLive(captured) else { return }
+            let wasLoading = isLoading
+            invalidateReads()
             replace(updated)
             failure = nil
+            if wasLoading { liveEventReceived() }
         } catch {
             guard isLive(captured) else { return }
             if case .conflict = error as? AlarmAPIError {
@@ -179,6 +195,12 @@ final class AlarmStore {
             }
             handle(error, as: .acknowledge)
         }
+    }
+
+    /// A read that started before a write finished may hold the state from before it: discard its result.
+    private func invalidateReads() {
+        loadRevision += 1
+        isLoading = false
     }
 
     private func replace(_ event: AlarmEventRecordWire) {

@@ -57,6 +57,8 @@ struct AlarmEventRecordWire: Codable, Hashable, Sendable, Identifiable {
     }
 
     var isAcknowledged: Bool { ackedAt != nil || ackedBy != nil }
+    /// hestia answers 409 for an event that has not fired.
+    var canAcknowledge: Bool { state == .fired && !isAcknowledged }
     var occurredDate: Date { Date(timeIntervalSince1970: occurredAt) }
 }
 

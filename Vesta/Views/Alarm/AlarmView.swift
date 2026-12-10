@@ -35,12 +35,13 @@ struct AlarmView: View {
                 confirmationTitle,
                 isPresented: Binding(get: { store.pendingConfirmation != nil },
                                      set: { if !$0 { store.cancelPendingMode() } }),
-                titleVisibility: .visible
-            ) {
-                if store.pendingConfirmation == .armed {
-                    Button("Arm") { Task { await store.confirmPendingMode() } }
+                titleVisibility: .visible,
+                presenting: store.pendingConfirmation
+            ) { mode in
+                if mode == .armed {
+                    Button("Arm") { store.confirmMode(mode) }
                 } else {
-                    Button("Disarm", role: .destructive) { Task { await store.confirmPendingMode() } }
+                    Button("Disarm", role: .destructive) { store.confirmMode(mode) }
                 }
                 Button("Cancel", role: .cancel) { store.cancelPendingMode() }
             }
@@ -118,7 +119,7 @@ struct AlarmView: View {
                     Spacer()
                     if event.isAcknowledged {
                         Text("Acknowledged").font(.footnote).foregroundStyle(Theme.textSecondary)
-                    } else if store.canControl {
+                    } else if store.canControl, event.canAcknowledge {
                         Button("Acknowledge") { Task { await store.acknowledge(event) } }
                             .buttonStyle(.bordered)
                             .disabled(store.acknowledging.contains(event.id))
