@@ -96,6 +96,12 @@ struct Capabilities: Equatable, Sendable {
     var canMatchReceipts: Bool { effectiveDeviceReceiptPermissions.contains(.budgetReceiptsMatch) }
     var canViewIOC: Bool { isAuthOff || installation.contains(.iocView) }
     var canControlIOC: Bool { isAuthOff || installation.contains(.iocControl) }
+    /// hestia gates status, events, push, and the live frame on both grants, while capabilities list each alone.
+    var canViewAlarm: Bool {
+        !isAuthOff && installation.isSuperset(of: [.alarmView, .systemManageUsers])
+    }
+    /// The mode and acknowledgements.
+    var canControlAlarm: Bool { canViewAlarm && installation.contains(.alarmControl) }
     var canViewCalendar: Bool { isAuthOff || installation.contains(.calendarView) }
 
     static func fromLegacyRole(role: String?, user: String?) -> Capabilities {

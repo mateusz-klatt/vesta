@@ -150,8 +150,14 @@ targets:
         CODE_SIGN_STYLE: Automatic
         TARGETED_DEVICE_FAMILY: "1"
       configs:
+        # Alarm push (hestia #441): development APNs for Debug/UAT, production for Release (TestFlight).
+        Debug:
+          CODE_SIGN_ENTITLEMENTS: Vesta/Vesta-Debug.entitlements
         UAT:
           SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) VESTA_UAT"
+          CODE_SIGN_ENTITLEMENTS: Vesta/Vesta-Debug.entitlements
+        Release:
+          CODE_SIGN_ENTITLEMENTS: Vesta/Vesta-Release.entitlements
     scheme:
       testTargets:
         - VestaTests

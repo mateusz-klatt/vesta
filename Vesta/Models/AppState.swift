@@ -76,11 +76,21 @@ final class AppState {
     let receiptPairing: ReceiptPairing
     /// Away-alarm presence from the device-only home geofence (hestia #436).
     let presence: PresenceReporter
+    /// Away-alarm push registration (hestia #441).
+    let alarmPush: AlarmPushRegistrar
+    private let alarmAPI: (any AlarmAPI)?
+    @ObservationIgnored private weak var activeAlarmStore: AlarmStore?
+    /// A notification tap asked for the alarm screen; Home opens it once the session is ready.
+    private(set) var pendingAlarmScreen = false
+    /// The pairing sheets requested or on screen, each until it has finished dismissing.
+    private var pairingSheets: [UUID: (accessGeneration: Int, isShown: Bool)] = [:]
     private let makeEvents: @Sendable (SSESessionSnapshot) -> AsyncStream<EventStream.Event>
     private let eventRetryDelay: @Sendable (Duration) async throws -> Void
     private(set) var eventTask: Task<Void, Never>?
     private var eventRunID: UUID?
     private var eventStage: EventStage?
+    /// The contract the open stream was requested with; nil until a run opens one.
+    private var openEventContract: (version: String?, run: UUID)?
     private var isInForeground = true
     private var lifecycleGeneration = 0
     private var didBootstrap = false
@@ -259,6 +269,8 @@ final class AppState {
         guard target.accessGeneration == receiptAccessGeneration else { return }
         // Stop before the revocation await. The opt-in stays, so pairing again asks hestia for presence.
         presence.stop(clearingOptIn: false)
+        // Unpair also ends alarm push: delete the registration with the session, then unregister from APNs.
+        alarmPush.stop(target: alarmTarget())
         try await receiptPairing.unpair(expected: target.token)
     }
 
@@ -458,6 +470,130 @@ final class AppState {
         let bound = BoundSession(origin: binding.origin, actor: binding.actor, token: "")
         guard let token = receiptPairing.presenceCredential(for: bound, afterSessionExpiry: true) else { return nil }
         return PresenceReportTarget(origin: binding.origin, credential: token.credential)
+    }
+
+    // MARK: - Away alarm screen and push
+
+    /// The alarm screen needs `alarm.view` and `system.manage_users` from a signed-in actor. Older servers never grant it, so the
+    /// screen and the push toggle stay hidden there without a request.
+    var canViewAlarm: Bool {
+        alarmAPI != nil && alarmPushAllowedByCapabilities
+    }
+
+    /// `alarm.control`: without it the mode and acknowledgements are read-only.
+    var canControlAlarm: Bool {
+        canViewAlarm && capabilities?.canControlAlarm == true
+    }
+
+    /// **Alarm notifications** in Settings. hestia delivers alarm pushes only to accounts with `alarm.view`.
+    var showsAlarmPushSettings: Bool { phase == .ready && alarmPushAllowedByCapabilities }
+
+    /// Settings shows the **Away alarm** section for either presence reporting or alarm notifications.
+    var showsAwayAlarmSettings: Bool { showsPresenceSettings || showsAlarmPushSettings }
+
+    private var alarmPushAllowedByCapabilities: Bool {
+        capabilities?.canViewAlarm == true && sessionStore.currentSnapshot()?.actor?.isEmpty == false
+    }
+
+    private func alarmTarget() -> AlarmSessionTarget? {
+        guard let session = sessionStore.currentSnapshot(), session.actor?.isEmpty == false,
+              !session.token.isEmpty else { return nil }
+        return AlarmSessionTarget(origin: session.origin, token: session.token)
+    }
+
+    /// The **Alarm notifications** toggle.
+    func setAlarmPushEnabled(_ enabled: Bool) async {
+        if enabled { alarmPush.bind(account: presenceBinding?.accountDigest) }
+        await alarmPush.setEnabled(enabled)
+    }
+
+    /// Opens the alarm screen bound to the current session, or nil without `alarm.view`.
+    func makeAlarmStore(
+        pollSleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
+    ) -> AlarmStore? {
+        guard phase == .ready, canViewAlarm, let api = alarmAPI, let target = alarmTarget() else { return nil }
+        closeAlarm()
+        let session = sessionGeneration
+        let store = AlarmStore(
+            api: api, target: target,
+            canControl: { [weak self] in self?.canControlAlarm ?? false },
+            isCurrent: { [weak self] in
+                guard let self else { return false }
+                return sessionGeneration == session && alarmTarget() == target && canViewAlarm
+            },
+            // Without `ioc.view`, or while the stream is down, no live frame reaches the screen.
+            needsPolling: { [weak self] in
+                guard let self else { return false }
+                return isInForeground && !isEventStreamConnected
+            },
+            sleep: pollSleep,
+            onForbidden: { [weak self] in
+                guard let self, sessionGeneration == session else { return }
+                closeAlarm()
+                _ = beginCapabilityRefresh(source: .denial)
+            },
+            onUnauthorized: { [weak self] in
+                guard let self, sessionGeneration == session else { return }
+                invalidateSession()
+            }
+        )
+        activeAlarmStore = store
+        return store
+    }
+
+    func closeAlarm() {
+        activeAlarmStore?.clear()
+        activeAlarmStore = nil
+    }
+
+    /// Home opens the alarm screen for a notification tap once the session is ready and grants are known.
+    var alarmScreenRequestReady: Bool { pendingAlarmScreen && phase == .ready && capabilities != nil }
+
+    /// Whether Home may open the alarm screen for a pending tap now. Without `alarm.view` the tap is
+    /// dropped, even behind a sheet; otherwise it waits until a covering or pairing sheet is gone.
+    func canOpenPendingAlarmScreen(isCovered: Bool = false) -> Bool {
+        guard alarmScreenRequestReady else { return false }
+        guard canViewAlarm else {
+            pendingAlarmScreen = false
+            return false
+        }
+        return !isCovered && !isPairingSheetUp
+    }
+
+    /// Any pairing sheet, opened from Home, Settings, or a receipt: a notification tap never interrupts one.
+    /// It counts from the request. A request whose receipt access ended before the sheet showed never shows.
+    var isPairingSheetUp: Bool {
+        pairingSheets.values.contains { $0.isShown || $0.accessGeneration == receiptAccessGeneration }
+    }
+
+    func pairingSheetRequested(_ id: UUID) {
+        pairingSheets[id] = (receiptAccessGeneration, pairingSheets[id]?.isShown ?? false)
+    }
+
+    func pairingSheetShown(_ id: UUID) { pairingSheets[id] = (receiptAccessGeneration, true) }
+
+    func pairingSheetDismissed(_ id: UUID) { pairingSheets[id] = nil }
+
+    /// Consumes a pending notification tap: the store to show, or nil.
+    func takePendingAlarmScreen(isCovered: Bool = false) -> AlarmStore? {
+        guard canOpenPendingAlarmScreen(isCovered: isCovered) else { return nil }
+        pendingAlarmScreen = false
+        // The screen is already open: refresh it instead of replacing the store it shows.
+        if let open = activeAlarmStore, !open.isCleared {
+            open.liveEventReceived()
+            return open
+        }
+        return makeAlarmStore()
+    }
+
+    /// App-delegate and notification-center callbacks, relayed by ``AlarmPushInbox``.
+    func handleAlarmPush(_ event: AlarmPushInbox.Event) {
+        switch event {
+        case .registered(let token): alarmPush.didRegister(deviceToken: token)
+        case .registrationFailed: alarmPush.didFailToRegister()
+        case .opened: pendingAlarmScreen = true
+        case .received: activeAlarmStore?.liveEventReceived()
+        }
     }
 
     private func isCurrentBudgetAPI(
@@ -666,7 +802,9 @@ final class AppState {
          redeemQRLogin: (@Sendable (URL, String) async throws -> QRLoginResponse)? = nil,
          events: @escaping @Sendable (SSESessionSnapshot) -> AsyncStream<EventStream.Event> = { EventStream.changes(snapshot: $0) },
          eventRetryDelay: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
-         presence: PresenceReporter? = nil) {
+         presence: PresenceReporter? = nil,
+         alarmAPI: (any AlarmAPI)? = nil,
+         alarmPush: AlarmPushRegistrar? = nil) {
         let backendURLStore = sessionStore.backendURLStore
         let receiptPairing = receiptPairing ?? ReceiptPairing(serverURL: { backendURLStore.currentEffectiveURL() })
         self.sessionStore = sessionStore
@@ -683,6 +821,13 @@ final class AppState {
             ? PresenceReporter(api: nil, location: InertPresenceLocation(), store: MemoryPresenceHomeStore())
             : PresenceReporter(api: resolvedAPI as? any PresenceReportingAPI, location: CoreLocationPresenceProvider(),
                                store: KeychainPresenceHomeStore(), scheduler: BackgroundPresenceRefreshScheduler()))
+        // An injected API (tests) never prompts for notifications or registers with APNs unless it brings a registrar.
+        self.alarmAPI = alarmAPI ?? (api != nil ? nil : resolvedAPI as? any AlarmAPI)
+        self.alarmPush = alarmPush ?? (api != nil
+            ? AlarmPushRegistrar(api: nil, permission: InertNotificationSeam(), registering: InertNotificationSeam(),
+                                 store: MemoryAlarmPushStore())
+            : AlarmPushRegistrar(api: resolvedAPI as? any AlarmPushAPI, permission: SystemNotificationPermission(),
+                                 registering: SystemRemoteNotifications(), store: DefaultsAlarmPushStore()))
         self.redeemQRLogin = redeemQRLogin ?? QRLoginAPI().redeem
         self.makeEvents = events
         self.eventRetryDelay = eventRetryDelay
@@ -692,6 +837,8 @@ final class AppState {
         receiptPairing.bindSessionStore(sessionStore)
         self.presence.target = { [weak self] in self?.presenceTarget() }
         self.presence.isAllowed = { [weak self] in self?.presenceAllowedByCapabilities ?? false }
+        self.alarmPush.target = { [weak self] in self?.alarmTarget() }
+        self.alarmPush.isAllowed = { [weak self] in self?.alarmPushAllowedByCapabilities ?? false }
     }
 
     // MARK: - Session
@@ -957,6 +1104,7 @@ final class AppState {
         expiredPresenceSession = nil
         // Consent and home belong to one account: another user or server never inherits them.
         resumePresence(presenceBinding)
+        alarmPush.bind(account: presenceBinding?.accountDigest)
         let logout = oldSession.flatMap { old -> BoundSession? in
             let sameOrigin = OriginMatcher.matches(old.origin, committed.origin)
             guard !sameOrigin || (old.actor != committed.actor && old.token != committed.token) else { return nil }
@@ -989,7 +1137,10 @@ final class AppState {
         }
         guard isCurrent(fence), matchesRefresh(refreshSnapshot) else { return }
         try? await exchangeDeviceToken(reason: .automatic)
-        if isCurrent(fence) { presence.refresh() }
+        if isCurrent(fence) {
+            presence.refresh()
+            alarmPush.refresh()
+        }
     }
 
     /// Manual pair. True when this call installed or replaced the device token.
@@ -1075,6 +1226,8 @@ final class AppState {
         let originalOrigin = activeOrigin
         var stagedDevice: StoredReceiptDeviceToken?
         var preservesOrigin = false
+        // Captured before the session is cleared: the push registration is deleted with it.
+        let pushTarget = alarmTarget()
         var suspended: PresenceBinding?
         let oldSession: BoundSession?
         do {
@@ -1101,8 +1254,10 @@ final class AppState {
         expiredPresenceSession = nil
         if !preservesOrigin {
             presence.stop(clearingOptIn: true)
+            alarmPush.stop(target: pushTarget)
             receiptPairing.endSession(oldSession)
         }
+        closeAlarm()
         let detachedDevice = preservesOrigin ? nil : receiptPairing.finishStagedDetachment(stagedDevice)
         return CleanupSnapshot(oldSession: oldSession, detachedDevice: detachedDevice)
     }
@@ -1111,8 +1266,11 @@ final class AppState {
     private func scheduleCleanup(_ snapshot: CleanupSnapshot, reconnect: Bool = false) -> Task<Void, Never> {
         let previous = resetTask
         let generation = sessionGeneration
+        // Push writes may still need the old session's bearer.
+        let pushWrites = alarmPush.joinPendingWrites()
         let cleanup = Task { [api, receiptPairing, logoutQueue] in
             if let token = snapshot.detachedDevice { try? await receiptPairing.revokeDetached(token) }
+            await pushWrites?.value
             guard let session = snapshot.oldSession else { return }
             if let logoutQueue {
                 await logoutQueue.revoke(token: session.token, origin: session.origin)
@@ -1150,6 +1308,7 @@ final class AppState {
         sessionGeneration += 1
         clearAuthorization(keeping: features ?? serverFeatures)
         phase = .needsAuth
+        closeAlarm()
         if !retryInvalidation { receiptPairing.retryInterruptedDetach() }
     }
 
@@ -1284,6 +1443,7 @@ final class AppState {
                 invalidateSession(features: features)
             case .forbidden:
                 publishAuthorization(features: features, capabilities: nil)
+                pendingAlarmScreen = false
                 if phase == .connecting {
                     phase = .failed(.forbidden)
                 } else {
@@ -1340,6 +1500,19 @@ final class AppState {
             resumePresence(presenceBinding)
             presence.deliverPending()
         }
+        // Fail closed: without alarm.view (or on an older hestia) the screen closes and push stops locally.
+        if !canViewAlarm {
+            closeAlarm()
+            // A tap still waiting behind a sheet must not open the screen after a later grant.
+            if published != nil { pendingAlarmScreen = false }
+        }
+        if let published, !published.canViewAlarm, alarmPush.isEnabled {
+            alarmPush.stop(target: nil)
+        } else if published != nil {
+            alarmPush.bind(account: presenceBinding?.accountDigest)
+        }
+        // A stream that is already open keeps the contract it was opened with.
+        if let openEventContract, openEventContract.version != desiredEventContract { startEvents() }
     }
 
     private func setAuthorization(features: ServerFeatures?, capabilities nextCapabilities: Capabilities?) {
@@ -1460,7 +1633,10 @@ final class AppState {
                   lifecycle == lifecycleGeneration else { return }
             if canViewIOC { startEvents() }
             try? await exchangeDeviceToken(reason: .refresh)
-            if isCurrent(fence) { presence.refresh() }
+            if isCurrent(fence) {
+                presence.refresh()
+                alarmPush.refresh()
+            }
         }
     }
 
@@ -1759,7 +1935,15 @@ final class AppState {
         eventTask = nil
         eventRunID = nil
         eventStage = nil
+        openEventContract = nil
     }
+
+    var isEventStreamConnected: Bool {
+        if case .connected = eventStage { true } else { false }
+    }
+
+    /// Only a hestia that grants alarm.view (0.90.0+) is asked for the live alarm frame.
+    private var desiredEventContract: String? { canViewAlarm ? AlarmContract.liveEventVersion : nil }
 
     private func startEvents(after snapshot: DiscoveryFence? = nil) {
         guard isInForeground, phase == .ready, canViewIOC else { return }
@@ -1815,13 +1999,18 @@ final class AppState {
     private func consumeEvents(id: UUID, fence: DiscoveryFence, backoff: inout Duration) async -> Bool {
         guard isCurrentDiscovery(fence), eventRunID == id else { return false }
         let session = sessionStore.currentSnapshot()
-        let snapshot = SSESessionSnapshot(origin: session?.origin ?? activeOrigin, session: session)
+        let contract = desiredEventContract
+        openEventContract = (contract, id)
+        let snapshot = SSESessionSnapshot(origin: session?.origin ?? activeOrigin, session: session,
+                                          contractVersion: contract)
         for await event in makeEvents(snapshot) {
             guard isCurrentDiscovery(fence), eventRunID == id else { return false }
             switch event {
             case .connected:
                 eventStage = .connected
                 backoff = .seconds(1)
+                // Alarm frames sent while the stream was down are lost, and polling stops now.
+                activeAlarmStore?.liveEventReceived()
             case .change(let node):
                 if let node { markChanged(String(node)) }
                 switch await loadDiscovery() {
@@ -1829,6 +2018,8 @@ final class AppState {
                 case .transientFailure: return true
                 case .denied, .unauthenticated, .cancelledOrStale: return false
                 }
+            case .alarm:
+                activeAlarmStore?.liveEventReceived()
             case .forbidden:
                 stopForIOCDenial()
                 return false

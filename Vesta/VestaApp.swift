@@ -1,8 +1,11 @@
 import SwiftUI
+import UIKit
+import UserNotifications
 
 @main
 struct VestaApp: App {
     @State private var app: AppState
+    @UIApplicationDelegateAdaptor(VestaAppDelegate.self) private var delegate
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
@@ -10,7 +13,9 @@ struct VestaApp: App {
         // UAT build configuration only: refuse to start outside scripts/uat.sh (docs/UAT.md).
         UATSeam.enforceHandshake()
         #endif
-        _app = State(initialValue: AppState())
+        let state = AppState()
+        _app = State(initialValue: state)
+        AlarmPushInbox.shared.attach { [weak state] event in state?.handleAlarmPush(event) }
     }
 
     var body: some Scene {
@@ -55,5 +60,36 @@ extension View {
         } else {
             self
         }
+    }
+}
+
+/// APNs tokens and alarm notification taps. All decisions live in ``AlarmPushRegistrar`` and ``AppState``;
+/// this only relays the system callbacks through ``AlarmPushInbox``.
+final class VestaAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
+    func application(_ application: UIApplication,
+                     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        UNUserNotificationCenter.current().delegate = self
+        return true
+    }
+
+    func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
+        AlarmPushInbox.shared.post(.registered(deviceToken))
+    }
+
+    func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: any Error) {
+        AlarmPushInbox.shared.post(.registrationFailed)
+    }
+
+    // hestia's alert is generic; every Vesta notification is an alarm, so a tap opens the alarm screen.
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+                                            withCompletionHandler completionHandler: @escaping () -> Void) {
+        Task { @MainActor in AlarmPushInbox.shared.post(.opened) }
+        completionHandler()
+    }
+
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+                                            withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
+        Task { @MainActor in AlarmPushInbox.shared.post(.received) }
+        completionHandler([.banner, .list, .sound])
     }
 }

@@ -4,9 +4,12 @@ import OSLog
 struct SSESessionSnapshot: Sendable {
     let origin: URL
     let token: String?
+    /// Sent as `X-Hestia-Contract-Version` only when negotiated (0.90.0 adds the `alarm` frame).
+    let contractVersion: String?
 
-    init(origin: URL, session: BoundSession? = nil) {
+    init(origin: URL, session: BoundSession? = nil, contractVersion: String? = nil) {
         self.origin = origin
+        self.contractVersion = contractVersion
         if let session, OriginMatcher.matches(origin, session.origin) {
             token = session.token
         } else {
@@ -25,6 +28,7 @@ enum EventStream {
     enum Event: Equatable, Sendable {
         case connected            // stream is live — reset reconnect backoff
         case change(node: Int?)   // a state frame (node id, or nil for activity/discovery)
+        case alarm                // a pending alarm fired (contract 0.90.0); carries no sensor name
         case unauthorized
         case forbidden
     }
@@ -43,6 +47,9 @@ enum EventStream {
                 if let token = snapshot.token {
                     request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
                 }
+                if let contract = snapshot.contractVersion {
+                    request.setValue(contract, forHTTPHeaderField: "X-Hestia-Contract-Version")
+                }
                 log.debug("SSE connecting")
                 do {
                     let (bytes, response) = try await session.bytes(for: request)
@@ -60,8 +67,7 @@ enum EventStream {
                         if Task.isCancelled { break }
                         guard line.hasPrefix("data:") else { continue }   // skip :keepalive comments
                         let json = line.dropFirst(5).trimmingCharacters(in: .whitespaces)
-                        let frame = try? JSONDecoder().decode(Frame.self, from: Data(json.utf8))
-                        continuation.yield(.change(node: frame?.type == "state" ? frame?.node : nil))
+                        continuation.yield(event(for: json))
                     }
                 } catch {
                     log.error("SSE error: \(error.localizedDescription, privacy: .private)")
@@ -71,5 +77,12 @@ enum EventStream {
             }
             continuation.onTermination = { _ in task.cancel() }
         }
+    }
+
+    /// One `data:` line. An `alarm` frame refreshes the alarm screen only; everything else reloads discovery.
+    static func event(for json: String) -> Event {
+        let frame = try? JSONDecoder().decode(Frame.self, from: Data(json.utf8))
+        if frame?.type == "alarm" { return .alarm }
+        return .change(node: frame?.type == "state" ? frame?.node : nil)
     }
 }
