@@ -81,6 +81,7 @@ final class AppState {
     private let alarmAPI: (any AlarmAPI)?
     @ObservationIgnored private weak var activeAlarmStore: AlarmStore?
     @ObservationIgnored private var alarmDevices: AlarmDevicesStore?
+    @ObservationIgnored private var alarmRefusal = AlarmReadRefusal()
     /// The check that one more alarm recheck follows. A newer check or another session outdates it.
     @ObservationIgnored private var queuedAlarmRecheck: RefreshSnapshot?
     /// `notice` says that the open alarm screen closed for lost access.
@@ -111,6 +112,7 @@ final class AppState {
         didSet {
             alarmDevices?.clear()
             alarmDevices = nil
+            alarmRefusal = AlarmReadRefusal()
         }
     }
     private var capabilitiesGeneration = 0
@@ -553,7 +555,8 @@ final class AppState {
                 guard let self, sessionGeneration == session else { return }
                 invalidateSession()
             },
-            devices: alarmDevicesStore(api: api as? any AlarmDevicesAPI, target: target)
+            devices: alarmDevicesStore(api: api as? any AlarmDevicesAPI, target: target),
+            refusal: alarmRefusal
         )
         activeAlarmStore = store
         return store
@@ -588,7 +591,7 @@ final class AppState {
             api: api, target: target,
             canManage: { [weak self] in self?.canControlAlarm ?? false },
             // While hestia refuses the alarm screen's own reads.
-            isPaused: { [weak self] in self?.activeAlarmStore?.isRefused == true },
+            isPaused: { [weak self] in self?.alarmRefusal.isRefused == true },
             isCurrent: { [weak self] in
                 guard let self else { return false }
                 return sessionGeneration == session && alarmTarget() == target && canViewAlarm
@@ -1538,7 +1541,11 @@ final class AppState {
                 showsAlarmLoss = false
             }
             publishAuthorization(features: features, capabilities: resolved)
-            if canViewAlarm, queuedAlarmRecheck != snapshot { activeAlarmStore?.accessConfirmed() }
+            if canViewAlarm, queuedAlarmRecheck != snapshot {
+                // Also with the screen closed: opening it again then only needs a read.
+                alarmRefusal.isAccessConfirmed = true
+                activeAlarmStore?.accessConfirmed()
+            }
             return currentFence
         } catch {
             guard isCurrent(snapshot, phase: expectedPhase), !APIError.isCancellation(error) else { return nil }

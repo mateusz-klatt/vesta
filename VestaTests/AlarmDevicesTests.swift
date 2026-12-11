@@ -831,9 +831,22 @@ final class AlarmDevicesAppTests: XCTestCase {
         XCTAssertEqual(devices.notice, .forbidden)
         XCTAssertNil(devices.failure)
 
+        // Closing and reopening the screen does not end the refusal, nor does a read before the check.
+        harness.app.closeAlarm()
+        let reopened = try XCTUnwrap(harness.app.makeAlarmStore())
+        XCTAssertTrue(reopened.devices === devices)
+        XCTAssertEqual(reopened.failure, .forbidden)
+        XCTAssertFalse(reopened.canControl)
+        XCTAssertFalse(devices.canManage)
         await harness.api.setStatusError(nil)
+        await reopened.load()
+        XCTAssertNil(reopened.status)
+        XCTAssertFalse(devices.canManage)
+
         await harness.mock.releaseCapabilities()
         try await waitUntil("offered again") { devices.canManage }
+        XCTAssertNotNil(reopened.status)
+        XCTAssertNil(reopened.failure)
         XCTAssertEqual(devices.devices, [phone])
         XCTAssertNil(devices.notice)
     }

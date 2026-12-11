@@ -28,11 +28,9 @@ final class AlarmStore {
     private(set) var pendingConfirmation: AlarmSettableMode?
     private(set) var isCleared = false
     /// hestia refused a read: nothing is shown or offered until the grants are confirmed and a read succeeds.
-    private(set) var isRefused = false
-    /// The grants were confirmed after the last refusal.
-    @ObservationIgnored private var isAccessConfirmed = false
-    /// The one automatic read after a refusal was sent, so a lasting refusal cannot loop.
-    @ObservationIgnored private var didRetryRead = false
+    var isRefused: Bool { refusal.isRefused }
+
+    @ObservationIgnored private let refusal: AlarmReadRefusal
 
     @ObservationIgnored private let api: any AlarmAPI
     @ObservationIgnored private let target: AlarmSessionTarget
@@ -64,7 +62,8 @@ final class AlarmStore {
          sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
          onForbidden: @escaping @MainActor () -> Void = {},
          onUnauthorized: @escaping @MainActor () -> Void = {},
-         devices: AlarmDevicesStore? = nil) {
+         devices: AlarmDevicesStore? = nil,
+         refusal: AlarmReadRefusal? = nil) {
         self.api = api
         self.target = target
         self.pageSize = pageSize
@@ -75,6 +74,9 @@ final class AlarmStore {
         self.onForbidden = onForbidden
         self.onUnauthorized = onUnauthorized
         self.devices = devices
+        let refusal = refusal ?? AlarmReadRefusal()
+        self.refusal = refusal
+        failure = refusal.isRefused ? .forbidden : nil
     }
 
     /// `alarm.control`: without it the mode and acknowledgements are read-only.
@@ -156,13 +158,13 @@ final class AlarmStore {
             let (loadedStatus, page) = try await (statusRequest, pageRequest)
             guard isLive(captured), revision == loadRevision else { return }
             if isRefused {
-                guard isAccessConfirmed else {
+                guard refusal.isAccessConfirmed else {
                     // hestia answers again: check the grants before showing anything.
-                    didRetryRead = false
+                    refusal.didRetryRead = false
                     onForbidden()
                     return
                 }
-                isRefused = false
+                refusal.isRefused = false
             }
             status = loadedStatus
             events = page.events
@@ -358,9 +360,7 @@ final class AlarmStore {
     }
 
     private func hideRefusedData() {
-        if !isRefused { didRetryRead = false }
-        isRefused = true
-        isAccessConfirmed = false
+        refusal.record()
         failure = .forbidden
         status = nil
         events = []
@@ -372,9 +372,9 @@ final class AlarmStore {
     /// A permission check sent after the last refusal still grants the alarm: what was hidden may be read again.
     func accessConfirmed() {
         guard isRefused, !isCleared else { return }
-        isAccessConfirmed = true
-        guard !didRetryRead else { return }
-        didRetryRead = true
+        refusal.isAccessConfirmed = true
+        guard !refusal.didRetryRead else { return }
+        refusal.didRetryRead = true
         liveEventReceived()
     }
 
@@ -399,6 +399,23 @@ final class AlarmStore {
         default:
             failure = kind
         }
+    }
+}
+
+/// hestia's refusal of an alarm read. One lives as long as the session, so it outlasts a closed alarm screen.
+@MainActor
+@Observable
+final class AlarmReadRefusal {
+    var isRefused = false
+    /// The grants were confirmed after the last refusal.
+    @ObservationIgnored var isAccessConfirmed = false
+    /// The one automatic read after a refusal was sent, so a lasting refusal cannot loop.
+    @ObservationIgnored var didRetryRead = false
+
+    func record() {
+        if !isRefused { didRetryRead = false }
+        isRefused = true
+        isAccessConfirmed = false
     }
 }
 
