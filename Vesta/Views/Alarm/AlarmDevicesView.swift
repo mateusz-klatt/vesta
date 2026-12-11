@@ -10,7 +10,7 @@ struct AlarmDevicesView: View {
                 Label { Text("The alarm is now armed.") } icon: { Image(systemName: "lock.shield.fill") }
                     .accessibilityIdentifier("alarm.devices.armed")
             }
-            if let failure = store.failure {
+            if let failure = store.notice {
                 Label { Text(failure.message) } icon: { Image(systemName: "exclamationmark.circle") }
                     .foregroundStyle(Theme.textSecondary)
             }

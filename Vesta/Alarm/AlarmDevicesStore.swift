@@ -56,6 +56,9 @@ final class AlarmDevicesStore {
     /// `alarm.control` with the alarm screen's own grants, until hestia refuses: without it nothing is listed or removed.
     var canManage: Bool { !isCleared && failure != .forbidden && canManageNow() }
 
+    /// The message to show. Without access it says why nothing is listed.
+    var notice: Failure? { canManage ? failure : .forbidden }
+
     /// The removal dialog. It goes away with the grant.
     var isConfirmingRemoval: Bool { pendingRemoval != nil && canManage }
 

@@ -81,7 +81,8 @@ final class AppState {
     private let alarmAPI: (any AlarmAPI)?
     @ObservationIgnored private weak var activeAlarmStore: AlarmStore?
     @ObservationIgnored private var alarmDevices: AlarmDevicesStore?
-    @ObservationIgnored private var alarmRecheckQueued = false
+    /// The check that one more alarm recheck follows. A newer check or another session outdates it.
+    @ObservationIgnored private var queuedAlarmRecheck: RefreshSnapshot?
     /// `notice` says that the open alarm screen closed for lost access.
     @ObservationIgnored private var showsAlarmLoss = false
     /// A notification tap asked for the alarm screen; Home opens it once the session is ready.
@@ -560,19 +561,20 @@ final class AppState {
 
     /// hestia refused an alarm request. A check already in flight may predate the refusal, so one more follows it.
     private func recheckAlarmAccess() {
-        guard let active = activeCapabilitiesRefresh, active.source == .denial else {
+        alarmDevices?.cancelRemoval()
+        guard let active = activeCapabilitiesRefresh, active.source == .denial,
+              active.snapshot == currentRefreshSnapshot else {
             _ = beginCapabilityRefresh(source: .denial)
             return
         }
-        guard !alarmRecheckQueued else { return }
-        alarmRecheckQueued = true
-        let session = sessionGeneration
+        guard queuedAlarmRecheck != active.snapshot else { return }
+        queuedAlarmRecheck = active.snapshot
         Task { [weak self] in
             _ = await active.task.value
             guard let self else { return }
-            alarmRecheckQueued = false
-            // A check that runs by now started after the refusal.
-            guard sessionGeneration == session, activeCapabilitiesRefresh == nil else { return }
+            if queuedAlarmRecheck == active.snapshot { queuedAlarmRecheck = nil }
+            // A newer check started after the refusal, so it answers it.
+            guard active.snapshot == currentRefreshSnapshot else { return }
             _ = beginCapabilityRefresh(source: .denial)
         }
     }
@@ -585,7 +587,11 @@ final class AppState {
         let session = sessionGeneration
         let store = AlarmDevicesStore(
             api: api, target: target,
-            canManage: { [weak self] in self?.canControlAlarm ?? false },
+            // Nothing is offered either while hestia refuses the alarm screen's own reads.
+            canManage: { [weak self] in
+                guard let self else { return false }
+                return canControlAlarm && activeAlarmStore?.isRefused != true
+            },
             isCurrent: { [weak self] in
                 guard let self else { return false }
                 return sessionGeneration == session && alarmTarget() == target && canViewAlarm
@@ -1535,7 +1541,7 @@ final class AppState {
                 showsAlarmLoss = false
             }
             publishAuthorization(features: features, capabilities: resolved)
-            if canViewAlarm, !alarmRecheckQueued { activeAlarmStore?.accessConfirmed() }
+            if canViewAlarm, queuedAlarmRecheck != snapshot { activeAlarmStore?.accessConfirmed() }
             return currentFence
         } catch {
             guard isCurrent(snapshot, phase: expectedPhase), !APIError.isCancellation(error) else { return nil }
@@ -1600,6 +1606,11 @@ final class AppState {
         } else if published != nil {
             resumePresence(presenceBinding)
             presence.deliverPending()
+        }
+        if !canControlAlarm {
+            // A choice waiting for confirmation must not come back with a later grant.
+            activeAlarmStore?.cancelPendingMode()
+            alarmDevices?.cancelRemoval()
         }
         // Fail closed: without alarm.view (or on an older hestia) the screen closes and push stops locally.
         if !canViewAlarm {

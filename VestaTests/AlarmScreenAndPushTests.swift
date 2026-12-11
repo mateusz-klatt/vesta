@@ -1355,6 +1355,30 @@ final class AlarmAppTests: XCTestCase {
         XCTAssertFalse(store.isCleared)
     }
 
+    func testANewerCheckAnswersAQueuedRefusal() async throws {
+        let harness = try await makeHarness(capabilities: AlarmFixture.capabilities(view: true, control: true))
+        let app = harness.app
+        let store = try XCTUnwrap(app.makeAlarmStore())
+        await store.load()
+        let before = await harness.mock.capabilityRequests.count
+        await harness.mock.setHoldCapabilities()
+        await harness.api.setStatus(.failure(.forbidden))
+        await store.load()
+        try await waitUntil("check held") { await harness.mock.isCapabilitiesHeld }
+        await store.load()
+        await harness.api.setStatus(.success(AlarmFixture.status()))
+
+        app.enterForeground()
+        try await waitUntil("shown after the newer check") { store.status != nil }
+        let held = await harness.mock.isCapabilitiesHeld
+        XCTAssertTrue(held, "The superseded check is still out")
+        await harness.mock.releaseCapabilities()
+        try await Task.sleep(for: .milliseconds(50))
+        let requests = await harness.mock.capabilityRequests.count
+        XCTAssertEqual(requests, before + 2)
+        app.enterBackground()
+    }
+
     func testARefusedReadHidesTheDataWhileTheCheckRuns() async throws {
         let harness = try await makeHarness(capabilities: AlarmFixture.capabilities(view: true, control: true))
         let store = try XCTUnwrap(harness.app.makeAlarmStore())

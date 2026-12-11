@@ -18,6 +18,7 @@ actor AlarmDevicesAPIStub: AlarmAPI, AlarmDevicesAPI {
     private(set) var calls: [String] = []
     private(set) var targets: [AlarmSessionTarget] = []
     private(set) var statusLoads = 0
+    private var statusError: AlarmAPIError?
     private var listResult: Result<[AlarmDeviceWire], AlarmAPIError> = .success([])
     private var unenrollResult: Result<Bool, AlarmAPIError> = .success(false)
     private var statusArmed = false
@@ -33,6 +34,7 @@ actor AlarmDevicesAPIStub: AlarmAPI, AlarmDevicesAPI {
     func setList(_ result: Result<[AlarmDeviceWire], AlarmAPIError>) { listResult = result }
     /// The answer to the next removals: `effective_armed`, or a failure.
     func setUnenroll(_ result: Result<Bool, AlarmAPIError>) { unenrollResult = result }
+    func setStatusError(_ error: AlarmAPIError?) { statusError = error }
     func holdList() { holdsList = true }
     func holdUnenroll() { holdsUnenroll = true }
 
@@ -75,6 +77,7 @@ actor AlarmDevicesAPIStub: AlarmAPI, AlarmDevicesAPI {
 
     func alarmStatus(at target: AlarmSessionTarget) async throws -> AlarmStatusWire {
         statusLoads += 1
+        if let statusError { throw statusError }
         return AlarmStatusWire(mode: .auto, modeSetBy: "test-user", modeSetAt: 1_800_000_000, effectiveArmed: statusArmed,
                                household: statusArmed ? .empty : .occupied, members: [], lastEvent: nil)
     }
@@ -774,6 +777,54 @@ final class AlarmDevicesAppTests: XCTestCase {
         await harness.api.setUnenroll(.success(true))
         await devices.confirmRemoval(AlarmDevicesAPIStub.device("test-phone"))?.value
         try await waitUntil("armed on the alarm screen") { alarm.status?.effectiveArmed == true }
+    }
+
+    func testARefusedAlarmReadAlsoClosesTheOpenDeviceList() async throws {
+        let harness = try await makeHarness(control: true)
+        let alarm = try XCTUnwrap(harness.app.makeAlarmStore())
+        let devices = try XCTUnwrap(alarm.devices)
+        let phone = AlarmDevicesAPIStub.device("test-phone")
+        await harness.api.setList(.success([phone]))
+        await alarm.load()
+        await devices.load()
+        devices.requestRemoval(phone)
+        XCTAssertTrue(devices.isConfirmingRemoval)
+
+        await harness.mock.setHoldCapabilities()
+        await harness.api.setStatusError(.forbidden)
+        await alarm.load()
+        try await waitUntil("check held") { await harness.mock.isCapabilitiesHeld }
+        XCTAssertFalse(devices.canManage, "The rows are hidden")
+        XCTAssertEqual(devices.notice, .forbidden)
+        XCTAssertNil(devices.pendingRemoval)
+        XCTAssertNil(devices.confirmRemoval(phone))
+        let posts = await harness.api.calls.filter { $0.hasPrefix("POST") }
+        XCTAssertEqual(posts, [])
+
+        await harness.api.setStatusError(nil)
+        await harness.mock.releaseCapabilities()
+        try await waitUntil("offered again") { devices.canManage }
+        XCTAssertNil(devices.notice)
+        XCTAssertEqual(devices.devices, [phone])
+        XCTAssertNil(devices.pendingRemoval)
+    }
+
+    func testAPendingChoiceDoesNotComeBackWithTheGrant() async throws {
+        let harness = try await makeHarness(control: true)
+        let app = harness.app
+        let alarm = try XCTUnwrap(app.makeAlarmStore())
+        let devices = try XCTUnwrap(alarm.devices)
+        await alarm.load()
+        alarm.requestMode(.armed)
+        devices.requestRemoval(AlarmDevicesAPIStub.device("test-phone"))
+        XCTAssertTrue(alarm.isConfirming && devices.isConfirmingRemoval)
+        await harness.mock.setCapabilities(Self.capabilities(control: false))
+        await app.refresh()
+        await harness.mock.setCapabilities(Self.capabilities(control: true))
+        await app.refresh()
+        XCTAssertTrue(alarm.canControl && devices.canManage)
+        XCTAssertNil(alarm.pendingConfirmation)
+        XCTAssertNil(devices.pendingRemoval)
     }
 
     func testARefusedListSaysSoRefreshesTheGrantsAndKeepsTheAlarmScreen() async throws {
