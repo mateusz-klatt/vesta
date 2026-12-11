@@ -766,22 +766,32 @@ extension ReceiptPairing {
             throw error
         }
         let replacement = storedExchange(result, server: session.origin)
+        let old = invalidPrior ?? startingActive
         do {
-            try await installFresh(replacement, session: session, actor: actor, invalidPrior: invalidPrior,
-                                   revision: revision, startingActive: startingActive, upgradesPresence: upgradesPresence)
+            try await saveFresh(replacement, session: session, actor: actor, old: old,
+                                revision: revision, startingActive: startingActive, upgradesPresence: upgradesPresence)
         } catch {
             // Not installed, whatever failed, so it would never report: revoke it, or this device holds up the quorum.
-            if Self.carriesPresence(replacement), validExchange(replacement, actor: actor),
-               (try? store.load())?.matchesDevice(replacement) != true {
+            if Self.carriesPresence(replacement), validExchange(replacement, actor: actor) {
                 try? await revokeLateReplacement(replacement)
             }
             throw error
         }
+        status = .paired
+        pairingNotice = invalidPrior == nil ? nil : Self.newDeviceNotice
+        showNewDeviceAlert = invalidPrior != nil
+        try clearDeviceLimit(for: session)
+        if let old, !old.matchesDevice(replacement), try !isReservedForRotation(old),
+           invalidPrior != nil || isBound(old, to: session) {
+            try store.addPendingRevocation(old, preservingExisting: true)
+            try await revokeDetached(old)
+        }
     }
 
-    private func installFresh(_ replacement: StoredReceiptDeviceToken, session: BoundSession, actor: String,
-                              invalidPrior: StoredReceiptDeviceToken?, revision: Int,
-                              startingActive: StoredReceiptDeviceToken?, upgradesPresence: Bool) async throws {
+    /// Saves a fresh token as the active one, or throws without having installed it.
+    private func saveFresh(_ replacement: StoredReceiptDeviceToken, session: BoundSession, actor: String,
+                           old: StoredReceiptDeviceToken?, revision: Int,
+                           startingActive: StoredReceiptDeviceToken?, upgradesPresence: Bool) async throws {
         guard isCurrentExchange(session, revision: revision),
               try matchesActiveSlot(startingActive, retaining: replacement) else {
             try quarantineUntrusted(replacement)
@@ -797,7 +807,6 @@ extension ReceiptPairing {
             throw CancellationError()
         }
 
-        let old = invalidPrior ?? startingActive
         do {
             if let old, old.provenance == .legacyMigrated1x, old.actor == nil {
                 // Keep the issuing bearer for exact-device recovery without associating it with this session.
@@ -807,15 +816,6 @@ extension ReceiptPairing {
         } catch {
             try quarantineUntrusted(replacement)
             throw DevicePairingError.storage
-        }
-        status = .paired
-        pairingNotice = invalidPrior == nil ? nil : Self.newDeviceNotice
-        showNewDeviceAlert = invalidPrior != nil
-        try clearDeviceLimit(for: session)
-        if let old, !old.matchesDevice(replacement), try !isReservedForRotation(old),
-           invalidPrior != nil || isBound(old, to: session) {
-            try store.addPendingRevocation(old, preservingExisting: true)
-            try await revokeDetached(old)
         }
     }
 
