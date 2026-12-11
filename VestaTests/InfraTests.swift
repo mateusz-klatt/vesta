@@ -34,20 +34,32 @@ final class CatalogCompletenessTests: XCTestCase {
     func testCatalogsCoverEveryPickerLanguage() throws {
         // Read source catalogs: compiled strings and Bundle localization APIs
         // can silently fall back to English and conceal missing translations.
-        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
         let languages = SettingsView.languages
         XCTAssertEqual(Set(languages).count, languages.count)
         XCTAssertEqual(Set(languages), Set(try XCTUnwrap(
             Bundle.main.object(forInfoDictionaryKey: "CFBundleLocalizations") as? [String]
         )))
         for name in ["Localizable", "InfoPlist"] {
-            let url = root.appendingPathComponent("Vesta/\(name).xcstrings")
-            let catalog = try JSONDecoder().decode(StringCatalog.self, from: Data(contentsOf: url))
+            let catalog = try sourceCatalog(name)
             let locales = Set(catalog.strings.values.flatMap { Array($0.localizations.keys) })
                 .union([catalog.sourceLanguage])
             XCTAssertEqual(locales, Set(languages), name)
             XCTAssertEqual(catalog.issues(languages: languages), [], name)
         }
+    }
+
+    func testSerbianLatinTranslationsContainNoCyrillic() throws {
+        for name in ["Localizable", "InfoPlist"] {
+            XCTAssertEqual(try sourceCatalog(name).cyrillicKeys(language: "sr-Latn"), [], name)
+        }
+    }
+
+    func testCyrillicIsDetectedInFlatAndPluralTranslations() {
+        let plural = CatalogLocalization(variations: ["plural": ["one": .text("Nacrt"), "other": .text("Нацрт")]])
+        for translation in [CatalogLocalization.text("Нацрт"), plural] {
+            XCTAssertEqual(fixture(source: "Draft", translation: translation).cyrillicKeys(language: "pl"), ["Draft"])
+        }
+        XCTAssertEqual(fixture(source: "Draft", translation: .text("Nacrt čćđšž")).cyrillicKeys(language: "pl"), [])
     }
 
     func testImplicitEnglishSourceAndUntranslatableEntriesAreAllowed() {
@@ -115,6 +127,12 @@ final class CatalogCompletenessTests: XCTestCase {
         }
     }
 
+    private func sourceCatalog(_ name: String) throws -> StringCatalog {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        let url = root.appendingPathComponent("Vesta/\(name).xcstrings")
+        return try JSONDecoder().decode(StringCatalog.self, from: Data(contentsOf: url))
+    }
+
     private func fixture(source: String, translation: CatalogLocalization?) -> StringCatalog {
         StringCatalog(sourceLanguage: "en", strings: [
             source: .init(localizations: translation.map { ["pl": $0] } ?? [:]),
@@ -141,6 +159,14 @@ private struct StringCatalog: Decodable {
             }
         }
         return issues
+    }
+
+    func cyrillicKeys(language: String) -> [String] {
+        strings.filter { _, entry in
+            entry.localizations[language]?.values.contains {
+                $0.range(of: #"\p{Script=Cyrillic}"#, options: .regularExpression) != nil
+            } == true
+        }.keys.sorted()
     }
 }
 
@@ -172,6 +198,12 @@ private struct CatalogLocalization: Decodable {
 
     static func text(_ value: String, state: String = "translated") -> Self {
         .init(stringUnit: .init(state: state, value: value))
+    }
+
+    /// Every translated string, including each variation branch.
+    var values: [String] {
+        let branches: [CatalogLocalization] = variations?.values.flatMap { $0.values } ?? []
+        return (stringUnit.map { [$0.value] } ?? []) + branches.flatMap { $0.values }
     }
 
     func validate(source: Self, context: String, issues: inout [String]) {

@@ -73,6 +73,9 @@ private final class ThrowingLoadDeviceTokenStore: DeviceTokenStoring {
     let base: MemoryDeviceTokenStore
     private var shouldFailNextLoad = false
     private var shouldFailLoadAfterClear = false
+    /// While set, every read after a successful save fails.
+    var failsLoadsAfterSave = false
+    private var hasSaved = false
 
     init(_ base: MemoryDeviceTokenStore) { self.base = base }
     func failNextLoadAfterClear() { shouldFailLoadAfterClear = true }
@@ -82,9 +85,13 @@ private final class ThrowingLoadDeviceTokenStore: DeviceTokenStoring {
             shouldFailNextLoad = false
             throw DevicePairingError.storage
         }
+        if failsLoadsAfterSave, hasSaved { throw DevicePairingError.storage }
         return base.load()
     }
-    func save(_ token: StoredReceiptDeviceToken) throws { try base.save(token) }
+    func save(_ token: StoredReceiptDeviceToken) throws {
+        try base.save(token)
+        hasSaved = true
+    }
     func clear() throws {
         try base.clear()
         if shouldFailLoadAfterClear {
@@ -2268,6 +2275,32 @@ extension DevicePairingTests {
         let calls = await f.api.calls
         XCTAssertEqual(calls, [.exchange(f.session, try ReceiptPairing.deviceName, nil),
                                .exchange(f.session, try ReceiptPairing.deviceName, nil)])
+    }
+
+    func testManualRotationReportsItsInstallWhenLaterKeychainReadsFail() async throws {
+        let f = try ExchangeFixture(provenance: .exchanged)
+        defer { f.cleanUp() }
+        let api = MockHestiaAPI()
+        await api.setFeatures(ExchangeFixture.supported)
+        await api.setCapabilities(ExchangeFixture.owner())
+        let response = ExchangeFixture.reply()
+        await f.api.setExchangeResults([.success(response)])
+        let store = ThrowingLoadDeviceTokenStore(f.store)
+        store.failsLoadsAfterSave = true
+        let pairing = ReceiptPairing(api: f.api, store: store, serverURL: { fakeServer })
+        let app = AppState(api: api, receiptPairing: pairing, sessionStore: f.sessionStore, events: noEvents)
+        await app.bootstrap()
+        XCTAssertEqual(app.phase, .ready)
+        let original = try XCTUnwrap(f.store.load())
+
+        let installed = try await app.pairReceiptsByExchange()
+
+        XCTAssertTrue(installed)
+        XCTAssertThrowsError(try pairing.currentActiveToken())
+        XCTAssertEqual(f.store.load()?.credential, response.credential)
+        XCTAssertTrue(f.store.loadRotationJournal().isEmpty)
+        let calls = await f.api.calls
+        XCTAssertEqual(calls, [.exchange(f.session, try ReceiptPairing.deviceName, original.credential)])
     }
 
     func testFeature403UpgradesOnlyTheDeniedLedgerAndDoesNotLoop() async throws {
