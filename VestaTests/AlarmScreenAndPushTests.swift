@@ -1631,6 +1631,59 @@ final class AlarmAppTests: XCTestCase {
         app.enterBackground()
     }
 
+    func testARefusedScreenPollsBesideAQuietConnectedStream() async throws {
+        let continuation = Locked<AsyncStream<EventStream.Event>.Continuation?>(nil)
+        let harness = try await makeHarness(
+            capabilities: AlarmFixture.capabilities(view: true, control: true, ioc: true),
+            events: { _ in
+                let (stream, cont) = AsyncStream.makeStream(of: EventStream.Event.self)
+                continuation.withLock { $0 = cont }
+                return stream
+            },
+            discovery: true
+        )
+        let app = harness.app
+        try await waitUntil("stream open") { continuation.withLock { $0 != nil } }
+        let clock = PollClock()
+        let store = try XCTUnwrap(app.makeAlarmStore(pollSleep: clock.sleep))
+        let visible = Task { await store.refreshWhileVisible() }
+        try await waitUntil("sleeping") { clock.sleeps.count == 1 }
+        _ = continuation.withLock { $0?.yield(.connected) }
+        try await waitUntil("shown") { app.isEventStreamConnected && store.status != nil && !store.isLoading }
+
+        // The read and its one automatic retry are refused; each refusal is followed by a check.
+        let reads = harness.log.count("GET status")
+        let checks = await harness.mock.capabilityRequests.count
+        await harness.api.setStatus(.failure(.forbidden))
+        await store.load()
+        try await waitUntil("retry refused and checked") { await harness.mock.capabilityRequests.count >= checks + 2 }
+        try await Task.sleep(for: .milliseconds(50))
+        XCTAssertEqual(harness.log.count("GET status"), reads + 2)
+        XCTAssertTrue(store.isRefused)
+
+        clock.tick()
+        try await waitUntil("poll refused and checked") { await harness.mock.capabilityRequests.count >= checks + 3 }
+        try await Task.sleep(for: .milliseconds(50))
+        XCTAssertEqual(harness.log.count("GET status"), reads + 3, "It waits for the next poll")
+        XCTAssertNil(store.status)
+
+        await harness.api.setStatus(.success(AlarmFixture.status()))
+        clock.tick()
+        try await waitUntil("shown again") { store.status != nil }
+        XCTAssertTrue(app.isEventStreamConnected)
+        XCTAssertTrue(store.canControl)
+        XCTAssertNil(store.failure)
+
+        try await waitUntil("sleeping again") { clock.sleeps.count == 4 }
+        let settled = harness.log.count("GET status")
+        clock.tick()
+        try await waitUntil("skipped") { clock.sleeps.count == 5 }
+        XCTAssertEqual(harness.log.count("GET status"), settled, "The stream is enough again")
+        visible.cancel()
+        await visible.value
+        app.enterBackground()
+    }
+
     func testRegistrationAndTheTokenFlowThroughTheApp() async throws {
         let harness = try await makeHarness(capabilities: AlarmFixture.capabilities(view: true))
         try await enablePush(harness)

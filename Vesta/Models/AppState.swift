@@ -541,10 +541,11 @@ final class AppState {
                 guard let self else { return false }
                 return sessionGeneration == session && alarmTarget() == target && canViewAlarm
             },
-            // Without `ioc.view`, or while the stream is down, no live frame reaches the screen.
+            // Without `ioc.view`, or while the stream is down, no live frame reaches the screen. After a refused
+            // read a quiet stream would leave it hidden, so it polls until a read succeeds.
             needsPolling: { [weak self] in
                 guard let self else { return false }
-                return isInForeground && !isEventStreamConnected
+                return isInForeground && (!isEventStreamConnected || alarmRefusal.isRefused)
             },
             sleep: pollSleep,
             onForbidden: { [weak self] in
