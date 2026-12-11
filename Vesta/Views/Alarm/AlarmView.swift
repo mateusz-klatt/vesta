@@ -17,7 +17,7 @@ struct AlarmView: View {
                     modeSection(status)
                     if !status.members.isEmpty { membersSection(status) }
                 }
-                if store.canControl, let devices = store.devices { devicesSection(devices) }
+                if store.canControl, store.devices != nil { devicesSection }
                 eventsSection
             }
             .overlay {
@@ -26,6 +26,10 @@ struct AlarmView: View {
             .scrollContentBackground(.hidden)
             .background(Theme.background)
             .navigationTitle("Alarm")
+            // By value, so an open device list stays to say why when a recheck removes its row.
+            .navigationDestination(for: Destination.self) { _ in
+                if let devices = store.devices { AlarmDevicesView(store: devices) }
+            }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) { Button("Done", action: onClose) }
@@ -37,7 +41,7 @@ struct AlarmView: View {
             }
             .confirmationDialog(
                 confirmationTitle,
-                isPresented: Binding(get: { store.pendingConfirmation != nil },
+                isPresented: Binding(get: { store.isConfirming },
                                      set: { if !$0 { store.cancelPendingMode() } }),
                 titleVisibility: .visible,
                 presenting: store.pendingConfirmation
@@ -104,13 +108,11 @@ struct AlarmView: View {
         }
     }
 
-    private func devicesSection(_ devices: AlarmDevicesStore) -> some View {
+    private enum Destination: Hashable { case devices }
+
+    private var devicesSection: some View {
         Section {
-            NavigationLink {
-                AlarmDevicesView(store: devices)
-            } label: {
-                Text("Presence devices")
-            }
+            NavigationLink(value: Destination.devices) { Text("Presence devices") }
             .accessibilityIdentifier("alarm.devices")
         }
     }

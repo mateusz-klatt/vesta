@@ -61,12 +61,13 @@ struct ReceiptDeviceGroupMember: Decodable, Equatable, Sendable, Identifiable {
 
 /// Why the group sheet has nothing to show. A lost device credential closes the whole review instead.
 enum ReceiptGroupFailure: Equatable, Sendable {
-    case noAccess, empty, changed, rateLimited, unavailable
+    case noAccess, empty, changed, disabled, rateLimited, unavailable
 
     init(_ error: ReceiptError) {
         switch error {
         case .forbidden: self = .noAccess
         case .notFound: self = .empty
+        case .disabled: self = .disabled
         case .rateLimited: self = .rateLimited
         default: self = .unavailable
         }
@@ -77,6 +78,7 @@ enum ReceiptGroupFailure: Equatable, Sendable {
         case .noAccess: "You don’t have access to this receipt group."
         case .empty: "This group is empty or no longer exists."
         case .changed: "This group changed. Refresh the receipt list, then open it again."
+        case .disabled: ReceiptError.disabled.message
         case .rateLimited: "Too many requests. Try again later."
         case .unavailable: nil
         }

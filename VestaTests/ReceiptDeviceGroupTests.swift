@@ -84,7 +84,7 @@ final class ReceiptDeviceGroupTests: XCTestCase {
 
     func testGroupFailuresExplainThemselvesAndRetryOnlyRequestFailures() {
         let cases: [(ReceiptError, ReceiptGroupFailure, Bool)] = [
-            (.forbidden, .noAccess, false), (.notFound, .empty, false),
+            (.forbidden, .noAccess, false), (.notFound, .empty, false), (.disabled, .disabled, false),
             (.rateLimited(retryAfter: nil), .rateLimited, true), (.unavailable, .unavailable, true),
         ]
         for (error, failure, canRetry) in cases {

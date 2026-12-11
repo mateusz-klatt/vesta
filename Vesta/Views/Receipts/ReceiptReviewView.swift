@@ -191,6 +191,12 @@ private struct ConfirmedReceiptGroupsView: View {
                 Button("Try again") { Task { await store.loadConfirmedGroupReceipts() } }
             case .loaded where isEmpty:
                 ContentUnavailableView("No receipt groups found", systemImage: "tray")
+            case .denied(let failure):
+                ContentUnavailableView {
+                    Label("Receipt group unavailable", systemImage: "exclamationmark.triangle")
+                } description: {
+                    if let message = failure.message { Text(message) }
+                }
             case .unavailable where isEmpty:
                 ContentUnavailableView {
                     Label("Receipt group unavailable", systemImage: "exclamationmark.triangle")

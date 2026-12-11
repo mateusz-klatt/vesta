@@ -182,7 +182,11 @@ final class ReceiptReviewStore {
     private(set) var isRefreshingConfirmedGroups = false
     private(set) var isShowingConfirmedGroupReceipt = false
 
-    enum ConfirmedGroupListState: Equatable { case idle, loaded, unavailable, paginationFailed }
+    enum ConfirmedGroupListState: Equatable {
+        case idle, loaded, unavailable, paginationFailed
+        /// hestia refused the list or one of its groups. Asking again would not help.
+        case denied(ReceiptGroupFailure)
+    }
 
     var groups: [ReceiptMerchantGroup] { ReceiptMerchantGroup.group(receipts) }
     var isDenied: Bool { state == .unauthorized || state == .forbidden }
@@ -433,9 +437,9 @@ final class ReceiptReviewStore {
         closeConfirmedGroupSelection()
     }
 
-    private func denyConfirmedGroupDiscovery() {
+    private func denyConfirmedGroupDiscovery(_ state: ConfirmedGroupListState) {
         closeConfirmedGroupDiscovery()
-        confirmedGroupListState = .unavailable
+        confirmedGroupListState = state
     }
 
     func canSelectCandidate(_ candidate: ReceiptCandidate) -> Bool {
@@ -512,7 +516,7 @@ final class ReceiptReviewStore {
             guard isCurrentReceiptGroup(review, group), !APIError.isCancellation(error) else { return }
             let failure = ReceiptError.wrap(error)
             if failure == .forbidden, isShowingConfirmedGroupReceipt {
-                denyConfirmedGroupDiscovery()
+                denyConfirmedGroupDiscovery(.denied(.noAccess))
             } else if failure.isAccessDenial, failure != .forbidden {
                 publish(failure, request: review)
             } else {
@@ -941,8 +945,11 @@ final class ReceiptReviewStore {
             confirmedGroupListState = .loaded
         } catch {
             guard isCurrentConfirmedGroupList(request), !APIError.isCancellation(error) else { return }
-            if ReceiptError.wrap(error).isAccessDenial {
-                denyConfirmedGroupDiscovery()
+            let failure = ReceiptError.wrap(error)
+            if failure == .forbidden || failure == .disabled {
+                denyConfirmedGroupDiscovery(.denied(ReceiptGroupFailure(failure)))
+            } else if failure.isAccessDenial {
+                denyConfirmedGroupDiscovery(.unavailable)
             } else {
                 confirmedGroupListState = cursor == nil ? .unavailable : .paginationFailed
             }

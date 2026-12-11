@@ -213,7 +213,7 @@ final class ReceiptGroupDiscoveryTests: XCTestCase {
         await pending.value
         await store.loadMoreConfirmedGroupReceipts()
 
-        XCTAssertEqual(store.confirmedGroupListState, .unavailable)
+        XCTAssertEqual(store.confirmedGroupListState, .denied(.noAccess))
         XCTAssertTrue(store.confirmedGroupReceipts.isEmpty)
         XCTAssertFalse(store.hasMoreConfirmedGroupReceipts)
         XCTAssertFalse(store.isLoadingConfirmedGroups)
@@ -226,6 +226,35 @@ final class ReceiptGroupDiscoveryTests: XCTestCase {
         XCTAssertEqual(store.receipts, [ConfirmedGroupDiscoveryAPI.imported])
         let calls = await api.listCalls
         XCTAssertEqual(calls, ["ordinary", "confirmed", "group-page"])
+    }
+
+    func testReceiptsDisabledOnTheServerIsExplainedWithoutARetry() async throws {
+        let api = ConfirmedGroupDiscoveryAPI(.heldLaterPageFailure(.disabled))
+        let store = ReceiptReviewStore(api: api, scope: scope, allowsGroupDetail: { true })
+        await store.load()
+        await store.loadConfirmedGroupReceipts()
+        let pending = Task { await store.loadMoreConfirmedGroupReceipts() }
+        try await waitForHeldPage(in: api, pending: pending)
+        await api.releasePage()
+        await pending.value
+
+        XCTAssertEqual(store.confirmedGroupListState, .denied(.disabled))
+        XCTAssertTrue(store.confirmedGroupReceipts.isEmpty)
+        XCTAssertFalse(store.hasMoreConfirmedGroupReceipts)
+        XCTAssertEqual(store.receipts, [ConfirmedGroupDiscoveryAPI.imported])
+    }
+
+    func testARefusedDeviceTokenIsNotCalledMissingAccess() async throws {
+        let api = ConfirmedGroupDiscoveryAPI(.heldLaterPageFailure(.expiredDeviceToken))
+        let store = ReceiptReviewStore(api: api, scope: scope, allowsGroupDetail: { true })
+        await store.loadConfirmedGroupReceipts()
+        let pending = Task { await store.loadMoreConfirmedGroupReceipts() }
+        try await waitForHeldPage(in: api, pending: pending)
+        await api.releasePage()
+        await pending.value
+
+        XCTAssertEqual(store.confirmedGroupListState, .unavailable)
+        XCTAssertTrue(store.confirmedGroupReceipts.isEmpty)
     }
 
     func testLiveLaterPageOutageRetainsRowsAndRetryCursor() async throws {
@@ -363,7 +392,7 @@ final class ReceiptGroupDiscoveryTests: XCTestCase {
         await api.failGroupDetail(with: .forbidden)
         await store.loadReceiptGroup()
 
-        XCTAssertEqual(store.confirmedGroupListState, .unavailable)
+        XCTAssertEqual(store.confirmedGroupListState, .denied(.noAccess))
         XCTAssertTrue(store.confirmedGroupReceipts.isEmpty)
         XCTAssertNil(store.detail)
         XCTAssertNil(store.receiptGroup)
