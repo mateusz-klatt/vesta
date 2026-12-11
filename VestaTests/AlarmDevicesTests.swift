@@ -234,7 +234,10 @@ final class AlarmDevicesStoreTests: XCTestCase {
         await api.holdList()
         let read = Task { await store.load() }
         try await waitUntil("read in flight") { await self.api.isListWaiting }
+        store.requestRemoval(phone)
+        XCTAssertTrue(store.isConfirmingRemoval)
         manage = false
+        XCTAssertFalse(store.isConfirmingRemoval, "The dialog goes away with the grant")
         await api.releaseList()
         await read.value
         XCTAssertNil(store.devices)

@@ -11,8 +11,8 @@ import Observation
 final class AlarmStore {
     enum Failure: Equatable {
         case load, mode, acknowledge, rateLimited, unavailable
-        /// hestia refused a read, or a write, with 403.
-        case forbidden, refused
+        /// hestia refused a read, a mode change, or an acknowledgement with 403.
+        case forbidden, modeRefused, acknowledgeRefused
     }
 
     private(set) var status: AlarmStatusWire?
@@ -27,6 +27,12 @@ final class AlarmStore {
     /// Arming or disarming waits for this confirmation.
     private(set) var pendingConfirmation: AlarmSettableMode?
     private(set) var isCleared = false
+    /// hestia refused a read: nothing is shown or offered until the grants are confirmed and a read succeeds.
+    private(set) var isRefused = false
+    /// The grants were confirmed after the last refusal.
+    @ObservationIgnored private var isAccessConfirmed = false
+    /// The one automatic read after a refusal was sent, so a lasting refusal cannot loop.
+    @ObservationIgnored private var didRetryRead = false
 
     @ObservationIgnored private let api: any AlarmAPI
     @ObservationIgnored private let target: AlarmSessionTarget
@@ -72,7 +78,9 @@ final class AlarmStore {
     }
 
     /// `alarm.control`: without it the mode and acknowledgements are read-only.
-    var canControl: Bool { !isCleared && canControlNow() }
+    var canControl: Bool { !isCleared && !isRefused && canControlNow() }
+    /// The arm or disarm dialog. It goes away with the grant.
+    var isConfirming: Bool { pendingConfirmation != nil && canControl }
 
     var hasMoreEvents: Bool { nextCursor != nil }
 
@@ -147,6 +155,15 @@ final class AlarmStore {
             async let pageRequest = readRows(covering: wanted, revision: revision)
             let (loadedStatus, page) = try await (statusRequest, pageRequest)
             guard isLive(captured), revision == loadRevision else { return }
+            if isRefused {
+                guard isAccessConfirmed else {
+                    // hestia answers again: check the grants before showing anything.
+                    didRetryRead = false
+                    onForbidden()
+                    return
+                }
+                isRefused = false
+            }
             status = loadedStatus
             events = page.events
             nextCursor = page.nextCursor
@@ -266,7 +283,7 @@ final class AlarmStore {
                     members: status.members, lastEvent: status.lastEvent
                 )
             }
-            failure = nil
+            if failure != .acknowledgeRefused, failure != .forbidden { failure = nil }
             // Who set it and when come from hestia's status.
             liveEventReceived()
         } catch {
@@ -288,7 +305,7 @@ final class AlarmStore {
             let wasLoading = isLoading
             invalidateReads()
             replace(updated)
-            failure = nil
+            if failure != .modeRefused, failure != .forbidden { failure = nil }
             if wasLoading { liveEventReceived() }
         } catch {
             guard isLive(captured) else { return }
@@ -340,6 +357,26 @@ final class AlarmStore {
         captured == generation && !isCleared && isCurrent()
     }
 
+    private func hideRefusedData() {
+        if !isRefused { didRetryRead = false }
+        isRefused = true
+        isAccessConfirmed = false
+        failure = .forbidden
+        status = nil
+        events = []
+        nextCursor = nil
+        invalidateReads()
+    }
+
+    /// A permission check sent after the last refusal still grants the alarm: what was hidden may be read again.
+    func accessConfirmed() {
+        guard isRefused, !isCleared else { return }
+        isAccessConfirmed = true
+        guard !didRetryRead else { return }
+        didRetryRead = true
+        liveEventReceived()
+    }
+
     private func handle(_ error: any Error, as kind: Failure) {
         if error is CancellationError { return }
         switch error as? AlarmAPIError {
@@ -347,7 +384,11 @@ final class AlarmStore {
             onUnauthorized()
         case .forbidden:
             // The screen stays open and says so; the rechecked grants decide whether it closes and what it offers.
-            failure = kind == .load ? .forbidden : .refused
+            switch kind {
+            case .mode: failure = .modeRefused
+            case .acknowledge: failure = .acknowledgeRefused
+            default: hideRefusedData()
+            }
             pendingConfirmation = nil
             onForbidden()
         case .unavailable:
@@ -369,7 +410,7 @@ extension AlarmStore.Failure {
         case .rateLimited: "Too many changes. Wait a moment and try again."
         case .unavailable: "The alarm isn’t available on this server."
         case .forbidden: APIError.forbidden.message
-        case .refused: "The server refused the change."
+        case .modeRefused, .acknowledgeRefused: "The server refused the change."
         }
     }
 }

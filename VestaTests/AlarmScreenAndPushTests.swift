@@ -543,9 +543,10 @@ final class AlarmStoreTests: XCTestCase {
         await store.load()
         XCTAssertEqual(unauthorized, 1)
         await api.setStatus(.success(AlarmFixture.status()))
-        await store.load()
+        store.accessConfirmed()
+        try await waitUntil("read again") { store.status != nil }
         XCTAssertNil(store.failure)
-        for failure in [AlarmStore.Failure.load, .mode, .acknowledge, .rateLimited, .unavailable, .forbidden, .refused] {
+        for failure in [AlarmStore.Failure.load, .mode, .acknowledge, .rateLimited, .unavailable, .forbidden, .modeRefused, .acknowledgeRefused] {
             XCTAssertFalse(failure.message.key.isEmpty)
         }
     }
@@ -556,14 +557,14 @@ final class AlarmStoreTests: XCTestCase {
         await api.setModeError(.forbidden)
         store.requestMode(.armed)
         await store.confirmMode(.armed)?.value
-        XCTAssertEqual(store.failure, .refused)
+        XCTAssertEqual(store.failure, .modeRefused)
         XCTAssertEqual(store.failure?.message.key, "The server refused the change.")
         XCTAssertEqual(forbidden, 1)
         XCTAssertFalse(store.isCleared)
         XCTAssertNil(store.changingMode)
         XCTAssertEqual(store.status, AlarmFixture.status(), "Nothing changed")
         await store.load()
-        XCTAssertEqual(store.failure, .refused, "A reload does not hide it")
+        XCTAssertEqual(store.failure, .modeRefused, "A reload does not hide it")
 
         await api.setModeError(nil)
         await store.setMode(.armed)
@@ -572,24 +573,72 @@ final class AlarmStoreTests: XCTestCase {
         await api.setAckError(.forbidden)
         store.requestMode(.disarmed)
         await store.acknowledge(AlarmFixture.event("e1"))
-        XCTAssertEqual(store.failure, .refused)
+        XCTAssertEqual(store.failure, .acknowledgeRefused)
         XCTAssertNil(store.pendingConfirmation)
         XCTAssertEqual(forbidden, 2)
         XCTAssertTrue(store.acknowledging.isEmpty)
         XCTAssertEqual(store.events.map(\.isAcknowledged), [false])
     }
 
-    func testARefusedPageKeepsTheListAndSaysSo() async throws {
+    func testARefusedPageHidesTheDataUntilAccessIsConfirmedAndReadAgain() async throws {
         await api.setPage(.init(events: [AlarmFixture.event("e1")], nextCursor: "c1"), cursor: nil)
         await api.setPageError(.forbidden, cursor: "c1")
         let store = makeStore()
         await store.load()
         await store.loadMore()
         XCTAssertEqual(store.failure, .forbidden)
-        XCTAssertEqual(store.events.map(\.id), ["e1"])
+        XCTAssertNil(store.status)
+        XCTAssertEqual(store.events, [])
+        XCTAssertFalse(store.hasMoreEvents)
+        XCTAssertFalse(store.canControl)
+        XCTAssertFalse(store.isLoadingMore)
         XCTAssertEqual(forbidden, 1)
+
         await store.load()
-        XCTAssertNil(store.failure, "A read that works again clears it")
+        XCTAssertNil(store.status, "The grants are not confirmed yet")
+        XCTAssertEqual(store.failure, .forbidden)
+        XCTAssertEqual(forbidden, 2, "Checked again")
+        store.accessConfirmed()
+        try await waitUntil("read again") { store.status != nil }
+        XCTAssertEqual(store.events.map(\.id), ["e1"])
+        XCTAssertTrue(store.canControl)
+        XCTAssertNil(store.failure)
+    }
+
+    func testALastingRefusalIsReadAgainOnlyOnce() async throws {
+        let store = makeStore()
+        await api.setStatus(.failure(.forbidden))
+        await store.load()
+        store.accessConfirmed()
+        try await waitUntil("refused again") { self.forbidden == 2 }
+        store.accessConfirmed()
+        try await Task.sleep(for: .milliseconds(50))
+        let loads = await api.statusLoads
+        XCTAssertEqual(loads, 2, "No loop")
+        XCTAssertNil(store.status)
+
+        await api.setStatus(.success(AlarmFixture.status()))
+        await store.load()
+        XCTAssertNotNil(store.status, "A later read shows it again")
+    }
+
+    func testAnAcknowledgementKeepsTheMessageOfARefusedModeChange() async throws {
+        let store = makeStore()
+        await store.load()
+        await api.setModeError(.forbidden)
+        await store.setMode(.armed)
+        await store.acknowledge(AlarmFixture.event("e1"))
+        XCTAssertEqual(log.count("POST ack"), 1)
+        XCTAssertEqual(store.failure, .modeRefused)
+    }
+
+    func testTheDialogGoesAwayWithTheGrant() async throws {
+        let store = makeStore()
+        await store.load()
+        store.requestMode(.armed)
+        XCTAssertTrue(store.isConfirming)
+        control = false
+        XCTAssertFalse(store.isConfirming)
     }
 
     func testArmAndDisarmAskForConfirmationAndAutoAppliesAtOnce() async throws {
@@ -1262,7 +1311,8 @@ final class AlarmAppTests: XCTestCase {
         await store.setMode(.armed)
         try await waitUntil("grants rechecked") { await harness.mock.capabilityRequests.count > before }
         try await Task.sleep(for: .milliseconds(50))
-        XCTAssertEqual(store.failure, .refused)
+        XCTAssertEqual(store.failure, .modeRefused)
+        XCTAssertNotNil(store.status, "A refused write hides nothing")
         XCTAssertFalse(store.isCleared)
         XCTAssertTrue(store.canControl)
         XCTAssertNil(app.notice)
@@ -1278,9 +1328,94 @@ final class AlarmAppTests: XCTestCase {
         await store.acknowledge(AlarmFixture.event("e1"))
         try await waitUntil("control removed") { !store.canControl }
         XCTAssertFalse(store.isCleared)
-        XCTAssertEqual(store.failure, .refused)
+        XCTAssertEqual(store.failure, .acknowledgeRefused)
         XCTAssertNil(store.confirmMode(.armed))
         XCTAssertNil(app.notice)
+    }
+
+    func testRefusalsDuringACheckAreFollowedByExactlyOneFreshCheck() async throws {
+        let harness = try await makeHarness(capabilities: AlarmFixture.capabilities(view: true, control: true))
+        let store = try XCTUnwrap(harness.app.makeAlarmStore())
+        await store.load()
+        await harness.api.setModeError(.forbidden)
+        let before = await harness.mock.capabilityRequests.count
+        await harness.mock.setHoldCapabilities()
+        await store.setMode(.armed)
+        try await waitUntil("check held") { await harness.mock.isCapabilitiesHeld }
+        // The held check still answers with the old grants.
+        await harness.mock.setCapabilities(AlarmFixture.capabilities(view: true))
+        await store.setMode(.armed)
+        await store.setMode(.armed)
+        XCTAssertTrue(store.canControl)
+        await harness.mock.releaseCapabilities()
+        try await waitUntil("control removed") { !store.canControl }
+        try await Task.sleep(for: .milliseconds(50))
+        let requests = await harness.mock.capabilityRequests.count
+        XCTAssertEqual(requests, before + 2)
+        XCTAssertFalse(store.isCleared)
+    }
+
+    func testARefusedReadHidesTheDataWhileTheCheckRuns() async throws {
+        let harness = try await makeHarness(capabilities: AlarmFixture.capabilities(view: true, control: true))
+        let store = try XCTUnwrap(harness.app.makeAlarmStore())
+        await store.load()
+        await harness.mock.setHoldCapabilities()
+        await harness.api.setStatus(.failure(.forbidden))
+        await store.load()
+        try await waitUntil("check held") { await harness.mock.isCapabilitiesHeld }
+        XCTAssertNil(store.status)
+        XCTAssertEqual(store.events, [])
+        XCTAssertFalse(store.canControl)
+        XCTAssertEqual(store.failure, .forbidden)
+        XCTAssertFalse(store.isCleared)
+        await harness.api.setStatus(.success(AlarmFixture.status()))
+        await harness.mock.releaseCapabilities()
+        try await waitUntil("shown again") { store.status != nil }
+        XCTAssertTrue(store.canControl)
+        XCTAssertNil(store.failure)
+    }
+
+    func testARefusedReadStaysHiddenWhenTheCheckFails() async throws {
+        let harness = try await makeHarness(capabilities: AlarmFixture.capabilities(view: true, control: true))
+        let store = try XCTUnwrap(harness.app.makeAlarmStore())
+        await store.load()
+        let before = await harness.mock.capabilityRequests.count
+        await harness.mock.setCapabilitiesError(.http(503))
+        await harness.api.setStatus(.failure(.forbidden))
+        await store.load()
+        try await waitUntil("check sent") { await harness.mock.capabilityRequests.count > before }
+        try await Task.sleep(for: .milliseconds(50))
+        XCTAssertNil(store.status)
+        XCTAssertFalse(store.canControl)
+        XCTAssertFalse(store.isCleared)
+
+        // hestia answers the read again, but the grants are still unknown.
+        await harness.api.setStatus(.success(AlarmFixture.status()))
+        await store.load()
+        try await Task.sleep(for: .milliseconds(50))
+        XCTAssertNil(store.status)
+        await harness.mock.setCapabilities(AlarmFixture.capabilities(view: true, control: true))
+        await store.load()
+        try await waitUntil("shown again") { store.status != nil }
+        XCTAssertTrue(store.canControl)
+    }
+
+    func testAForegroundCheckKeepsTheExplanationOfLostAccess() async throws {
+        let harness = try await makeHarness(capabilities: AlarmFixture.capabilities(view: true, control: true))
+        let app = harness.app
+        let store = try XCTUnwrap(app.makeAlarmStore())
+        await harness.mock.setCapabilities(AlarmFixture.capabilities(view: false))
+        await app.refresh()
+        XCTAssertTrue(store.isCleared)
+        XCTAssertEqual(app.notice, .forbidden)
+        let before = await harness.mock.capabilityRequests.count
+        app.enterForeground()
+        try await waitUntil("checked") { await harness.mock.capabilityRequests.count > before }
+        try await Task.sleep(for: .milliseconds(50))
+        XCTAssertEqual(app.notice, .forbidden)
+        await app.refresh()
+        XCTAssertNil(app.notice, "A pull to refresh clears it")
+        app.enterBackground()
     }
 
     func testLostAlarmAccessClosesTheScreenWithAnExplanation() async throws {

@@ -33,7 +33,7 @@ struct AlarmDevicesView: View {
         .onDisappear { store.screenClosed() }
         .confirmationDialog(
             Text("Remove this device?"),
-            isPresented: Binding(get: { store.pendingRemoval != nil },
+            isPresented: Binding(get: { store.isConfirmingRemoval },
                                  set: { if !$0 { store.cancelRemoval() } }),
             titleVisibility: .visible,
             presenting: store.pendingRemoval

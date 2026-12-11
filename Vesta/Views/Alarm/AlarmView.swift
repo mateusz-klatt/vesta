@@ -41,7 +41,7 @@ struct AlarmView: View {
             }
             .confirmationDialog(
                 confirmationTitle,
-                isPresented: Binding(get: { store.pendingConfirmation != nil },
+                isPresented: Binding(get: { store.isConfirming },
                                      set: { if !$0 { store.cancelPendingMode() } }),
                 titleVisibility: .visible,
                 presenting: store.pendingConfirmation

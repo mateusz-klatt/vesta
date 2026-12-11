@@ -56,6 +56,9 @@ final class AlarmDevicesStore {
     /// `alarm.control` with the alarm screen's own grants, until hestia refuses: without it nothing is listed or removed.
     var canManage: Bool { !isCleared && failure != .forbidden && canManageNow() }
 
+    /// The removal dialog. It goes away with the grant.
+    var isConfirmingRemoval: Bool { pendingRemoval != nil && canManage }
+
     // MARK: - Loading
 
     /// The user pulled to refresh: notices about an earlier removal go away.
