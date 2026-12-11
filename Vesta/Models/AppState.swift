@@ -430,7 +430,7 @@ final class AppState {
         let wasRemoved = isPresenceWithdrawn
         if enabled { presence.bind(presenceBinding) }
         presence.setEnabled(enabled, for: presenceBinding)
-        presencePairPending = enabled && !wasRemoved ? sessionStore.currentSnapshot() : nil
+        requestPresencePair(enabled && !wasRemoved)
         pairForPresenceIfNeeded()
         if !enabled {
             presenceUnenrollPending = true
@@ -443,8 +443,15 @@ final class AppState {
         let wasRemoved = isPresenceWithdrawn
         await presence.setHomeHere()
         guard presence.isEnabled, presence.hasHome, !wasRemoved else { return }
-        presencePairPending = sessionStore.currentSnapshot()
+        requestPresencePair(true)
         pairForPresenceIfNeeded()
+    }
+
+    /// Only the user's own action asks to enroll, never a launch or a refusal: a phone whose reporting
+    /// hestia gave to another one must not take it back by itself.
+    private func requestPresencePair(_ requested: Bool) {
+        presencePairPending = requested ? sessionStore.currentSnapshot() : nil
+        presence.setEnrollmentPending(presencePairPending != nil)
     }
 
     /// The account the persisted intent and home point belong to.
@@ -459,6 +466,10 @@ final class AppState {
         if presence.isSuspended(for: binding),
            (try? receiptPairing.keepPresenceCredential(for: binding)) == nil { return }
         presence.bind(binding)
+        // A request waiting for Always or the home point outlives a relaunch.
+        if presence.isEnabled, presence.isEnrollmentPending, !isPresenceWithdrawn {
+            presencePairPending = sessionStore.currentSnapshot()
+        }
     }
 
     /// With the intent off, a token still carrying presence.report rotates once without the opt-in.
@@ -481,7 +492,7 @@ final class AppState {
     /// Waits for an exchange or a rotation already in flight.
     private func pairForPresenceIfNeeded() {
         if !receiptPairing.isBusy, let token = try? receiptPairing.currentActiveToken(),
-           token.issuedPermissions?.contains(Permission.presenceReport.rawValue) == true { presencePairPending = nil }
+           token.issuedPermissions?.contains(Permission.presenceReport.rawValue) == true { requestPresencePair(false) }
         guard let session = presencePairPending, session == sessionStore.currentSnapshot(), presence.isMonitoringReady,
               !isPresenceWithdrawn, showsPresenceSettings, !receiptPairing.isBusy,
               receiptPairing.boundTokenLacksPresence(for: session) else { return }
@@ -490,7 +501,8 @@ final class AppState {
             // Another exchange that got in first keeps the request; it runs when that one settles.
             guard let self, generation == sessionGeneration, session == sessionStore.currentSnapshot(),
                   session == presencePairPending, presence.isEnabled, !receiptPairing.isBusy else { return }
-            presencePairPending = nil
+            // One attempt per request: a refusal shows its notice and waits for the user.
+            requestPresencePair(false)
             try? await exchangeDeviceToken(reason: .presence)
         }
     }
@@ -1333,13 +1345,19 @@ final class AppState {
         // already enrolled stays so without Always, or Auto could arm with its user at home.
         let isEnrolled = (try? receiptPairing.currentActiveToken())?.issuedPermissions?
             .contains(Permission.presenceReport.rawValue) == true
-        let consents: @MainActor () -> Bool = { [presence] in presence.isEnabled(for: binding) && presence.isMonitoringReady }
+        // Pairing by hand after Unpair still asks for presence: Unpair deletes the home point, and a later
+        // fresh pair would need a device slot that hestia's limit may not have.
+        let manual = reason == .manual
+        let consents: @MainActor () -> Bool = { [presence] in
+            presence.isEnabled(for: binding) && (manual || presence.isMonitoringReady)
+        }
         do {
             let installed = try await receiptPairing.exchange(session: session, capabilities: capabilities, deviceName: ReceiptPairing.deviceName,
                                                      nativeBudgetEnabled: nativeBudgetEnabled,
                                                      receiptReviewEnabled: receiptReviewEnabled, reason: reason,
                                                      deniedCredential: deniedCredential,
-                                                     presenceOptIn: presence.isEnabled(for: binding) && (isEnrolled || presence.isMonitoringReady),
+                                                     presenceOptIn: presence.isEnabled(for: binding)
+                                                         && (isEnrolled || manual || presence.isMonitoringReady),
                                                      presenceConsent: consents)
             if installed, session == sessionStore.currentSnapshot(), let token = try? receiptPairing.currentActiveToken() {
                 // A removal confirmed during the exchange outlives a response issued before it.

@@ -755,7 +755,7 @@ final class DevicePairingTests: XCTestCase {
         }
     }
 
-    func testSignedOutForegroundDoesNotRetryPendingRevocations() async throws {
+    func testSignedOutForegroundRetriesPendingRevocations() async throws {
         let api = MockDevicePairingAPI()
         let store = MemoryDeviceTokenStore()
         let pairing = ReceiptPairing(api: api, store: store, serverURL: { fakeServer })
@@ -764,13 +764,11 @@ final class DevicePairingTests: XCTestCase {
         let pending = StoredReceiptDeviceToken(server: fakeServer, credential: fakeDeviceToken)
         try store.savePendingRevocations([pending])
 
+        // Nothing else would retry a revoke that failed offline at sign-out.
         app.enterForeground()
-        XCTAssertNil(pairing.revocationNotice)
-        try await waitUntil("the signed-out probe") { app.serverFeatures == .legacy }
-
+        try await waitUntil("revoked") { store.pending.isEmpty }
         let calls = await api.calls
-        XCTAssertTrue(calls.isEmpty)
-        XCTAssertEqual(store.pending, [pending])
+        XCTAssertEqual(calls, [.revoke(fakeDeviceToken, fakeServer)])
     }
 
     func testRefreshKeepsPendingRevocationAfterAnotherFailure() async throws {

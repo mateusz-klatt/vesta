@@ -297,6 +297,7 @@ final class PresenceReporter {
         drainTask = nil
         awaitingState = false
         isSettingHome = false
+        monitoringFailures = 0
         location.stopMonitoring()
         scheduler?.cancel()
         store.clearHome()
@@ -344,6 +345,9 @@ final class PresenceReporter {
         case .authorizationChanged(let status):
             authorization = status
             guard isEnabled else { return }
+            // Without Always, iOS stops reporting crossings: a place not sent by now may be stale when access
+            // comes back, so the fresh state answers instead.
+            if status != .always { dropPending() }
             switch status {
             case .whenInUse:
                 notice = .needsAlways
@@ -395,6 +399,14 @@ final class PresenceReporter {
         onReady()
     }
 
+    /// See `PresenceDeviceRecord.enrollmentPending`.
+    var isEnrollmentPending: Bool { store.record.enrollmentPending == true }
+
+    func setEnrollmentPending(_ pending: Bool) {
+        guard isEnrollmentPending != pending else { return }
+        store.update { $0.enrollmentPending = pending ? true : nil }
+    }
+
     /// Registers only when the home point or the monitoring state changed, not on every publish.
     private func registerHomeIfNeeded() {
         guard let home = store.loadHome(), location.monitoredHome != home else { return }
@@ -402,11 +414,12 @@ final class PresenceReporter {
     }
 
     /// A region that failed to register would leave the last place standing, such as away after coming home.
-    /// Tries again soon, and later on every refresh.
+    /// Tries again at once, so a background wake still gets an answer, then with a backoff, and on every refresh.
     private func retryMonitoring() {
         guard isMonitoringReady, monitoringFailures < Self.maxRetryAttempts else { return }
         monitoringFailures += 1
-        let delay = Self.backoff(monitoringFailures)
+        guard monitoringFailures > 1 else { return refresh() }
+        let delay = Self.backoff(monitoringFailures - 1)
         let captured = generation
         Task { [weak self] in
             guard let self else { return }
