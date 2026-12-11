@@ -6,7 +6,7 @@ import UIKit
 @Observable
 final class ReceiptPairing {
     enum Status { case notPaired, paired, pairAgain }
-    enum ExchangeReason { case automatic, refresh, manual, ceilingExpansion, retired }
+    enum ExchangeReason { case automatic, refresh, manual, ceilingExpansion, retired, presence }
     enum TokenRejection { case retired, rollback }
 
     private enum ExchangeWrite {
@@ -594,7 +594,7 @@ extension ReceiptPairing {
         try persistPendingExchangeWrites()
         try reconcileRotation(for: session)
         try restoreDeviceLimit(for: session)
-        guard deviceLimit == nil || reason == .manual || reason == .retired else { return false }
+        guard deviceLimit == nil || reason == .manual || reason == .retired || reason == .presence else { return false }
 
         let active = try store.load()
         let journal = try matchingRotation(for: session, active: active)
@@ -610,8 +610,14 @@ extension ReceiptPairing {
         let eligibleActive = active.flatMap { token in
             isBound(token, to: session) && (token.provenance == .exchanged || selfSlotEligible) ? token : nil
         }
+        // A rotation cannot add presence.report, so turning reporting on replaces a token without it.
+        let replacesForPresence = reason == .presence && freshOptIn && journal == nil
+            && eligibleActive.map(Self.carriesPresence) == false
+        if reason == .presence, !replacesForPresence { return false }
         let prior: StoredReceiptDeviceToken?
-        if reason == .manual, hasUnattributedActive {
+        if replacesForPresence {
+            prior = nil
+        } else if reason == .manual, hasUnattributedActive {
             prior = nil
         } else if let journal {
             prior = journal.priorToken
