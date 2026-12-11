@@ -214,8 +214,15 @@ extension CoreLocationPresenceProvider: CLLocationManagerDelegate {
 
     nonisolated func locationManager(_ manager: CLLocationManager, monitoringDidFailFor region: CLRegion?,
                                      withError error: any Error) {
+        // Events for this region still come, only later: replacing it would discard them.
+        if (error as? CLError)?.code == .regionMonitoringResponseDelayed { return }
         let identifier = region?.identifier
-        MainActor.assumeIsolated { if isCurrent(identifier) { onEvent?(.monitoringFailed) } }
+        MainActor.assumeIsolated {
+            guard isCurrent(identifier) else { return }
+            // Nothing is monitored now, so the next start registers the region again.
+            stopMonitoring()
+            onEvent?(.monitoringFailed)
+        }
     }
 }
 
@@ -313,6 +320,8 @@ struct PresenceDeviceRecord: Codable, Equatable, Sendable {
     /// Identifies one opt-in of one account. A home point stored under another one is ignored.
     /// Nil for an opt-in carried over from an earlier build, whose home point has none either.
     var consentID: UUID?
+    /// The user asked to join the alarm, and this iPhone enrolls once it can report. It outlives a relaunch.
+    var enrollmentPending: Bool?
 }
 
 /// Everything lives in the Keychain as this-device-only items readable after the first unlock, so a

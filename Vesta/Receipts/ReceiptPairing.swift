@@ -505,7 +505,8 @@ final class ReceiptPairing {
             updateRevocationNotice()
             return
         }
-        if interruptedOnly {
+        // Without a session nothing else retries the rest, such as a revoke that failed offline at sign-out.
+        if interruptedOnly, sessionStore?.currentSnapshot() != nil {
             guard let active = try? store.load(), sessionStore != nil,
                   !isBound(active, to: sessionStore?.currentSnapshot()) else { return }
             pending = pending.filter { $0.matchesBearer(active) }
@@ -575,7 +576,8 @@ extension ReceiptPairing {
                   nativeBudgetEnabled: Bool = false, receiptReviewEnabled: Bool = false,
                   reason: ExchangeReason = .automatic,
                   deniedCredential: StoredReceiptDeviceToken? = nil,
-                  presenceOptIn: Bool = false) async throws -> Bool {
+                  presenceOptIn: Bool = false,
+                  presenceConsent: @MainActor () -> Bool = { true }) async throws -> Bool {
         guard !isBusy, let actor = session.actor, !actor.isEmpty,
               sessionStore?.currentSnapshot() == session, supportsExchange(in: session),
               capabilities.user == nil || capabilities.user == actor,
@@ -697,7 +699,7 @@ extension ReceiptPairing {
                     try discardInvalidPrior(record)
                     try await issueFresh(session: session, actor: actor, deviceName: deviceName, isOwner: knownOwner,
                                          invalidPrior: prior, revision: revision, startingActive: store.load(),
-                                         presenceOptIn: freshOptIn)
+                                         presenceOptIn: freshOptIn && presenceConsent())
                     return true
                 }
                 recordRequestRejection(error, session: session)
