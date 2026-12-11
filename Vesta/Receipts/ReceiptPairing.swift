@@ -766,22 +766,25 @@ extension ReceiptPairing {
             throw error
         }
         let replacement = storedExchange(result, server: session.origin)
-        let installable: Bool
         do {
-            installable = try isCurrentExchange(session, revision: revision)
-                && matchesActiveSlot(startingActive, retaining: replacement)
+            try await installFresh(replacement, session: session, actor: actor, invalidPrior: invalidPrior,
+                                   revision: revision, startingActive: startingActive, upgradesPresence: upgradesPresence)
         } catch {
-            if Self.carriesPresence(replacement), validExchange(replacement, actor: actor) {
+            // Not installed, whatever failed, so it would never report: revoke it, or this device holds up the quorum.
+            if Self.carriesPresence(replacement), validExchange(replacement, actor: actor),
+               (try? store.load())?.matchesDevice(replacement) != true {
                 try? await revokeLateReplacement(replacement)
             }
             throw error
         }
-        guard installable else {
+    }
+
+    private func installFresh(_ replacement: StoredReceiptDeviceToken, session: BoundSession, actor: String,
+                              invalidPrior: StoredReceiptDeviceToken?, revision: Int,
+                              startingActive: StoredReceiptDeviceToken?, upgradesPresence: Bool) async throws {
+        guard isCurrentExchange(session, revision: revision),
+              try matchesActiveSlot(startingActive, retaining: replacement) else {
             try quarantineUntrusted(replacement)
-            // Not installed, so it would never report: revoke it, or this device holds up the quorum.
-            if Self.carriesPresence(replacement), validExchange(replacement, actor: actor) {
-                try await revokeLateReplacement(replacement)
-            }
             throw CancellationError()
         }
         guard validExchange(replacement, actor: actor) else {
@@ -803,7 +806,6 @@ extension ReceiptPairing {
             try store.save(replacement)
         } catch {
             try quarantineUntrusted(replacement)
-            if Self.carriesPresence(replacement) { try? await revokeLateReplacement(replacement) }
             throw DevicePairingError.storage
         }
         status = .paired
