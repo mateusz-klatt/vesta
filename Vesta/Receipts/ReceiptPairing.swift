@@ -27,6 +27,8 @@ final class ReceiptPairing {
     private(set) var deviceLimit: DeviceExchangeLimit?
     private(set) var hasEvictedPendingRevocations = false
     private var isPairing = false
+    /// The exchange in flight asked for presence.report.
+    private var isPairingPresence = false
     private var isRevoking = false
     private var isRetryingPendingRevocations = false
     var isBusy: Bool { isPairing || isRevoking }
@@ -47,6 +49,8 @@ final class ReceiptPairing {
     private var pendingExchangeWrites: [ExchangeWrite] = []
     /// Sessions signed out or replaced by another account while an exchange may still be in flight.
     private var endedSessions: [BoundSession] = []
+    /// Set once every device-token item uses the after-first-unlock class (#97).
+    private var migratedAccessibility = false
     /// Hestia's 0.74 receipt detail cooldowns, one per device session.
     @ObservationIgnored let evidenceDetailCooldown: ReceiptEvidenceDetailCooldown
 
@@ -76,6 +80,13 @@ final class ReceiptPairing {
         }
         schedulePendingRevocationRetry()
         refreshDisplayedStatus()
+    }
+
+    /// Re-classes device-token items written before #97, so a locked iPhone can still report presence.
+    /// Idempotent and lossless (only the accessibility attribute changes); a locked attempt retries later.
+    func migrateStorageAccessibility() {
+        guard !migratedAccessibility else { return }
+        migratedAccessibility = store.migrateAccessibility()
     }
 
     func retryInterruptedDetach() {
@@ -205,6 +216,10 @@ final class ReceiptPairing {
               let protected = try? protectsFromUse(token), !protected,
               let rollback = try? store.loadRollbackQuarantine(), !rollback.contains(where: token.matchesBearer)
         else { return nil }
+        // Without a live session, a token staged for revocation belongs to a sign-out or switch that was interrupted.
+        if afterSessionExpiry {
+            guard let pending = try? store.loadPendingRevocations(), !pending.contains(where: token.matchesBearer) else { return nil }
+        }
         if let sessionStore {
             let current = sessionStore.currentSnapshot()
             guard current == session || (afterSessionExpiry && current == nil) else { return nil }
@@ -342,6 +357,25 @@ final class ReceiptPairing {
         }
         try store.addPendingRevocation(expected, preservingExisting: true)
         return expected
+    }
+
+    /// False only when no token, installed or still being exchanged, could report presence.
+    var mayReportPresence: Bool {
+        guard !isPairingPresence, pendingExchangeWrites.isEmpty else { return true }
+        do {
+            var tokens = try store.loadRotationJournal().flatMap { [$0.priorToken, $0.replacement] }
+            tokens.append(try store.load())
+            return tokens.compactMap { $0 }.contains(where: Self.carriesPresence)
+        } catch {
+            return true
+        }
+    }
+
+    /// Undoes the staging of a session change that did not commit, for the account that stays.
+    func keepPresenceCredential(for binding: PresenceBinding) throws {
+        guard let active = try store.load(), Self.carriesPresence(active), active.actor == binding.actor,
+              OriginMatcher.matches(active.server, binding.origin) else { return }
+        try store.removePendingRevocation(active)
     }
 
     func finishStagedDetachment(_ expected: StoredReceiptDeviceToken?) -> StoredReceiptDeviceToken? {
@@ -617,9 +651,11 @@ extension ReceiptPairing {
 
         let revision = exchangeAuthorizationRevision
         isPairing = true
+        isPairingPresence = freshOptIn
         pairingCancelled = false
         defer {
             isPairing = false
+            isPairingPresence = false
             refreshDisplayedStatus()
         }
         pairingNotice = nil

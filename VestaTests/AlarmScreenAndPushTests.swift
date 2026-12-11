@@ -18,13 +18,15 @@ private enum AlarmFixture {
 
     static let features = ServerFeatures(authContract: 2, features: [.capabilities], qrOrigin: nil, isLegacy: false)
 
-    static func capabilities(view: Bool, control: Bool = false, ioc: Bool = false, manager: Bool = true) -> Capabilities {
+    static func capabilities(view: Bool, control: Bool = false, ioc: Bool = false, manager: Bool = true,
+                             presence: Bool = false, user: String = "owner") -> Capabilities {
         var installation: Set<Permission> = []
         if view { installation.insert(.alarmView) }
         if control { installation.insert(.alarmControl) }
         if manager { installation.insert(.systemManageUsers) }
         if ioc { installation.insert(.iocView) }
-        return Capabilities(user: "owner", installation: installation)
+        if presence { installation.insert(.presenceReport) }
+        return Capabilities(user: user, installation: installation)
     }
 
     static let statusJSON = """
@@ -1093,6 +1095,42 @@ final class AlarmClientTests: XCTestCase {
 
 // MARK: - App
 
+/// A presence opt-in whose writes can be made to fail.
+@MainActor
+private final class WritablePresenceStore: PresenceHomeStoring {
+    private(set) var record = PresenceDeviceRecord()
+    var failWrites = false
+    private var home: HomeLocation?
+
+    func update(_ change: (inout PresenceDeviceRecord) -> Void) -> Bool {
+        guard !failWrites else { return false }
+        change(&record)
+        return true
+    }
+    func clearConsent() -> Bool {
+        guard !failWrites else { return false }
+        record = PresenceDeviceRecord()
+        return true
+    }
+    func loadHome() -> HomeLocation? { home }
+    func saveHome(_ home: HomeLocation) throws { self.home = home }
+    func clearHome() { home = nil }
+}
+
+@MainActor
+private final class CountingPresenceLocation: PresenceLocationProviding {
+    let authorization = PresenceLocationAuthorization.always
+    private(set) var monitoredHome: HomeLocation?
+    var onEvent: (@MainActor (PresenceLocationEvent) -> Void)?
+    private(set) var stateRequests = 0
+    func requestWhenInUse() {}
+    func requestAlways() {}
+    func currentLocation() async throws -> HomeLocation { throw PresenceLocationError.unavailable }
+    func startMonitoring(home: HomeLocation, radius: Double) { monitoredHome = home }
+    func stopMonitoring() { monitoredHome = nil }
+    func requestState() { stateRequests += 1 }
+}
+
 @MainActor
 final class AlarmAppTests: XCTestCase {
     private struct Harness {
@@ -1104,6 +1142,7 @@ final class AlarmAppTests: XCTestCase {
     }
 
     private func makeHarness(capabilities: Capabilities?, features: ServerFeatures = AlarmFixture.features,
+                             presence: PresenceReporter? = nil, tokens: MemoryDeviceTokenStore = MemoryDeviceTokenStore(nil),
                              events: @escaping @Sendable (SSESessionSnapshot) -> AsyncStream<EventStream.Event> = { _ in
                                  AsyncStream { $0.finish() } },
                              discovery: Bool = false,
@@ -1136,9 +1175,9 @@ final class AlarmAppTests: XCTestCase {
                 targetMode: "standalone"
             ))
         }
-        let pairing = ReceiptPairing(store: MemoryDeviceTokenStore(nil), serverURL: { AlarmFixture.origin })
+        let pairing = ReceiptPairing(store: tokens, serverURL: { AlarmFixture.origin })
         let app = AppState(api: mock, receiptPairing: pairing, sessionStore: session, events: events,
-                           alarmAPI: api, alarmPush: push)
+                           presence: presence, alarmAPI: api, alarmPush: push)
         await app.connect()
         return Harness(app: app, api: api, seam: seam, log: log, mock: mock)
     }
@@ -1405,6 +1444,97 @@ final class AlarmAppTests: XCTestCase {
         XCTAssertTrue(harness.app.alarmPush.isEnabled)
         XCTAssertEqual(harness.log.count("unregister"), 0)
         XCTAssertEqual(harness.log.count("DELETE"), 0)
+    }
+
+    private func makeEnrolledPresence() throws -> (PresenceReporter, WritablePresenceStore, CountingPresenceLocation) {
+        let store = WritablePresenceStore()
+        store.isEnabled = true
+        try store.saveHome(HomeLocation(latitude: 10.5, longitude: 20.25))
+        let location = CountingPresenceLocation()
+        return (PresenceReporter(api: nil, location: location, store: store), store, location)
+    }
+
+    func testARefusedSignOutOrAccountSwitchChangesNothingAndALaterSignOutEndsBoth() async throws {
+        let (presence, store, _) = try makeEnrolledPresence()
+        let tokens = MemoryDeviceTokenStore(nil)
+        let harness = try await makeHarness(capabilities: AlarmFixture.capabilities(view: true, presence: true),
+                                            presence: presence, tokens: tokens)
+        let app = harness.app
+        try await enablePush(harness)
+        XCTAssertNotNil(store.binding)
+        // A token that can report presence, and a binding that cannot be removed: the session must not change.
+        try tokens.save(StoredReceiptDeviceToken(
+            server: AlarmFixture.origin, provenance: .exchanged, actor: "owner", owner: "owner",
+            ownerKey: String(repeating: "q", count: 43), issuedPermissions: [Permission.presenceReport.rawValue],
+            lastUsableCeiling: [], deviceScope: .device,
+            credential: ReceiptDeviceToken(token: "alarm-device-token", tokenID: "alarm-token-id", expiresAt: .string("e"))
+        ))
+        store.failWrites = true
+
+        let refused = await app.signOut()
+        XCTAssertFalse(refused)
+        await app.login(user: "second", password: "fake-password")
+        XCTAssertEqual(app.sessionStorageError, .credentialStorage)
+        for _ in 0..<50 { await Task.yield() }
+        XCTAssertTrue(app.alarmPush.isEnabled)
+        XCTAssertTrue(app.presence.isEnabled)
+        XCTAssertTrue(app.presence.hasHome)
+        XCTAssertEqual(harness.log.count("unregister"), 0)
+        XCTAssertEqual(harness.log.count("DELETE"), 0)
+        var logouts = await harness.mock.logoutCredentials
+        XCTAssertEqual(logouts, [])
+
+        store.failWrites = false
+        try tokens.clear()
+        await harness.api.deleteGate.arm()
+        let signOut = Task { await app.signOut() }
+        try await waitUntil("delete in flight") { await harness.api.deleteGate.isWaiting }
+        XCTAssertFalse(app.presence.isEnabled)
+        XCTAssertFalse(app.alarmPush.isEnabled)
+        XCTAssertEqual(harness.log.count("unregister"), 1)
+        logouts = await harness.mock.logoutCredentials
+        XCTAssertEqual(logouts, [], "The bearer is revoked only after the push delete")
+        await harness.api.deleteGate.release()
+        let signedOut = await signOut.value
+        XCTAssertTrue(signedOut)
+        logouts = await harness.mock.logoutCredentials
+        XCTAssertEqual(logouts.map(\.token), [AlarmFixture.sessionToken])
+    }
+
+    func testAnExpiredSessionKeepsPushAndPresenceUntilAnotherAccountSignsIn() async throws {
+        let (presence, _, _) = try makeEnrolledPresence()
+        let harness = try await makeHarness(capabilities: AlarmFixture.capabilities(view: true, presence: true), presence: presence)
+        let app = harness.app
+        try await enablePush(harness)
+        await harness.mock.setCapabilitiesError(.unauthorized)
+        await app.refresh()
+        XCTAssertEqual(app.phase, .needsAuth)
+        XCTAssertTrue(app.alarmPush.isEnabled)
+        XCTAssertTrue(app.presence.isEnabled)
+        XCTAssertTrue(app.presence.hasHome)
+        XCTAssertEqual(harness.log.count("unregister"), 0)
+        XCTAssertEqual(harness.log.count("DELETE"), 0)
+
+        await harness.mock.setCapabilities(AlarmFixture.capabilities(view: true, presence: true, user: "second"))
+        await app.login(user: "second", password: "fake-password")
+        XCTAssertEqual(app.phase, .ready)
+        XCTAssertFalse(app.alarmPush.isEnabled)
+        XCTAssertFalse(app.presence.isEnabled)
+        XCTAssertFalse(app.presence.hasHome)
+        XCTAssertEqual(harness.log.count("unregister"), 1)
+    }
+
+    func testForegroundSamplesPresenceAndRefreshesPush() async throws {
+        let (presence, _, location) = try makeEnrolledPresence()
+        let harness = try await makeHarness(capabilities: AlarmFixture.capabilities(view: true, presence: true), presence: presence)
+        try await enablePush(harness)
+        let samples = location.stateRequests
+        let registrations = harness.log.count("register")
+        harness.app.enterForeground()
+        try await waitUntil("both ran") {
+            location.stateRequests > samples && harness.log.count("register") > registrations
+        }
+        harness.app.enterBackground()
     }
 
     func testUnpairDeletesTheRegistrationWithTheSession() async throws {

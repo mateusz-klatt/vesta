@@ -37,11 +37,19 @@ final class InertPresenceLocation: PresenceLocationProviding {
 /// In-memory opt-in and home point, for an injected test API.
 @MainActor
 final class MemoryPresenceHomeStore: PresenceHomeStoring {
-    var isEnabled = false
-    var pendingState: ReportedPresence?
-    var account: String?
+    private(set) var record = PresenceDeviceRecord()
     private var home: HomeLocation?
 
+    @discardableResult
+    func update(_ change: (inout PresenceDeviceRecord) -> Void) -> Bool {
+        change(&record)
+        return true
+    }
+    @discardableResult
+    func clearConsent() -> Bool {
+        record = PresenceDeviceRecord()
+        return true
+    }
     func loadHome() -> HomeLocation? { home }
     func saveHome(_ home: HomeLocation) throws { self.home = home }
     func clearHome() { home = nil }

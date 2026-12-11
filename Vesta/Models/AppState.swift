@@ -411,8 +411,8 @@ final class AppState {
     /// The **Report when I’m away** toggle. Turning it off stops reporting at once, then rotates the device
     /// token without `presence_opt_in` so hestia unenrolls this iPhone. A failed rotation retries on foreground.
     func setPresenceEnabled(_ enabled: Bool) {
-        if enabled { presence.bind(account: presenceAccount) }
-        presence.setEnabled(enabled)
+        if enabled { presence.bind(presenceBinding) }
+        presence.setEnabled(enabled, for: presenceBinding)
         if !enabled {
             presenceUnenrollPending = true
             unenrollPresenceIfNeeded()
@@ -420,10 +420,17 @@ final class AppState {
     }
 
     /// The account the persisted intent and home point belong to.
-    private var presenceAccount: String? {
-        sessionStore.currentSnapshot().flatMap { session in
-            session.actor.map { "\(session.origin.absoluteString)\n\($0)" }
-        }
+    private var presenceBinding: PresenceBinding? {
+        PresenceBinding(session: sessionStore.currentSnapshot())
+    }
+
+    /// Binds the opt-in to the account whose session is in place. After a session change that never committed,
+    /// its device token is first taken off the revocation list; until that succeeds nothing reports without a session.
+    private func resumePresence(_ binding: PresenceBinding?) {
+        guard let binding else { return }
+        if presence.isSuspended(for: binding),
+           (try? receiptPairing.keepPresenceCredential(for: binding)) == nil { return }
+        presence.bind(binding)
     }
 
     /// With the intent off, a token still carrying presence.report rotates once without the opt-in.
@@ -451,9 +458,18 @@ final class AppState {
             guard let token = receiptPairing.presenceCredential(for: session) else { return nil }
             return PresenceReportTarget(origin: session.origin, credential: token.credential)
         }
-        guard let expired = expiredPresenceSession,
-              let token = receiptPairing.presenceCredential(for: expired, afterSessionExpiry: true) else { return nil }
-        return PresenceReportTarget(origin: expired.origin, credential: token.credential)
+        if let expired = expiredPresenceSession {
+            guard let token = receiptPairing.presenceCredential(for: expired, afterSessionExpiry: true) else { return nil }
+            return PresenceReportTarget(origin: expired.origin, credential: token.credential)
+        }
+        // No session: a cold region wake on a locked iPhone cannot read it yet (it is readable only while
+        // unlocked), or it expired in an earlier launch. The device-only binding names the account the opt-in
+        // belongs to (a sign-out removes it first), and only a device token issued presence.report for exactly
+        // that origin and actor may report. The session bearer itself is never needed here.
+        guard let binding = presence.binding else { return nil }
+        let bound = BoundSession(origin: binding.origin, actor: binding.actor, token: "")
+        guard let token = receiptPairing.presenceCredential(for: bound, afterSessionExpiry: true) else { return nil }
+        return PresenceReportTarget(origin: binding.origin, credential: token.credential)
     }
 
     // MARK: - Away alarm screen and push
@@ -487,7 +503,7 @@ final class AppState {
 
     /// The **Alarm notifications** toggle.
     func setAlarmPushEnabled(_ enabled: Bool) async {
-        if enabled { alarmPush.bind(account: presenceAccount) }
+        if enabled { alarmPush.bind(account: presenceBinding?.accountDigest) }
         await alarmPush.setEnabled(enabled)
     }
 
@@ -832,6 +848,7 @@ final class AppState {
     func bootstrap() async {
         guard !didBootstrap else { return }
         didBootstrap = true
+        receiptPairing.migrateStorageAccessibility()
         #if DEBUG
         // Screenshot/demo bootstrap: `-vesta.url <url> [-vesta.user u -vesta.pass p]`.
         // DEBUG-only — stripped from Release builds.
@@ -943,6 +960,9 @@ final class AppState {
         backendURLString = activeOrigin.absoluteString
         receiptPairing.retryInterruptedDetach()
         retryPendingLogouts()
+        // Record the restored account's device-only binding for a later locked wake.
+        resumePresence(presenceBinding)
+        if sessionStore.currentSnapshot() == nil { presence.finishInterruptedSignOut() }
     }
 
     private func isCurrentRestore(_ snapshot: RefreshSnapshot, attempt: Int) -> Bool {
@@ -1051,8 +1071,17 @@ final class AppState {
         var stagedDevice: StoredReceiptDeviceToken?
         // Preserve the V2b receipt handoff across crashes. The authoritative
         // Keychain write still precedes publishing the replacement session.
-        let committed = try sessionStore.commitAuthoritative(origin: origin, actor: actor, token: token) { replacement in
-            stagedDevice = try receiptPairing.prepareForLogin(from: oldSession, to: replacement)
+        var suspended: PresenceBinding?
+        let committed: BoundSession
+        do {
+            committed = try sessionStore.commitAuthoritative(origin: origin, actor: actor, token: token) { replacement in
+                suspended = try presence.suspendBinding(unless: PresenceBinding(session: replacement),
+                                                        required: receiptPairing.mayReportPresence)
+                stagedDevice = try receiptPairing.prepareForLogin(from: oldSession, to: replacement)
+            }
+        } catch {
+            resumePresence(suspended)
+            throw error
         }
         #if VESTA_UAT
         UATSeam.recordSessionJTI(for: committed.token)
@@ -1074,8 +1103,8 @@ final class AppState {
         }
         expiredPresenceSession = nil
         // Consent and home belong to one account: another user or server never inherits them.
-        presence.bind(account: presenceAccount)
-        alarmPush.bind(account: presenceAccount)
+        resumePresence(presenceBinding)
+        alarmPush.bind(account: presenceBinding?.accountDigest)
         let logout = oldSession.flatMap { old -> BoundSession? in
             let sameOrigin = OriginMatcher.matches(old.origin, committed.origin)
             guard !sameOrigin || (old.actor != committed.actor && old.token != committed.token) else { return nil }
@@ -1137,6 +1166,8 @@ final class AppState {
               capabilities.canUseReceipts || NativeBudgetGate.isEligible(enabled: nativeBudgetEnabled,
                                                                          features: serverFeatures, capabilities: capabilities)
         else { return }
+        // An unreadable opt-in is not an opt-out: exchanging now would drop presence.report from the token.
+        guard presence.isIntentKnown() else { throw DevicePairingError.storage }
         let previous = currentReceiptScope
         let reviewToken = receiptPairing.receiptReviewCredential(
             for: session.origin, session: session, enabled: receiptReviewEnabled
@@ -1164,7 +1195,8 @@ final class AppState {
             try await receiptPairing.exchange(session: session, capabilities: capabilities, deviceName: ReceiptPairing.deviceName,
                                               nativeBudgetEnabled: nativeBudgetEnabled,
                                               receiptReviewEnabled: receiptReviewEnabled, reason: reason,
-                                              deniedCredential: deniedCredential, presenceOptIn: presence.isEnabled)
+                                              deniedCredential: deniedCredential,
+                                              presenceOptIn: presence.isEnabled(for: presenceBinding))
         } catch DeviceExchangeError.http(403, "budget_forbidden") {
             guard session == sessionStore.currentSnapshot(), !Task.isCancelled else { throw CancellationError() }
             if refreshOnDenial { reportDenial() }
@@ -1196,13 +1228,21 @@ final class AppState {
         var preservesOrigin = false
         // Captured before the session is cleared: the push registration is deleted with it.
         let pushTarget = alarmTarget()
-        let oldSession = try sessionStore.clearAuthoritative(savingOverride: savingOverride) { old in
-            preservesOrigin = savingOverride.map { OriginMatcher.matches($0, old?.origin ?? originalOrigin) } ?? false
-            if preservesOrigin {
-                try receiptPairing.prepareCodeReauthentication(from: old)
-            } else {
-                stagedDevice = try receiptPairing.stageActiveDetachment(receiptPairing.currentActiveToken())
+        var suspended: PresenceBinding?
+        let oldSession: BoundSession?
+        do {
+            oldSession = try sessionStore.clearAuthoritative(savingOverride: savingOverride) { old in
+                preservesOrigin = savingOverride.map { OriginMatcher.matches($0, old?.origin ?? originalOrigin) } ?? false
+                if preservesOrigin {
+                    try receiptPairing.prepareCodeReauthentication(from: old)
+                } else {
+                    suspended = try presence.suspendBinding(required: receiptPairing.mayReportPresence)
+                    stagedDevice = try receiptPairing.stageActiveDetachment(receiptPairing.currentActiveToken())
+                }
             }
+        } catch {
+            resumePresence(suspended)
+            throw error
         }
         sessionGeneration += 1
         receiptPairing.evidenceDetailCooldown.clear()
@@ -1457,7 +1497,7 @@ final class AppState {
         if let published, !published.installation.contains(.presenceReport), presence.isEnabled || presence.hasHome {
             presence.stop(clearingOptIn: true)
         } else if published != nil {
-            presence.bind(account: presenceAccount)
+            resumePresence(presenceBinding)
             presence.deliverPending()
         }
         // Fail closed: without alarm.view (or on an older hestia) the screen closes and push stops locally.
@@ -1469,7 +1509,7 @@ final class AppState {
         if let published, !published.canViewAlarm, alarmPush.isEnabled {
             alarmPush.stop(target: nil)
         } else if published != nil {
-            alarmPush.bind(account: presenceAccount)
+            alarmPush.bind(account: presenceBinding?.accountDigest)
         }
         // A stream that is already open keeps the contract it was opened with.
         if let openEventContract, openEventContract.version != desiredEventContract { startEvents() }
@@ -1576,6 +1616,7 @@ final class AppState {
     func enterForeground() {
         isInForeground = true
         lifecycleGeneration += 1
+        receiptPairing.migrateStorageAccessibility()
         if didBootstrap, needsSessionRestore {
             Task { [weak self] in await self?.connect(configuredOnly: true) }
             return
@@ -1583,6 +1624,8 @@ final class AppState {
         retrySessionPersistence()
         if !needsSessionRestore, !retryInvalidation { receiptPairing.retryInterruptedDetach() }
         if !needsSessionRestore { retryPendingLogouts() }
+        // An expired session still reports with the device token.
+        if phase == .needsAuth { presence.refresh() }
         guard let refresh = beginCapabilityRefresh(source: .foreground) else { return }
         let lifecycle = lifecycleGeneration
         Task { [weak self] in

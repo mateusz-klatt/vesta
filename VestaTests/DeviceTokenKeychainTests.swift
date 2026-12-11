@@ -25,7 +25,7 @@ final class DeviceTokenKeychainTests: XCTestCase {
         XCTAssertEqual(keychain.writes.count, 0)
     }
 
-    func testDeviceKeychainAddAndUpdateUseWhenUnlockedThisDeviceOnly() throws {
+    func testDeviceKeychainAddAndUpdateUseAfterFirstUnlockThisDeviceOnly() throws {
         let keychain = ScriptedKeychain()
         let store = KeychainDeviceTokenStore(keychain: keychain)
         keychain.updateStatuses = [errSecItemNotFound, errSecSuccess]
@@ -38,7 +38,7 @@ final class DeviceTokenKeychainTests: XCTestCase {
               case .update(let query, let update) = try XCTUnwrap(keychain.writes.last) else {
             return XCTFail("Expected an add after the missing item and an in-place update")
         }
-        let expectedPolicy = kSecAttrAccessibleWhenUnlockedThisDeviceOnly as String
+        let expectedPolicy = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly as String
         XCTAssertEqual(addition[kSecAttrAccessible as String] as? String, expectedPolicy)
         XCTAssertEqual(update[kSecAttrAccessible as String] as? String, expectedPolicy)
         XCTAssertNil(query[kSecAttrAccessible as String])
@@ -68,10 +68,10 @@ final class DeviceTokenKeychainTests: XCTestCase {
         XCTAssertEqual(addition[kSecValueData as String] as? Data, initialData)
         XCTAssertEqual(retry[kSecValueData as String] as? Data, initialData)
         XCTAssertEqual(retry[kSecAttrAccessible as String] as? String,
-                       kSecAttrAccessibleWhenUnlockedThisDeviceOnly as String)
+                       kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly as String)
     }
 
-    func testRotationJournalUsesDedicatedWhenUnlockedThisDeviceOnlyItem() throws {
+    func testRotationJournalUsesDedicatedAfterFirstUnlockThisDeviceOnlyItem() throws {
         let keychain = ScriptedKeychain()
         let store = KeychainDeviceTokenStore(keychain: keychain)
         keychain.updateStatuses = [errSecItemNotFound]
@@ -84,7 +84,7 @@ final class DeviceTokenKeychainTests: XCTestCase {
         }
         XCTAssertEqual(item[kSecAttrAccount as String] as? String, "receipts-rotation-journal")
         XCTAssertEqual(item[kSecAttrAccessible as String] as? String,
-                       kSecAttrAccessibleWhenUnlockedThisDeviceOnly as String)
+                       kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly as String)
         keychain.readStatus = errSecSuccess
         keychain.readData = try XCTUnwrap(item[kSecValueData as String] as? Data)
         XCTAssertEqual(try store.loadRotationJournal(), [record])
