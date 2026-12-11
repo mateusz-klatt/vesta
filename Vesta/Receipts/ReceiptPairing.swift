@@ -766,8 +766,17 @@ extension ReceiptPairing {
             throw error
         }
         let replacement = storedExchange(result, server: session.origin)
-        guard isCurrentExchange(session, revision: revision),
-              try matchesActiveSlot(startingActive, retaining: replacement) else {
+        let installable: Bool
+        do {
+            installable = try isCurrentExchange(session, revision: revision)
+                && matchesActiveSlot(startingActive, retaining: replacement)
+        } catch {
+            if Self.carriesPresence(replacement), validExchange(replacement, actor: actor) {
+                try? await revokeLateReplacement(replacement)
+            }
+            throw error
+        }
+        guard installable else {
             try quarantineUntrusted(replacement)
             // Not installed, so it would never report: revoke it, or this device holds up the quorum.
             if Self.carriesPresence(replacement), validExchange(replacement, actor: actor) {

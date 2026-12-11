@@ -471,6 +471,8 @@ final class AppState {
     /// again. If that fails, the old token stays and `presenceOptInNotice` says what to do.
     /// Waits for an exchange or a rotation already in flight.
     private func pairForPresenceIfNeeded() {
+        if !receiptPairing.isBusy, let token = try? receiptPairing.currentActiveToken(),
+           token.issuedPermissions?.contains(Permission.presenceReport.rawValue) == true { presencePairPending = nil }
         guard let session = presencePairPending, session == sessionStore.currentSnapshot(), presence.isEnabled,
               !isPresenceWithdrawn, showsPresenceSettings, !receiptPairing.isBusy,
               receiptPairing.boundTokenLacksPresence(for: session) else { return }
@@ -1320,7 +1322,6 @@ final class AppState {
                 let enrolledAgain = withdrawal == presence.withdrawal
                     && token.issuedPermissions?.contains(Permission.presenceReport.rawValue) == true
                 presence.tokenInstalled(token.credential.tokenID, enrolledAgain: enrolledAgain)
-                if token.issuedPermissions?.contains(Permission.presenceReport.rawValue) == true { presencePairPending = nil }
             }
             return installed
         } catch DeviceExchangeError.http(403, "budget_forbidden") {
