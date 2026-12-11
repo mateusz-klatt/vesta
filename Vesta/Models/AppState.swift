@@ -561,7 +561,6 @@ final class AppState {
 
     /// hestia refused an alarm request. A check already in flight may predate the refusal, so one more follows it.
     private func recheckAlarmAccess() {
-        alarmDevices?.cancelRemoval()
         guard let active = activeCapabilitiesRefresh, active.source == .denial,
               active.snapshot == currentRefreshSnapshot else {
             _ = beginCapabilityRefresh(source: .denial)
@@ -587,11 +586,9 @@ final class AppState {
         let session = sessionGeneration
         let store = AlarmDevicesStore(
             api: api, target: target,
-            // Nothing is offered either while hestia refuses the alarm screen's own reads.
-            canManage: { [weak self] in
-                guard let self else { return false }
-                return canControlAlarm && activeAlarmStore?.isRefused != true
-            },
+            canManage: { [weak self] in self?.canControlAlarm ?? false },
+            // While hestia refuses the alarm screen's own reads.
+            isPaused: { [weak self] in self?.activeAlarmStore?.isRefused == true },
             isCurrent: { [weak self] in
                 guard let self else { return false }
                 return sessionGeneration == session && alarmTarget() == target && canViewAlarm

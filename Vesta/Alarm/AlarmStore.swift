@@ -365,6 +365,7 @@ final class AlarmStore {
         status = nil
         events = []
         nextCursor = nil
+        devices?.cancelRemoval()
         invalidateReads()
     }
 
