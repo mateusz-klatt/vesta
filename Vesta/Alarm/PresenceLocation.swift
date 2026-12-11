@@ -214,8 +214,16 @@ extension CoreLocationPresenceProvider: CLLocationManagerDelegate {
 
     nonisolated func locationManager(_ manager: CLLocationManager, monitoringDidFailFor region: CLRegion?,
                                      withError error: any Error) {
+        // A delayed registration is still registered.
+        let code = (error as? CLError)?.code
+        if code == .regionMonitoringSetupDelayed || code == .regionMonitoringResponseDelayed { return }
         let identifier = region?.identifier
-        MainActor.assumeIsolated { if isCurrent(identifier) { onEvent?(.monitoringFailed) } }
+        MainActor.assumeIsolated {
+            guard isCurrent(identifier) else { return }
+            // Nothing is monitored now, so the next start registers the region again.
+            stopMonitoring()
+            onEvent?(.monitoringFailed)
+        }
     }
 }
 

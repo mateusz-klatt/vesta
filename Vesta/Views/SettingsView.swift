@@ -109,7 +109,7 @@ struct SettingsView: View {
                             ))
                             if app.presence.isEnabled {
                                 if app.presence.hasHome { Text("Home is set") }
-                                Button("Set home here") { Task { await app.presence.setHomeHere() } }
+                                Button("Set home here") { Task { await app.setPresenceHome() } }
                                     .disabled(app.presence.isSettingHome)
                                 if let notice = app.presenceOptInNotice, !app.receiptPairing.isBusy {
                                     Text(notice).foregroundStyle(Theme.textSecondary)

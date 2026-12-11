@@ -55,6 +55,10 @@ final class PresenceReporter {
     @ObservationIgnored private var drainTask: Task<Void, Never>?
     @ObservationIgnored private var awaitingState = false
     @ObservationIgnored private var requestedAlways = false
+    /// Consecutive failed registrations of the home region.
+    @ObservationIgnored private var monitoringFailures = 0
+    /// Called whenever the home region may be monitored: opted in, home set, location always allowed.
+    @ObservationIgnored var onReady: @MainActor () -> Void = {}
     /// The device-only store was unreadable at launch (locked before the first unlock).
     @ObservationIgnored private var awaitingStore = false
     /// An opt-in was withdrawn but could not be removed from the store.
@@ -251,6 +255,7 @@ final class PresenceReporter {
         reloadIfNeeded()
         deliverPending()
         guard isMonitoringReady, isAllowed() else { return }
+        registerHomeIfNeeded()
         awaitingState = true
         location.requestState()
     }
@@ -360,10 +365,13 @@ final class PresenceReporter {
             report(.away)
         case .determined(let state):
             awaitingState = false
+            monitoringFailures = 0
+            if notice == .monitoringFailed { notice = nil }
             if let state { report(state) }
         case .monitoringFailed:
             awaitingState = false
             if isEnabled { notice = .monitoringFailed }
+            retryMonitoring()
         }
     }
 
@@ -380,13 +388,32 @@ final class PresenceReporter {
     }
 
     private func startMonitoringIfReady() {
-        guard isMonitoringReady, let home = store.loadHome() else { return }
-        // Register only when the home point or the monitoring state changed, not on every publish.
-        if location.monitoredHome != home {
-            location.startMonitoring(home: home, radius: AlarmPresenceContract.homeRadius)
-        }
+        guard isMonitoringReady, store.loadHome() != nil else { return }
+        registerHomeIfNeeded()
         scheduler?.schedule()
         refresh()
+        onReady()
+    }
+
+    /// Registers only when the home point or the monitoring state changed, not on every publish.
+    private func registerHomeIfNeeded() {
+        guard let home = store.loadHome(), location.monitoredHome != home else { return }
+        location.startMonitoring(home: home, radius: AlarmPresenceContract.homeRadius)
+    }
+
+    /// A region that failed to register would leave the last place standing, such as away after coming home.
+    /// Tries again soon, and later on every refresh.
+    private func retryMonitoring() {
+        guard isMonitoringReady, monitoringFailures < Self.maxRetryAttempts else { return }
+        monitoringFailures += 1
+        let delay = Self.backoff(monitoringFailures)
+        let captured = generation
+        Task { [weak self] in
+            guard let self else { return }
+            do { try await sleep(.seconds(delay)) } catch { return }
+            guard captured == generation else { return }
+            refresh()
+        }
     }
 
     // MARK: - Reporting
