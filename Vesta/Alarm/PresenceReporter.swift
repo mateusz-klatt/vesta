@@ -294,6 +294,17 @@ final class PresenceReporter {
         return !withdrawn
     }
 
+    /// A manager removed this iPhone's enrollment, so hestia withdrew `presence.report` from its token.
+    /// That is the state a refused report leaves; a report still in flight cannot clear it.
+    func reportingWithdrawn() {
+        guard isEnabled else { return }
+        drainID = nil
+        drainTask?.cancel()
+        drainTask = nil
+        desired = nil
+        reportingRefused = true
+    }
+
     // MARK: - Location events
 
     func handle(_ event: PresenceLocationEvent) {

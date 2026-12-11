@@ -535,10 +535,28 @@ final class AppState {
             onUnauthorized: { [weak self] in
                 guard let self, sessionGeneration == session else { return }
                 invalidateSession()
+            },
+            devicesAPI: api as? any AlarmDevicesAPI,
+            // The alarm screen stays open and says so; the refreshed grants decide what it still offers.
+            onDevicesForbidden: { [weak self] in
+                guard let self, sessionGeneration == session else { return }
+                _ = beginCapabilityRefresh(source: .denial)
+            },
+            onDeviceRemoved: { [weak self] deviceID in
+                guard let self, sessionGeneration == session else { return }
+                alarmDeviceRemoved(deviceID)
             }
         )
         activeAlarmStore = store
         return store
+    }
+
+    /// A manager removed a presence enrollment on the alarm screen. When it is this iPhone's own, its
+    /// device token no longer carries `presence.report`: the reporter records the refusal the next report
+    /// would get, so Settings asks for a fresh pairing instead of going on as if it reported.
+    private func alarmDeviceRemoved(_ deviceID: String) {
+        guard (try? receiptPairing.currentActiveToken())?.credential.tokenID == deviceID else { return }
+        presence.reportingWithdrawn()
     }
 
     func closeAlarm() {

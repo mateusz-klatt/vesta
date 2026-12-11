@@ -40,6 +40,8 @@ final class AlarmStore {
     @ObservationIgnored private var loadMoreWaiter: CheckedContinuation<Void, Never>?
     @ObservationIgnored private let needsPolling: @MainActor () -> Bool
     @ObservationIgnored private let sleep: @Sendable (Duration) async throws -> Void
+    /// Presence devices, when this build has their client. The screen offers them with `canControl`.
+    @ObservationIgnored private(set) var devices: AlarmDevicesStore?
 
     static let pollInterval = Duration.seconds(30)
     private static let maxReloadPages = 5
@@ -52,7 +54,10 @@ final class AlarmStore {
          needsPolling: @escaping @MainActor () -> Bool = { false },
          sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
          onForbidden: @escaping @MainActor () -> Void = {},
-         onUnauthorized: @escaping @MainActor () -> Void = {}) {
+         onUnauthorized: @escaping @MainActor () -> Void = {},
+         devicesAPI: (any AlarmDevicesAPI)? = nil,
+         onDevicesForbidden: @escaping @MainActor () -> Void = {},
+         onDeviceRemoved: @escaping @MainActor (String) -> Void = { _ in }) {
         self.api = api
         self.target = target
         self.pageSize = pageSize
@@ -62,6 +67,19 @@ final class AlarmStore {
         self.sleep = sleep
         self.onForbidden = onForbidden
         self.onUnauthorized = onUnauthorized
+        guard let devicesAPI else { return }
+        devices = AlarmDevicesStore(
+            api: devicesAPI, target: target,
+            canManage: { [weak self] in self?.canControl ?? false },
+            isCurrent: { [weak self] in self?.isCleared == false && isCurrent() },
+            onForbidden: onDevicesForbidden,
+            onUnauthorized: onUnauthorized,
+            onRemoved: { [weak self] deviceID in
+                onDeviceRemoved(deviceID)
+                // Removing a device can arm the alarm: hestia's status says whether it did.
+                self?.liveEventReceived()
+            }
+        )
     }
 
     /// `alarm.control`: without it the mode and acknowledgements are read-only.
@@ -327,6 +345,7 @@ final class AlarmStore {
         changingMode = nil
         acknowledging = []
         pendingConfirmation = nil
+        devices?.clear()
     }
 
     private func isLive(_ captured: Int) -> Bool {

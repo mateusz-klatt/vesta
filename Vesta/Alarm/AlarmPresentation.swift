@@ -27,6 +27,26 @@ enum AlarmPresentation {
         }
     }
 
+    /// A device's last report. Nil means it has not reported since it was enrolled.
+    static func deviceState(_ state: PresenceState?) -> LocalizedStringResource {
+        guard let state else { return "Not reported yet" }
+        return presence(state)
+    }
+
+    /// Product names are not translated. Nil when hestia does not know the platform.
+    static func platform(_ platform: AlarmDevicePlatform?) -> String? {
+        switch platform {
+        case .ios: "iOS"
+        case .android: "Android"
+        case .unknown, nil: nil
+        }
+    }
+
+    /// Whose device it is, with the platform when hestia knows it.
+    static func deviceOwner(_ device: AlarmDeviceWire) -> String {
+        [device.username, platform(device.platform)].compactMap { $0 }.joined(separator: " · ")
+    }
+
     static func kind(_ kind: AlarmEventKind) -> LocalizedStringResource {
         switch kind {
         case .door: "Door opened"

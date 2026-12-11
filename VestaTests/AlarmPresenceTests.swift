@@ -847,7 +847,7 @@ final class AlarmPresenceAppTests: XCTestCase {
         token: StoredReceiptDeviceToken?, capabilities: Capabilities? = PresenceFixture.capabilities(presence: true),
         features: ServerFeatures = PresenceFixture.features, enabled: Bool = true, issuePresence: Bool = true,
         withHome: Bool = true, location: FakePresenceLocation = FakePresenceLocation(),
-        scheduler: FakeScheduler = FakeScheduler(), connect: Bool = true
+        scheduler: FakeScheduler = FakeScheduler(), connect: Bool = true, alarmAPI: (any AlarmAPI)? = nil
     ) async throws -> Harness {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: "vesta.presence.\(UUID())"))
         let session = CredentialSessionStore(backendURLStore: BackendURLStore(userDefaults: defaults),
@@ -865,7 +865,7 @@ final class AlarmPresenceAppTests: XCTestCase {
         await mock.setFeatures(features)
         if let capabilities { await mock.setCapabilities(capabilities) }
         let app = AppState(api: mock, receiptPairing: pairing, sessionStore: session,
-                           events: { _ in AsyncStream { $0.finish() } }, presence: presence)
+                           events: { _ in AsyncStream { $0.finish() } }, presence: presence, alarmAPI: alarmAPI)
         if connect { await app.connect() }
         return Harness(app: app, tokens: tokens, pairingAPI: pairingAPI, api: api, location: location, store: store, mock: mock)
     }
@@ -979,6 +979,42 @@ final class AlarmPresenceAppTests: XCTestCase {
         try await waitUntil("refused") { harness.app.presence.reportingRefused }
         XCTAssertEqual(harness.app.presenceOptInNotice?.key,
                        "To report when you’re away, unpair this device and then pair it again in Settings.")
+    }
+
+    func testAManagerRemovingThisIPhoneOnTheAlarmScreenAsksForANewPairing() async throws {
+        let manager = Capabilities(
+            user: "owner", installation: [.presenceReport, .alarmView, .alarmControl, .systemManageUsers],
+            ownBudget: .init(permissions: PresenceFixture.ownerPermissions, canView: true, canUseReceipts: true,
+                             canManageDevices: true),
+            householdAvailable: true
+        )
+        let harness = try await makeHarness(token: PresenceFixture.token(presence: true), capabilities: manager,
+                                            alarmAPI: AlarmDevicesAPIStub())
+        let app = harness.app
+        let devices = try XCTUnwrap(app.makeAlarmStore()?.devices)
+        XCTAssertNil(app.presenceOptInNotice)
+
+        // Another device's enrollment: this iPhone still reports.
+        await devices.confirmRemoval(AlarmDevicesAPIStub.device("other-token-id"))?.value
+        XCTAssertFalse(app.presence.reportingRefused)
+        XCTAssertNil(app.presenceOptInNotice)
+
+        // Its own, while a report hestia accepted before the removal is still in flight.
+        await harness.api.hold()
+        app.presence.handle(.exited)
+        try await waitUntil("report in flight") { await harness.api.isHeld }
+        await devices.confirmRemoval(AlarmDevicesAPIStub.device(PresenceFixture.credential.tokenID))?.value
+        XCTAssertTrue(app.presence.reportingRefused)
+        XCTAssertNil(app.presence.unsentState)
+        XCTAssertEqual(app.presenceOptInNotice?.key,
+                       "To report when you’re away, unpair this device and then pair it again in Settings.")
+        XCTAssertFalse(app.offersRotatingDevicePair, "A rotation cannot add presence.report")
+        await harness.api.release()
+        try await waitUntil("the held report returned") { await !harness.api.isHeld }
+        try await Task.sleep(for: .milliseconds(50))
+        XCTAssertTrue(app.presence.reportingRefused, "The earlier report's answer does not clear it")
+        XCTAssertNil(app.presence.lastReported)
+        XCTAssertTrue(app.presence.isEnabled, "The intent stays for the next pairing")
     }
 
     func testPairWithTheIntentOffOmitsTheOptIn() async throws {

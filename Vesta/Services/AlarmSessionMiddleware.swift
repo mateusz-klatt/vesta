@@ -42,7 +42,7 @@ struct AlarmSessionMiddleware: ClientMiddleware {
         case 403: return .forbidden
         case 404:
             let code = await errorCode(in: body)
-            return code == "alarm_event_missing" ? .notFound : .unavailable
+            return code == "alarm_event_missing" || code == "alarm_device_missing" ? .notFound : .unavailable
         case 409: return .conflict
         case 413, 415, 422: return .rejected
         case 429:
