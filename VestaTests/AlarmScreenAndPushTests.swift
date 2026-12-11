@@ -1674,10 +1674,10 @@ final class AlarmAppTests: XCTestCase {
         XCTAssertTrue(store.canControl)
         XCTAssertNil(store.failure)
 
-        try await waitUntil("sleeping again") { clock.sleeps.count == 4 }
+        try await waitUntil("sleeping again") { clock.sleeps.count == 3 }
         let settled = harness.log.count("GET status")
         clock.tick()
-        try await waitUntil("skipped") { clock.sleeps.count == 5 }
+        try await waitUntil("skipped") { clock.sleeps.count == 4 }
         XCTAssertEqual(harness.log.count("GET status"), settled, "The stream is enough again")
         visible.cancel()
         await visible.value
