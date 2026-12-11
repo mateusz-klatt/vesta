@@ -88,7 +88,10 @@ final class AlarmDevicesStore {
             devices = loaded
             if failure != .remove { failure = nil }
         } catch {
-            guard isLive(captured), revision == loadRevision else { return }
+            guard isLive(captured) else { return }
+            // A refusal counts even from an older read: only a read started after it may show the rows again.
+            let refusal = error as? AlarmAPIError
+            guard revision == loadRevision || refusal == .forbidden || refusal == .unauthorized else { return }
             handle(error, as: .load)
         }
     }

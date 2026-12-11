@@ -197,6 +197,36 @@ final class AlarmDevicesStoreTests: XCTestCase {
         XCTAssertNil(store.pendingRemoval)
     }
 
+    func testAnOlderReadsRefusalHidesTheRowsAndOnlyALaterReadRestoresThem() async throws {
+        await api.setList(.failure(.forbidden))
+        let store = makeStore()
+        await api.holdList()
+        let older = Task { await store.reload() }
+        try await waitUntil("older read in flight") { await self.api.isListWaiting }
+        await api.setList(.success([phone]))
+        await store.reload()
+        XCTAssertEqual(store.devices, [phone])
+        await api.releaseList()
+        await older.value
+        XCTAssertNil(store.devices)
+        XCTAssertEqual(store.failure, .forbidden)
+        XCTAssertFalse(store.canManage)
+        XCTAssertEqual(forbidden, 1)
+        await store.reload()
+        XCTAssertEqual(store.devices, [phone])
+        XCTAssertTrue(store.canManage)
+
+        await api.setList(.failure(.transient))
+        await api.holdList()
+        let failing = Task { await store.reload() }
+        try await waitUntil("failing read in flight") { await self.api.isListWaiting }
+        await api.setList(.success([phone]))
+        await store.reload()
+        await api.releaseList()
+        await failing.value
+        XCTAssertNil(store.failure, "Any other failure of an older read is dropped")
+    }
+
     func testAccessLostDuringAReadDiscardsTheList() async throws {
         await api.setList(.success([phone]))
         let store = makeStore()
@@ -763,7 +793,12 @@ final class AlarmDevicesAppTests: XCTestCase {
         await harness.api.setList(.success([AlarmDevicesAPIStub.device("test-phone")]))
         await devices.load()
         await harness.api.setUnenroll(.failure(.unauthorized))
-        await devices.confirmRemoval(AlarmDevicesAPIStub.device("test-phone"))?.value
+        await harness.api.holdUnenroll()
+        let removal = try XCTUnwrap(devices.confirmRemoval(AlarmDevicesAPIStub.device("test-phone")))
+        try await waitUntil("in flight") { await harness.api.isUnenrollWaiting }
+        app.closeAlarm()
+        await harness.api.releaseUnenroll()
+        await removal.value
         XCTAssertEqual(app.phase, .needsAuth)
         XCTAssertTrue(alarm.isCleared)
         XCTAssertTrue(devices.isCleared)

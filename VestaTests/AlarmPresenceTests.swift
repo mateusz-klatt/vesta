@@ -466,12 +466,47 @@ final class PresenceReporterTests: XCTestCase {
         let calls = await api.states
         XCTAssertEqual(calls, [.away])
 
+        // The same bearer is not sent again in the background.
+        reporter.handle(.entered)
+        reporter.refresh()
+        await reporter.backgroundRefresh()
+        try await Task.sleep(for: .milliseconds(50))
+        let blocked = await api.states
+        XCTAssertEqual(blocked, [.away])
+        XCTAssertEqual(reporter.unsentState, .home, "The newest place waits")
+
+        // Foreground: one more try, refused again.
+        await api.fail(with: [.unauthorized])
+        reporter.allowRefusedRetry()
+        XCTAssertTrue(reporter.reportingRefused)
+        reporter.deliverPending()
+        try await waitUntil("refused again") { reporter.unsentState == nil }
+        reporter.handle(.exited)
+        try await Task.sleep(for: .milliseconds(50))
+        let retried = await api.states
+        XCTAssertEqual(retried, [.away, .home])
+
+        // Another credential reports at once.
+        let replacement = PresenceReportTarget(
+            origin: PresenceFixture.origin,
+            credential: ReceiptDeviceToken(token: "rotated-token", tokenID: "presence-token-id", expiresAt: .string("e"))
+        )
+        reporter.target = { replacement }
+        reporter.deliverPending()
+        try await waitUntil("accepted") { reporter.lastReported == .away }
+        XCTAssertFalse(reporter.reportingRefused)
+    }
+
+    func testUnavailableAndRejectedReportsAreDroppedWithoutRetrying() async throws {
+        let api = PresenceAPIRecorder()
+        let (reporter, _) = try makeReporter(api: api)
         // Unavailable (older hestia) and rejected bodies are dropped without retrying.
         await api.fail(with: [.unavailable, .rejected])
         reporter.handle(.entered)
-        try await waitUntil("unavailable") { await api.states.count == 2 }
+        try await waitUntil("unavailable") { await api.states.count == 1 }
         reporter.handle(.exited)
-        try await waitUntil("rejected") { await api.states.count == 3 }
+        try await waitUntil("rejected") { await api.states.count == 2 }
+        XCTAssertFalse(reporter.reportingRefused)
         XCTAssertNil(reporter.lastReported)
     }
 
@@ -1069,6 +1104,41 @@ final class AlarmPresenceAppTests: XCTestCase {
         XCTAssertNil(app.presence.withdrawal, "A new enrollment replaced it")
         XCTAssertNil(harness.store.loadWithdrawal())
         XCTAssertNil(app.presenceOptInNotice)
+    }
+
+    func testForegroundTriesARefusedTokenAgain() async throws {
+        let location = FakePresenceLocation()
+        let harness = try await makeHarness(token: PresenceFixture.token(presence: true), location: location)
+        await harness.api.fail(with: [.unauthorized])
+        harness.app.presence.handle(.exited)
+        try await waitUntil("refused") { harness.app.presence.reportingRefused }
+        location.answer = .away
+        harness.app.enterForeground()
+        try await waitUntil("reported again") { await harness.api.states.count >= 2 }
+        try await waitUntil("accepted") { !harness.app.presence.reportingRefused }
+        harness.app.enterBackground()
+    }
+
+    func testTheOptInCanBeTurnedOffAfterThisIPhoneWasRemoved() async throws {
+        let harness = try await makeHarness(token: PresenceFixture.token(presence: true))
+        let app = harness.app
+        app.presence.recordWithdrawal(of: PresenceFixture.credential.tokenID, for: Self.account)
+        XCTAssertTrue(app.showsPresenceSettings, "The toggle stays")
+        XCTAssertNotNil(app.presenceOptInNotice)
+
+        app.setPresenceEnabled(false)
+        XCTAssertFalse(app.presence.isEnabled)
+        XCTAssertFalse(harness.store.isEnabled)
+        XCTAssertNil(app.presenceOptInNotice)
+        try await waitUntil("rotated without presence") {
+            harness.tokens.load()?.issuedPermissions?.contains(Permission.presenceReport.rawValue) == false
+        }
+        XCTAssertEqual(harness.tokens.load()?.issuedPermissions?.contains(Permission.budgetView.rawValue), true)
+        let revoked = await harness.pairingAPI.revoked
+        XCTAssertEqual(revoked, [], "Budget access stays")
+
+        app.setPresenceEnabled(true)
+        XCTAssertNotNil(app.presenceOptInNotice, "Reporting still needs a fresh pairing")
     }
 
     private static let account = PresenceBinding(origin: PresenceFixture.origin, actor: "owner")

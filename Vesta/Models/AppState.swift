@@ -1687,6 +1687,7 @@ final class AppState {
     func enterForeground() {
         isInForeground = true
         lifecycleGeneration += 1
+        presence.allowRefusedRetry()
         receiptPairing.migrateStorageAccessibility()
         if didBootstrap, needsSessionRestore {
             Task { [weak self] in await self?.connect(configuredOnly: true) }
