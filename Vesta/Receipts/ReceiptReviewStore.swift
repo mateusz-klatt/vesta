@@ -177,6 +177,7 @@ final class ReceiptReviewStore {
     private(set) var transactionPaginationError: ReceiptError?
     private(set) var isLoadingMoreTransactions = false
     private(set) var isLoadingReceiptGroup = false
+    private(set) var receiptGroupFailure: ReceiptGroupFailure?
     private(set) var confirmedGroupListState: ConfirmedGroupListState = .idle
     private(set) var isRefreshingConfirmedGroups = false
     private(set) var isShowingConfirmedGroupReceipt = false
@@ -218,6 +219,11 @@ final class ReceiptReviewStore {
     var hasMoreConfirmedGroupReceipts: Bool { canDiscoverReceiptGroups && confirmedGroupNextCursor != nil }
     var isLoadingConfirmedGroups: Bool { confirmedGroupListTask != nil }
     var canOpenReceiptGroup: Bool { canDiscoverReceiptGroups && selectedGroupReference != nil }
+    /// The group a receipt's badge stands for, or nil when there is no group to open.
+    func groupBadge(for receipt: ReceiptReviewSummary) -> ReceiptDeviceGroupReference? {
+        guard canDiscoverReceiptGroups, let group = receipt.linkGroup, group.isValid else { return nil }
+        return group
+    }
     var receiptGroup: ReceiptDeviceGroupDetail? {
         guard canOpenReceiptGroup, var group = selectedReceiptGroup else { return nil }
         if !allowsGroupPayment() { group.linkedTransaction = nil }
@@ -475,6 +481,7 @@ final class ReceiptReviewStore {
         let mayReadPayment = allowsGroupPayment()
         isLoadingReceiptGroup = true
         selectedReceiptGroup = nil
+        receiptGroupFailure = nil
         defer {
             if group == receiptGroupGeneration {
                 receiptGroupTask = nil
@@ -492,8 +499,11 @@ final class ReceiptReviewStore {
             } onCancel: {
                 task.cancel()
             }
-            guard isCurrentReceiptGroup(review, group),
-                  var result = detail.validated(for: reference, selectedReceiptID: receiptID) else { return }
+            guard isCurrentReceiptGroup(review, group) else { return }
+            guard var result = detail.validated(for: reference, selectedReceiptID: receiptID) else {
+                receiptGroupFailure = detail.members.isEmpty ? .empty : .changed
+                return
+            }
             if !mayReadPayment || payment != groupPaymentGeneration || !allowsGroupPayment() {
                 result.linkedTransaction = nil
             }
@@ -505,6 +515,8 @@ final class ReceiptReviewStore {
                 denyConfirmedGroupDiscovery()
             } else if failure.isAccessDenial, failure != .forbidden {
                 publish(failure, request: review)
+            } else {
+                receiptGroupFailure = ReceiptGroupFailure(failure)
             }
         }
     }
@@ -514,6 +526,7 @@ final class ReceiptReviewStore {
         receiptGroupTask?.cancel()
         receiptGroupTask = nil
         selectedReceiptGroup = nil
+        receiptGroupFailure = nil
         isLoadingReceiptGroup = false
     }
 
