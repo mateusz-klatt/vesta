@@ -338,6 +338,16 @@ final class AlarmDevicesStoreTests: XCTestCase {
         XCTAssertFalse(store.armedByRemoval, "A pull to refresh starts over")
     }
 
+    func testARemovedDeviceStaysGoneWhenTheReloadFails() async throws {
+        await api.setList(.success([phone, tablet]))
+        let store = makeStore()
+        await store.load()
+        await api.setList(.failure(.transient))
+        await store.confirmRemoval(phone)?.value
+        XCTAssertEqual(store.failure, .load)
+        XCTAssertEqual(ids(store), ["test-tablet"])
+    }
+
     func testADeviceThatIsAlreadyGoneReloadsWithoutAFailure() async throws {
         await api.setList(.success([phone, tablet]))
         let store = makeStore()

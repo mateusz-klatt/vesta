@@ -11,6 +11,8 @@ import Observation
 final class AlarmStore {
     enum Failure: Equatable {
         case load, mode, acknowledge, rateLimited, unavailable
+        /// hestia refused a read, or a write, with 403.
+        case forbidden, refused
     }
 
     private(set) var status: AlarmStatusWire?
@@ -148,7 +150,7 @@ final class AlarmStore {
             status = loadedStatus
             events = page.events
             nextCursor = page.nextCursor
-            if failure == .load || failure == .unavailable || failure == .rateLimited { failure = nil }
+            if [.load, .unavailable, .rateLimited, .forbidden].contains(failure) { failure = nil }
         } catch {
             guard isLive(captured), revision == loadRevision else { return }
             handle(error, as: .load)
@@ -344,6 +346,9 @@ final class AlarmStore {
         case .unauthorized:
             onUnauthorized()
         case .forbidden:
+            // The screen stays open and says so; the rechecked grants decide whether it closes and what it offers.
+            failure = kind == .load ? .forbidden : .refused
+            pendingConfirmation = nil
             onForbidden()
         case .unavailable:
             failure = .unavailable
@@ -363,6 +368,8 @@ extension AlarmStore.Failure {
         case .acknowledge: "Couldn’t acknowledge the event. Try again."
         case .rateLimited: "Too many changes. Wait a moment and try again."
         case .unavailable: "The alarm isn’t available on this server."
+        case .forbidden: APIError.forbidden.message
+        case .refused: "The server refused the change."
         }
     }
 }

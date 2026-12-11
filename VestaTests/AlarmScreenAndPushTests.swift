@@ -537,15 +537,59 @@ final class AlarmStoreTests: XCTestCase {
         await api.setStatus(.failure(.forbidden))
         await store.load()
         XCTAssertEqual(forbidden, 1)
+        XCTAssertEqual(store.failure, .forbidden)
+        XCTAssertFalse(store.isCleared)
         await api.setStatus(.failure(.unauthorized))
         await store.load()
         XCTAssertEqual(unauthorized, 1)
         await api.setStatus(.success(AlarmFixture.status()))
         await store.load()
         XCTAssertNil(store.failure)
-        for failure in [AlarmStore.Failure.load, .mode, .acknowledge, .rateLimited, .unavailable] {
+        for failure in [AlarmStore.Failure.load, .mode, .acknowledge, .rateLimited, .unavailable, .forbidden, .refused] {
             XCTAssertFalse(failure.message.key.isEmpty)
         }
+    }
+
+    func testARefusedWriteKeepsTheScreenAndSaysSo() async throws {
+        let store = makeStore()
+        await store.load()
+        await api.setModeError(.forbidden)
+        store.requestMode(.armed)
+        await store.confirmMode(.armed)?.value
+        XCTAssertEqual(store.failure, .refused)
+        XCTAssertEqual(store.failure?.message.key, "The server refused the change.")
+        XCTAssertEqual(forbidden, 1)
+        XCTAssertFalse(store.isCleared)
+        XCTAssertNil(store.changingMode)
+        XCTAssertEqual(store.status, AlarmFixture.status(), "Nothing changed")
+        await store.load()
+        XCTAssertEqual(store.failure, .refused, "A reload does not hide it")
+
+        await api.setModeError(nil)
+        await store.setMode(.armed)
+        XCTAssertNil(store.failure)
+
+        await api.setAckError(.forbidden)
+        store.requestMode(.disarmed)
+        await store.acknowledge(AlarmFixture.event("e1"))
+        XCTAssertEqual(store.failure, .refused)
+        XCTAssertNil(store.pendingConfirmation)
+        XCTAssertEqual(forbidden, 2)
+        XCTAssertTrue(store.acknowledging.isEmpty)
+        XCTAssertEqual(store.events.map(\.isAcknowledged), [false])
+    }
+
+    func testARefusedPageKeepsTheListAndSaysSo() async throws {
+        await api.setPage(.init(events: [AlarmFixture.event("e1")], nextCursor: "c1"), cursor: nil)
+        await api.setPageError(.forbidden, cursor: "c1")
+        let store = makeStore()
+        await store.load()
+        await store.loadMore()
+        XCTAssertEqual(store.failure, .forbidden)
+        XCTAssertEqual(store.events.map(\.id), ["e1"])
+        XCTAssertEqual(forbidden, 1)
+        await store.load()
+        XCTAssertNil(store.failure, "A read that works again clears it")
     }
 
     func testArmAndDisarmAskForConfirmationAndAutoAppliesAtOnce() async throws {
@@ -1206,6 +1250,61 @@ final class AlarmAppTests: XCTestCase {
         let control = try await makeHarness(capabilities: AlarmFixture.capabilities(view: true, control: true))
         XCTAssertTrue(control.app.canControlAlarm)
         XCTAssertEqual(control.app.makeAlarmStore()?.canControl, true)
+    }
+
+    func testARefusedModeChangeKeepsTheScreenWhileTheGrantsStand() async throws {
+        let harness = try await makeHarness(capabilities: AlarmFixture.capabilities(view: true, control: true))
+        let app = harness.app
+        let store = try XCTUnwrap(app.makeAlarmStore())
+        await store.load()
+        await harness.api.setModeError(.forbidden)
+        let before = await harness.mock.capabilityRequests.count
+        await store.setMode(.armed)
+        try await waitUntil("grants rechecked") { await harness.mock.capabilityRequests.count > before }
+        try await Task.sleep(for: .milliseconds(50))
+        XCTAssertEqual(store.failure, .refused)
+        XCTAssertFalse(store.isCleared)
+        XCTAssertTrue(store.canControl)
+        XCTAssertNil(app.notice)
+    }
+
+    func testARefusalThatFollowsLostControlDisablesTheControls() async throws {
+        let harness = try await makeHarness(capabilities: AlarmFixture.capabilities(view: true, control: true))
+        let app = harness.app
+        let store = try XCTUnwrap(app.makeAlarmStore())
+        await store.load()
+        await harness.api.setAckError(.forbidden)
+        await harness.mock.setCapabilities(AlarmFixture.capabilities(view: true))
+        await store.acknowledge(AlarmFixture.event("e1"))
+        try await waitUntil("control removed") { !store.canControl }
+        XCTAssertFalse(store.isCleared)
+        XCTAssertEqual(store.failure, .refused)
+        XCTAssertNil(store.confirmMode(.armed))
+        XCTAssertNil(app.notice)
+    }
+
+    func testLostAlarmAccessClosesTheScreenWithAnExplanation() async throws {
+        // Found out by a refused write, by a refused read, and by a pull to refresh without any refusal.
+        for trigger in ["write", "read", "refresh"] {
+            let harness = try await makeHarness(capabilities: AlarmFixture.capabilities(view: true, control: true))
+            let app = harness.app
+            let store = try XCTUnwrap(app.makeAlarmStore())
+            await store.load()
+            await harness.mock.setCapabilities(AlarmFixture.capabilities(view: false))
+            switch trigger {
+            case "write":
+                await harness.api.setModeError(.forbidden)
+                await store.setMode(.armed)
+            case "read":
+                await harness.api.setStatus(.failure(.forbidden))
+                await store.load()
+            default:
+                await app.refresh()
+            }
+            try await waitUntil("closed after a \(trigger)") { store.isCleared }
+            XCTAssertEqual(app.notice, .forbidden, trigger)
+            XCTAssertEqual(app.phase, .ready, trigger)
+        }
     }
 
     func testWithoutAlarmViewEverythingIsHidden() async throws {

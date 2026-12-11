@@ -543,7 +543,6 @@ final class AppState {
             sleep: pollSleep,
             onForbidden: { [weak self] in
                 guard let self, sessionGeneration == session else { return }
-                closeAlarm()
                 _ = beginCapabilityRefresh(source: .denial)
             },
             onUnauthorized: { [weak self] in
@@ -579,8 +578,10 @@ final class AppState {
                 invalidateSession()
             },
             onRemoved: { [weak self] deviceID in
-                guard let self, sessionGeneration == session else { return }
+                guard let self else { return }
+                // Also after the session expired meanwhile: the device token outlives it, and is matched by account.
                 alarmDeviceRemoved(deviceID, account: account)
+                guard sessionGeneration == session else { return }
                 // Removing a device can arm the alarm: hestia's status says whether it did.
                 activeAlarmStore?.liveEventReceived()
             }
@@ -1504,8 +1505,8 @@ final class AppState {
         do {
             let resolved = try await api.capabilities(on: snapshot.origin, features: features)
             guard isCurrent(snapshot, phase: expectedPhase) else { return nil }
-            publishAuthorization(features: features, capabilities: resolved)
             if source == .foreground || source == .userPull { notice = nil }
+            publishAuthorization(features: features, capabilities: resolved)
             return currentFence
         } catch {
             guard isCurrent(snapshot, phase: expectedPhase), !APIError.isCancellation(error) else { return nil }
@@ -1573,6 +1574,8 @@ final class AppState {
         }
         // Fail closed: without alarm.view (or on an older hestia) the screen closes and push stops locally.
         if !canViewAlarm {
+            // An open screen does not just disappear: Home says why.
+            if published != nil, activeAlarmStore?.isCleared == false { notice = .forbidden }
             closeAlarm()
             // A tap still waiting behind a sheet must not open the screen after a later grant.
             if published != nil { pendingAlarmScreen = false }
