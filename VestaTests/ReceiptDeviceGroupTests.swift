@@ -69,6 +69,33 @@ final class ReceiptDeviceGroupTests: XCTestCase {
         XCTAssertNil(try ReceiptDeviceGroupFixture.detail(refundKind: "future_kind").total)
     }
 
+    func testMissingNullOrMalformedPaymentKeepsTheGroupReadable() throws {
+        for payment in [nil, NSNull(), ["account_label": 7]] as [Any?] {
+            let object = try JSONSerialization.jsonObject(with: Data(ReceiptDeviceGroupFixture.json().utf8))
+            var payload = try XCTUnwrap(object as? [String: Any])
+            payload["linked_transaction"] = payment
+            let data = try JSONSerialization.data(withJSONObject: payload)
+            let detail = try JSONDecoder().decode(ReceiptDeviceGroupDetail.self, from: data)
+            XCTAssertNil(detail.linkedTransaction)
+            XCTAssertEqual(detail.members.count, 2)
+            XCTAssertNotNil(detail.total)
+        }
+    }
+
+    func testGroupFailuresExplainThemselvesAndRetryOnlyRequestFailures() {
+        let cases: [(ReceiptError, ReceiptGroupFailure, Bool)] = [
+            (.forbidden, .noAccess, false), (.notFound, .empty, false), (.disabled, .disabled, false),
+            (.rateLimited(retryAfter: nil), .rateLimited, true), (.unavailable, .unavailable, true),
+        ]
+        for (error, failure, canRetry) in cases {
+            XCTAssertEqual(ReceiptGroupFailure(error), failure)
+            XCTAssertEqual(failure.canRetry, canRetry)
+            XCTAssertEqual(failure.message == nil, failure == .unavailable)
+        }
+        XCTAssertFalse(ReceiptGroupFailure.changed.canRetry)
+        XCTAssertNotNil(ReceiptGroupFailure.changed.message)
+    }
+
     func testPartialGroupValidatesAgainstMarkerAndHidesTotalAndPayment() throws {
         let detail = try ReceiptDeviceGroupFixture.detail(visibleMemberIndices: [0], memberCount: 1)
         let marker = ReceiptDeviceGroupFixture.reference

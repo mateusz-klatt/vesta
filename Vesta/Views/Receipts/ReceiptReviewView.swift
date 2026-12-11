@@ -88,7 +88,7 @@ struct ReceiptReviewView: View {
                             shownReceipt = receipt
                             Task { await store.select(receipt) }
                         } label: {
-                            ReceiptReviewRow(receipt: receipt)
+                            ReceiptReviewRow(receipt: receipt, group: store.groupBadge(for: receipt))
                                 // The whole row is the tap target, not just its text: a plain-style
                                 // button only hit-tests its label, so the Spacer would be a dead zone.
                                 .contentShape(Rectangle())
@@ -151,7 +151,7 @@ private struct ConfirmedReceiptGroupsView: View {
                         VStack(alignment: .leading, spacing: 4) {
                             if let name = receipt.shopNameForDisplay { Text(verbatim: name) }
                             else { Text("Unknown merchant") }
-                            ReceiptReviewRow(receipt: receipt)
+                            ReceiptReviewRow(receipt: receipt, group: store.groupBadge(for: receipt))
                         }
                         // The whole row is the tap target, not just its text: a plain-style
                         // button only hit-tests its label, so the Spacer would be a dead zone.
@@ -191,6 +191,12 @@ private struct ConfirmedReceiptGroupsView: View {
                 Button("Try again") { Task { await store.loadConfirmedGroupReceipts() } }
             case .loaded where isEmpty:
                 ContentUnavailableView("No receipt groups found", systemImage: "tray")
+            case .denied(let failure):
+                ContentUnavailableView {
+                    Label("Receipt group unavailable", systemImage: "exclamationmark.triangle")
+                } description: {
+                    if let message = failure.message { Text(message) }
+                }
             case .unavailable where isEmpty:
                 ContentUnavailableView {
                     Label("Receipt group unavailable", systemImage: "exclamationmark.triangle")
@@ -252,14 +258,39 @@ private struct ReceiptReviewStatusBadge: View {
     }
 }
 
+private struct ReceiptGroupBadge: View {
+    let group: ReceiptDeviceGroupReference
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Label("In group", systemImage: "link")
+            Label {
+                Text(group.memberCount, format: .number)
+            } icon: {
+                Image(systemName: "doc.on.doc")
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Receipts")
+            .accessibilityValue(Text(group.memberCount, format: .number))
+        }
+        .font(.caption.weight(.medium))
+        .foregroundStyle(Theme.accent)
+        .padding(.horizontal, 6)
+        .padding(.vertical, 2)
+        .background(Theme.accent.opacity(0.12), in: Capsule())
+    }
+}
+
 private struct ReceiptReviewRow: View {
     @Environment(\.locale) private var locale
     let receipt: ReceiptReviewSummary
+    var group: ReceiptDeviceGroupReference?
 
     var body: some View {
         HStack(alignment: .top) {
             VStack(alignment: .leading, spacing: 4) {
                 ReceiptReviewStatusBadge(status: receipt.status)
+                if let group { ReceiptGroupBadge(group: group) }
                 if let date = receipt.receiptDate ?? receipt.dueDate {
                     Text(verbatim: date).font(.caption).foregroundStyle(Theme.textSecondary)
                 }
@@ -375,12 +406,12 @@ private struct ReceiptReviewDetailView: View {
                     if store.canMatchReceipts, let fx = currentDetail.fxLink {
                         ReceiptFXBreakdown(fx: fx)
                     }
-                    if store.canOpenReceiptGroup {
+                    if let group = store.groupBadge(for: detail) {
                         Button {
                             guard canPresentReceiptGroup else { return }
                             showsReceiptGroup = true
                         } label: {
-                            Label("In group", systemImage: "link")
+                            ReceiptGroupBadge(group: group)
                         }
                         .disabled(!canPresentReceiptGroup)
                     }
@@ -600,7 +631,15 @@ private struct ReceiptGroupSheet: View {
         } else if canReadGroup, !hasCompletedLoad || store.isLoadingReceiptGroup {
             ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
-            ContentUnavailableView("Receipt group unavailable", systemImage: "exclamationmark.triangle")
+            ContentUnavailableView {
+                Label("Receipt group unavailable", systemImage: "exclamationmark.triangle")
+            } description: {
+                if let message = store.receiptGroupFailure?.message { Text(message) }
+            } actions: {
+                if canReadGroup, store.receiptGroupFailure?.canRetry != false {
+                    Button("Try again") { Task { await store.loadReceiptGroup() } }
+                }
+            }
         }
     }
 

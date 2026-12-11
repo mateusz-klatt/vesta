@@ -177,11 +177,16 @@ final class ReceiptReviewStore {
     private(set) var transactionPaginationError: ReceiptError?
     private(set) var isLoadingMoreTransactions = false
     private(set) var isLoadingReceiptGroup = false
+    private(set) var receiptGroupFailure: ReceiptGroupFailure?
     private(set) var confirmedGroupListState: ConfirmedGroupListState = .idle
     private(set) var isRefreshingConfirmedGroups = false
     private(set) var isShowingConfirmedGroupReceipt = false
 
-    enum ConfirmedGroupListState: Equatable { case idle, loaded, unavailable, paginationFailed }
+    enum ConfirmedGroupListState: Equatable {
+        case idle, loaded, unavailable, paginationFailed
+        /// hestia refused the list or one of its groups. Asking again would not help.
+        case denied(ReceiptGroupFailure)
+    }
 
     var groups: [ReceiptMerchantGroup] { ReceiptMerchantGroup.group(receipts) }
     var isDenied: Bool { state == .unauthorized || state == .forbidden }
@@ -218,6 +223,11 @@ final class ReceiptReviewStore {
     var hasMoreConfirmedGroupReceipts: Bool { canDiscoverReceiptGroups && confirmedGroupNextCursor != nil }
     var isLoadingConfirmedGroups: Bool { confirmedGroupListTask != nil }
     var canOpenReceiptGroup: Bool { canDiscoverReceiptGroups && selectedGroupReference != nil }
+    /// The group a receipt's badge stands for, or nil when there is no group to open.
+    func groupBadge(for receipt: ReceiptReviewSummary) -> ReceiptDeviceGroupReference? {
+        guard canDiscoverReceiptGroups, let group = receipt.linkGroup, group.isValid else { return nil }
+        return group
+    }
     var receiptGroup: ReceiptDeviceGroupDetail? {
         guard canOpenReceiptGroup, var group = selectedReceiptGroup else { return nil }
         if !allowsGroupPayment() { group.linkedTransaction = nil }
@@ -427,9 +437,9 @@ final class ReceiptReviewStore {
         closeConfirmedGroupSelection()
     }
 
-    private func denyConfirmedGroupDiscovery() {
+    private func denyConfirmedGroupDiscovery(_ state: ConfirmedGroupListState) {
         closeConfirmedGroupDiscovery()
-        confirmedGroupListState = .unavailable
+        confirmedGroupListState = state
     }
 
     func canSelectCandidate(_ candidate: ReceiptCandidate) -> Bool {
@@ -475,6 +485,7 @@ final class ReceiptReviewStore {
         let mayReadPayment = allowsGroupPayment()
         isLoadingReceiptGroup = true
         selectedReceiptGroup = nil
+        receiptGroupFailure = nil
         defer {
             if group == receiptGroupGeneration {
                 receiptGroupTask = nil
@@ -492,8 +503,11 @@ final class ReceiptReviewStore {
             } onCancel: {
                 task.cancel()
             }
-            guard isCurrentReceiptGroup(review, group),
-                  var result = detail.validated(for: reference, selectedReceiptID: receiptID) else { return }
+            guard isCurrentReceiptGroup(review, group) else { return }
+            guard var result = detail.validated(for: reference, selectedReceiptID: receiptID) else {
+                receiptGroupFailure = detail.members.isEmpty ? .empty : .changed
+                return
+            }
             if !mayReadPayment || payment != groupPaymentGeneration || !allowsGroupPayment() {
                 result.linkedTransaction = nil
             }
@@ -502,9 +516,11 @@ final class ReceiptReviewStore {
             guard isCurrentReceiptGroup(review, group), !APIError.isCancellation(error) else { return }
             let failure = ReceiptError.wrap(error)
             if failure == .forbidden, isShowingConfirmedGroupReceipt {
-                denyConfirmedGroupDiscovery()
+                denyConfirmedGroupDiscovery(.denied(.noAccess))
             } else if failure.isAccessDenial, failure != .forbidden {
                 publish(failure, request: review)
+            } else {
+                receiptGroupFailure = ReceiptGroupFailure(failure)
             }
         }
     }
@@ -514,6 +530,7 @@ final class ReceiptReviewStore {
         receiptGroupTask?.cancel()
         receiptGroupTask = nil
         selectedReceiptGroup = nil
+        receiptGroupFailure = nil
         isLoadingReceiptGroup = false
     }
 
@@ -928,8 +945,11 @@ final class ReceiptReviewStore {
             confirmedGroupListState = .loaded
         } catch {
             guard isCurrentConfirmedGroupList(request), !APIError.isCancellation(error) else { return }
-            if ReceiptError.wrap(error).isAccessDenial {
-                denyConfirmedGroupDiscovery()
+            let failure = ReceiptError.wrap(error)
+            if failure == .forbidden || failure == .disabled {
+                denyConfirmedGroupDiscovery(.denied(ReceiptGroupFailure(failure)))
+            } else if failure.isAccessDenial {
+                denyConfirmedGroupDiscovery(.unavailable)
             } else {
                 confirmedGroupListState = cursor == nil ? .unavailable : .paginationFailed
             }
