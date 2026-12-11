@@ -1280,6 +1280,26 @@ final class AlarmPresenceAppTests: XCTestCase {
         XCTAssertEqual(harness.tokens.load(), narrow)
     }
 
+    func testAFreshPresenceTokenThatCannotBeSavedIsRevoked() async throws {
+        let narrow = PresenceFixture.token(presence: false)
+        let harness = try await makeHarness(token: narrow, enabled: false)
+        await harness.pairingAPI.hold()
+        harness.app.setPresenceEnabled(true)
+        try await waitUntil("in flight") { await harness.pairingAPI.isHeld }
+        harness.tokens.failNextSave()
+        await harness.pairingAPI.release()
+        try await waitUntil("revoked") { await harness.pairingAPI.revokedTokens == ["fresh-token-1"] }
+        XCTAssertEqual(harness.tokens.load(), narrow)
+    }
+
+    func testAFreshTokenWithoutPresenceDoesNotReplaceTheOldOne() async throws {
+        let narrow = PresenceFixture.token(presence: false)
+        let harness = try await makeHarness(token: narrow, enabled: false, issuePresence: false)
+        harness.app.setPresenceEnabled(true)
+        try await waitUntil("revoked") { await harness.pairingAPI.revokedTokens == ["fresh-token-1"] }
+        XCTAssertEqual(harness.tokens.load(), narrow)
+    }
+
     func testTurningReportingOnWithAnEnrolledTokenExchangesNothing() async throws {
         let harness = try await makeHarness(token: PresenceFixture.token(presence: true))
         harness.app.setPresenceEnabled(true)

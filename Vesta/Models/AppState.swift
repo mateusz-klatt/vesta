@@ -474,11 +474,12 @@ final class AppState {
         guard let session = presencePairPending, session == sessionStore.currentSnapshot(), presence.isEnabled,
               !isPresenceWithdrawn, showsPresenceSettings, !receiptPairing.isBusy,
               receiptPairing.boundTokenLacksPresence(for: session) else { return }
-        presencePairPending = nil
         let generation = sessionGeneration
         Task { [weak self] in
+            // Another exchange that got in first keeps the request; it runs when that one settles.
             guard let self, generation == sessionGeneration, session == sessionStore.currentSnapshot(),
-                  presence.isEnabled else { return }
+                  session == presencePairPending, presence.isEnabled, !receiptPairing.isBusy else { return }
+            presencePairPending = nil
             try? await exchangeDeviceToken(reason: .presence)
         }
     }
@@ -1319,6 +1320,7 @@ final class AppState {
                 let enrolledAgain = withdrawal == presence.withdrawal
                     && token.issuedPermissions?.contains(Permission.presenceReport.rawValue) == true
                 presence.tokenInstalled(token.credential.tokenID, enrolledAgain: enrolledAgain)
+                if token.issuedPermissions?.contains(Permission.presenceReport.rawValue) == true { presencePairPending = nil }
             }
             return installed
         } catch DeviceExchangeError.http(403, "budget_forbidden") {

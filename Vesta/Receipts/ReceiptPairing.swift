@@ -738,7 +738,7 @@ extension ReceiptPairing {
         } else {
             try await issueFresh(session: session, actor: actor, deviceName: deviceName, isOwner: knownOwner,
                                  invalidPrior: nil, revision: revision, startingActive: active, presenceOptIn: freshOptIn,
-                                 recordsDeviceLimit: !replacesForPresence)
+                                 upgradesPresence: replacesForPresence)
         }
         return true
     }
@@ -746,7 +746,7 @@ extension ReceiptPairing {
     private func issueFresh(session: BoundSession, actor: String, deviceName: String, isOwner: Bool,
                             invalidPrior: StoredReceiptDeviceToken?, revision: Int,
                             startingActive: StoredReceiptDeviceToken?, presenceOptIn: Bool,
-                            recordsDeviceLimit: Bool = true) async throws {
+                            upgradesPresence: Bool = false) async throws {
         let result: ExchangedDeviceToken
         rejectedRequestSession = nil
         do {
@@ -757,7 +757,7 @@ extension ReceiptPairing {
                 throw CancellationError()
             }
             // The old token still works: a full device list must not stop its rotations.
-            if !recordsDeviceLimit, case .http(409, "device_token_limit_reached") = error as? DeviceExchangeError {
+            if upgradesPresence, case .http(409, "device_token_limit_reached") = error as? DeviceExchangeError {
                 throw DevicePairingError.deviceLimit
             }
             recordRequestRejection(error, session: session)
@@ -779,6 +779,11 @@ extension ReceiptPairing {
             try quarantineUntrusted(replacement)
             throw invalidExchangeResponse()
         }
+        if upgradesPresence, !Self.carriesPresence(replacement) {
+            // The grant is gone meanwhile: nothing was gained, so the working token stays.
+            try await revokeLateReplacement(replacement)
+            throw CancellationError()
+        }
 
         let old = invalidPrior ?? startingActive
         do {
@@ -789,6 +794,7 @@ extension ReceiptPairing {
             try store.save(replacement)
         } catch {
             try quarantineUntrusted(replacement)
+            if Self.carriesPresence(replacement) { try? await revokeLateReplacement(replacement) }
             throw DevicePairingError.storage
         }
         status = .paired
