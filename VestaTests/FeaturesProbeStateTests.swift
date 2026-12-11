@@ -27,8 +27,8 @@ final class FeaturesProbeStateTests: XCTestCase {
         try await body(origin)
     }
 
-    func testColdLaunchSavedOrigin401PublishesFeaturesWithNilCapabilities() async throws {
-        try await withSavedOrigin { origin in
+    func testColdLaunchSavedOrigin401PublishesFeaturesWithNilCapabilities() async {
+        await withSavedOrigin { origin in
             let mock = MockHestiaAPI()
             await mock.setFeatures(expandedFeatures)
             await mock.setCapabilitiesError(.unauthorized)

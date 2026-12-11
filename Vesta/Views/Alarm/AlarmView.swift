@@ -1,0 +1,150 @@
+import SwiftUI
+
+/// The away-alarm screen: hestia's status, the mode (with alarm.control), and the event list.
+struct AlarmView: View {
+    let store: AlarmStore
+    let onClose: () -> Void
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if let failure = store.failure {
+                    Label { Text(failure.message) } icon: { Image(systemName: "exclamationmark.circle") }
+                        .foregroundStyle(Theme.textSecondary)
+                }
+                if let status = store.status {
+                    statusSection(status)
+                    modeSection(status)
+                    if !status.members.isEmpty { membersSection(status) }
+                }
+                if store.canControl, let devices = store.devices { devicesSection(devices) }
+                eventsSection
+            }
+            .overlay {
+                if store.status == nil, store.isLoading { ProgressView() }
+            }
+            .scrollContentBackground(.hidden)
+            .background(Theme.background)
+            .navigationTitle("Alarm")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) { Button("Done", action: onClose) }
+            }
+            .refreshable { await store.load() }
+            .task(id: ObjectIdentifier(store)) {
+                await store.load()
+                await store.refreshWhileVisible()
+            }
+            .confirmationDialog(
+                confirmationTitle,
+                isPresented: Binding(get: { store.pendingConfirmation != nil },
+                                     set: { if !$0 { store.cancelPendingMode() } }),
+                titleVisibility: .visible,
+                presenting: store.pendingConfirmation
+            ) { mode in
+                if mode == .armed {
+                    Button("Arm") { store.confirmMode(mode) }
+                } else {
+                    Button("Disarm", role: .destructive) { store.confirmMode(mode) }
+                }
+                Button("Cancel", role: .cancel) { store.cancelPendingMode() }
+            }
+        }
+    }
+
+    private var confirmationTitle: Text {
+        store.pendingConfirmation == .armed ? Text("Arm the alarm?") : Text("Disarm the alarm?")
+    }
+
+    private func statusSection(_ status: AlarmStatusWire) -> some View {
+        Section {
+            Label {
+                Text(status.effectiveArmed ? "The alarm is armed" : "The alarm is not armed")
+            } icon: {
+                Image(systemName: status.effectiveArmed ? "lock.shield.fill" : "shield.slash")
+            }
+            .accessibilityIdentifier("alarm.armed")
+            Text(AlarmPresentation.household(status.household))
+                .foregroundStyle(Theme.textSecondary)
+        }
+    }
+
+    private func modeSection(_ status: AlarmStatusWire) -> some View {
+        Section("Mode") {
+            Picker("Mode", selection: Binding(
+                get: { AlarmSettableMode(rawValue: status.mode.rawValue) },
+                set: { if let mode = $0 { store.requestMode(mode) } }
+            )) {
+                ForEach(AlarmSettableMode.allCases, id: \.self) { mode in
+                    Text(AlarmPresentation.mode(mode.mode)).tag(Optional(mode))
+                }
+            }
+            .pickerStyle(.segmented)
+            .disabled(!store.canControl || store.changingMode != nil)
+            .accessibilityIdentifier("alarm.mode")
+            if status.mode == .unknown {
+                Text(AlarmPresentation.mode(.unknown)).foregroundStyle(Theme.textSecondary)
+            }
+            if !store.canControl {
+                Text("You can view the alarm but not change it.")
+                    .font(.footnote).foregroundStyle(Theme.textSecondary)
+            }
+        }
+    }
+
+    private func membersSection(_ status: AlarmStatusWire) -> some View {
+        Section("Household") {
+            ForEach(status.members, id: \.username) { member in
+                LabeledContent {
+                    Text(AlarmPresentation.presence(member.presence))
+                } label: {
+                    Text(verbatim: member.username)
+                }
+            }
+        }
+    }
+
+    private func devicesSection(_ devices: AlarmDevicesStore) -> some View {
+        Section {
+            NavigationLink {
+                AlarmDevicesView(store: devices)
+            } label: {
+                Text("Presence devices")
+            }
+            .accessibilityIdentifier("alarm.devices")
+        }
+    }
+
+    private var eventsSection: some View {
+        Section("Events") {
+            if store.events.isEmpty, store.status != nil {
+                Text("No alarm events").foregroundStyle(Theme.textSecondary)
+            }
+            ForEach(store.events) { event in
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(AlarmPresentation.kind(event.kind))
+                        HStack(spacing: 4) {
+                            Text(AlarmPresentation.state(event.state))
+                            Text(verbatim: "·")
+                            Text(event.occurredDate, format: .dateTime.day().month().hour().minute())
+                        }
+                        .font(.footnote).foregroundStyle(Theme.textSecondary)
+                    }
+                    Spacer()
+                    if event.isAcknowledged {
+                        Text("Acknowledged").font(.footnote).foregroundStyle(Theme.textSecondary)
+                    } else if store.canControl, event.canAcknowledge {
+                        Button("Acknowledge") { Task { await store.acknowledge(event) } }
+                            .buttonStyle(.bordered)
+                            .disabled(store.acknowledging.contains(event.id))
+                    }
+                }
+            }
+            if store.hasMoreEvents {
+                Button("Load more") { Task { await store.loadMore() } }
+                    .disabled(store.isLoadingMore)
+            }
+        }
+    }
+}

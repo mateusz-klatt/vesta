@@ -1,0 +1,121 @@
+import Foundation
+import HTTPTypes
+import OpenAPIRuntime
+
+/// The away-alarm presence report. The bearer middleware binds the captured device
+/// credential, sends no contract header, and maps HTTP failures before decoding.
+extension APIClient: PresenceReportingAPI {
+    func reportPresence(_ state: ReportedPresence, to target: PresenceReportTarget) async throws -> AlarmPresenceResultWire {
+        let client = Client(
+            serverURL: target.origin,
+            transport: transport,
+            middlewares: [BearerAuthMiddleware(presence: target)]
+        )
+        do {
+            return try await client.reportAlarmPresence(body: .json(.init(state: state))).ok.body.json
+        } catch let error as ClientError {
+            if APIError.isCancellation(error) { throw CancellationError() }
+            throw error.underlyingError
+        }
+    }
+}
+
+/// The alarm screen and push registration. Every request carries only the manager-session bearer it was
+/// captured with, never a device token or cookie, and HTTP failures map before generated decoding.
+extension APIClient: AlarmAPI, AlarmPushAPI {
+    private func alarmClient(_ target: AlarmSessionTarget) -> Client {
+        Client(serverURL: target.origin, transport: transport, middlewares: [AlarmSessionMiddleware(target: target)])
+    }
+
+    private func alarmCall<T>(_ body: () async throws -> T) async throws -> T {
+        do {
+            return try await body()
+        } catch let error as ClientError {
+            if APIError.isCancellation(error) { throw CancellationError() }
+            throw (error.underlyingError as? AlarmAPIError) ?? AlarmAPIError.transient
+        } catch let error as AlarmAPIError {
+            throw error
+        } catch {
+            if APIError.isCancellation(error) { throw CancellationError() }
+            throw AlarmAPIError.transient
+        }
+    }
+
+    func alarmStatus(at target: AlarmSessionTarget) async throws -> AlarmStatusWire {
+        try await alarmCall { try await alarmClient(target).getAlarmStatus().ok.body.json }
+    }
+
+    func alarmEvents(cursor: String?, limit: Int, at target: AlarmSessionTarget) async throws -> AlarmEventsPageWire {
+        try await alarmCall {
+            try await alarmClient(target).listAlarmEvents(query: .init(limit: limit, cursor: cursor)).ok.body.json
+        }
+    }
+
+    func setAlarmMode(_ mode: AlarmSettableMode, at target: AlarmSessionTarget) async throws -> AlarmModeResultWire {
+        try await alarmCall { try await alarmClient(target).setAlarmMode(body: .json(.init(mode: mode))).ok.body.json }
+    }
+
+    func acknowledgeAlarmEvent(id: String, at target: AlarmSessionTarget) async throws -> AlarmEventRecordWire {
+        try await alarmCall { try await alarmClient(target).ackAlarmEvent(body: .json(.init(id: id))).ok.body.json.event }
+    }
+
+    func registerAlarmPush(_ registration: AlarmPushRegistration, at target: AlarmSessionTarget) async throws {
+        let request = AlarmPushRegisterRequestWire(deviceInstallId: registration.installID, provider: "apns",
+                                                   token: registration.token, env: registration.environment.rawValue)
+        _ = try await alarmCall {
+            try await alarmClient(target).registerAlarmPushToken(
+                headers: .init(xHestiaContractVersion: AlarmContract.pushVersion), body: .json(request)
+            ).ok
+        }
+    }
+
+    func unregisterAlarmPush(installID: String, at target: AlarmSessionTarget) async throws {
+        _ = try await alarmCall {
+            try await alarmClient(target).unregisterAlarmPushToken(
+                headers: .init(xHestiaContractVersion: AlarmContract.pushVersion),
+                body: .json(.init(deviceInstallId: installID))
+            ).ok
+        }
+    }
+}
+
+/// Presence devices (hestia #453, contract 0.94.0). The pinned spec does not carry these routes, so the two
+/// calls are written by hand instead of generated. Only they send the 0.94.0 contract header.
+extension APIClient: AlarmDevicesAPI {
+    func alarmDevices(at target: AlarmSessionTarget) async throws -> [AlarmDeviceWire] {
+        let list: AlarmDevicesListWire = try await alarmDevicesCall(
+            .get, AlarmDevicesContract.listPath, operationID: AlarmDevicesContract.listOperationID, json: nil, at: target
+        )
+        return list.devices
+    }
+
+    func unenrollAlarmDevice(id: String, at target: AlarmSessionTarget) async throws -> AlarmDeviceUnenrollResultWire {
+        let json = try JSONEncoder().encode(AlarmDeviceUnenrollRequestWire(deviceId: id))
+        return try await alarmDevicesCall(
+            .post, AlarmDevicesContract.unenrollPath, operationID: AlarmDevicesContract.unenrollOperationID,
+            json: json, at: target
+        )
+    }
+
+    private func alarmDevicesCall<Response: Decodable & Sendable>(
+        _ method: HTTPRequest.Method, _ path: String, operationID: String, json: Data?, at target: AlarmSessionTarget
+    ) async throws -> Response {
+        try await alarmCall {
+            var request = HTTPRequest(method: method, scheme: nil, authority: nil, path: path)
+            request.headerFields[.accept] = "application/json"
+            request.headerFields[HTTPField.Name("X-Hestia-Contract-Version")!] = AlarmDevicesContract.version
+            if json != nil { request.headerFields[.contentType] = "application/json" }
+            let (_, responseBody) = try await AlarmSessionMiddleware(target: target).intercept(
+                request, body: json.map { HTTPBody($0) }, baseURL: target.origin, operationID: operationID
+            ) { [transport] outgoing, payload, origin in
+                let sent = try await transport.send(outgoing, body: payload, baseURL: origin, operationID: operationID)
+                // 501 from a hestia without these routes, like its 404: not there yet, rather than a failure to retry.
+                if sent.0.status.code == 501 { throw AlarmAPIError.unavailable }
+                return sent
+            }
+            guard let responseBody else { throw AlarmAPIError.transient }
+            let data = try await Data(collecting: responseBody, upTo: 1_048_576)
+            return try JSONDecoder().decode(Response.self, from: data)
+        }
+    }
+}

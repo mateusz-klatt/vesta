@@ -13,8 +13,17 @@ struct ServerFeatures: Equatable, Sendable {
     let features: Set<ServerFeature>
     let qrOrigin: URL?
     let isLegacy: Bool
+    var receiptDeviceTransactionSearch: Bool = false
+    var receiptDeviceEvidence: Bool = false
+    var receiptDeviceTransactionPickerV2: Bool = false
+    var receiptDeviceGroupDetail: Bool = false
+    var budgetDelegatedRead: Bool = false
 
     static let legacy = ServerFeatures(authContract: 0, features: [], qrOrigin: nil, isLegacy: true)
 
     func supports(_ feature: ServerFeature) -> Bool { !isLegacy && features.contains(feature) }
+
+    var supportsDelegatedBudget: Bool {
+        !isLegacy && supports(.deviceExchange) && supports(.budgetNativeRead) && budgetDelegatedRead
+    }
 }

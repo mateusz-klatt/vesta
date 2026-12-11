@@ -33,6 +33,13 @@ struct BudgetView: View {
                 .onChange(of: store.isDenied) { _, denied in
                     if denied { closeIfDenied() }
                 }
+                .onChange(of: store.isCleared) { _, cleared in
+                    if cleared {
+                        shownCategory = nil
+                        onClose()
+                        dismiss()
+                    }
+                }
                 .navigationDestination(item: $shownCategory) { category in
                     BudgetCategoryTransactionsView(store: store, category: category)
                 }
@@ -78,6 +85,12 @@ struct BudgetView: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 16) {
                 BudgetMonthSwitcher(store: store)
+                if store.isDelegatedReadOnly {
+                    Text("Viewing a shared budget (read-only)")
+                        .font(.caption)
+                        .foregroundStyle(Theme.textSecondary)
+                        .accessibilityIdentifier("budget.sharedReadOnly")
+                }
                 BudgetSummaryCard(overview: overview)
                 if let pace = overview.pace {
                     BudgetPaceCard(pace: pace, currency: overview.currency)
@@ -122,15 +135,25 @@ struct BudgetView: View {
             }
             ForEach(overview.categories) { category in
                 if category.isOneOff {
-                    BudgetCategoryRow(category: category, currency: overview.currency)
+                    BudgetCategoryRow(
+                        category: category, currency: overview.currency,
+                        colorHue: BudgetCategoryHue.hue(for: category, catalog: store.categoryCatalog)
+                    )
                 } else {
                     Button {
                         shownCategory = category
                         Task { await store.selectCategory(category.id) }
                     } label: {
-                        BudgetCategoryRow(category: category, currency: overview.currency)
+                        BudgetCategoryRow(
+                            category: category, currency: overview.currency,
+                            colorHue: BudgetCategoryHue.hue(for: category, catalog: store.categoryCatalog)
+                        )
+                        // The whole row is the tap target, not just its text: a plain-style
+                        // button only hit-tests its label, so the Spacer would be a dead zone.
+                        .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .accessibilityIdentifier("budget.categoryRow")
                 }
             }
         }
@@ -281,10 +304,12 @@ private struct BudgetCategoryRow: View {
     @Environment(\.locale) private var locale
     let category: BudgetCategory
     let currency: String
+    let colorHue: Int?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
+                if let colorHue { BudgetCategoryDot(hue: colorHue) }
                 Group {
                     if let name = category.name { Text(verbatim: name) }
                     else { Text("Uncategorised") }
@@ -401,6 +426,22 @@ private struct BudgetMonthlyBars: View {
     }
 }
 
+/// The decorative colour dot beside a category name; VoiceOver reads only the name next to it.
+private struct BudgetCategoryDot: View {
+    let hue: Int
+
+    var body: some View {
+        Circle()
+            .fill(Color(
+                hue: BudgetCategoryHue.fraction(hue),
+                saturation: BudgetCategoryHue.saturation,
+                brightness: BudgetCategoryHue.brightness
+            ))
+            .frame(width: 8, height: 8)
+            .accessibilityHidden(true)
+    }
+}
+
 private struct BudgetNativeCategoriesCard: View {
     @Environment(\.locale) private var locale
     let overview: BudgetOverview
@@ -439,11 +480,7 @@ private struct BudgetNativeCategoriesCard: View {
             }
             ForEach(rows) { row in
                 HStack {
-                    if let hue = row.colorHue {
-                        Circle()
-                            .fill(Color(hue: Double(hue) / 360, saturation: 0.65, brightness: 0.85))
-                            .frame(width: 8, height: 8)
-                    }
+                    if let hue = BudgetCategoryHue.valid(row.colorHue) { BudgetCategoryDot(hue: hue) }
                     Group {
                         if let title = row.title { Text(verbatim: title) }
                         else { Text("Uncategorised") }
@@ -508,6 +545,7 @@ private struct BudgetCategoryTransactionsView: View {
                     }
                     .padding()
                 }
+                .accessibilityIdentifier("budget.categoryDetail")
             }
         }
         .background(Theme.background)
@@ -557,16 +595,51 @@ private struct BudgetTransactionRow: View {
                 if let date = transaction.bookingDate {
                     Text(verbatim: date).font(.caption).foregroundStyle(Theme.textSecondary)
                 }
+                if let chip = BudgetTransactionReceiptChip(receipt: transaction.receipt, locale: locale) {
+                    chip
+                }
             }
             Spacer()
-            Text(verbatim: amount)
+            Text(verbatim: transaction.formattedAmount(locale: locale))
                 .font(.subheadline.weight(.medium))
                 .foregroundStyle(transaction.isCredit ? Color.green : Theme.textPrimary)
         }
     }
+}
 
-    private var amount: String {
-        let value = transaction.signedAmount.formatted(.currency(code: transaction.currency).locale(locale))
-        return transaction.isCredit ? "+\(value)" : value
+struct BudgetTransactionReceiptChip: View {
+    private let details: String
+    private let locale: Locale
+    let needsReview: Bool
+
+    init?(receipt: BudgetTransactionReceipt?, locale: Locale) {
+        guard let receipt else { return nil }
+        self.locale = locale
+        needsReview = receipt.status == .needsReview
+        let amount: String? = if let total = receipt.total, let currency = receipt.currency {
+            total.formatted(.currency(code: currency).locale(locale))
+        } else {
+            nil
+        }
+        details = [receipt.shopName, amount].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+
+    var text: String { details.isEmpty ? "🧾" : "🧾 \(details)" }
+
+    var body: some View {
+        Text(verbatim: text)
+            .font(.caption)
+            .foregroundStyle(Theme.textSecondary)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .background((needsReview ? Color.orange : Theme.textSecondary).opacity(0.12), in: Capsule())
+            .accessibilityLabel(Text("Receipt"))
+            .accessibilityValue(Text(verbatim: accessibilityDetails))
+    }
+
+    private var accessibilityDetails: String {
+        guard needsReview else { return details }
+        let status = String(localized: "Needs review", locale: locale)
+        return details.isEmpty ? status : "\(details) · \(status)"
     }
 }

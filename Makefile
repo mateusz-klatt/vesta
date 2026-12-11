@@ -1,4 +1,4 @@
-.PHONY: setup build test coverage clean pull-spec
+.PHONY: setup build test coverage uat e2e-receipts clean pull-spec
 
 SIMULATOR ?= iPhone 17 Pro
 # CI sets SIMULATOR_ID (from scripts/ci-simulator.sh) to a device it verified exists.
@@ -34,6 +34,16 @@ coverage: setup
 	mkdir -p build
 	$(XCB) -resultBundlePath $(COVERAGE_RESULT_BUNDLE) -enableCodeCoverage YES test
 	scripts/xccov-to-sonarqube-generic.sh $(COVERAGE_RESULT_BUNDLE) > $(COVERAGE_REPORT)
+
+# Opt-in UAT flow against a LOCAL dev hestia (not part of `test` or CI).
+# Needs UAT_DEVICE_UDID, UAT_CREDENTIALS_FILE and UAT_OUT_DIR; see docs/UAT.md.
+uat: setup
+	scripts/uat.sh
+
+# Opt-in live receipts E2E against a LOCAL dev hestia (not part of `test` or CI).
+# Needs E2E_DEVICE_UDID, E2E_CREDENTIALS_FILE and E2E_CA_CERT; see docs/UAT.md.
+e2e-receipts: setup
+	scripts/e2e-receipts.sh
 
 # Re-pin the API contract from hestia and normalise it for swift-openapi-generator
 # (pydantic emits Optional as anyOf-null, which the generator drops). The Swift

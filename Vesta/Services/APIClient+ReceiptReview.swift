@@ -1,55 +1,105 @@
 import OpenAPIRuntime
 
 extension APIClient: ReceiptReviewAPI {
-    private static let receiptGroupContract = "0.59.0"
-
-    func listImportedReceipts(cursor: String?, scope: ReceiptSessionScope) async throws -> ReceiptListPage {
-        try await review(scope) { client in
-            let body = Components.Schemas.BudgetReceiptListRequest(
-                cursor: cursor, evidence: "exclude", limit: 200, status: "imported"
-            )
-            return try await client.listBudgetReceipts(.init(body: .json(body))).ok.body.json
-        }
-    }
-
-    func listLinkedReceipts(cursor: String?, scope: ReceiptSessionScope) async throws -> ReceiptListPage {
-        do {
-            return try await review(scope) { client in
-                let body = Components.Schemas.BudgetReceiptListRequest(
-                    cursor: cursor, linked: true, status: nil
-                )
-                let headers = Operations.ListBudgetReceipts.Input.Headers(
-                    xHestiaContractVersion: Self.receiptGroupContract
-                )
-                return try await client.listBudgetReceipts(.init(headers: headers, body: .json(body))).ok.body.json
+    func listReviewReceipts(
+        cursor: ReceiptReviewCursor?, firstPageFilter: ReceiptReviewListFilter, scope: ReceiptSessionScope
+    ) async throws -> ReceiptReviewPage {
+        let groups = firstPageFilter == .confirmedGroups
+        if let cursor, (cursor.filter == .confirmedGroups) != groups { throw CancellationError() }
+        let filter = cursor?.filter ?? firstPageFilter
+        return try await review(scope, listFilter: filter) { client in
+            let body: Components.Schemas.BudgetReceiptListRequest = switch filter {
+            case .needsAction:
+                .init(cursor: cursor?.value, statuses: ["imported", "needs_review", "draft"])
+            case .imported:
+                .init(cursor: cursor?.value, status: "imported")
+            case .confirmedGroups:
+                .init(cursor: cursor?.value, linked: true, status: "confirmed")
             }
-        } catch ReceiptError.rejected("budget_receipt_contract_version_invalid") {
-            // Older servers reject a newer contract before listing receipts.
-            return .init(receipts: [])
+            let page = try await client.listBudgetReceipts(.init(body: .json(body))).ok.body.json
+            return ReceiptReviewPage(
+                receipts: page.receipts,
+                nextCursor: page.nextCursor.map { ReceiptReviewCursor(value: $0, filter: filter) }
+            )
         }
     }
 
-    func receiptDetail(id: String, scope: ReceiptSessionScope, includeGroup: Bool) async throws -> ReceiptDetailResult {
-        try await review(scope) { client in
+    func receiptDetail(
+        id: String, scope: ReceiptSessionScope, contract: ReceiptReviewContract
+    ) async throws -> ReceiptDetailResult {
+        try await review(scope, contract: contract) { client in
+            let input = Operations.GetBudgetReceiptDetail.Input(query: .init(receiptId: id))
+            return try await client.getBudgetReceiptDetail(input).ok.body.json
+        }
+    }
+
+    func receiptDetailForEvidence(id: String, scope: ReceiptSessionScope) async throws -> ReceiptDetailResult {
+        do {
+            return try await receiptDetailForEvidence(
+                id: id, scope: scope, contractVersion: ReceiptDeviceEvidenceContract.accountLabelVersion
+            )
+        } catch ReceiptError.unsupportedContractVersion {
+            // Hestia 0.74.0–0.81.0 rejects 0.82.0; retry once at 0.74.0 so evidence remains available without labels.
+            return try await receiptDetailForEvidence(
+                id: id, scope: scope, contractVersion: ReceiptDeviceEvidenceContract.version
+            )
+        }
+    }
+
+    private func receiptDetailForEvidence(
+        id: String, scope: ReceiptSessionScope, contractVersion: String
+    ) async throws -> ReceiptDetailResult {
+        try await review(scope, requiresEvidence: true) { client in
             let input = Operations.GetBudgetReceiptDetail.Input(
-                query: .init(receiptId: id),
-                headers: .init(xHestiaContractVersion: includeGroup ? Self.receiptGroupContract : nil)
+                query: .init(receiptId: id), headers: .init(xHestiaContractVersion: contractVersion)
             )
             return try await client.getBudgetReceiptDetail(input).ok.body.json
         }
     }
 
-    func receiptGroupDetail(id: String, scope: ReceiptSessionScope) async throws -> BudgetReceiptGroupDetailResultWire {
-        try await review(scope) { client in
-            let input = Operations.GetBudgetReceiptGroupDetail.Input(
-                query: .init(groupId: id), headers: .init(xHestiaContractVersion: Self.receiptGroupContract)
+    func attachReceiptEvidence(
+        _ request: ReceiptEvidenceRequest, scope: ReceiptSessionScope
+    ) async throws -> ReceiptDetail {
+        try await review(scope, requiresEvidence: true) { client in
+            let input = Operations.AttachBudgetReceiptEvidence.Input(
+                headers: .init(xHestiaContractVersion: ReceiptDeviceEvidenceContract.version), body: .json(request)
             )
-            return try await client.getBudgetReceiptGroupDetail(input).ok.body.json
+            let result = try await client.attachBudgetReceiptEvidence(input).ok.body.json
+            guard result.ok else { throw ReceiptError.api(.unexpected("Expected an attached receipt")) }
+            return result.receipt
         }
     }
 
-    func confirmImportedReceipt(_ request: ReceiptConfirmRequest, scope: ReceiptSessionScope) async throws -> ReceiptDetail {
-        try await review(scope, requiresMatch: request.link != nil) { client in
+    func searchReceiptTransactions(
+        _ request: Components.Schemas.BudgetReceiptTransactionSearchRequest, scope: ReceiptSessionScope
+    ) async throws -> Components.Schemas.BudgetReceiptTransactionSearchResult {
+        let requestsPickerV2 = request.sort != nil || request.includeLinked != nil
+        let usesPickerV2 = if requestsPickerV2 {
+            await currentReceiptReviewScope(transactionPickerV2: true) == scope
+        } else {
+            false
+        }
+        var body = request
+        if !usesPickerV2 {
+            // Cursors bind to both the selected contract and the search options.
+            if requestsPickerV2, request.cursor != nil { throw CancellationError() }
+            body.sort = nil
+            body.includeLinked = nil
+        }
+        return try await review(scope, transactionPicker: true, transactionPickerV2: usesPickerV2) { client in
+            let headers = Operations.SearchBudgetReceiptDeviceTransactions.Input.Headers(
+                xHestiaContractVersion: usesPickerV2 ? ReceiptTransactionSearchContract.pickerV2Version
+                    : ReceiptTransactionSearchContract.version
+            )
+            return try await client.searchBudgetReceiptDeviceTransactions(.init(headers: headers, body: .json(body))).ok.body.json
+        }
+    }
+
+    func confirmImportedReceipt(
+        _ request: ReceiptConfirmRequest, scope: ReceiptSessionScope, contract: ReceiptReviewContract
+    ) async throws -> ReceiptDetail {
+        try await review(scope, requiresMatch: request.link != nil,
+                         transactionPicker: request.link?.transactionId != nil, contract: contract) { client in
             try await client.confirmBudgetReceipt(.init(body: .json(request))).ok.body.json.receipt
         }
     }
@@ -57,21 +107,40 @@ extension APIClient: ReceiptReviewAPI {
     private func review<Value: Sendable>(
         _ scope: ReceiptSessionScope,
         requiresMatch: Bool = false,
+        transactionPicker: Bool = false,
+        transactionPickerV2: Bool = false,
+        requiresEvidence: Bool = false,
+        listFilter: ReceiptReviewListFilter? = nil,
+        contract: ReceiptReviewContract = .legacy,
         _ operation: (Client) async throws -> Value
     ) async throws -> Value {
         guard receiptReviewEnabled() else { throw ReceiptError.forbidden }
-        let client = requestReceiptReviewClient(scope: scope, requiresMatch: requiresMatch)
+        let requiresGroupDetail = listFilter == .confirmedGroups
+        let client = requestReceiptReviewClient(scope: scope, requiresMatch: requiresMatch,
+                                                transactionPicker: transactionPicker, requiresEvidence: requiresEvidence,
+                                                listFilter: listFilter, contract: contract)
         do {
             try Task.checkCancellation()
-            guard await currentReceiptReviewScope(requiresMatch: requiresMatch) == scope else { throw CancellationError() }
+            guard await currentReceiptReviewScope(requiresMatch: requiresMatch, transactionPicker: transactionPicker,
+                                                  transactionPickerV2: transactionPickerV2, requiresEvidence: requiresEvidence,
+                                                  requiresGroupDetail: requiresGroupDetail)
+                == scope else { throw CancellationError() }
             let value = try await operation(client)
             try Task.checkCancellation()
-            guard await currentReceiptReviewScope() == scope else { throw CancellationError() }
+            guard await currentReceiptReviewScope(transactionPicker: transactionPicker,
+                                                  transactionPickerV2: transactionPickerV2, requiresEvidence: requiresEvidence,
+                                                  requiresGroupDetail: requiresGroupDetail)
+                == scope,
+                  !Task.isCancelled else { throw CancellationError() }
             return value
         } catch {
             if APIError.isCancellation(error) { throw CancellationError() }
-            try Task.checkCancellation()
-            guard await currentReceiptReviewScope(requiresMatch: requiresMatch) == scope else { throw CancellationError() }
+            guard await currentReceiptReviewScope(requiresMatch: requiresMatch, transactionPicker: transactionPicker,
+                                                  transactionPickerV2: transactionPickerV2, requiresEvidence: requiresEvidence,
+                                                  requiresGroupDetail: requiresGroupDetail)
+                == scope,
+                  !Task.isCancelled
+            else { throw CancellationError() }
             throw ReceiptError.wrap(error)
         }
     }

@@ -1,0 +1,2490 @@
+import CoreLocation
+import Foundation
+import HTTPTypes
+import OpenAPIRuntime
+import Security
+import os
+import XCTest
+@testable import Vesta
+
+private enum PresenceFixture {
+    static let origin = URL(string: "https://hestia.example")!
+    static let otherOrigin = URL(string: "https://hestia.example:8443")!
+    static let ownerKey = String(repeating: "p", count: 43)
+    static let home = HomeLocation(latitude: 10.5, longitude: 20.25)
+    static let credential = ReceiptDeviceToken(token: "presence-device-token", tokenID: "presence-token-id",
+                                               expiresAt: .string("test-expiry"))
+    static let target = PresenceReportTarget(origin: origin, credential: credential)
+    static let contractHeader = HTTPField.Name("X-Hestia-Contract-Version")!
+
+    static let features = ServerFeatures(
+        authContract: 2, features: [.capabilities, .deviceExchange, .budgetNativeRead], qrOrigin: nil, isLegacy: false
+    )
+
+    static let ownerPermissions: Set<Permission> = [
+        .budgetView, .budgetEdit, .budgetReceiptsAdd, .budgetReceiptsView, .budgetReceiptsEdit, .budgetReceiptsMatch,
+    ]
+
+    static func capabilities(presence: Bool, user: String = "owner") -> Capabilities {
+        Capabilities(
+            user: user,
+            installation: presence ? [.presenceReport] : [],
+            ownBudget: .init(permissions: ownerPermissions, canView: true, canUseReceipts: true, canManageDevices: true),
+            householdAvailable: true
+        )
+    }
+
+    static let devicePermissions: [Permission] = [
+        .budgetView, .budgetReceiptsAdd, .budgetReceiptsView, .budgetReceiptsEdit, .budgetReceiptsMatch,
+    ]
+
+    static func token(presence: Bool, credential: ReceiptDeviceToken = credential) -> StoredReceiptDeviceToken {
+        let issued = (devicePermissions + (presence ? [.presenceReport] : [])).map(\.rawValue)
+        return StoredReceiptDeviceToken(
+            server: origin, provenance: .exchanged, actor: "owner", owner: "owner", ownerKey: ownerKey,
+            issuedPermissions: issued, lastUsableCeiling: devicePermissions.map(\.rawValue), deviceScope: .device,
+            credential: credential
+        )
+    }
+}
+
+// MARK: - Fakes
+
+@MainActor
+private final class FakePresenceLocation: PresenceLocationProviding {
+    var authorization: PresenceLocationAuthorization
+    var onEvent: (@MainActor (PresenceLocationEvent) -> Void)?
+    var fix: Result<HomeLocation, PresenceLocationError> = .success(PresenceFixture.home)
+    /// When set, `requestState()` answers immediately like CoreLocation's delegate would.
+    var answer: ReportedPresence?
+    private(set) var whenInUseRequests = 0
+    private(set) var alwaysRequests = 0
+    private(set) var stateRequests = 0
+    private(set) var monitored: (home: HomeLocation, radius: Double)?
+    private(set) var stopCount = 0
+    private(set) var startCount = 0
+    var monitoredHome: HomeLocation? { monitored?.home }
+
+    init(authorization: PresenceLocationAuthorization = .always, alreadyMonitoring: HomeLocation? = nil) {
+        self.authorization = authorization
+        monitored = alreadyMonitoring.map { ($0, 150) }
+    }
+
+    func requestWhenInUse() { whenInUseRequests += 1 }
+    func requestAlways() { alwaysRequests += 1 }
+    func currentLocation() async throws -> HomeLocation { try fix.get() }
+    func startMonitoring(home: HomeLocation, radius: Double) {
+        startCount += 1
+        monitored = (home, radius)
+    }
+    func stopMonitoring() {
+        monitored = nil
+        stopCount += 1
+    }
+    func requestState() {
+        stateRequests += 1
+        if let answer { onEvent?(.determined(answer)) }
+    }
+}
+
+@MainActor
+private final class FakeScheduler: PresenceRefreshScheduling {
+    private(set) var scheduled = 0
+    private(set) var cancelled = 0
+    func schedule() { scheduled += 1 }
+    func cancel() { cancelled += 1 }
+}
+
+private actor PresenceAPIRecorder: PresenceReportingAPI {
+    private(set) var calls: [(state: ReportedPresence, target: PresenceReportTarget)] = []
+    private var failures: [PresenceReportFailure] = []
+    private var holdNext = false
+    private var gate: CheckedContinuation<Void, Never>?
+
+    var states: [ReportedPresence] { calls.map(\.state) }
+    var targets: [PresenceReportTarget] { calls.map(\.target) }
+    var isHeld: Bool { gate != nil }
+
+    func hold() { holdNext = true }
+    func fail(with failures: [PresenceReportFailure]) { self.failures = failures }
+
+    func release() {
+        gate?.resume()
+        gate = nil
+    }
+
+    func reportPresence(_ state: ReportedPresence, to target: PresenceReportTarget) async throws -> AlarmPresenceResultWire {
+        calls.append((state, target))
+        if holdNext {
+            holdNext = false
+            await withCheckedContinuation { gate = $0 }
+        }
+        if !failures.isEmpty { throw failures.removeFirst() }
+        return AlarmPresenceResultWire(ok: true, deviceId: target.credential.tokenID,
+                                       state: state == .home ? .home : .away, reportedAt: 1, effectiveArmed: false)
+    }
+}
+
+/// A retry wait the test releases explicitly.
+private actor SleepGate {
+    private(set) var waits: [Duration] = []
+    private var gates: [CheckedContinuation<Void, Never>] = []
+
+    var pending: Int { gates.count }
+
+    func sleep(_ duration: Duration) async {
+        waits.append(duration)
+        await withCheckedContinuation { gates.append($0) }
+    }
+
+    func releaseAll() {
+        let held = gates
+        gates = []
+        for gate in held { gate.resume() }
+    }
+}
+
+private actor PresencePairingStub: DevicePairingAPI {
+    private(set) var optIns: [Bool] = []
+    private(set) var priors: [String?] = []
+    private(set) var revoked: [String] = []
+    private(set) var revokedTokens: [String] = []
+    private let issuePresence: Bool
+    private var holdNext = false
+    private var gate: CheckedContinuation<Void, Never>?
+
+    init(issuePresence: Bool) { self.issuePresence = issuePresence }
+
+    var isHeld: Bool { gate != nil }
+    func hold() { holdNext = true }
+    func release() {
+        gate?.resume()
+        gate = nil
+    }
+
+    func exchange(session: BoundSession, deviceName: String, priorToken: ReceiptDeviceToken?) async throws -> ExchangedDeviceToken {
+        try await exchange(session: session, deviceName: deviceName, priorToken: priorToken, presenceOptIn: false)
+    }
+
+    func exchange(session: BoundSession, deviceName: String, priorToken: ReceiptDeviceToken?,
+                  presenceOptIn: Bool) async throws -> ExchangedDeviceToken {
+        optIns.append(presenceOptIn)
+        priors.append(priorToken?.token)
+        let call = optIns.count
+        if holdNext {
+            holdNext = false
+            await withCheckedContinuation { gate = $0 }
+        }
+        let permissions = PresenceFixture.devicePermissions.map(\.rawValue)
+            + (presenceOptIn && issuePresence ? [Permission.presenceReport.rawValue] : [])
+        return ExchangedDeviceToken(
+            credential: ReceiptDeviceToken(token: "fresh-token-\(call)",
+                                           tokenID: priorToken?.tokenID ?? "fresh-token-id", expiresAt: .string("e")),
+            scope: .device, actor: "owner", owner: "owner", ownerKey: PresenceFixture.ownerKey,
+            issuedPermissions: permissions
+        )
+    }
+
+    func revoke(_ token: ReceiptDeviceToken, server: URL) async throws {
+        revoked.append(token.tokenID)
+        revokedTokens.append(token.token)
+    }
+}
+
+private final class PresenceTransport: ClientTransport, @unchecked Sendable {
+    struct Record: Sendable {
+        let path: String?
+        let authorization: String?
+        let contract: String?
+        let cookie: String?
+        let body: [String: String]
+    }
+
+    private let lock = NSLock()
+    private var recorded: [Record] = []
+    private let status: Int
+    private let json: String
+    private let retryAfter: String?
+
+    init(status: Int = 200, json: String = "", retryAfter: String? = nil) {
+        self.status = status
+        self.json = json
+        self.retryAfter = retryAfter
+    }
+
+    var records: [Record] { lock.withLock { recorded } }
+
+    func send(_ request: HTTPRequest, body: HTTPBody?, baseURL: URL, operationID: String) async throws -> (HTTPResponse, HTTPBody?) {
+        var decoded: [String: String] = [:]
+        if let body {
+            let data = try await Data(collecting: body, upTo: 4096)
+            decoded = try JSONDecoder().decode([String: String].self, from: data)
+        }
+        let record = Record(path: request.path, authorization: request.headerFields[.authorization],
+                            contract: request.headerFields[PresenceFixture.contractHeader],
+                            cookie: request.headerFields[.cookie], body: decoded)
+        lock.withLock { recorded.append(record) }
+        var response = HTTPResponse(status: .init(code: status))
+        response.headerFields[.contentType] = "application/json"
+        if let retryAfter { response.headerFields[HTTPField.Name("Retry-After")!] = retryAfter }
+        return (response, HTTPBody(json))
+    }
+}
+
+private final class PresenceExchangeURLProtocol: URLProtocol, @unchecked Sendable {
+    nonisolated(unsafe) static var bodies: [[String: Any]] = []
+    nonisolated(unsafe) static var contracts: [String?] = []
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        do {
+            let url = try XCTUnwrap(request.url)
+            let data: Data
+            if let body = request.httpBody {
+                data = body
+            } else {
+                let stream = try XCTUnwrap(request.httpBodyStream)
+                stream.open()
+                defer { stream.close() }
+                var buffer = Data()
+                var chunk = [UInt8](repeating: 0, count: 1024)
+                while stream.hasBytesAvailable {
+                    let count = stream.read(&chunk, maxLength: chunk.count)
+                    if count <= 0 { break }
+                    buffer.append(chunk, count: count)
+                }
+                data = buffer
+            }
+            Self.bodies.append(try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any]))
+            Self.contracts.append(request.value(forHTTPHeaderField: "X-Hestia-Contract-Version"))
+            let json = """
+            {"token":"t","token_id":"id","scope":"device","actor":"owner","owner":"owner",
+             "owner_key":"\(PresenceFixture.ownerKey)","issued_permissions":["presence.report"],
+             "expires_at":"2027-02-21T18:00:00Z"}
+            """
+            let response = try XCTUnwrap(HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil,
+                                                       headerFields: ["Content-Type": "application/json"]))
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: Data(json.utf8))
+            client?.urlProtocolDidFinishLoading(self)
+        } catch {
+            client?.urlProtocol(self, didFailWithError: error)
+        }
+    }
+
+    override func stopLoading() {}
+}
+
+// MARK: - Reporter
+
+@MainActor
+final class PresenceReporterTests: XCTestCase {
+    private func makeReporter(
+        enabled: Bool = true, home: HomeLocation? = PresenceFixture.home,
+        location: FakePresenceLocation = FakePresenceLocation(), api: PresenceAPIRecorder = PresenceAPIRecorder(),
+        scheduler: FakeScheduler = FakeScheduler(),
+        sleep: @escaping @Sendable (Duration) async throws -> Void = { _ in }
+    ) throws -> (PresenceReporter, MemoryPresenceHomeStore) {
+        let store = MemoryPresenceHomeStore()
+        store.isEnabled = enabled
+        if let home { try store.saveHome(home) }
+        let reporter = PresenceReporter(api: api, location: location, store: store, scheduler: scheduler, sleep: sleep)
+        reporter.target = { PresenceFixture.target }
+        reporter.isAllowed = { true }
+        return (reporter, store)
+    }
+
+    func testOptInOffSendsNothingAndMonitorsNothing() async throws {
+        let location = FakePresenceLocation()
+        location.answer = .away
+        let api = PresenceAPIRecorder()
+        let (reporter, store) = try makeReporter(enabled: false, location: location, api: api)
+
+        reporter.handle(.exited)
+        reporter.handle(.entered)
+        reporter.refresh()
+        await reporter.backgroundRefresh()
+
+        XCTAssertNil(location.monitored)
+        XCTAssertEqual(location.stateRequests, 0)
+        XCTAssertNil(store.loadHome(), "A home point left from an earlier opt-in is deleted")
+        XCTAssertFalse(reporter.isMonitoringReady)
+        let calls = await api.states
+        XCTAssertEqual(calls, [])
+    }
+
+    func testRelaunchResumesMonitoringTheStoredHomeAt150Meters() throws {
+        let location = FakePresenceLocation()
+        let scheduler = FakeScheduler()
+        let (reporter, _) = try makeReporter(location: location, scheduler: scheduler)
+        XCTAssertTrue(reporter.isMonitoringReady)
+        XCTAssertEqual(location.monitored?.home, PresenceFixture.home)
+        XCTAssertEqual(location.monitored?.radius, 150)
+        XCTAssertEqual(scheduler.scheduled, 1)
+    }
+
+    func testExitAndEntryPostAwayThenHomeToTheBoundTarget() async throws {
+        let api = PresenceAPIRecorder()
+        let (reporter, _) = try makeReporter(api: api)
+
+        reporter.handle(.exited)
+        try await waitUntil("away report") { await api.states == [.away] }
+        try await waitUntil("idle") { reporter.lastReported == .away }
+        reporter.handle(.entered)
+        try await waitUntil("home report") { await api.states == [.away, .home] }
+        try await waitUntil("home accepted") { reporter.lastReported == .home }
+        let targets = await api.targets
+        XCTAssertEqual(targets, [PresenceFixture.target, PresenceFixture.target])
+    }
+
+    func testForegroundRefreshReportsTheDeterminedState() async throws {
+        let location = FakePresenceLocation()
+        location.answer = .home
+        let api = PresenceAPIRecorder()
+        let (reporter, _) = try makeReporter(location: location, api: api)
+
+        reporter.refresh()
+        XCTAssertEqual(location.stateRequests, 1)
+        try await waitUntil("foreground report") { await api.states == [.home] }
+
+        // An undetermined region reports nothing.
+        reporter.handle(.determined(nil))
+        try await waitUntil("accepted") { reporter.lastReported == .home }
+        let calls = await api.states
+        XCTAssertEqual(calls, [.home])
+    }
+
+    func testBackgroundRefreshReportsReschedulesAndReturnsWithinItsBound() async throws {
+        let location = FakePresenceLocation()
+        location.answer = .away
+        let api = PresenceAPIRecorder()
+        let scheduler = FakeScheduler()
+        let (reporter, _) = try makeReporter(location: location, api: api, scheduler: scheduler,
+                                             sleep: { _ in try await Task.sleep(for: .milliseconds(20)) })
+
+        await reporter.backgroundRefresh()
+        let calls = await api.states
+        XCTAssertEqual(calls, [.away])
+        XCTAssertGreaterThanOrEqual(scheduler.scheduled, 2)
+
+        // No answer from iOS: the wait stays bounded.
+        location.answer = nil
+        await reporter.backgroundRefresh()
+        XCTAssertEqual(location.stateRequests, 2)
+    }
+
+    func testStatesSupersededWhileASendIsInFlightAreNeverSent() async throws {
+        let api = PresenceAPIRecorder()
+        await api.hold()
+        let (reporter, _) = try makeReporter(api: api)
+
+        reporter.handle(.exited)
+        try await waitUntil("held send") { await api.isHeld }
+        reporter.handle(.entered)
+        reporter.handle(.exited)
+        reporter.handle(.entered)
+        await api.release()
+
+        try await waitUntil("newest sent") { await api.states.count == 2 }
+        try await waitUntil("idle") { reporter.lastReported == .home }
+        let calls = await api.states
+        XCTAssertEqual(calls, [.away, .home], "Only the newest pending state follows the in-flight one")
+    }
+
+    func testStateSupersededDuringARetryWaitIsNeverSent() async throws {
+        let api = PresenceAPIRecorder()
+        await api.fail(with: [.retryable(delay: nil)])
+        let gate = SleepGate()
+        let (reporter, _) = try makeReporter(api: api, sleep: { await gate.sleep($0) })
+
+        reporter.handle(.exited)
+        try await waitUntil("retry wait") { await gate.pending == 1 }
+        reporter.handle(.entered)
+        await gate.releaseAll()
+
+        try await waitUntil("retried with the newest state") { await api.states.count == 2 }
+        try await waitUntil("idle") { reporter.lastReported == .home }
+        let calls = await api.states
+        XCTAssertEqual(calls, [.away, .home])
+        let waits = await gate.waits
+        XCTAssertEqual(waits, [.seconds(5)])
+    }
+
+    func testRetryAfterIsHonouredAndRetriesStopAtTheBound() async throws {
+        let api = PresenceAPIRecorder()
+        await api.fail(with: [.retryable(delay: 42), .retryable(delay: nil), .retryable(delay: nil), .retryable(delay: nil)])
+        let gate = SleepGate()
+        let (reporter, _) = try makeReporter(api: api, sleep: { await gate.sleep($0) })
+
+        reporter.handle(.exited)
+        for expected in 1...PresenceReporter.maxRetryAttempts {
+            try await waitUntil("wait \(expected)") { await gate.pending == 1 }
+            await gate.releaseAll()
+            try await waitUntil("attempt \(expected + 1)") { await api.states.count == expected + 1 }
+        }
+        let waits = await gate.waits
+        XCTAssertEqual(waits, [.seconds(42), .seconds(30), .seconds(120)])
+        XCTAssertEqual(PresenceReporter.backoff(1), 5)
+        XCTAssertNil(reporter.lastReported)
+    }
+
+    func testDisableDuringAnInFlightSendStopsMonitoringDeletesHomeAndSendsNothingMore() async throws {
+        let location = FakePresenceLocation()
+        let api = PresenceAPIRecorder()
+        let scheduler = FakeScheduler()
+        await api.hold()
+        let (reporter, store) = try makeReporter(location: location, api: api, scheduler: scheduler)
+
+        reporter.handle(.exited)
+        try await waitUntil("held send") { await api.isHeld }
+        reporter.setEnabled(false)
+        reporter.handle(.entered)
+        await api.release()
+        reporter.refresh()
+
+        XCTAssertFalse(reporter.isEnabled)
+        XCTAssertFalse(store.isEnabled)
+        XCTAssertFalse(reporter.hasHome)
+        XCTAssertNil(store.loadHome())
+        XCTAssertNil(location.monitored)
+        XCTAssertEqual(scheduler.cancelled, 1)
+        try await waitUntil("held send returned") { !(await api.isHeld) }
+        XCTAssertNil(reporter.lastReported, "A response for a stopped reporter changes nothing")
+        let calls = await api.states
+        XCTAssertEqual(calls, [.away])
+    }
+
+    func testUnauthorizedStopsReportingAndAsksForANewPairing() async throws {
+        let api = PresenceAPIRecorder()
+        await api.fail(with: [.unauthorized])
+        let (reporter, _) = try makeReporter(api: api)
+
+        reporter.handle(.exited)
+        try await waitUntil("refused") { reporter.reportingRefused }
+        let calls = await api.states
+        XCTAssertEqual(calls, [.away])
+
+        // The same bearer is not sent again in the background.
+        reporter.handle(.entered)
+        reporter.refresh()
+        await reporter.backgroundRefresh()
+        try await Task.sleep(for: .milliseconds(50))
+        let blocked = await api.states
+        XCTAssertEqual(blocked, [.away])
+        XCTAssertEqual(reporter.unsentState, .home, "The newest place waits")
+
+        // Foreground: one more try, refused again.
+        await api.fail(with: [.unauthorized])
+        reporter.allowRefusedRetry()
+        XCTAssertTrue(reporter.reportingRefused)
+        reporter.deliverPending()
+        try await waitUntil("refused again") { reporter.unsentState == nil }
+        reporter.handle(.exited)
+        try await Task.sleep(for: .milliseconds(50))
+        let retried = await api.states
+        XCTAssertEqual(retried, [.away, .home])
+
+        // Another credential reports at once.
+        let replacement = PresenceReportTarget(
+            origin: PresenceFixture.origin,
+            credential: ReceiptDeviceToken(token: "rotated-token", tokenID: "presence-token-id", expiresAt: .string("e"))
+        )
+        reporter.target = { replacement }
+        reporter.deliverPending()
+        try await waitUntil("accepted") { reporter.lastReported == .away }
+        XCTAssertFalse(reporter.reportingRefused)
+    }
+
+    func testUnavailableAndRejectedReportsAreDroppedWithoutRetrying() async throws {
+        let api = PresenceAPIRecorder()
+        let (reporter, _) = try makeReporter(api: api)
+        // Unavailable (older hestia) and rejected bodies are dropped without retrying.
+        await api.fail(with: [.unavailable, .rejected])
+        reporter.handle(.entered)
+        try await waitUntil("unavailable") { await api.states.count == 1 }
+        reporter.handle(.exited)
+        try await waitUntil("rejected") { await api.states.count == 2 }
+        XCTAssertFalse(reporter.reportingRefused)
+        XCTAssertNil(reporter.lastReported)
+    }
+
+    func testAnUnsentAwayIsNeverReplayedAfterARelaunch() async throws {
+        let store = MemoryPresenceHomeStore()
+        store.isEnabled = true
+        try store.saveHome(PresenceFixture.home)
+        let firstAPI = PresenceAPIRecorder()
+        let first = PresenceReporter(api: firstAPI, location: FakePresenceLocation(), store: store)
+        first.isAllowed = { true }
+        first.handle(.exited)
+        XCTAssertEqual(first.unsentState, .away)
+
+        // A new process with a usable credential: nothing is sent until iOS gives the current state.
+        let api = PresenceAPIRecorder()
+        let location = FakePresenceLocation(alreadyMonitoring: PresenceFixture.home)
+        let second = PresenceReporter(api: api, location: location, store: store)
+        XCTAssertEqual(location.startCount, 0, "The region iOS already monitors is not registered again")
+        second.isAllowed = { true }
+        second.target = { PresenceFixture.target }
+        XCTAssertNil(second.unsentState)
+        second.deliverPending()
+        second.refresh()
+        for _ in 0..<20 { await Task.yield() }
+        let none = await api.states
+        XCTAssertEqual(none, [])
+
+        location.answer = .home
+        second.refresh()
+        try await waitUntil("the current state") { second.lastReported == .home }
+        let calls = await api.states
+        XCTAssertEqual(calls, [.home], "The obsolete away never reaches hestia")
+        let firstCalls = await firstAPI.states
+        XCTAssertEqual(firstCalls, [])
+    }
+
+    func testRegionIsRegisteredOnlyWhenHomeOrMonitoringChanges() async throws {
+        let location = FakePresenceLocation()
+        let (reporter, _) = try makeReporter(location: location)
+        XCTAssertEqual(location.startCount, 1)
+        reporter.handle(.authorizationChanged(.always))
+        reporter.handle(.authorizationChanged(.always))
+        reporter.refresh()
+        XCTAssertEqual(location.startCount, 1)
+
+        location.fix = .success(HomeLocation(latitude: 11, longitude: 21))
+        await reporter.setHomeHere()
+        XCTAssertEqual(location.startCount, 2)
+        XCTAssertEqual(location.monitored?.home, HomeLocation(latitude: 11, longitude: 21))
+    }
+
+    func testProvisionalAlwaysDowngradeShowsTheNoticeWithoutPromptingAgain() throws {
+        let location = FakePresenceLocation(authorization: .whenInUse)
+        let (reporter, _) = try makeReporter(enabled: false, home: nil, location: location)
+        reporter.setEnabled(true)
+        XCTAssertEqual(location.alwaysRequests, 1)
+        reporter.handle(.authorizationChanged(.always))
+        XCTAssertNil(reporter.notice)
+        // iOS later turns a provisional Always back into While Using.
+        reporter.handle(.authorizationChanged(.whenInUse))
+        XCTAssertEqual(reporter.notice, .needsAlways)
+        XCTAssertEqual(location.alwaysRequests, 1)
+        XCTAssertFalse(reporter.isMonitoringReady)
+    }
+
+    func testAStaleFailureForAnOldBearerNeverDiscardsANewerPlace() async throws {
+        let api = PresenceAPIRecorder()
+        await api.hold()
+        await api.fail(with: [.unauthorized])
+        let (reporter, store) = try makeReporter(api: api)
+        let rotated = PresenceReportTarget(
+            origin: PresenceFixture.origin,
+            credential: ReceiptDeviceToken(token: "rotated-token", tokenID: "presence-token-id", expiresAt: .string("e"))
+        )
+        var target = PresenceFixture.target
+        reporter.target = { target }
+
+        reporter.handle(.exited)
+        try await waitUntil("away held on the old bearer") { await api.isHeld }
+        target = rotated
+        reporter.handle(.entered)
+        await api.release()
+
+        try await waitUntil("home sent with the new bearer") { await api.states == [.away, .home] }
+        try await waitUntil("accepted") { reporter.lastReported == .home }
+        XCTAssertFalse(reporter.reportingRefused, "A late 401 for the old bearer asks for nothing")
+        XCTAssertNil(reporter.unsentState)
+        let targets = await api.targets
+        XCTAssertEqual(targets, [PresenceFixture.target, rotated])
+    }
+
+    func testANewHomeDropsAPlaceRecordedForThePreviousHome() async throws {
+        let api = PresenceAPIRecorder()
+        let (reporter, _) = try makeReporter(api: api)
+        reporter.target = { nil }
+        reporter.handle(.exited)
+        XCTAssertEqual(reporter.unsentState, .away)
+        await reporter.setHomeHere()
+        XCTAssertNil(reporter.unsentState)
+        reporter.target = { PresenceFixture.target }
+        reporter.deliverPending()
+        let calls = await api.states
+        XCTAssertEqual(calls, [])
+    }
+
+    func testIntentAndHomeAreBoundToOneAccount() throws {
+        let (reporter, store) = try makeReporter()
+        reporter.bind(nil)
+        XCTAssertNil(store.account)
+        reporter.bind(PresenceBinding(origin: PresenceFixture.origin, actor: "owner"))
+        let bound = store.account
+        XCTAssertNotNil(bound)
+        XCTAssertFalse(bound?.contains("owner") ?? true, "Only a digest is stored")
+        reporter.bind(PresenceBinding(origin: PresenceFixture.origin, actor: "owner"))
+        XCTAssertTrue(reporter.isEnabled)
+        XCTAssertEqual(reporter.binding, PresenceBinding(origin: PresenceFixture.origin, actor: "owner"))
+
+        reporter.bind(PresenceBinding(origin: PresenceFixture.origin, actor: "second"))
+        XCTAssertFalse(reporter.isEnabled)
+        XCTAssertFalse(store.isEnabled)
+        XCTAssertNil(store.loadHome())
+        XCTAssertNotEqual(store.account, bound)
+        XCTAssertNil(store.binding, "The binding is stored only with an active opt-in")
+        XCTAssertNil(reporter.binding, "Not opted in: no binding is offered for a report")
+    }
+
+    func testAWakeRecordedWithoutACredentialSendsOnlyTheNewestStateOnRefresh() async throws {
+        let location = FakePresenceLocation()
+        let api = PresenceAPIRecorder()
+        let (reporter, _) = try makeReporter(location: location, api: api)
+        var target: PresenceReportTarget?
+        reporter.target = { target }
+
+        reporter.handle(.exited)
+        reporter.handle(.entered)
+        reporter.handle(.exited)
+        try await waitUntil("drain gave up without a credential") { location.stateRequests == 0 }
+        await Task.yield()
+        let none = await api.states
+        XCTAssertEqual(none, [])
+
+        target = PresenceFixture.target
+        reporter.refresh()
+        try await waitUntil("newest delivered") { await api.states == [.away] }
+        try await waitUntil("idle") { reporter.lastReported == .away }
+    }
+
+    func testNoCredentialKeepsTheNewestStatePendingWithoutSending() async throws {
+        let api = PresenceAPIRecorder()
+        let (reporter, _) = try makeReporter(api: api)
+        var target: PresenceReportTarget?
+        reporter.target = { target }
+
+        reporter.handle(.exited)
+        reporter.handle(.entered)
+        target = PresenceFixture.target
+        reporter.handle(.entered)
+        try await waitUntil("sent once the credential exists") { await api.states == [.home] }
+
+        reporter.isAllowed = { false }
+        reporter.handle(.exited)
+        let calls = await api.states
+        XCTAssertEqual(calls, [.home])
+    }
+
+    func testOptInAsksForWhileUsingThenAlwaysAndSetsHomeOnTheDevice() async throws {
+        let location = FakePresenceLocation(authorization: .notDetermined)
+        location.answer = .home
+        let api = PresenceAPIRecorder()
+        let (reporter, store) = try makeReporter(enabled: false, home: nil, location: location, api: api)
+
+        reporter.setEnabled(true)
+        XCTAssertTrue(store.isEnabled)
+        XCTAssertEqual(location.whenInUseRequests, 1)
+        await reporter.setHomeHere()
+        XCTAssertEqual(location.whenInUseRequests, 2, "Set home asks for permission first")
+        XCTAssertFalse(reporter.hasHome)
+
+        reporter.handle(.authorizationChanged(.whenInUse))
+        XCTAssertEqual(location.alwaysRequests, 1)
+        XCTAssertEqual(reporter.notice, .needsAlways)
+        reporter.handle(.authorizationChanged(.whenInUse))
+        XCTAssertEqual(location.alwaysRequests, 1, "Always is requested once")
+
+        await reporter.setHomeHere()
+        XCTAssertEqual(store.loadHome(), PresenceFixture.home)
+        XCTAssertTrue(reporter.hasHome)
+        XCTAssertNil(location.monitored, "Region wakes need Always")
+
+        reporter.handle(.authorizationChanged(.always))
+        XCTAssertNil(reporter.notice)
+        XCTAssertEqual(location.monitored?.radius, AlarmPresenceContract.homeRadius)
+        try await waitUntil("initial state") { await api.states == [.home] }
+
+        reporter.setEnabled(true)
+        XCTAssertEqual(location.whenInUseRequests, 2, "Enabling twice changes nothing")
+    }
+
+    func testPermissionAndLocationFailuresShowNotices() async throws {
+        let location = FakePresenceLocation(authorization: .denied)
+        let (reporter, _) = try makeReporter(enabled: false, home: nil, location: location)
+        reporter.setEnabled(true)
+        XCTAssertEqual(reporter.notice, .locationDenied)
+        XCTAssertEqual(reporter.notice?.message.key, "To report when you’re away, set Vesta’s location access to Always in iOS Settings.")
+
+        reporter.handle(.authorizationChanged(.whenInUse))
+        location.fix = .failure(.unavailable)
+        location.authorization = .whenInUse
+        reporter.handle(.authorizationChanged(.whenInUse))
+        await reporter.setHomeHere()
+        XCTAssertEqual(reporter.notice, .locationFailed)
+        XCTAssertEqual(reporter.notice?.message.key, "Couldn’t use your location. Try again.")
+        reporter.handle(.monitoringFailed)
+        XCTAssertEqual(reporter.notice, .monitoringFailed)
+        reporter.handle(.authorizationChanged(.denied))
+        XCTAssertEqual(reporter.notice, .locationDenied)
+        reporter.handle(.authorizationChanged(.notDetermined))
+        XCTAssertEqual(reporter.authorization, .notDetermined)
+
+        let whenInUse = FakePresenceLocation(authorization: .whenInUse)
+        let (second, _) = try makeReporter(enabled: false, home: nil, location: whenInUse)
+        second.setEnabled(true)
+        XCTAssertEqual(second.notice, .needsAlways)
+        XCTAssertEqual(whenInUse.alwaysRequests, 1)
+    }
+
+    func testUnpairKeepsTheOptInButDeletesTheHomePoint() throws {
+        let location = FakePresenceLocation()
+        let (reporter, store) = try makeReporter(location: location)
+        reporter.stop(clearingOptIn: false)
+        XCTAssertTrue(reporter.isEnabled)
+        XCTAssertTrue(store.isEnabled)
+        XCTAssertFalse(reporter.hasHome)
+        XCTAssertNil(store.loadHome())
+        XCTAssertNil(location.monitored)
+    }
+
+    func testCoreLocationMappingAndInertSeam() async {
+        XCTAssertEqual(CoreLocationPresenceProvider.map(.notDetermined), .notDetermined)
+        XCTAssertEqual(CoreLocationPresenceProvider.map(.authorizedWhenInUse), .whenInUse)
+        XCTAssertEqual(CoreLocationPresenceProvider.map(.authorizedAlways), .always)
+        XCTAssertEqual(CoreLocationPresenceProvider.map(.denied), .denied)
+        XCTAssertEqual(CoreLocationPresenceProvider.map(.restricted), .denied)
+        XCTAssertEqual(CoreLocationPresenceProvider.presence(for: .inside), .home)
+        XCTAssertEqual(CoreLocationPresenceProvider.presence(for: .outside), .away)
+        XCTAssertNil(CoreLocationPresenceProvider.presence(for: .unknown))
+        XCTAssertFalse(HomeLocation(latitude: 200, longitude: 0).isValid)
+
+        let inert = InertPresenceLocation()
+        inert.requestWhenInUse()
+        inert.requestAlways()
+        inert.startMonitoring(home: PresenceFixture.home, radius: 150)
+        inert.requestState()
+        inert.stopMonitoring()
+        XCTAssertEqual(inert.authorization, .notDetermined)
+        do {
+            _ = try await inert.currentLocation()
+            XCTFail("The inert seam has no location")
+        } catch {}
+    }
+}
+
+// MARK: - Wire, middleware and exchange
+
+final class AlarmPresenceWireTests: XCTestCase {
+    func testUnknownFutureEnumValuesDegradeToUnknown() throws {
+        let json = #"{"ok":true,"device_id":"d","state":"elsewhere","reported_at":1.5,"effective_armed":true,"extra":1}"#
+        let result = try JSONDecoder().decode(AlarmPresenceResultWire.self, from: Data(json.utf8))
+        XCTAssertEqual(result.state, .unknown)
+        XCTAssertEqual(result.deviceId, "d")
+        XCTAssertTrue(result.effectiveArmed)
+        XCTAssertEqual(try JSONDecoder().decode(PresenceState.self, from: Data(#""away""#.utf8)), .away)
+    }
+
+    func testRequestCarriesOnlyTheState() throws {
+        let data = try JSONEncoder().encode(AlarmPresenceRequestWire(state: .away))
+        XCTAssertEqual(try JSONSerialization.jsonObject(with: data) as? [String: String], ["state": "away"])
+    }
+
+    func testPresencePostUsesTheBoundDeviceTokenAndNoContractHeader() async throws {
+        let transport = PresenceTransport(
+            json: #"{"ok":true,"device_id":"presence-token-id","state":"away","reported_at":2,"effective_armed":false}"#
+        )
+        let client = APIClient(transport: transport)
+        let result = try await client.reportPresence(.away, to: PresenceFixture.target)
+        XCTAssertEqual(result.state, .away)
+        let record = try XCTUnwrap(transport.records.first)
+        XCTAssertEqual(record.path, AlarmPresenceContract.path)
+        XCTAssertEqual(record.authorization, "Bearer presence-device-token")
+        XCTAssertNil(record.contract)
+        XCTAssertNil(record.cookie)
+        XCTAssertEqual(record.body, ["state": "away"])
+    }
+
+    func testPresenceFailuresMapBeforeDecoding() async throws {
+        let cases: [(Int, String?, PresenceReportFailure)] = [
+            (404, nil, .unavailable), (401, nil, .retryable(delay: nil)), (403, nil, .retryable(delay: nil)),
+            (400, nil, .rejected), (429, "7", .retryable(delay: 7)), (503, nil, .retryable(delay: nil)),
+        ]
+        for (status, retryAfter, expected) in cases {
+            let client = APIClient(transport: PresenceTransport(status: status, json: #"{"ok":false}"#, retryAfter: retryAfter))
+            do {
+                _ = try await client.reportPresence(.home, to: PresenceFixture.target)
+                XCTFail("Expected \(expected) for \(status)")
+            } catch {
+                XCTAssertEqual(error as? PresenceReportFailure, expected, "\(status)")
+            }
+        }
+    }
+
+    func testOnlyHestiasOwnCodesRefuseTheDeviceToken() async throws {
+        let refusals = [
+            (401, #"{"ok":false,"error":"auth_unauthenticated"}"#), (403, #"{"ok":false,"error":"auth_forbidden"}"#),
+            (403, #"{"ok":false,"error":"alarm_device_forbidden"}"#), (401, #"{"ok":false,"error":"device_token_revoked"}"#),
+        ]
+        let foreign = [
+            (401, "<html>Unauthorized</html>"), (403, "<html>Forbidden</html>"), (401, "{}"),
+            (403, #"{"ok":false,"error":"proxy_denied"}"#),
+        ]
+        for (responses, expected) in [(refusals, PresenceReportFailure.unauthorized), (foreign, .retryable(delay: nil))] {
+            for (status, json) in responses {
+                let client = APIClient(transport: PresenceTransport(status: status, json: json))
+                do {
+                    _ = try await client.reportPresence(.home, to: PresenceFixture.target)
+                    XCTFail("Expected \(expected) for \(status)")
+                } catch {
+                    XCTAssertEqual(error as? PresenceReportFailure, expected, "\(status) \(json)")
+                }
+            }
+        }
+    }
+
+    func testPresenceIsRefusedWithoutABindingOrAtAnotherOrigin() async throws {
+        let transport = PresenceTransport()
+        let mismatched = PresenceReportTarget(origin: PresenceFixture.origin, credential: PresenceFixture.credential)
+        let middleware = BearerAuthMiddleware(presence: mismatched)
+        let request = HTTPRequest(method: .post, scheme: "https", authority: "hestia.example:8443",
+                                  path: AlarmPresenceContract.path)
+        for (candidate, operationID) in [(middleware, Operations.ReportAlarmPresence.id),
+                                         (BearerAuthMiddleware(), Operations.ReportAlarmPresence.id),
+                                         (middleware, "otherOperation")] {
+            do {
+                _ = try await candidate.intercept(request, body: nil, baseURL: PresenceFixture.otherOrigin,
+                                                  operationID: operationID) { request, body, url in
+                    try await transport.send(request, body: body, baseURL: url, operationID: operationID)
+                }
+                XCTFail("Expected refusal")
+            } catch {
+                XCTAssertEqual(error as? PresenceReportFailure, .unauthorized)
+            }
+        }
+        XCTAssertTrue(transport.records.isEmpty)
+    }
+
+    func testExchangeAsksForPresenceOnlyWhenOptedInWithTheAlarmContract() async throws {
+        PresenceExchangeURLProtocol.bodies = []
+        PresenceExchangeURLProtocol.contracts = []
+        let configuration = HTTPSession.featuresProbeConfiguration
+        configuration.protocolClasses = [PresenceExchangeURLProtocol.self]
+        let api = GeneratedDevicePairingAPI(session: URLSession(configuration: configuration))
+        let session = BoundSession(origin: PresenceFixture.origin, actor: "owner", token: "v2.presence.session")
+
+        let optedIn = try await api.exchange(session: session, deviceName: "phone", priorToken: nil, presenceOptIn: true)
+        XCTAssertEqual(optedIn.issuedPermissions, [Permission.presenceReport.rawValue])
+        _ = try await api.exchange(session: session, deviceName: "phone", priorToken: nil)
+
+        XCTAssertEqual(PresenceExchangeURLProtocol.bodies.count, 2)
+        XCTAssertEqual(PresenceExchangeURLProtocol.bodies[0]["presence_opt_in"] as? Bool, true)
+        XCTAssertNil(PresenceExchangeURLProtocol.bodies[1]["presence_opt_in"])
+        XCTAssertEqual(PresenceExchangeURLProtocol.contracts, [AlarmPresenceContract.version, DelegatedBudgetContract.version])
+    }
+
+    func testCapabilitiesDecodeTheAlarmPermissions() {
+        XCTAssertEqual(Permission(rawValue: "presence.report"), .presenceReport)
+        XCTAssertEqual(Permission(rawValue: "alarm.view"), .alarmView)
+        XCTAssertEqual(Permission(rawValue: "alarm.control"), .alarmControl)
+    }
+}
+
+// MARK: - App integration
+
+@MainActor
+final class AlarmPresenceAppTests: XCTestCase {
+    private struct Harness {
+        let app: AppState
+        let tokens: MemoryDeviceTokenStore
+        let pairingAPI: PresencePairingStub
+        let api: PresenceAPIRecorder
+        let location: FakePresenceLocation
+        let store: MemoryPresenceHomeStore
+        let mock: MockHestiaAPI
+    }
+
+    private func makeHarness(
+        token: StoredReceiptDeviceToken?, capabilities: Capabilities? = PresenceFixture.capabilities(presence: true),
+        features: ServerFeatures = PresenceFixture.features, enabled: Bool = true, issuePresence: Bool = true,
+        withHome: Bool = true, location: FakePresenceLocation = FakePresenceLocation(),
+        scheduler: FakeScheduler = FakeScheduler(), connect: Bool = true, alarmAPI: (any AlarmAPI)? = nil
+    ) async throws -> Harness {
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: "vesta.presence.\(UUID())"))
+        let session = CredentialSessionStore(backendURLStore: BackendURLStore(userDefaults: defaults),
+                                             keychain: TestSessionKeychain())
+        try session.commitAuthoritative(origin: PresenceFixture.origin, actor: "owner", token: "v2.presence.session")
+        let tokens = MemoryDeviceTokenStore(token)
+        let pairingAPI = PresencePairingStub(issuePresence: issuePresence)
+        let pairing = ReceiptPairing(api: pairingAPI, store: tokens, serverURL: { PresenceFixture.origin })
+        let api = PresenceAPIRecorder()
+        let store = MemoryPresenceHomeStore()
+        store.isEnabled = enabled
+        if enabled, withHome { try store.saveHome(PresenceFixture.home) }
+        let presence = PresenceReporter(api: api, location: location, store: store, scheduler: scheduler)
+        let mock = MockHestiaAPI()
+        await mock.setFeatures(features)
+        if let capabilities { await mock.setCapabilities(capabilities) }
+        let app = AppState(api: mock, receiptPairing: pairing, sessionStore: session,
+                           events: { _ in AsyncStream { $0.finish() } }, presence: presence, alarmAPI: alarmAPI)
+        if connect { await app.connect() }
+        return Harness(app: app, tokens: tokens, pairingAPI: pairingAPI, api: api, location: location, store: store, mock: mock)
+    }
+
+    func testPresenceGrantShowsSettingsAndReportsWithTheExchangedToken() async throws {
+        let harness = try await makeHarness(token: PresenceFixture.token(presence: true))
+        let app = harness.app
+        XCTAssertEqual(app.phase, .ready)
+        XCTAssertTrue(app.showsPresenceSettings)
+        XCTAssertNil(app.presenceOptInNotice)
+        XCTAssertTrue(app.offersRotatingDevicePair)
+        // The initial auth refresh asked iOS for the state.
+        XCTAssertGreaterThanOrEqual(harness.location.stateRequests, 1)
+
+        app.presence.handle(.exited)
+        try await waitUntil("away report") { await harness.api.states == [.away] }
+        let targets = await harness.api.targets
+        XCTAssertEqual(targets, [PresenceFixture.target])
+
+        app.enterForeground()
+        try await waitUntil("foreground state request") { harness.location.stateRequests >= 2 }
+        app.enterBackground()
+    }
+
+    func testWarmTransitionBeforeSettingsOrCapabilitiesIsDelivered() async throws {
+        // No Settings screen and no capability load yet: authorization comes from CoreLocation itself.
+        let harness = try await makeHarness(token: PresenceFixture.token(presence: true), connect: false)
+        let app = harness.app
+        XCTAssertNil(app.capabilities)
+        XCTAssertTrue(app.presence.isMonitoringReady)
+        app.presence.handle(.exited)
+        try await waitUntil("delivered without Settings") { await harness.api.states == [.away] }
+        XCTAssertNil(harness.app.presence.unsentState)
+    }
+
+    func testPlacePendingWithoutACredentialIsDeliveredWhenAccessResolves() async throws {
+        let tokens = PresenceFixture.token(presence: true)
+        let harness = try await makeHarness(token: nil, connect: false)
+        let app = harness.app
+        app.presence.handle(.exited)
+        try await waitUntil("kept pending") { harness.app.presence.unsentState == .away }
+        let none = await harness.api.states
+        XCTAssertEqual(none, [], "No credential yet: nothing sent, nothing marked done")
+
+        try harness.tokens.save(tokens)
+        await app.connect()
+        try await waitUntil("delivered once access resolves") { await harness.api.states.contains(.away) }
+        try await waitUntil("cleared") { harness.app.presence.unsentState == nil }
+    }
+
+    func testNoPermissionHidesTheSectionStopsReportingAndSendsNothing() async throws {
+        let harness = try await makeHarness(token: PresenceFixture.token(presence: true),
+                                            capabilities: PresenceFixture.capabilities(presence: false))
+        let app = harness.app
+        XCTAssertFalse(app.showsPresenceSettings)
+        XCTAssertNil(app.presenceOptInNotice)
+        XCTAssertFalse(app.presence.isEnabled, "Fail closed: a removed grant ends the opt-in")
+        XCTAssertNil(harness.store.loadHome())
+        app.presence.handle(.exited)
+        app.presence.refresh()
+        let calls = await harness.api.states
+        XCTAssertEqual(calls, [])
+        let optIns = await harness.pairingAPI.optIns
+        XCTAssertFalse(optIns.contains(true))
+    }
+
+    func testOlderServerHidesTheSectionWithoutCalls() async throws {
+        let harness = try await makeHarness(token: nil, capabilities: nil, features: .legacy)
+        let app = harness.app
+        XCTAssertFalse(app.showsPresenceSettings)
+        XCTAssertNil(app.presenceOptInNotice)
+        app.presence.handle(.exited)
+        let calls = await harness.api.states
+        XCTAssertEqual(calls, [])
+        let optIns = await harness.pairingAPI.optIns
+        XCTAssertEqual(optIns, [])
+    }
+
+    func testOptInWithANarrowTokenShowsTheUnpairNoticeAndAFreshPairRequestsPresence() async throws {
+        let harness = try await makeHarness(token: PresenceFixture.token(presence: false))
+        let app = harness.app
+        XCTAssertTrue(app.showsPresenceSettings)
+        XCTAssertEqual(app.presenceOptInNotice?.key,
+                       "To report when you’re away, unpair this device and then pair it again in Settings.")
+        XCTAssertFalse(app.offersRotatingDevicePair, "A rotation cannot add presence.report")
+        app.presence.handle(.exited)
+        let beforeCalls = await harness.api.states
+        XCTAssertEqual(beforeCalls, [], "No presence credential, no report")
+
+        let target = try XCTUnwrap(app.receiptUnpairTarget())
+        try await app.unpairReceipts(target)
+        XCTAssertTrue(app.presence.isEnabled, "Unpair keeps the opt-in for the next pairing")
+        XCTAssertFalse(app.presence.hasHome)
+        XCTAssertNil(harness.store.loadHome())
+        XCTAssertNil(harness.location.monitored)
+        XCTAssertEqual(app.presenceOptInNotice?.key, "To report when you’re away, pair this device in Settings.")
+
+        try await app.pairReceiptsByExchange()
+        let optIns = await harness.pairingAPI.optIns
+        let priors = await harness.pairingAPI.priors
+        XCTAssertEqual(optIns.last, true)
+        XCTAssertEqual(priors.last, .some(nil))
+        XCTAssertEqual(harness.tokens.load()?.issuedPermissions?.contains(Permission.presenceReport.rawValue), true)
+        XCTAssertNil(app.presenceOptInNotice)
+    }
+
+    func testRefusedReportAsksForANewPairing() async throws {
+        let harness = try await makeHarness(token: PresenceFixture.token(presence: true))
+        await harness.api.fail(with: [.unauthorized])
+        harness.app.presence.handle(.exited)
+        try await waitUntil("refused") { harness.app.presence.reportingRefused }
+        XCTAssertEqual(harness.app.presenceOptInNotice?.key,
+                       "To report when you’re away, unpair this device and then pair it again in Settings.")
+    }
+
+    func testAManagerRemovingThisIPhoneOnTheAlarmScreenAsksForANewPairing() async throws {
+        let manager = Capabilities(
+            user: "owner", installation: [.presenceReport, .alarmView, .alarmControl, .systemManageUsers],
+            ownBudget: .init(permissions: PresenceFixture.ownerPermissions, canView: true, canUseReceipts: true,
+                             canManageDevices: true),
+            householdAvailable: true
+        )
+        let alarm = AlarmDevicesAPIStub()
+        let harness = try await makeHarness(token: PresenceFixture.token(presence: true), capabilities: manager,
+                                            alarmAPI: alarm)
+        let app = harness.app
+        let devices = try XCTUnwrap(app.makeAlarmStore()?.devices)
+        XCTAssertNil(app.presenceOptInNotice)
+
+        // Another device's enrollment: this iPhone still reports.
+        await devices.confirmRemoval(AlarmDevicesAPIStub.device("other-token-id"))?.value
+        XCTAssertNil(app.presence.withdrawal)
+        XCTAssertNil(app.presenceOptInNotice)
+
+        // Its own, while a report hestia accepted before the removal is still in flight.
+        await harness.api.hold()
+        app.presence.handle(.exited)
+        try await waitUntil("report in flight") { await harness.api.isHeld }
+        // The alarm screen closes and opens again before hestia answers.
+        let own = AlarmDevicesAPIStub.device(PresenceFixture.credential.tokenID)
+        await alarm.setUnenroll(.success(true))
+        await alarm.holdUnenroll()
+        let removal = try XCTUnwrap(devices.confirmRemoval(own))
+        try await waitUntil("removal in flight") { await alarm.isUnenrollWaiting }
+        app.closeAlarm()
+        let reopened = try XCTUnwrap(app.makeAlarmStore())
+        XCTAssertTrue(reopened.devices === devices)
+        XCTAssertNil(reopened.devices?.confirmRemoval(own), "Still one removal at a time")
+        app.closeAlarm()
+        await alarm.releaseUnenroll()
+        await removal.value
+        XCTAssertTrue(devices.armedByRemoval, "Announced when the list opens again")
+        XCTAssertTrue(app.presence.isWithdrawn(PresenceFixture.credential.tokenID, for: Self.account))
+        XCTAssertNil(app.presence.unsentState)
+        XCTAssertEqual(app.presenceOptInNotice?.key,
+                       "To report when you’re away, unpair this device and then pair it again in Settings.")
+        XCTAssertFalse(app.offersRotatingDevicePair, "A rotation cannot add presence.report")
+        await harness.api.release()
+        try await waitUntil("the held report returned") { await !harness.api.isHeld }
+        try await Task.sleep(for: .milliseconds(50))
+        XCTAssertNotNil(app.presence.withdrawal, "The earlier report's answer does not clear it")
+        XCTAssertNil(app.presence.lastReported)
+        XCTAssertTrue(app.presence.isEnabled, "The intent stays for the next pairing")
+        let sent = await harness.api.states
+        app.presence.handle(.entered)
+        try await Task.sleep(for: .milliseconds(50))
+        let after = await harness.api.states
+        XCTAssertEqual(after, sent, "Nothing is reported for a removed enrollment")
+
+        let relaunched = PresenceReporter(api: nil, location: FakePresenceLocation(), store: harness.store)
+        XCTAssertEqual(relaunched.withdrawal, app.presence.withdrawal)
+        let other = PresenceBinding(origin: PresenceFixture.origin, actor: "second")
+        XCTAssertFalse(relaunched.isWithdrawn(PresenceFixture.credential.tokenID, for: other), "Another account")
+
+        let target = try XCTUnwrap(app.receiptUnpairTarget())
+        try await app.unpairReceipts(target)
+        XCTAssertNotNil(app.presence.withdrawal)
+        try await app.pairReceiptsByExchange()
+        XCTAssertNil(app.presence.withdrawal, "A new enrollment replaced it")
+        XCTAssertNil(harness.store.loadWithdrawal())
+        XCTAssertNil(app.presenceOptInNotice)
+    }
+
+    func testForegroundTriesARefusedTokenAgain() async throws {
+        let location = FakePresenceLocation()
+        let harness = try await makeHarness(token: PresenceFixture.token(presence: true), location: location)
+        await harness.api.fail(with: [.unauthorized])
+        harness.app.presence.handle(.exited)
+        try await waitUntil("refused") { harness.app.presence.reportingRefused }
+        location.answer = .away
+        harness.app.enterForeground()
+        try await waitUntil("reported again") { await harness.api.states.count >= 2 }
+        try await waitUntil("accepted") { !harness.app.presence.reportingRefused }
+        harness.app.enterBackground()
+    }
+
+    func testTheOptInCanBeTurnedOffAfterThisIPhoneWasRemoved() async throws {
+        let harness = try await makeHarness(token: PresenceFixture.token(presence: true))
+        let app = harness.app
+        app.presence.recordWithdrawal(of: PresenceFixture.credential.tokenID, for: Self.account)
+        XCTAssertTrue(app.showsPresenceSettings, "The toggle stays")
+        XCTAssertNotNil(app.presenceOptInNotice)
+
+        app.setPresenceEnabled(false)
+        XCTAssertFalse(app.presence.isEnabled)
+        XCTAssertFalse(harness.store.isEnabled)
+        XCTAssertNil(app.presenceOptInNotice)
+        try await waitUntil("rotated without presence") {
+            harness.tokens.load()?.issuedPermissions?.contains(Permission.presenceReport.rawValue) == false
+        }
+        XCTAssertEqual(harness.tokens.load()?.issuedPermissions?.contains(Permission.budgetView.rawValue), true)
+        let revoked = await harness.pairingAPI.revoked
+        XCTAssertEqual(revoked, [], "Budget access stays")
+
+        app.setPresenceEnabled(true)
+        XCTAssertNotNil(app.presenceOptInNotice, "Reporting still needs a fresh pairing")
+    }
+
+    private static let account = PresenceBinding(origin: PresenceFixture.origin, actor: "owner")
+
+    func testATokenInstalledForTheSameDeviceClearsARemovalOnlyWhenEnrolledAgain() {
+        let reporter = PresenceReporter(api: nil, location: FakePresenceLocation(), store: MemoryPresenceHomeStore())
+        reporter.recordWithdrawal(of: "test-phone", for: Self.account)
+        reporter.tokenInstalled("test-phone", enrolledAgain: false)
+        XCTAssertTrue(reporter.isWithdrawn("test-phone", for: Self.account))
+        reporter.tokenInstalled("test-phone", enrolledAgain: true)
+        XCTAssertNil(reporter.withdrawal)
+    }
+
+    func testPairWithTheIntentOffOmitsTheOptIn() async throws {
+        let harness = try await makeHarness(token: nil, enabled: false)
+        XCTAssertTrue(harness.app.showsPresenceSettings)
+        let optIns = await harness.pairingAPI.optIns
+        XCTAssertFalse(optIns.isEmpty, "The automatic fresh pair ran")
+        XCTAssertFalse(optIns.contains(true), "A silent iPhone never joins the household quorum")
+        XCTAssertEqual(harness.tokens.load()?.issuedPermissions?.contains(Permission.presenceReport.rawValue), false)
+    }
+
+    func testPairWithTheIntentOnIncludesTheOptIn() async throws {
+        let harness = try await makeHarness(token: nil, enabled: true)
+        let optIns = await harness.pairingAPI.optIns
+        let priors = await harness.pairingAPI.priors
+        XCTAssertEqual(optIns.first, true)
+        XCTAssertEqual(priors.first, .some(nil))
+        XCTAssertEqual(harness.tokens.load()?.issuedPermissions?.contains(Permission.presenceReport.rawValue), true)
+    }
+
+    func testNarrowTokenToggleOnNoticeUnpairPairThenReports() async throws {
+        let harness = try await makeHarness(token: PresenceFixture.token(presence: false), enabled: false)
+        let app = harness.app
+        XCTAssertNil(app.presenceOptInNotice)
+
+        app.setPresenceEnabled(true)
+        XCTAssertEqual(app.presenceOptInNotice?.key,
+                       "To report when you’re away, unpair this device and then pair it again in Settings.")
+        let target = try XCTUnwrap(app.receiptUnpairTarget())
+        try await app.unpairReceipts(target)
+        XCTAssertTrue(app.presence.isEnabled, "The intent survives Unpair")
+        try await app.pairReceiptsByExchange()
+        let optIns = await harness.pairingAPI.optIns
+        XCTAssertEqual(optIns.last, true)
+        let installed = try XCTUnwrap(harness.tokens.load())
+        XCTAssertEqual(installed.issuedPermissions?.contains(Permission.presenceReport.rawValue), true)
+        XCTAssertNil(app.presenceOptInNotice)
+
+        await app.presence.setHomeHere()
+        app.presence.handle(.exited)
+        try await waitUntil("report after pairing") { await harness.api.states.last == .away }
+        let targets = await harness.api.targets
+        XCTAssertEqual(targets.last?.credential, installed.credential)
+    }
+
+    func testToggleOffRotatesWithoutTheOptInSoHestiaUnenrolls() async throws {
+        let enrolled = PresenceFixture.token(presence: true)
+        let harness = try await makeHarness(token: enrolled)
+        let before = await harness.pairingAPI.optIns
+        XCTAssertEqual(before, [], "An enrolled token with the intent on is not rotated on refresh")
+
+        harness.app.setPresenceEnabled(false)
+        XCTAssertNil(harness.location.monitored)
+        XCTAssertNil(harness.store.loadHome())
+        XCTAssertNil(harness.app.presence.unsentState)
+        try await waitUntil("unenrolling rotation") { await harness.pairingAPI.optIns.count == 1 }
+        let optIns = await harness.pairingAPI.optIns
+        let priors = await harness.pairingAPI.priors
+        XCTAssertEqual(optIns, [false])
+        XCTAssertEqual(priors, [enrolled.credential.token])
+        try await waitUntil("grant dropped") {
+            harness.tokens.load()?.issuedPermissions?.contains(Permission.presenceReport.rawValue) == false
+        }
+        harness.app.presence.handle(.exited)
+        let calls = await harness.api.states
+        XCTAssertEqual(calls, [])
+    }
+
+    func testSignOutDuringAFreshOptInPairRevokesTheLateToken() async throws {
+        let harness = try await makeHarness(token: nil, enabled: true, connect: false)
+        await harness.pairingAPI.hold()
+        let connecting = Task { await harness.app.connect() }
+        try await waitUntil("held fresh exchange") { await harness.pairingAPI.isHeld }
+
+        let signedOut = await harness.app.signOut()
+        XCTAssertTrue(signedOut)
+        await harness.pairingAPI.release()
+        await connecting.value
+
+        try await waitUntil("late token revoked") { await harness.pairingAPI.revokedTokens.contains("fresh-token-1") }
+        XCTAssertNil(harness.tokens.load())
+    }
+
+    func testSignOutDuringAnOptInRotationRevokesTheLateReplacement() async throws {
+        let harness = try await makeHarness(token: PresenceFixture.token(presence: true))
+        await harness.pairingAPI.hold()
+        let pairing = Task { try? await harness.app.pairReceiptsByExchange() }
+        try await waitUntil("held rotation") { await harness.pairingAPI.isHeld }
+
+        let signedOut = await harness.app.signOut()
+        XCTAssertTrue(signedOut)
+        await harness.pairingAPI.release()
+        await pairing.value
+
+        try await waitUntil("late replacement revoked") { await harness.pairingAPI.revokedTokens.contains("fresh-token-1") }
+        XCTAssertNil(harness.tokens.load())
+        XCTAssertEqual(harness.tokens.loadRotationJournal(), [])
+    }
+
+    func testOptOutDuringABusyExchangeUnenrollsOnceItSettles() async throws {
+        let harness = try await makeHarness(token: PresenceFixture.token(presence: true))
+        await harness.pairingAPI.hold()
+        let pairing = Task { try? await harness.app.pairReceiptsByExchange() }
+        try await waitUntil("held opt-in rotation") { await harness.pairingAPI.isHeld }
+
+        harness.app.setPresenceEnabled(false)
+        await harness.pairingAPI.release()
+        await pairing.value
+
+        try await waitUntil("reconciling rotation") { await harness.pairingAPI.optIns == [true, false] }
+        try await waitUntil("unenrolled") {
+            harness.tokens.load()?.issuedPermissions?.contains(Permission.presenceReport.rawValue) == false
+        }
+    }
+
+    func testLoginAsAnotherUserOnTheSameServerDropsTheOptInAndHome() async throws {
+        let harness = try await makeHarness(token: nil, enabled: true)
+        let app = harness.app
+        XCTAssertTrue(app.presence.isEnabled)
+
+        XCTAssertTrue(app.saveAndConnect(PresenceFixture.origin.absoluteString))
+        XCTAssertTrue(app.presence.isEnabled, "A same-origin reconnect keeps the opt-in")
+        await harness.mock.setCapabilities(Capabilities(user: "second", installation: [.presenceReport]))
+        await app.login(user: "second", password: "fake-password")
+
+        XCTAssertFalse(app.presence.isEnabled)
+        XCTAssertFalse(harness.store.isEnabled)
+        XCTAssertNil(harness.store.loadHome())
+        XCTAssertNil(harness.location.monitored)
+    }
+
+    func testExplicitSignOutRevokesTheEnrolledDeviceToken() async throws {
+        let enrolled = PresenceFixture.token(presence: true)
+        let harness = try await makeHarness(token: enrolled)
+        let signedOut = await harness.app.signOut()
+        XCTAssertTrue(signedOut)
+        let revoked = await harness.pairingAPI.revokedTokens
+        XCTAssertEqual(revoked, [enrolled.credential.token], "Self-revocation unenrolls the device on hestia")
+        XCTAssertNil(harness.tokens.load())
+    }
+
+    func testServerAddressChangeRevokesTheEnrolledDeviceToken() async throws {
+        let enrolled = PresenceFixture.token(presence: true)
+        let harness = try await makeHarness(token: enrolled)
+        XCTAssertTrue(harness.app.saveAndConnect(PresenceFixture.otherOrigin.absoluteString))
+        try await waitUntil("device token revoked") { await harness.pairingAPI.revokedTokens == [enrolled.credential.token] }
+        XCTAssertFalse(harness.app.presence.isEnabled)
+        XCTAssertNil(harness.store.loadHome())
+    }
+
+    func testSessionExpiryIsNotALogoutAndReportingContinues() async throws {
+        let enrolled = PresenceFixture.token(presence: true)
+        let harness = try await makeHarness(token: enrolled)
+        let app = harness.app
+        await harness.mock.setCapabilitiesError(.unauthorized)
+        await app.refresh()
+        XCTAssertEqual(app.phase, .needsAuth)
+
+        XCTAssertTrue(app.presence.isEnabled, "The intent survives a session 401")
+        XCTAssertTrue(app.presence.hasHome)
+        XCTAssertEqual(harness.tokens.load(), enrolled, "The device token survives a session 401")
+        let revoked = await harness.pairingAPI.revokedTokens
+        XCTAssertEqual(revoked, [])
+
+        app.presence.handle(.exited)
+        try await waitUntil("reported on the still-valid device token") { await harness.api.states == [.away] }
+        let targets = await harness.api.targets
+        XCTAssertEqual(targets, [PresenceFixture.target])
+
+        // An explicit sign-out afterwards still ends reporting and revokes the token.
+        let signedOut = await app.signOut()
+        XCTAssertTrue(signedOut)
+        app.presence.handle(.entered)
+        let calls = await harness.api.states
+        XCTAssertEqual(calls, [.away])
+        try await waitUntil("revoked on sign-out") { await harness.pairingAPI.revokedTokens == [enrolled.credential.token] }
+    }
+
+    func testForegroundingWithAnExpiredSessionStillTakesASample() async throws {
+        let harness = try await makeHarness(token: PresenceFixture.token(presence: true))
+        await harness.mock.setCapabilitiesError(.unauthorized)
+        await harness.app.refresh()
+        XCTAssertEqual(harness.app.phase, .needsAuth)
+        harness.location.answer = .away
+        harness.app.enterForeground()
+        try await waitUntil("sampled") { await harness.api.states == [.away] }
+        harness.app.enterBackground()
+    }
+
+    func testRotationKeepsTheOptInOnlyWithTheIntentOnAndAnEnrolledToken() async throws {
+        let enrolled = try await makeHarness(token: PresenceFixture.token(presence: true))
+        try await enrolled.app.pairReceiptsByExchange()
+        let kept = await enrolled.pairingAPI.optIns
+        let keptPriors = await enrolled.pairingAPI.priors
+        XCTAssertEqual(kept, [true])
+        XCTAssertEqual(keptPriors, [PresenceFixture.credential.token])
+        XCTAssertEqual(enrolled.tokens.load()?.issuedPermissions?.contains(Permission.presenceReport.rawValue), true)
+
+        // A rotation cannot add presence.report, so a narrow token rotates without the key.
+        let narrow = try await makeHarness(token: PresenceFixture.token(presence: false))
+        try await narrow.app.pairReceiptsByExchange()
+        let omitted = await narrow.pairingAPI.optIns
+        XCTAssertEqual(omitted, [false])
+    }
+
+    func testAccountWithoutPresenceNeverRequestsItOnPairing() async throws {
+        let harness = try await makeHarness(token: nil, capabilities: PresenceFixture.capabilities(presence: false),
+                                            enabled: false)
+        XCTAssertFalse(harness.app.showsPresenceSettings)
+        try await harness.app.pairReceiptsByExchange()
+        let optIns = await harness.pairingAPI.optIns
+        XCTAssertFalse(optIns.isEmpty)
+        XCTAssertFalse(optIns.contains(true))
+    }
+
+    func testColdStartThenLogoutStopsARegionThisProcessDidNotRegister() async throws {
+        // A fresh process: opted in, but the home point is unreadable, so nothing in memory says
+        // monitoring is active, while iOS still monitors the region from an earlier process.
+        let location = FakePresenceLocation(alreadyMonitoring: PresenceFixture.home)
+        let scheduler = FakeScheduler()
+        let harness = try await makeHarness(token: PresenceFixture.token(presence: true), withHome: false,
+                                            location: location, scheduler: scheduler)
+        XCTAssertFalse(harness.app.presence.hasHome)
+        XCTAssertNotNil(location.monitored)
+
+        let signedOut = await harness.app.signOut()
+        XCTAssertTrue(signedOut)
+        XCTAssertNil(location.monitored)
+        XCTAssertGreaterThanOrEqual(location.stopCount, 1)
+        XCTAssertGreaterThanOrEqual(scheduler.cancelled, 1)
+        XCTAssertFalse(harness.store.isEnabled)
+        XCTAssertNil(harness.app.presence.unsentState)
+    }
+
+    func testLogoutStopsMonitoringDeletesHomeAndClearsTheOptIn() async throws {
+        let harness = try await makeHarness(token: PresenceFixture.token(presence: true))
+        let app = harness.app
+        XCTAssertNotNil(harness.location.monitored)
+
+        let signedOut = await app.signOut()
+        XCTAssertTrue(signedOut)
+        XCTAssertFalse(app.presence.isEnabled)
+        XCTAssertFalse(harness.store.isEnabled)
+        XCTAssertNil(harness.store.loadHome())
+        XCTAssertNil(harness.location.monitored)
+        XCTAssertFalse(app.showsPresenceSettings)
+        app.presence.handle(.exited)
+        let calls = await harness.api.states
+        XCTAssertEqual(calls, [])
+    }
+}
+
+// MARK: - System adapters
+
+@MainActor
+final class PresenceSystemAdapterTests: XCTestCase {
+    func testKeychainStoreKeepsHomeOnTheDeviceAndClearsIt() throws {
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: "vesta.presence.store.\(UUID())"))
+        let store = KeychainPresenceHomeStore(defaults: defaults)
+        store.clearHome()
+        store.isEnabled = false
+        defer {
+            store.clearHome()
+            SecItemDelete([kSecClass as String: kSecClassGenericPassword,
+                           kSecAttrService as String: KeychainPresenceHomeStore.service,
+                           kSecAttrAccount as String: KeychainPresenceHomeStore.stateAccount] as CFDictionary)
+        }
+        XCTAssertTrue(store.isAvailable)
+        XCTAssertFalse(store.isEnabled)
+        store.isEnabled = true
+        XCTAssertTrue(store.isEnabled)
+        let reread = KeychainPresenceHomeStore(defaults: defaults)
+        XCTAssertTrue(reread.isEnabled, "The opt-in survives a relaunch in the Keychain")
+        XCTAssertTrue(defaults.dictionaryRepresentation().keys.allSatisfy { !$0.hasPrefix("vesta.presence") },
+                      "Nothing about presence goes to UserDefaults")
+        store.isEnabled = false
+
+        XCTAssertNil(store.loadHome())
+        try store.saveHome(PresenceFixture.home)
+        XCTAssertEqual(store.loadHome(), PresenceFixture.home)
+        try store.saveHome(HomeLocation(latitude: 1, longitude: 2))
+        XCTAssertEqual(store.loadHome(), HomeLocation(latitude: 1, longitude: 2))
+        store.clearHome()
+        XCTAssertNil(store.loadHome())
+        XCTAssertNil(defaults.object(forKey: "vesta.presence.home"), "Coordinates never go to UserDefaults")
+    }
+
+    func testCoreLocationProviderForwardsOnlyTheHomeRegionsEvents() throws {
+        let provider = CoreLocationPresenceProvider()
+        var events: [PresenceLocationEvent] = []
+        provider.onEvent = { events.append($0) }
+        let manager = CLLocationManager()
+        provider.startMonitoring(home: PresenceFixture.home, radius: 150)
+        defer { provider.stopMonitoring() }
+        let current = try XCTUnwrap(provider.currentIdentifier)
+        XCTAssertTrue(current.hasPrefix(CoreLocationPresenceProvider.regionPrefix))
+        let home = CLCircularRegion(center: .init(latitude: 10, longitude: 20), radius: 150, identifier: current)
+        let other = CLCircularRegion(center: .init(latitude: 10, longitude: 20), radius: 150, identifier: "other")
+
+        provider.locationManager(manager, didEnterRegion: home)
+        provider.locationManager(manager, didExitRegion: home)
+        provider.locationManager(manager, didDetermineState: .outside, for: home)
+        provider.locationManager(manager, monitoringDidFailFor: home, withError: URLError(.unknown))
+        provider.locationManager(manager, didEnterRegion: other)
+        provider.locationManager(manager, didExitRegion: other)
+        provider.locationManager(manager, didDetermineState: .inside, for: other)
+        provider.locationManager(manager, monitoringDidFailFor: other, withError: URLError(.unknown))
+        provider.locationManagerDidChangeAuthorization(manager)
+        // No pending fix: a late answer or failure is ignored.
+        provider.locationManager(manager, didUpdateLocations: [CLLocation(latitude: 1, longitude: 2)])
+        provider.locationManager(manager, didFailWithError: URLError(.unknown))
+
+        XCTAssertEqual(Array(events.prefix(4)), [.entered, .exited, .determined(.away), .monitoringFailed])
+        XCTAssertEqual(events.count, 5)
+        if case .authorizationChanged = events.last {} else { XCTFail("Authorization change not forwarded") }
+        XCTAssertEqual(provider.authorization, CoreLocationPresenceProvider.map(manager.authorizationStatus))
+    }
+
+    func testANewHomeGetsANewIdentifierAndIgnoresTheOldRegionsLateCallbacks() throws {
+        let provider = CoreLocationPresenceProvider()
+        defer { provider.stopMonitoring() }
+        var events: [PresenceLocationEvent] = []
+        provider.onEvent = { events.append($0) }
+        let manager = CLLocationManager()
+
+        provider.startMonitoring(home: PresenceFixture.home, radius: 150)
+        let old = try XCTUnwrap(provider.currentIdentifier)
+        provider.startMonitoring(home: HomeLocation(latitude: 11, longitude: 21), radius: 150)
+        let new = try XCTUnwrap(provider.currentIdentifier)
+        XCTAssertNotEqual(old, new)
+
+        // State is asked only after iOS confirms the new registration.
+        provider.requestState()
+        XCTAssertTrue(provider.hasDeferredStateRequest)
+        let oldRegion = CLCircularRegion(center: .init(latitude: 10, longitude: 20), radius: 150, identifier: old)
+        provider.locationManager(manager, didStartMonitoringFor: oldRegion)
+        XCTAssertTrue(provider.hasDeferredStateRequest, "The old region's confirmation does not count")
+        provider.locationManager(manager, didExitRegion: oldRegion)
+        provider.locationManager(manager, didDetermineState: .outside, for: oldRegion)
+        XCTAssertEqual(events, [], "A late callback for the previous home is ignored")
+
+        let newRegion = CLCircularRegion(center: .init(latitude: 11, longitude: 21), radius: 150, identifier: new)
+        provider.locationManager(manager, didStartMonitoringFor: newRegion)
+        XCTAssertFalse(provider.hasDeferredStateRequest)
+        provider.locationManager(manager, didDetermineState: .inside, for: newRegion)
+        XCTAssertEqual(events, [.determined(.home)])
+    }
+
+    func testCoreLocationProviderStopsEveryRegionAndSchedulerIsSafeToCall() {
+        let provider = CoreLocationPresenceProvider()
+        provider.startMonitoring(home: PresenceFixture.home, radius: 150)
+        provider.requestState()
+        _ = provider.monitoredHome  // CoreLocation updates monitoredRegions asynchronously.
+        provider.stopMonitoring()
+        provider.requestState()
+
+        let scheduler = BackgroundPresenceRefreshScheduler()
+        scheduler.schedule()
+        scheduler.cancel()
+        XCTAssertEqual(BackgroundPresenceRefreshScheduler.identifier, "ie.klatt.vesta.presence-refresh")
+    }
+}
+
+// MARK: - Locked iPhone and device-only consent (#97)
+
+/// A Keychain that models iOS data protection: before the first unlock nothing is readable; while locked
+/// only after-first-unlock items are; unlocked, everything is. Writes record the accessibility class.
+@MainActor
+private final class LockableKeychain: DeviceTokenKeychain {
+    enum Lock { case beforeFirstUnlock, locked, unlocked }
+    struct Item: Equatable {
+        var data: Data
+        var accessible: String
+    }
+
+    var lock: Lock = .unlocked
+    var failWrites = false
+    var failDeletes = false
+    var items: [String: Item] = [:]
+    private(set) var writtenAttributes: [[String: Any]] = []
+    private(set) var deletes = 0
+
+    private static func key(_ query: [String: Any]) -> String {
+        "\(query[kSecAttrService as String] as? String ?? "")|\(query[kSecAttrAccount as String] as? String ?? "")"
+    }
+
+    func seed(service: String, account: String, data: Data, accessible: String) {
+        items["\(service)|\(account)"] = Item(data: data, accessible: accessible)
+    }
+
+    func item(service: String, account: String) -> Item? { items["\(service)|\(account)"] }
+
+    private func readable(_ item: Item) -> Bool {
+        switch lock {
+        case .unlocked: true
+        case .locked: item.accessible == kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly as String
+        case .beforeFirstUnlock: false
+        }
+    }
+
+    func copyMatching(_ query: [String: Any]) -> (status: OSStatus, item: CFTypeRef?) {
+        guard let item = items[Self.key(query)] else { return (errSecItemNotFound, nil) }
+        guard readable(item) else { return (errSecInteractionNotAllowed, nil) }
+        return (errSecSuccess, item.data as NSData)
+    }
+
+    func update(_ query: [String: Any], attributes: [String: Any]) -> OSStatus {
+        writtenAttributes.append(attributes)
+        let key = Self.key(query)
+        guard var item = items[key] else { return errSecItemNotFound }
+        guard !failWrites, readable(item) else { return errSecInteractionNotAllowed }
+        if let data = attributes[kSecValueData as String] as? Data { item.data = data }
+        if let accessible = attributes[kSecAttrAccessible as String] as? String { item.accessible = accessible }
+        items[key] = item
+        return errSecSuccess
+    }
+
+    func add(_ item: [String: Any]) -> OSStatus {
+        writtenAttributes.append(item)
+        guard !failWrites, lock != .beforeFirstUnlock else { return errSecInteractionNotAllowed }
+        let key = Self.key(item)
+        guard items[key] == nil else { return errSecDuplicateItem }
+        guard let data = item[kSecValueData as String] as? Data,
+              let accessible = item[kSecAttrAccessible as String] as? String else { return errSecParam }
+        items[key] = Item(data: data, accessible: accessible)
+        return errSecSuccess
+    }
+
+    func delete(_ query: [String: Any]) -> OSStatus {
+        deletes += 1
+        guard !failDeletes else { return errSecInteractionNotAllowed }
+        return items.removeValue(forKey: Self.key(query)) == nil ? errSecItemNotFound : errSecSuccess
+    }
+}
+
+@MainActor
+final class PresenceLockedKeychainTests: XCTestCase {
+    private static let deviceService = "ie.klatt.vesta.device-token"
+    private static let afterFirstUnlock = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly as String
+    private static let whenUnlocked = kSecAttrAccessibleWhenUnlockedThisDeviceOnly as String
+    private static let binding = PresenceBinding(origin: PresenceFixture.origin, actor: "owner")
+
+    private func defaults() throws -> UserDefaults {
+        try XCTUnwrap(UserDefaults(suiteName: "vesta.presence.locked.\(UUID())"))
+    }
+
+    // MARK: Accessibility on writes
+
+    func testEveryDeviceTokenAndPresenceWriteIsAfterFirstUnlockThisDeviceOnly() throws {
+        let keychain = LockableKeychain()
+        let tokens = KeychainDeviceTokenStore(keychain: keychain)
+        let token = PresenceFixture.token(presence: true)
+        try tokens.save(token)
+        try tokens.savePendingRevocations([token])
+        try tokens.markPendingRevocationOverflow()
+        try tokens.saveRollbackQuarantine([token])
+        _ = try tokens.deviceNameSuffix()
+
+        let store = KeychainPresenceHomeStore(defaults: try defaults(), keychain: keychain)
+        store.isEnabled = true
+        store.binding = Self.binding
+        store.account = Self.binding.accountDigest
+        try store.saveHome(PresenceFixture.home)
+
+        XCTAssertEqual(keychain.items.count, 7)
+        XCTAssertTrue(keychain.items.values.allSatisfy { $0.accessible == Self.afterFirstUnlock })
+        for attributes in keychain.writtenAttributes {
+            XCTAssertEqual(attributes[kSecAttrAccessible as String] as? String, Self.afterFirstUnlock)
+            XCTAssertNil(attributes[kSecAttrSynchronizable as String], "Never synced to iCloud")
+        }
+        XCTAssertEqual(KeychainDeviceTokenStore.accessibility, Self.afterFirstUnlock)
+        XCTAssertEqual(KeychainPresenceHomeStore.accessibility, Self.afterFirstUnlock)
+
+        keychain.lock = .locked
+        let relaunched = KeychainPresenceHomeStore(defaults: try defaults(), keychain: keychain)
+        XCTAssertTrue(relaunched.isAvailable)
+        XCTAssertTrue(relaunched.isEnabled)
+        XCTAssertEqual(relaunched.binding, Self.binding)
+        XCTAssertEqual(relaunched.loadHome(), PresenceFixture.home)
+        XCTAssertEqual(try tokens.load(), token)
+    }
+
+    // MARK: Migration
+
+    func testMigrationReclassesOldItemsWithoutLosingTheToken() throws {
+        let keychain = LockableKeychain()
+        let token = PresenceFixture.token(presence: true)
+        let tokenData = try JSONEncoder().encode(token)
+        let pendingData = try JSONEncoder().encode([token])
+        keychain.seed(service: Self.deviceService, account: "receipts", data: tokenData, accessible: Self.whenUnlocked)
+        keychain.seed(service: Self.deviceService, account: "receipts-pending-revocations", data: pendingData,
+                      accessible: Self.whenUnlocked)
+        let store = KeychainDeviceTokenStore(keychain: keychain)
+        let pairing = ReceiptPairing(api: PresencePairingStub(issuePresence: true), store: store,
+                                     serverURL: { PresenceFixture.origin })
+
+        // Locked: the old class cannot be updated or read. Nothing is lost and nothing is cleared.
+        keychain.lock = .locked
+        XCTAssertFalse(store.migrateAccessibility())
+        pairing.migrateStorageAccessibility()
+        XCTAssertThrowsError(try store.load())
+        XCTAssertEqual(keychain.item(service: Self.deviceService, account: "receipts")?.accessible, Self.whenUnlocked)
+        XCTAssertEqual(keychain.deletes, 0)
+
+        // The first unlocked opportunity re-classes every item in place.
+        keychain.lock = .unlocked
+        pairing.migrateStorageAccessibility()
+        XCTAssertEqual(keychain.item(service: Self.deviceService, account: "receipts"),
+                       .init(data: tokenData, accessible: Self.afterFirstUnlock))
+        XCTAssertEqual(keychain.item(service: Self.deviceService, account: "receipts-pending-revocations"),
+                       .init(data: pendingData, accessible: Self.afterFirstUnlock))
+
+        // Done once per process, and idempotent when run again.
+        let writes = keychain.writtenAttributes.count
+        pairing.migrateStorageAccessibility()
+        XCTAssertEqual(keychain.writtenAttributes.count, writes)
+        XCTAssertTrue(store.migrateAccessibility())
+        XCTAssertEqual(keychain.items.count, 2)
+
+        keychain.lock = .locked
+        XCTAssertEqual(try store.load(), token, "Readable on a locked iPhone after the migration")
+        XCTAssertEqual(try store.loadPendingRevocations(), [token])
+    }
+
+    func testTheDefaultStoreMigrationIsANoOp() {
+        XCTAssertTrue(MemoryDeviceTokenStore().migrateAccessibility())
+    }
+
+    // MARK: Legacy UserDefaults
+
+    private func legacyOptIn(home: Bool, in defaults: UserDefaults, _ keychain: LockableKeychain) throws {
+        defaults.set(true, forKey: KeychainPresenceHomeStore.legacyEnabledKey)
+        defaults.set("away", forKey: KeychainPresenceHomeStore.legacyPendingKey)
+        defaults.set(Self.binding.accountDigest, forKey: KeychainPresenceHomeStore.legacyAccountKey)
+        guard home else { return }
+        keychain.seed(service: KeychainPresenceHomeStore.service, account: KeychainPresenceHomeStore.homeAccount,
+                      data: try JSONEncoder().encode(PresenceFixture.home), accessible: Self.afterFirstUnlock)
+    }
+
+    private func assertNoLegacyKeys(_ defaults: UserDefaults, line: UInt = #line) {
+        for key in [KeychainPresenceHomeStore.legacyEnabledKey, KeychainPresenceHomeStore.legacyAccountKey,
+                    KeychainPresenceHomeStore.legacyPendingKey] {
+            XCTAssertNil(defaults.object(forKey: key), key, line: line)
+        }
+    }
+
+    func testAnUpgradeOnTheSamePhoneKeepsTheOptInAndHomeWithoutThePendingVote() async throws {
+        let defaults = try defaults()
+        let keychain = LockableKeychain()
+        try legacyOptIn(home: true, in: defaults, keychain)
+        let store = KeychainPresenceHomeStore(defaults: defaults, keychain: keychain)
+        let location = FakePresenceLocation(alreadyMonitoring: PresenceFixture.home)
+        let api = PresenceAPIRecorder()
+        let reporter = PresenceReporter(api: api, location: location, store: store, scheduler: FakeScheduler())
+        reporter.target = { PresenceFixture.target }
+        reporter.isAllowed = { true }
+
+        // Until the account is known nothing is enabled, but nothing is cleared either.
+        XCTAssertFalse(reporter.isEnabled)
+        XCTAssertFalse(reporter.isIntentKnown())
+        reporter.handle(.exited)
+        XCTAssertNotNil(location.monitored)
+
+        reporter.bind(Self.binding)
+        XCTAssertTrue(reporter.isEnabled)
+        XCTAssertTrue(reporter.isIntentKnown())
+        XCTAssertTrue(reporter.isMonitoringReady)
+        XCTAssertEqual(location.startCount, 0)
+        XCTAssertEqual(reporter.binding, Self.binding)
+        assertNoLegacyKeys(defaults)
+        for _ in 0..<20 { await Task.yield() }
+        let calls = await api.states
+        XCTAssertEqual(calls, [], "The pending vote is not carried over")
+
+        let relaunched = KeychainPresenceHomeStore(defaults: defaults, keychain: keychain)
+        XCTAssertTrue(relaunched.isEnabled)
+        XCTAssertEqual(relaunched.loadHome(), PresenceFixture.home)
+    }
+
+    func testAnUpgradedAppKeepsItsEnrolledDeviceToken() async throws {
+        let phone = try enrolledPhone()
+        phone.presenceKeychain.items = [:]
+        try legacyOptIn(home: true, in: phone.defaults, phone.presenceKeychain)
+        let launch = await phone.launch()
+        await launch.app.bootstrap()
+        XCTAssertTrue(launch.app.presence.isEnabled)
+        let optIns = await launch.pairingAPI.optIns
+        XCTAssertEqual(optIns, [], "Not rotated out of the quorum")
+        launch.app.enterBackground()
+        let calls = await lockedExit(phone)
+        XCTAssertEqual(calls, [.away])
+    }
+
+    func testABackupRestoredWithoutTheDeviceOnlyHomeRequiresFreshConsent() throws {
+        let defaults = try defaults()
+        let keychain = LockableKeychain()
+        try legacyOptIn(home: false, in: defaults, keychain)
+        let store = KeychainPresenceHomeStore(defaults: defaults, keychain: keychain)
+        assertNoLegacyKeys(defaults)
+        let location = FakePresenceLocation(alreadyMonitoring: PresenceFixture.home)
+        let reporter = PresenceReporter(api: nil, location: location, store: store)
+        XCTAssertNil(location.monitored)
+        reporter.bind(Self.binding)
+        XCTAssertFalse(reporter.isEnabled)
+        reporter.setEnabled(true, for: Self.binding)
+        XCTAssertTrue(store.isEnabled, "Fresh consent is recorded device-only")
+        XCTAssertNil(defaults.object(forKey: KeychainPresenceHomeStore.legacyEnabledKey))
+    }
+
+    func testAnUpgradeUnderAnotherAccountRequiresFreshConsent() throws {
+        let defaults = try defaults()
+        let keychain = LockableKeychain()
+        try legacyOptIn(home: true, in: defaults, keychain)
+        let store = KeychainPresenceHomeStore(defaults: defaults, keychain: keychain)
+        let location = FakePresenceLocation(alreadyMonitoring: PresenceFixture.home)
+        let reporter = PresenceReporter(api: nil, location: location, store: store)
+        reporter.bind(PresenceBinding(origin: PresenceFixture.origin, actor: "second"))
+        XCTAssertFalse(reporter.isEnabled)
+        XCTAssertNil(location.monitored)
+        XCTAssertEqual(keychain.items, [:], "The old home point is deleted")
+        assertNoLegacyKeys(defaults)
+    }
+
+    func testARemovedEnrollmentSurvivesARelaunchAndAnOptOut() throws {
+        let defaults = try defaults()
+        let keychain = LockableKeychain()
+        let store = KeychainPresenceHomeStore(defaults: defaults, keychain: keychain)
+        XCTAssertNil(store.loadWithdrawal())
+        let withdrawal = PresenceWithdrawal(account: Self.binding.accountDigest, deviceID: "test-phone")
+        store.saveWithdrawal(withdrawal)
+        store.clearConsent()
+        let relaunched = KeychainPresenceHomeStore(defaults: defaults, keychain: keychain)
+        XCTAssertEqual(relaunched.loadWithdrawal(), withdrawal)
+        relaunched.saveWithdrawal(nil)
+        XCTAssertNil(relaunched.loadWithdrawal())
+    }
+
+    func testALegacyOptInNextToANewHomePointIsNotCarriedOver() throws {
+        let defaults = try defaults()
+        let keychain = LockableKeychain()
+        let store = KeychainPresenceHomeStore(defaults: defaults, keychain: keychain)
+        store.update { $0.consentID = UUID() }
+        try store.saveHome(PresenceFixture.home)
+        store.clearConsent()
+        try legacyOptIn(home: false, in: defaults, keychain)
+        XCTAssertNil(KeychainPresenceHomeStore(defaults: defaults, keychain: keychain).legacyAccount)
+        assertNoLegacyKeys(defaults)
+    }
+
+    func testALegacyOptInWaitsForAReadableAndWritableKeychain() throws {
+        let defaults = try defaults()
+        let keychain = LockableKeychain()
+        try legacyOptIn(home: true, in: defaults, keychain)
+        keychain.lock = .beforeFirstUnlock
+        let store = KeychainPresenceHomeStore(defaults: defaults, keychain: keychain)
+        XCTAssertFalse(store.isAvailable)
+        let reporter = PresenceReporter(api: nil, location: FakePresenceLocation(), store: store)
+        reporter.bind(Self.binding)
+        XCTAssertFalse(reporter.isEnabled)
+
+        keychain.lock = .unlocked
+        keychain.failWrites = true
+        reporter.bind(Self.binding)
+        XCTAssertFalse(reporter.isEnabled)
+        XCTAssertFalse(reporter.isIntentKnown())
+        keychain.failWrites = false
+        reporter.bind(Self.binding)
+        XCTAssertTrue(reporter.isEnabled)
+        XCTAssertTrue(reporter.hasHome)
+        assertNoLegacyKeys(defaults)
+    }
+
+    // MARK: A home point belongs to one opt-in
+
+    func testAHomePointThatCouldNotBeDeletedIsIgnoredByTheNextOptIn() throws {
+        let defaults = try defaults()
+        let keychain = LockableKeychain()
+        let store = KeychainPresenceHomeStore(defaults: defaults, keychain: keychain)
+        let reporter = PresenceReporter(api: nil, location: FakePresenceLocation(), store: store)
+        reporter.setEnabled(true, for: Self.binding)
+        try store.saveHome(PresenceFixture.home)
+        XCTAssertEqual(store.loadHome(), PresenceFixture.home)
+
+        // Deleting fails, so the opt-out only overwrites the record.
+        keychain.failDeletes = true
+        XCTAssertTrue(reporter.stop(clearingOptIn: true))
+        XCTAssertNotNil(keychain.item(service: KeychainPresenceHomeStore.service, account: KeychainPresenceHomeStore.homeAccount))
+        XCTAssertNil(store.loadHome())
+
+        for actor in ["owner", "second"] {
+            reporter.stop(clearingOptIn: true)
+            reporter.setEnabled(true, for: PresenceBinding(origin: PresenceFixture.origin, actor: actor))
+            let relaunched = KeychainPresenceHomeStore(defaults: defaults, keychain: keychain)
+            XCTAssertTrue(relaunched.isEnabled)
+            XCTAssertNil(relaunched.loadHome(), "The home of the earlier opt-in")
+            XCTAssertFalse(PresenceReporter(api: nil, location: FakePresenceLocation(), store: relaunched).hasHome)
+        }
+        try store.saveHome(HomeLocation(latitude: 1, longitude: 2))
+        XCTAssertEqual(KeychainPresenceHomeStore(defaults: defaults, keychain: keychain).loadHome(),
+                       HomeLocation(latitude: 1, longitude: 2))
+    }
+
+    func testUnreadableOrCorruptRecordsFailSafe() throws {
+        let keychain = LockableKeychain()
+        keychain.seed(service: KeychainPresenceHomeStore.service, account: KeychainPresenceHomeStore.stateAccount,
+                      data: Data("not json".utf8), accessible: Self.afterFirstUnlock)
+        let corrupt = KeychainPresenceHomeStore(defaults: try defaults(), keychain: keychain)
+        XCTAssertTrue(corrupt.isAvailable)
+        XCTAssertFalse(corrupt.isEnabled)
+
+        // A failed write keeps the last stored record, consent included, and reports the failure.
+        corrupt.isEnabled = true
+        let stored = keychain.item(service: KeychainPresenceHomeStore.service, account: KeychainPresenceHomeStore.stateAccount)
+        keychain.failWrites = true
+        XCTAssertFalse(corrupt.update { $0.account = "other" })
+        XCTAssertTrue(corrupt.isEnabled)
+        XCTAssertNil(corrupt.account)
+        XCTAssertEqual(keychain.item(service: KeychainPresenceHomeStore.service,
+                                     account: KeychainPresenceHomeStore.stateAccount), stored)
+        XCTAssertThrowsError(try corrupt.saveHome(PresenceFixture.home))
+        keychain.failWrites = false
+
+        // A binding whose digest does not match the stored account is never offered.
+        corrupt.binding = Self.binding
+        corrupt.account = "other"
+        let reporter = PresenceReporter(api: nil, location: FakePresenceLocation(), store: corrupt)
+        XCTAssertTrue(reporter.isEnabled)
+        XCTAssertNil(reporter.binding)
+    }
+
+    func testAFailedOptOutIsReportedAsNotCompletedAndCanBeRetried() throws {
+        let defaults = try defaults()
+        let keychain = LockableKeychain()
+        let store = KeychainPresenceHomeStore(defaults: defaults, keychain: keychain)
+        store.update { $0 = PresenceDeviceRecord(isEnabled: true, account: Self.binding.accountDigest, binding: Self.binding) }
+        try store.saveHome(PresenceFixture.home)
+        let location = FakePresenceLocation()
+        let reporter = PresenceReporter(api: nil, location: location, store: store)
+        XCTAssertNotNil(location.monitored)
+
+        keychain.failWrites = true
+        keychain.failDeletes = true
+        reporter.setEnabled(false)
+        XCTAssertTrue(reporter.isEnabled, "Not completed until the stored opt-in is gone")
+        XCTAssertEqual(reporter.notice, .optOutFailed)
+        XCTAssertEqual(reporter.notice?.message.key, DevicePairingError.storage.message.key)
+        XCTAssertFalse(reporter.isMonitoringReady)
+        XCTAssertNil(location.monitored, "Nothing wakes Vesta meanwhile")
+        XCTAssertFalse(KeychainPresenceHomeStore(defaults: defaults, keychain: keychain).isEnabled,
+                       "The marker turns it off in a later launch")
+
+        keychain.failWrites = false
+        reporter.setEnabled(false)
+        XCTAssertFalse(reporter.isEnabled, "Overwriting the record is enough when deleting it still fails")
+        XCTAssertNil(reporter.notice)
+        XCTAssertFalse(KeychainPresenceHomeStore(defaults: defaults, keychain: keychain).isEnabled)
+        XCTAssertNil(defaults.object(forKey: KeychainPresenceHomeStore.optedOutKey))
+    }
+
+    func testAFailedOptOutCompletesOnceTheKeychainRecovers() throws {
+        let defaults = try defaults()
+        let keychain = LockableKeychain()
+        let store = KeychainPresenceHomeStore(defaults: defaults, keychain: keychain)
+        let reporter = PresenceReporter(api: nil, location: FakePresenceLocation(), store: store)
+        reporter.setEnabled(true, for: Self.binding)
+        keychain.failWrites = true
+        keychain.failDeletes = true
+        reporter.setEnabled(false)
+        reporter.bind(Self.binding)
+        XCTAssertTrue(reporter.isEnabled)
+        keychain.failWrites = false
+        keychain.failDeletes = false
+        reporter.bind(Self.binding)
+        XCTAssertFalse(reporter.isEnabled)
+        XCTAssertEqual(keychain.items, [:])
+    }
+
+    func testASignOutDuringAKeychainFailureNeverBringsTheConsentBackForTheSameAccount() async throws {
+        // Storage that recovers before the relaunch, and storage that recovers only after signing in again.
+        for recoversBeforeSignIn in [true, false] {
+            let phone = try enrolledPhone(token: false)
+            try KeychainDeviceTokenStore(keychain: phone.deviceKeychain).save(PresenceFixture.token(presence: false))
+            let launch = await phone.launch()
+            await launch.app.bootstrap()
+            XCTAssertTrue(launch.app.presence.isEnabled)
+            phone.presenceKeychain.failWrites = true
+            phone.presenceKeychain.failDeletes = true
+            let signedOut = await launch.app.signOut()
+            XCTAssertTrue(signedOut)
+            XCTAssertNotNil(phone.presenceKeychain.item(service: KeychainPresenceHomeStore.service,
+                                                        account: KeychainPresenceHomeStore.stateAccount),
+                            "Neither deleted nor overwritten")
+
+            func recover() {
+                phone.presenceKeychain.failWrites = false
+                phone.presenceKeychain.failDeletes = false
+            }
+            if recoversBeforeSignIn { recover() }
+            let relaunched = await phone.launch()
+            await relaunched.app.bootstrap()
+            await relaunched.app.login(user: "owner", password: "fake-password")
+            XCTAssertEqual(relaunched.app.phase, .ready)
+            XCTAssertFalse(relaunched.app.presence.isEnabled)
+            recover()
+            await relaunched.app.refresh()
+            XCTAssertFalse(relaunched.app.presence.isEnabled)
+            let optIns = await relaunched.pairingAPI.optIns
+            XCTAssertFalse(optIns.contains(true))
+
+            let cold = await phone.launch()
+            await cold.app.bootstrap()
+            XCTAssertFalse(cold.app.presence.isEnabled)
+            XCTAssertFalse(cold.app.presence.hasHome)
+            XCTAssertNil(phone.defaults.object(forKey: KeychainPresenceHomeStore.optedOutKey), "Cleanup is done")
+            XCTAssertNil(phone.presenceStore.loadHome())
+            cold.app.setPresenceEnabled(true)
+            XCTAssertTrue(phone.presenceStore.isEnabled, "Fresh consent works again")
+        }
+    }
+
+    func testAnOptInThatCannotBeStoredStaysOff() throws {
+        let keychain = LockableKeychain()
+        keychain.failWrites = true
+        let reporter = PresenceReporter(api: nil, location: FakePresenceLocation(),
+                                        store: KeychainPresenceHomeStore(defaults: try defaults(), keychain: keychain))
+        reporter.setEnabled(true, for: Self.binding)
+        XCTAssertFalse(reporter.isEnabled)
+    }
+
+    func testAFailedCleanupIsRetriedInsteadOfRestoringTheConsent() throws {
+        let defaults = try defaults()
+        let keychain = LockableKeychain()
+        let store = KeychainPresenceHomeStore(defaults: defaults, keychain: keychain)
+        let reporter = PresenceReporter(api: nil, location: FakePresenceLocation(), store: store)
+        reporter.setEnabled(true, for: Self.binding)
+        keychain.failWrites = true
+        keychain.failDeletes = true
+        XCTAssertFalse(reporter.stop(clearingOptIn: true))
+        XCTAssertFalse(reporter.isEnabled)
+        keychain.failWrites = false
+        keychain.failDeletes = false
+        reporter.bind(Self.binding)
+        XCTAssertFalse(reporter.isEnabled)
+        XCTAssertFalse(KeychainPresenceHomeStore(defaults: defaults, keychain: keychain).isEnabled)
+    }
+
+    // MARK: Before the first unlock
+
+    func testAStoreUnreadableBeforeFirstUnlockIsNeverClearedAndLoadsLater() async throws {
+        let keychain = LockableKeychain()
+        let setup = KeychainPresenceHomeStore(defaults: try defaults(), keychain: keychain)
+        setup.isEnabled = true
+        setup.account = Self.binding.accountDigest
+        setup.binding = Self.binding
+        try setup.saveHome(PresenceFixture.home)
+        let saved = keychain.items
+
+        keychain.lock = .beforeFirstUnlock
+        let store = KeychainPresenceHomeStore(defaults: try defaults(), keychain: keychain)
+        XCTAssertFalse(store.isAvailable)
+        store.isEnabled = false
+        let location = FakePresenceLocation(alreadyMonitoring: PresenceFixture.home)
+        let api = PresenceAPIRecorder()
+        let reporter = PresenceReporter(api: api, location: location, store: store, scheduler: FakeScheduler())
+        reporter.target = { PresenceFixture.target }
+        reporter.isAllowed = { true }
+        reporter.bind(Self.binding)
+        reporter.handle(.exited)
+        reporter.refresh()
+        XCTAssertFalse(reporter.isEnabled)
+        XCTAssertEqual(keychain.items, saved, "Nothing is cleared or overwritten while unreadable")
+        XCTAssertNotNil(location.monitored, "The region keeps monitoring")
+
+        keychain.lock = .locked
+        location.answer = .away
+        reporter.deliverPending()
+        XCTAssertTrue(reporter.isEnabled)
+        XCTAssertTrue(reporter.isMonitoringReady)
+        try await waitUntil("current place delivered") { await api.states.first == .away }
+    }
+
+    // MARK: Background report from the device-only stores
+
+    /// One iPhone across launches: its Keychains and defaults outlive each `launch()`.
+    @MainActor
+    private struct Phone {
+        let defaults: UserDefaults
+        let sessions = HookedSessionKeychain()
+        let deviceKeychain = LockableKeychain()
+        let presenceKeychain = LockableKeychain()
+
+        var backendURLs: BackendURLStore { BackendURLStore(userDefaults: defaults) }
+        var sessionStore: CredentialSessionStore { CredentialSessionStore(backendURLStore: backendURLs, keychain: sessions) }
+        var presenceStore: KeychainPresenceHomeStore { KeychainPresenceHomeStore(defaults: defaults, keychain: presenceKeychain) }
+
+        func setLocked(_ locked: Bool) {
+            sessions.base.setLocked(locked)
+            deviceKeychain.lock = locked ? .locked : .unlocked
+            presenceKeychain.lock = locked ? .locked : .unlocked
+        }
+
+        func launch(user: String = "owner") async -> Launch {
+            let presenceStore = presenceStore
+            let api = PresenceAPIRecorder()
+            let presence = PresenceReporter(api: api, location: FakePresenceLocation(), store: presenceStore,
+                                            scheduler: FakeScheduler(), sleep: { _ in await Task.yield() })
+            let pairingAPI = PresencePairingStub(issuePresence: true)
+            let pairing = ReceiptPairing(api: pairingAPI, store: KeychainDeviceTokenStore(keychain: deviceKeychain),
+                                         serverURL: { PresenceFixture.origin })
+            let mock = MockHestiaAPI()
+            await mock.setFeatures(PresenceFixture.features)
+            await mock.setCapabilities(PresenceFixture.capabilities(presence: true, user: user))
+            let app = AppState(api: mock, receiptPairing: pairing, sessionStore: sessionStore,
+                               events: { _ in AsyncStream { $0.finish() } }, presence: presence)
+            return Launch(app: app, api: api, pairing: pairing, pairingAPI: pairingAPI, mock: mock, presenceStore: presenceStore)
+        }
+    }
+
+    private struct Launch {
+        let app: AppState
+        let api: PresenceAPIRecorder
+        let pairing: ReceiptPairing
+        let pairingAPI: PresencePairingStub
+        let mock: MockHestiaAPI
+        let presenceStore: KeychainPresenceHomeStore
+    }
+
+    /// An unlocked iPhone, signed in and opted in, with an enrolled device token.
+    private func enrolledPhone(binding: PresenceBinding = binding, migrated: Bool = true, token: Bool = true) throws -> Phone {
+        let phone = Phone(defaults: try defaults())
+        try phone.sessionStore.commitAuthoritative(origin: PresenceFixture.origin, actor: "owner", token: "v2.presence.session")
+        if token {
+            phone.deviceKeychain.seed(service: Self.deviceService, account: "receipts",
+                                      data: try JSONEncoder().encode(PresenceFixture.token(presence: true)),
+                                      accessible: migrated ? Self.afterFirstUnlock : Self.whenUnlocked)
+        }
+        let setup = phone.presenceStore
+        setup.update { $0 = PresenceDeviceRecord(isEnabled: true, account: binding.accountDigest, binding: binding) }
+        try setup.saveHome(PresenceFixture.home)
+        return phone
+    }
+
+    private func settle() async { for _ in 0..<50 { await Task.yield() } }
+
+    /// A region exit in a fresh, locked launch.
+    private func lockedExit(_ phone: Phone) async -> [ReportedPresence] {
+        phone.setLocked(true)
+        let launch = await phone.launch()
+        launch.app.presence.handle(.exited)
+        await settle()
+        return await launch.api.states
+    }
+
+    /// A cold launch while locked: the session record (unlocked-only) cannot be read, the device token
+    /// and presence record are read from their after-first-unlock items.
+    func testALockedColdRegionWakeReportsAwayFromTheDeviceOnlyStores() async throws {
+        for bootstrap in [false, true] {
+            let phone = try enrolledPhone()
+            phone.setLocked(true)
+            let launch = await phone.launch()
+            if bootstrap { await launch.app.bootstrap() }
+            XCTAssertTrue(launch.app.presence.isMonitoringReady)
+            launch.app.presence.handle(.exited)
+            try await waitUntil("away reported while locked") { await launch.api.states == [.away] }
+            let targets = await launch.api.targets
+            XCTAssertEqual(targets, [PresenceFixture.target])
+            try await waitUntil("accepted") { launch.app.presence.unsentState == nil }
+        }
+    }
+
+    func testALockedWakeWithAnotherAccountsBindingSendsNothing() async throws {
+        let phone = try enrolledPhone(binding: PresenceBinding(origin: PresenceFixture.origin, actor: "second"))
+        let calls = await lockedExit(phone)
+        XCTAssertEqual(calls, [], "The device token belongs to another actor")
+    }
+
+    func testBootstrapMigratesAnOldTokenAndLaterLockedWakesReport() async throws {
+        let phone = try enrolledPhone(migrated: false)
+        let launch = await phone.launch()
+        await launch.app.bootstrap()
+        XCTAssertEqual(phone.deviceKeychain.item(service: Self.deviceService, account: "receipts")?.accessible, Self.afterFirstUnlock)
+        launch.app.enterBackground()
+        let calls = await lockedExit(phone)
+        XCTAssertEqual(calls, [.away])
+    }
+
+    func testALockedBootstrapKeepsTheOldTokenAndTheForegroundRetriesTheMigration() async throws {
+        let phone = try enrolledPhone(migrated: false)
+        phone.setLocked(true)
+        let launch = await phone.launch()
+        await launch.app.bootstrap()
+        launch.app.presence.handle(.exited)
+        await settle()
+        let none = await launch.api.states
+        XCTAssertEqual(none, [], "errSecInteractionNotAllowed: nothing sent yet")
+        XCTAssertEqual(launch.app.presence.unsentState, .away, "The vote is kept for a retry")
+        XCTAssertEqual(phone.deviceKeychain.deletes, 0, "A locked read never unpairs or clears")
+        XCTAssertEqual(phone.deviceKeychain.item(service: Self.deviceService, account: "receipts")?.accessible, Self.whenUnlocked)
+
+        phone.setLocked(false)
+        launch.app.enterForeground()
+        XCTAssertEqual(phone.deviceKeychain.item(service: Self.deviceService, account: "receipts")?.accessible, Self.afterFirstUnlock)
+        try await waitUntil("retried once readable") { await launch.api.states.first == .away }
+        try await waitUntil("accepted") { launch.app.presence.unsentState == nil }
+        launch.app.enterBackground()
+    }
+
+    // MARK: Interrupted sign-out or account switch
+
+    /// Runs `action` and returns the Keychains as they were when the session change reached its own write,
+    /// which is all a process that exits right there leaves behind.
+    private func interrupt(_ phone: Phone, at mutation: TestSessionKeychain.Mutation, restoring: Bool = true,
+                           _ action: () async -> Void) async throws {
+        let box = InterruptBox()
+        phone.sessions.hook.withLock {
+            $0 = { performed in
+                guard performed == mutation else { return }
+                MainActor.assumeIsolated {
+                    if box.left == nil { box.left = (phone.deviceKeychain.items, phone.presenceKeychain.items) }
+                }
+            }
+        }
+        await action()
+        phone.sessions.hook.withLock { $0 = nil }
+        let state = try XCTUnwrap(box.left)
+        guard restoring else {
+            XCTAssertNotNil(state.device["\(Self.deviceService)|receipts-pending-revocations"], "The change got as far as staging")
+            return
+        }
+        phone.deviceKeychain.items = state.device
+        phone.presenceKeychain.items = state.presence
+    }
+
+    func testASignOutInterruptedAfterItsCommitNeverReportsAgain() async throws {
+        let phone = try enrolledPhone()
+        let launch = await phone.launch()
+        await launch.app.bootstrap()
+        try await interrupt(phone, at: .delete(.authoritative)) { _ = await launch.app.signOut() }
+        XCTAssertTrue(phone.presenceStore.isEnabled, "The process ended before presence was cleaned up")
+        XCTAssertNil(phone.presenceStore.binding, "The stop marker was stored before the commit")
+
+        let calls = await lockedExit(phone)
+        XCTAssertEqual(calls, [])
+
+        phone.setLocked(false)
+        let relaunched = await phone.launch()
+        await relaunched.app.bootstrap()
+        XCTAssertFalse(relaunched.app.presence.isEnabled, "The sign-out finishes once the session can be read")
+        XCTAssertFalse(phone.presenceStore.isEnabled)
+        XCTAssertNil(phone.presenceStore.loadHome())
+        try await waitUntil("the ended session's token is revoked") {
+            await relaunched.pairingAPI.revokedTokens == [PresenceFixture.credential.token]
+        }
+        XCTAssertNil(phone.deviceKeychain.item(service: Self.deviceService, account: "receipts"))
+    }
+
+    func testAnAccountSwitchInterruptedAfterItsCommitNeverReportsToTheOldAccount() async throws {
+        let phone = try enrolledPhone()
+        let launch = await phone.launch()
+        await launch.app.bootstrap()
+        await launch.mock.setCapabilities(PresenceFixture.capabilities(presence: true, user: "second"))
+        try await interrupt(phone, at: .write(.authoritative)) {
+            await launch.app.login(user: "second", password: "fake-password")
+        }
+        XCTAssertNil(phone.presenceStore.binding)
+        let calls = await lockedExit(phone)
+        XCTAssertEqual(calls, [])
+
+        phone.setLocked(false)
+        let relaunched = await phone.launch(user: "second")
+        await relaunched.app.bootstrap()
+        XCTAssertFalse(relaunched.app.presence.isEnabled)
+        let optIns = await relaunched.pairingAPI.optIns
+        XCTAssertFalse(optIns.contains(true))
+    }
+
+    func testAnAccountSwitchIsRefusedUntilTheOldBindingIsDurablyRemoved() async throws {
+        let phone = try enrolledPhone()
+        phone.presenceKeychain.lock = .beforeFirstUnlock
+        let launch = await phone.launch(user: "owner")
+        await launch.app.bootstrap()
+        // A leftover intent reserves the old token, so the switch cannot stage it for revocation.
+        let token = PresenceFixture.token(presence: true)
+        let devices = KeychainDeviceTokenStore(keychain: phone.deviceKeychain)
+        try devices.saveRotationJournal([RotationJournalRecord(
+            state: .intent, server: token.server, capturedActor: "owner", expectedOwnerKey: token.ownerKey,
+            slotTokenID: token.credential.tokenID, priorToken: token
+        )])
+        let before = phone.sessions.base.storedData(for: .authoritative)
+
+        // Unreadable record, then a readable one that cannot be written.
+        for (lock, failWrites) in [(LockableKeychain.Lock.beforeFirstUnlock, false), (.unlocked, true)] {
+            phone.presenceKeychain.lock = lock
+            phone.presenceKeychain.failWrites = failWrites
+            await launch.app.login(user: "second", password: "fake-password")
+            XCTAssertEqual(launch.app.sessionStorageError, .credentialStorage)
+            let signedOut = await launch.app.signOut()
+            XCTAssertFalse(signedOut)
+            XCTAssertEqual(phone.sessions.base.storedData(for: .authoritative), before, "The old session is still the stored one")
+            XCTAssertEqual(try devices.loadPendingRevocations(), [])
+        }
+
+        // Once the binding can be removed the switch commits; a process exit right there reports nothing.
+        phone.presenceKeychain.failWrites = false
+        await launch.mock.setCapabilities(PresenceFixture.capabilities(presence: true, user: "second"))
+        try await interrupt(phone, at: .write(.authoritative)) {
+            await launch.app.login(user: "second", password: "fake-password")
+        }
+        XCTAssertNotEqual(phone.sessions.base.storedData(for: .authoritative), before)
+        XCTAssertEqual(try devices.load(), token, "Neither staged nor cleared: only the missing binding blocks it")
+        XCTAssertEqual(try devices.loadPendingRevocations(), [])
+        let calls = await lockedExit(phone)
+        XCTAssertEqual(calls, [])
+    }
+
+    func testAPresenceKeychainFailureNeverBlocksSignInOrSignOutWithoutAPresenceToken() async throws {
+        for (lock, failWrites) in [(LockableKeychain.Lock.beforeFirstUnlock, false), (.unlocked, true)] {
+            let phone = try enrolledPhone(token: false)
+            // The journal reserves nothing and the installed token cannot report.
+            try KeychainDeviceTokenStore(keychain: phone.deviceKeychain).save(PresenceFixture.token(presence: false))
+            phone.presenceKeychain.lock = lock
+            let launch = await phone.launch()
+            await launch.app.bootstrap()
+            phone.presenceKeychain.failWrites = failWrites
+            phone.presenceKeychain.failDeletes = failWrites
+            await launch.mock.setCapabilities(PresenceFixture.capabilities(presence: true, user: "second"))
+            await launch.app.login(user: "second", password: "fake-password")
+            XCTAssertNil(launch.app.sessionStorageError)
+            XCTAssertFalse(launch.app.presence.isEnabled)
+            let signedOut = await launch.app.signOut()
+            XCTAssertTrue(signedOut)
+            XCTAssertNil(phone.sessions.base.storedData(for: .authoritative))
+
+            phone.presenceKeychain.lock = .unlocked
+            launch.app.presence.refresh()
+            XCTAssertFalse(launch.app.presence.isEnabled, "A withdrawn opt-in is not loaded back")
+        }
+    }
+
+    func testOnlyAnExchangeThatAskedForPresenceCountsAsOneThatMayReport() async throws {
+        for optedIn in [false, true] {
+            let phone = try enrolledPhone(token: false)
+            if !optedIn { phone.presenceKeychain.items = [:] }
+            let launch = await phone.launch()
+            await launch.pairingAPI.hold()
+            let connecting = Task { await launch.app.bootstrap() }
+            try await waitUntil("held exchange") { await launch.pairingAPI.isHeld }
+            let asked = await launch.pairingAPI.optIns
+            XCTAssertEqual(asked, [optedIn])
+            XCTAssertEqual(launch.pairing.mayReportPresence, optedIn)
+            let signedOut = await launch.app.signOut()
+            XCTAssertTrue(signedOut)
+            await launch.pairingAPI.release()
+            await connecting.value
+            XCTAssertFalse(launch.pairing.mayReportPresence)
+        }
+    }
+
+    func testATokenThatCannotBeReadCountsAsOneThatMayReport() throws {
+        let phone = try enrolledPhone()
+        let pairing = ReceiptPairing(api: PresencePairingStub(issuePresence: true),
+                                     store: KeychainDeviceTokenStore(keychain: phone.deviceKeychain),
+                                     serverURL: { PresenceFixture.origin })
+        XCTAssertTrue(pairing.mayReportPresence)
+        phone.deviceKeychain.items = [:]
+        XCTAssertFalse(pairing.mayReportPresence)
+        phone.deviceKeychain.seed(service: Self.deviceService, account: "receipts", data: Data(), accessible: Self.whenUnlocked)
+        phone.deviceKeychain.lock = .locked
+        XCTAssertTrue(pairing.mayReportPresence)
+    }
+
+    func testASessionChangeThatFailsToCommitKeepsTheOptInAndTheToken() async throws {
+        for signOut in [true, false] {
+            let phone = try enrolledPhone()
+            let launch = await phone.launch()
+            await launch.app.bootstrap()
+            try await interrupt(phone, at: signOut ? .delete(.authoritative) : .write(.authoritative), restoring: false) {
+                phone.sessions.base.failNext(signOut ? .delete(.authoritative) : .write(.authoritative))
+                if signOut { _ = await launch.app.signOut() } else {
+                    await launch.app.login(user: "second", password: "fake-password")
+                }
+            }
+            XCTAssertTrue(launch.app.presence.isEnabled)
+            XCTAssertEqual(phone.presenceStore.binding, Self.binding)
+            let devices = KeychainDeviceTokenStore(keychain: phone.deviceKeychain)
+            XCTAssertEqual(try devices.loadPendingRevocations(), [], "The staging is undone with the binding")
+
+            let calls = await lockedExit(phone)
+            XCTAssertEqual(calls, [.away], "Locked wakes keep reporting for the account that stayed")
+
+            phone.setLocked(false)
+            await launch.mock.setCapabilitiesError(.unauthorized)
+            await launch.app.refresh()
+            XCTAssertEqual(launch.app.phase, .needsAuth)
+            await settle()
+            let revoked = await launch.pairingAPI.revokedTokens
+            XCTAssertEqual(revoked, [], "A later 401 does not revoke it")
+            XCTAssertEqual(try devices.load(), PresenceFixture.token(presence: true))
+        }
+    }
+
+    func testASessionChangeInterruptedBeforeItsCommitIsUndoneOnTheNextUnlockedLaunch() async throws {
+        let phone = try enrolledPhone()
+        let launch = await phone.launch()
+        await launch.app.bootstrap()
+        try await interrupt(phone, at: .write(.authoritative)) {
+            phone.sessions.base.failNext(.write(.authoritative))
+            await launch.app.login(user: "second", password: "fake-password")
+        }
+        let devices = KeychainDeviceTokenStore(keychain: phone.deviceKeychain)
+        XCTAssertEqual(try devices.loadPendingRevocations().map(\.credential), [PresenceFixture.credential])
+        let blocked = await lockedExit(phone)
+        XCTAssertEqual(blocked, [], "Not certain which session is in place: nothing reports")
+
+        phone.setLocked(false)
+        let relaunched = await phone.launch()
+        await relaunched.app.bootstrap()
+        XCTAssertEqual(try devices.loadPendingRevocations(), [])
+        XCTAssertEqual(phone.presenceStore.binding, Self.binding)
+        relaunched.app.enterBackground()
+        let calls = await lockedExit(phone)
+        XCTAssertEqual(calls, [.away])
+    }
+
+    func testATokenStagedForRevocationIsRejectedWithoutASession() async throws {
+        let phone = try enrolledPhone()
+        phone.setLocked(true)
+        let launch = await phone.launch()
+        let bound = BoundSession(origin: PresenceFixture.origin, actor: "owner", token: "")
+        XCTAssertNotNil(launch.pairing.presenceCredential(for: bound, afterSessionExpiry: true))
+        XCTAssertNotNil(try launch.pairing.stageActiveDetachment(launch.pairing.currentActiveToken()))
+        XCTAssertNil(launch.pairing.presenceCredential(for: bound, afterSessionExpiry: true))
+        let calls = await lockedExit(phone)
+        XCTAssertEqual(calls, [])
+    }
+
+    // MARK: A record that becomes readable after another account signed in
+
+    func testARecoveredRecordNeverCarriesConsentIntoAnotherAccount() async throws {
+        let phone = try enrolledPhone(token: false)
+        try phone.sessionStore.commitAuthoritative(origin: PresenceFixture.origin, actor: "second", token: "v2.second.session")
+        phone.presenceKeychain.lock = .beforeFirstUnlock
+        let launch = await phone.launch(user: "second")
+        XCTAssertFalse(launch.presenceStore.isAvailable)
+        await launch.app.bootstrap()
+        XCTAssertEqual(launch.app.phase, .ready)
+
+        phone.presenceKeychain.lock = .unlocked
+        launch.app.presence.refresh()
+        XCTAssertFalse(launch.app.presence.isEnabled, "The first account's consent is not the second's")
+        XCTAssertFalse(phone.presenceStore.isEnabled)
+        XCTAssertNil(phone.presenceStore.loadHome())
+        _ = try? await launch.app.pairReceiptsByExchange()
+        let optIns = await launch.pairingAPI.optIns
+        XCTAssertFalse(optIns.isEmpty)
+        XCTAssertFalse(optIns.contains(true))
+        XCTAssertFalse(launch.app.presence.isEnabled(for: nil))
+    }
+
+    func testARecoveredRecordOfTheSameAccountIsKept() async throws {
+        let phone = try enrolledPhone()
+        phone.presenceKeychain.lock = .beforeFirstUnlock
+        let launch = await phone.launch()
+        await launch.app.bootstrap()
+        XCTAssertFalse(launch.app.presence.isEnabled)
+        let optIns = await launch.pairingAPI.optIns
+        XCTAssertEqual(optIns, [], "An unreadable opt-in never rotates presence.report away")
+        phone.presenceKeychain.lock = .unlocked
+        launch.app.presence.refresh()
+        XCTAssertTrue(launch.app.presence.isEnabled)
+        XCTAssertEqual(phone.presenceStore.binding, Self.binding)
+    }
+
+    // MARK: Session expiry across launches
+
+    func testAnExpiredSessionKeepsReportingAfterAnUnlockedRelaunch() async throws {
+        let phone = try enrolledPhone()
+        let launch = await phone.launch()
+        await launch.app.bootstrap()
+        await launch.mock.setCapabilitiesError(.unauthorized)
+        await launch.app.refresh()
+        XCTAssertEqual(launch.app.phase, .needsAuth)
+        XCTAssertNil(phone.sessions.base.storedData(for: .authoritative), "The 401 removed the stored session")
+
+        // Offline, so this launch sees no 401 of its own.
+        let relaunched = await phone.launch()
+        await relaunched.mock.setProbeError(URLError(.notConnectedToInternet))
+        await relaunched.app.bootstrap()
+        let requests = await relaunched.mock.capabilityRequests
+        XCTAssertEqual(requests, [])
+        XCTAssertTrue(relaunched.app.presence.isEnabled)
+        relaunched.app.presence.handle(.exited)
+        try await waitUntil("reported after the relaunch") { await relaunched.api.states == [.away] }
+        let targets = await relaunched.api.targets
+        XCTAssertEqual(targets, [PresenceFixture.target])
+
+        let signedOut = await relaunched.app.signOut()
+        XCTAssertTrue(signedOut)
+        let calls = await lockedExit(phone)
+        XCTAssertEqual(calls, [], "An explicit sign-out still ends it")
+    }
+
+    // MARK: Binding only with consent
+
+    func testACapabilityRefreshAfterOptOutDoesNotRecreateTheBinding() async throws {
+        let phone = try enrolledPhone()
+        let launch = await phone.launch()
+        await launch.app.bootstrap()
+        XCTAssertEqual(phone.presenceStore.binding, Self.binding)
+        launch.app.setPresenceEnabled(false)
+        await launch.app.refresh()
+        XCTAssertEqual(phone.presenceStore.record, PresenceDeviceRecord())
+        XCTAssertNil(launch.app.presence.binding)
+    }
+}
+
+@MainActor
+private final class InterruptBox {
+    var left: (device: [String: LockableKeychain.Item], presence: [String: LockableKeychain.Item])?
+}
+
+/// Calls `hook` with each mutation before performing it.
+private final class HookedSessionKeychain: SessionKeychain, Sendable {
+    let base = TestSessionKeychain()
+    let hook = OSAllocatedUnfairLock<(@Sendable (TestSessionKeychain.Mutation) -> Void)?>(initialState: nil)
+
+    func read(_ account: SessionKeychainAccount) throws -> Data? { try base.read(account) }
+
+    func write(_ data: Data, to account: SessionKeychainAccount) throws {
+        hook.withLock { $0 }?(.write(account))
+        try base.write(data, to: account)
+    }
+
+    func delete(_ account: SessionKeychainAccount) throws {
+        hook.withLock { $0 }?(.delete(account))
+        try base.delete(account)
+    }
+}

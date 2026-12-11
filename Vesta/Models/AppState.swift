@@ -35,6 +35,15 @@ final class AppState {
     }
     private(set) var rooms: [RoomGroup] = []
     private(set) var summary: Summary?
+    /// Hestia's mode from the last discovery snapshot (e.g. "standalone").
+    private(set) var homeMode: String?
+    /// A user refresh (pull-to-refresh or the Home overview button) is in flight. It stays set until
+    /// the latest one finishes, so a superseded refresh can't clear it early.
+    private(set) var isRefreshing = false
+    /// The user refresh's own permission check was superseded by a foreground or denial
+    /// check, and the refresh is waiting for that newer check before loading discovery.
+    private(set) var isRefreshFollowingNewerCheck = false
+    var homeOverview: HomeOverview? { HomeOverview(summary: summary, mode: homeMode) }
     private(set) var globals: Globals?
     private(set) var klima: Components.Schemas.Klima?
     private(set) var klimaState: Components.Schemas.KlimaState?
@@ -58,16 +67,31 @@ final class AppState {
     private let api: any HestiaAPI
     private let redeemQRLogin: @Sendable (URL, String) async throws -> QRLoginResponse
     private let sessionStore: CredentialSessionStore
+    /// Signed-out bearers Hestia has not revoked yet. Nil falls back to a single logout attempt.
+    private let logoutQueue: LogoutRetryQueue?
     private var backendURLStore: BackendURLStore { sessionStore.backendURLStore }
     private var activeOrigin: URL {
         sessionStore.currentSnapshot()?.origin ?? backendURLStore.currentEffectiveURL()
     }
     let receiptPairing: ReceiptPairing
+    /// Away-alarm presence from the device-only home geofence (hestia #436).
+    let presence: PresenceReporter
+    /// Away-alarm push registration (hestia #441).
+    let alarmPush: AlarmPushRegistrar
+    private let alarmAPI: (any AlarmAPI)?
+    @ObservationIgnored private weak var activeAlarmStore: AlarmStore?
+    @ObservationIgnored private var alarmDevices: AlarmDevicesStore?
+    /// A notification tap asked for the alarm screen; Home opens it once the session is ready.
+    private(set) var pendingAlarmScreen = false
+    /// The pairing sheets requested or on screen, each until it has finished dismissing.
+    private var pairingSheets: [UUID: (accessGeneration: Int, isShown: Bool)] = [:]
     private let makeEvents: @Sendable (SSESessionSnapshot) -> AsyncStream<EventStream.Event>
     private let eventRetryDelay: @Sendable (Duration) async throws -> Void
     private(set) var eventTask: Task<Void, Never>?
     private var eventRunID: UUID?
     private var eventStage: EventStage?
+    /// The contract the open stream was requested with; nil until a run opens one.
+    private var openEventContract: (version: String?, run: UUID)?
     private var isInForeground = true
     private var lifecycleGeneration = 0
     private var didBootstrap = false
@@ -79,22 +103,41 @@ final class AppState {
     private var authAttempt = 0
     /// Bumped on sign-out and backend change so a login still in flight
     /// can't pair against the new session.
-    private var sessionGeneration = 0
+    private var sessionGeneration = 0 {
+        didSet {
+            alarmDevices?.clear()
+            alarmDevices = nil
+        }
+    }
     private var capabilitiesGeneration = 0
     private var discoveryGeneration = 0
     private var refreshRevision = 0
+    /// Bumped when a user refresh starts or the session resets; only the latest refresh may clear `isRefreshing`.
+    private var userRefreshToken = 0
+    /// Discovery loads in start order, and the newest one whose snapshot was published: a load
+    /// that started earlier never overwrites the snapshot of one that started later.
+    private var discoveryLoadsStarted = 0
+    private var publishedDiscoveryLoad = 0
     private var activeCapabilitiesRefresh: CapabilityRefresh?
     @ObservationIgnored private weak var openReceiptFlow: ReceiptFlow?
     /// A new login waits for cleanup and the current backend switch's connection.
     private var resetTask: Task<Void, Never>?
+    /// Finishes a denial after the capability refresh, or returns if the session moved on.
+    private(set) var deviceDenialFollowUp: Task<Void, Never>?
     private weak var activeBudgetStore: BudgetStore?
     private var budgetGeneration = 0
+    /// Session, budget access, and device credential captured when the open store was bound.
+    private var openBudgetFence: BudgetReadFence?
     private var handledBudgetDenialGeneration: Int?
     private(set) var budgetDenialHandlingCount = 0
     private weak var activeReceiptReviewStore: ReceiptReviewStore?
     private var receiptReviewGeneration = 0
     private var handledReceiptReviewDenialGeneration: Int?
     private weak var activeAgendaStore: AgendaStore?
+    private var presenceUnenrollPending = false
+    /// The session a 401 or expiry ended. Presence keeps using its still-valid device token until the
+    /// next sign-in or an explicit sign-out; neither the token nor the intent is touched.
+    private var expiredPresenceSession: BoundSession?
 
     private struct DiscoveryFence: Equatable {
         let session: Int
@@ -104,6 +147,17 @@ final class AppState {
     private struct Fence: Equatable {
         let discovery: DiscoveryFence
         let capabilities: Int
+    }
+
+    /// Session generation, budget access, and the installed device credential.
+    /// The bearer is part of the credential: a same-slot rotation keeps the token
+    /// id and owner key, and still closes Budget. Feature flags stay out.
+    private struct BudgetReadFence: Equatable {
+        let sessionGeneration: Int
+        let access: BudgetAccess
+        let tokenID: String
+        let ownerKey: String
+        let bearer: String
     }
 
     private enum EventStage {
@@ -135,7 +189,6 @@ final class AppState {
     }
 
     private struct LoginCommit {
-        let session: BoundSession
         let hydration: CapabilityRefresh?
         let cleanup: Task<Void, Never>?
     }
@@ -186,6 +239,47 @@ final class AppState {
 
     var receiptsUseExchange: Bool { serverFeatures?.supports(.deviceExchange) == true }
 
+    enum ReceiptPairingAction: Equatable {
+        /// The server exchanges the signed-in session for a device token.
+        case pair
+        /// The exchange rejected the session, so the user has to sign in again first.
+        case signIn
+        /// The server doesn't offer `device_exchange`, so this iPhone can't pair with it.
+        case updateServer
+    }
+
+    /// What the pairing UI offers. Pairing only uses the device exchange.
+    var receiptPairingAction: ReceiptPairingAction {
+        guard receiptsUseExchange else { return .updateServer }
+        return receiptPairing.requiresExchangeSignIn ? .signIn : .pair
+    }
+
+    static let updateServerToPairNotice: LocalizedStringResource = "Update Hestia to pair this iPhone."
+
+    /// What a confirmed **Unpair iPhone** removes: the credential stored when the user confirmed, in the
+    /// receipt access generation of that moment.
+    struct ReceiptUnpairTarget: Equatable {
+        let accessGeneration: Int
+        let token: StoredReceiptDeviceToken
+    }
+
+    /// Captures the unpair target synchronously at confirmation, or `nil` when no credential is stored.
+    func receiptUnpairTarget() throws -> ReceiptUnpairTarget? {
+        guard let token = try receiptPairing.currentActiveToken() else { return nil }
+        return ReceiptUnpairTarget(accessGeneration: receiptAccessGeneration, token: token)
+    }
+
+    /// Unpairs `target` only while its generation is current and its credential is still the stored one,
+    /// so an exchange or scope change between confirmation and this call never revokes a newer credential.
+    func unpairReceipts(_ target: ReceiptUnpairTarget) async throws {
+        guard target.accessGeneration == receiptAccessGeneration else { return }
+        // Stop before the revocation await. The opt-in stays, so pairing again asks hestia for presence.
+        presence.stop(clearingOptIn: false)
+        // Unpair also ends alarm push: delete the registration with the session, then unregister from APNs.
+        alarmPush.stop(target: alarmTarget())
+        try await receiptPairing.unpair(expected: target.token)
+    }
+
     private var currentReceiptScope: ReceiptSessionScope {
         let session = sessionStore.currentSnapshot()
         let origin = session?.origin ?? activeOrigin
@@ -218,25 +312,36 @@ final class AppState {
 
     /// Native budget reads stay hidden until hestia advertises
     /// `budget_native_read` and capabilities grant `budget.view` (V2 plan §10).
-    /// Only tests and the DEBUG launch override turn this on.
+    /// The build flag is on in every configuration. Tests can still turn it off.
     var nativeBudgetEnabled = AppConfig.nativeBudgetEnabledForBuild {
         didSet {
             if nativeBudgetEnabled != oldValue { closeBudget() }
         }
     }
+    var budgetAccess: BudgetAccess? {
+        BudgetAccess.resolve(enabled: nativeBudgetEnabled, features: serverFeatures, capabilities: capabilities)
+    }
+
     var budgetAPI: (any BudgetAPI)? {
         guard let api = api as? any BudgetAPI, let session = sessionStore.currentSnapshot(),
-              NativeBudgetGate.isEligible(enabled: nativeBudgetEnabled, features: serverFeatures, capabilities: capabilities),
+              let access = budgetAccess,
               let token = receiptPairing.nativeBudgetCredential(for: session.origin, session: session) else { return nil }
         let generation = budgetGeneration
+        let capturedSession = sessionGeneration
         let scope = ReceiptSessionScope(
             origin: session.origin, actor: session.actor, ownerKey: token.ownerKey, credential: token.credential
         )
         return SessionBoundBudgetAPI(api: api, scope: scope, isCurrent: { [weak self] in
-            self?.isCurrentBudgetAPI(session: session, token: token, generation: generation) == true
+            self?.isCurrentBudgetAPI(
+                session: session, token: token, generation: generation,
+                sessionGeneration: capturedSession, expectedAccess: access
+            ) == true
         }, onDenial: { [weak self] error in
             guard let self, handledBudgetDenialGeneration != generation,
-                  isCurrentBudgetAPI(session: session, token: token, generation: generation) else { return false }
+                  isCurrentBudgetAPI(
+                    session: session, token: token, generation: generation,
+                    sessionGeneration: capturedSession, expectedAccess: access
+                  ) else { return false }
             handledBudgetDenialGeneration = generation
             budgetDenialHandlingCount += 1
             closeBudget()
@@ -252,23 +357,354 @@ final class AppState {
         })
     }
 
+    /// Shown where Budget would be when a delegated grant exists but the installed
+    /// token does not carry `budget.view`. Nothing is exchanged until the user pairs.
+    var budgetPairingNotice: LocalizedStringResource? {
+        guard phase == .ready, budgetAccess?.role == .delegate, budgetAPI == nil else { return nil }
+        if hasBoundDeviceForSettings {
+            return "To see the shared budget, unpair this device and then pair it again in Settings."
+        }
+        return "To see the shared budget, pair this device in Settings."
+    }
+
+    /// Pair, unpair, and the five-device notice. Reachable for a budget grant as well as receipts.
+    var showsDevicePairingSettings: Bool {
+        receiptsAPI != nil || budgetAccess != nil
+    }
+
+    /// Home opens the receipt scanner only when the bound token can add receipts.
+    var canCaptureReceipt: Bool {
+        receiptsAPI != nil && receiptPairing.status == .paired
+    }
+
+    /// Settings lists Unpair for any bound device token, including a budget-only one.
+    var hasBoundDeviceForSettings: Bool {
+        receiptPairing.hasBoundDeviceSlot
+    }
+
+    /// A rotation keeps this token's permission ceiling, so it cannot add `budget.view`.
+    var offersRotatingDevicePair: Bool {
+        guard receiptPairingAction == .pair, hasBoundDeviceForSettings else { return false }
+        if budgetAccess?.role == .delegate, budgetAPI == nil { return false }
+        // A rotation keeps the token's ceiling, so it cannot add presence.report either.
+        if presenceOptInNotice != nil { return false }
+        return true
+    }
+
+    // MARK: - Away alarm presence
+
+    /// Settings shows **Away alarm** only for a signed-in actor whose capabilities grant
+    /// `presence.report` on a hestia with the device exchange. Older servers never grant it.
+    var showsPresenceSettings: Bool {
+        guard phase == .ready, let capabilities, !capabilities.isAuthOff,
+              capabilities.installation.contains(.presenceReport),
+              serverFeatures?.supports(.deviceExchange) == true,
+              sessionStore.currentSnapshot()?.actor?.isEmpty == false else { return false }
+        return true
+    }
+
+    /// Like the shared-budget notice: an opted-in iPhone whose token lacks presence.report must pair afresh.
+    var presenceOptInNotice: LocalizedStringResource? {
+        guard showsPresenceSettings, presence.isEnabled else { return nil }
+        let session = sessionStore.currentSnapshot()
+        if hasBoundDeviceForSettings {
+            guard presence.reportingRefused || isPresenceWithdrawn
+                    || receiptPairing.boundTokenLacksPresence(for: session) else { return nil }
+            return "To report when you’re away, unpair this device and then pair it again in Settings."
+        }
+        return "To report when you’re away, pair this device in Settings."
+    }
+
+    /// The **Report when I’m away** toggle. Turning it off stops reporting at once, then rotates the device
+    /// token without `presence_opt_in` so hestia unenrolls this iPhone. A failed rotation retries on foreground.
+    func setPresenceEnabled(_ enabled: Bool) {
+        if enabled { presence.bind(presenceBinding) }
+        presence.setEnabled(enabled, for: presenceBinding)
+        if !enabled {
+            presenceUnenrollPending = true
+            unenrollPresenceIfNeeded()
+        }
+    }
+
+    /// The account the persisted intent and home point belong to.
+    private var presenceBinding: PresenceBinding? {
+        PresenceBinding(session: sessionStore.currentSnapshot())
+    }
+
+    /// Binds the opt-in to the account whose session is in place. After a session change that never committed,
+    /// its device token is first taken off the revocation list; until that succeeds nothing reports without a session.
+    private func resumePresence(_ binding: PresenceBinding?) {
+        guard let binding else { return }
+        if presence.isSuspended(for: binding),
+           (try? receiptPairing.keepPresenceCredential(for: binding)) == nil { return }
+        presence.bind(binding)
+    }
+
+    /// With the intent off, a token still carrying presence.report rotates once without the opt-in.
+    /// A busy exchange defers this until it settles; a failed rotation retries on foreground.
+    private func unenrollPresenceIfNeeded() {
+        guard presenceUnenrollPending, !presence.isEnabled, !receiptPairing.isBusy else { return }
+        presenceUnenrollPending = false
+        guard let session = sessionStore.currentSnapshot(),
+              let token = try? receiptPairing.currentActiveToken(),
+              token.issuedPermissions?.contains(Permission.presenceReport.rawValue) == true else { return }
+        let generation = sessionGeneration
+        Task { [weak self] in
+            guard let self, generation == sessionGeneration, session == sessionStore.currentSnapshot() else { return }
+            try? await exchangeDeviceToken(reason: .refresh)
+        }
+    }
+
+    private var presenceAllowedByCapabilities: Bool {
+        guard let capabilities else { return true }
+        return !capabilities.isAuthOff && capabilities.installation.contains(.presenceReport)
+    }
+
+    private func presenceTarget() -> PresenceReportTarget? {
+        if let session = sessionStore.currentSnapshot() {
+            guard let token = receiptPairing.presenceCredential(for: session) else { return nil }
+            return presenceTarget(token, origin: session.origin)
+        }
+        if let expired = expiredPresenceSession {
+            guard let token = receiptPairing.presenceCredential(for: expired, afterSessionExpiry: true) else { return nil }
+            return presenceTarget(token, origin: expired.origin)
+        }
+        // No session: a cold region wake on a locked iPhone cannot read it yet (it is readable only while
+        // unlocked), or it expired in an earlier launch. The device-only binding names the account the opt-in
+        // belongs to (a sign-out removes it first), and only a device token issued presence.report for exactly
+        // that origin and actor may report. The session bearer itself is never needed here.
+        guard let binding = presence.binding else { return nil }
+        let bound = BoundSession(origin: binding.origin, actor: binding.actor, token: "")
+        guard let token = receiptPairing.presenceCredential(for: bound, afterSessionExpiry: true) else { return nil }
+        return presenceTarget(token, origin: binding.origin)
+    }
+
+    /// Nil for an enrollment a manager removed: hestia would refuse the report.
+    private func presenceTarget(_ token: StoredReceiptDeviceToken, origin: URL) -> PresenceReportTarget? {
+        guard let actor = token.actor,
+              !presence.isWithdrawn(token.credential.tokenID, for: PresenceBinding(origin: origin, actor: actor)) else { return nil }
+        return PresenceReportTarget(origin: origin, credential: token.credential)
+    }
+
+    // MARK: - Away alarm screen and push
+
+    /// The alarm screen needs `alarm.view` and `system.manage_users` from a signed-in actor. Older servers never grant it, so the
+    /// screen and the push toggle stay hidden there without a request.
+    var canViewAlarm: Bool {
+        alarmAPI != nil && alarmPushAllowedByCapabilities
+    }
+
+    /// `alarm.control`: without it the mode and acknowledgements are read-only.
+    var canControlAlarm: Bool {
+        canViewAlarm && capabilities?.canControlAlarm == true
+    }
+
+    /// **Alarm notifications** in Settings. hestia delivers alarm pushes only to accounts with `alarm.view`.
+    var showsAlarmPushSettings: Bool { phase == .ready && alarmPushAllowedByCapabilities }
+
+    /// Settings shows the **Away alarm** section for either presence reporting or alarm notifications.
+    var showsAwayAlarmSettings: Bool { showsPresenceSettings || showsAlarmPushSettings }
+
+    private var alarmPushAllowedByCapabilities: Bool {
+        capabilities?.canViewAlarm == true && sessionStore.currentSnapshot()?.actor?.isEmpty == false
+    }
+
+    private func alarmTarget() -> AlarmSessionTarget? {
+        guard let session = sessionStore.currentSnapshot(), session.actor?.isEmpty == false,
+              !session.token.isEmpty else { return nil }
+        return AlarmSessionTarget(origin: session.origin, token: session.token)
+    }
+
+    /// The **Alarm notifications** toggle.
+    func setAlarmPushEnabled(_ enabled: Bool) async {
+        if enabled { alarmPush.bind(account: presenceBinding?.accountDigest) }
+        await alarmPush.setEnabled(enabled)
+    }
+
+    /// Opens the alarm screen bound to the current session, or nil without `alarm.view`.
+    func makeAlarmStore(
+        pollSleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
+    ) -> AlarmStore? {
+        guard phase == .ready, canViewAlarm, let api = alarmAPI, let target = alarmTarget() else { return nil }
+        closeAlarm()
+        let session = sessionGeneration
+        let store = AlarmStore(
+            api: api, target: target,
+            canControl: { [weak self] in self?.canControlAlarm ?? false },
+            isCurrent: { [weak self] in
+                guard let self else { return false }
+                return sessionGeneration == session && alarmTarget() == target && canViewAlarm
+            },
+            // Without `ioc.view`, or while the stream is down, no live frame reaches the screen.
+            needsPolling: { [weak self] in
+                guard let self else { return false }
+                return isInForeground && !isEventStreamConnected
+            },
+            sleep: pollSleep,
+            onForbidden: { [weak self] in
+                guard let self, sessionGeneration == session else { return }
+                closeAlarm()
+                _ = beginCapabilityRefresh(source: .denial)
+            },
+            onUnauthorized: { [weak self] in
+                guard let self, sessionGeneration == session else { return }
+                invalidateSession()
+            },
+            devices: alarmDevicesStore(api: api as? any AlarmDevicesAPI, target: target)
+        )
+        activeAlarmStore = store
+        return store
+    }
+
+    /// One store per session: closing and reopening the alarm screen keeps a removal that is in flight.
+    private func alarmDevicesStore(api: (any AlarmDevicesAPI)?, target: AlarmSessionTarget) -> AlarmDevicesStore? {
+        guard let api, let account = presenceBinding else { return nil }
+        if let open = alarmDevices, !open.isCleared, open.target == target { return open }
+        alarmDevices?.clear()
+        let session = sessionGeneration
+        let store = AlarmDevicesStore(
+            api: api, target: target,
+            canManage: { [weak self] in self?.canControlAlarm ?? false },
+            isCurrent: { [weak self] in
+                guard let self else { return false }
+                return sessionGeneration == session && alarmTarget() == target && canViewAlarm
+            },
+            // The alarm screen stays open and says so; the refreshed grants decide what it still offers.
+            onForbidden: { [weak self] in
+                guard let self, sessionGeneration == session else { return }
+                _ = beginCapabilityRefresh(source: .denial)
+            },
+            onUnauthorized: { [weak self] in
+                guard let self, sessionGeneration == session else { return }
+                invalidateSession()
+            },
+            onRemoved: { [weak self] deviceID in
+                guard let self, sessionGeneration == session else { return }
+                alarmDeviceRemoved(deviceID, account: account)
+                // Removing a device can arm the alarm: hestia's status says whether it did.
+                activeAlarmStore?.liveEventReceived()
+            }
+        )
+        alarmDevices = store
+        return store
+    }
+
+    /// A manager removed a presence enrollment. When it is this iPhone's own, its device token no longer
+    /// carries `presence.report`: Settings asks for a fresh pairing instead of going on as if it reported.
+    private func alarmDeviceRemoved(_ deviceID: String, account: PresenceBinding) {
+        guard let token = try? receiptPairing.currentActiveToken(), token.credential.tokenID == deviceID,
+              token.actor == account.actor, OriginMatcher.matches(token.server, account.origin) else { return }
+        presence.recordWithdrawal(of: deviceID, for: account)
+    }
+
+    /// A manager removed the enrollment of the device token this session holds.
+    private var isPresenceWithdrawn: Bool {
+        guard let withdrawal = presence.withdrawal, let account = presenceBinding,
+              let token = try? receiptPairing.currentActiveToken(),
+              token.credential.tokenID == withdrawal.deviceID else { return false }
+        return presence.isWithdrawn(withdrawal.deviceID, for: account)
+    }
+
+    func closeAlarm() {
+        activeAlarmStore?.clear()
+        activeAlarmStore = nil
+    }
+
+    /// Home opens the alarm screen for a notification tap once the session is ready and grants are known.
+    var alarmScreenRequestReady: Bool { pendingAlarmScreen && phase == .ready && capabilities != nil }
+
+    /// Whether Home may open the alarm screen for a pending tap now. Without `alarm.view` the tap is
+    /// dropped, even behind a sheet; otherwise it waits until a covering or pairing sheet is gone.
+    func canOpenPendingAlarmScreen(isCovered: Bool = false) -> Bool {
+        guard alarmScreenRequestReady else { return false }
+        guard canViewAlarm else {
+            pendingAlarmScreen = false
+            return false
+        }
+        return !isCovered && !isPairingSheetUp
+    }
+
+    /// Any pairing sheet, opened from Home, Settings, or a receipt: a notification tap never interrupts one.
+    /// It counts from the request. A request whose receipt access ended before the sheet showed never shows.
+    var isPairingSheetUp: Bool {
+        pairingSheets.values.contains { $0.isShown || $0.accessGeneration == receiptAccessGeneration }
+    }
+
+    func pairingSheetRequested(_ id: UUID) {
+        pairingSheets[id] = (receiptAccessGeneration, pairingSheets[id]?.isShown ?? false)
+    }
+
+    func pairingSheetShown(_ id: UUID) { pairingSheets[id] = (receiptAccessGeneration, true) }
+
+    func pairingSheetDismissed(_ id: UUID) { pairingSheets[id] = nil }
+
+    /// Consumes a pending notification tap: the store to show, or nil.
+    func takePendingAlarmScreen(isCovered: Bool = false) -> AlarmStore? {
+        guard canOpenPendingAlarmScreen(isCovered: isCovered) else { return nil }
+        pendingAlarmScreen = false
+        // The screen is already open: refresh it instead of replacing the store it shows.
+        if let open = activeAlarmStore, !open.isCleared {
+            open.liveEventReceived()
+            return open
+        }
+        return makeAlarmStore()
+    }
+
+    /// App-delegate and notification-center callbacks, relayed by ``AlarmPushInbox``.
+    func handleAlarmPush(_ event: AlarmPushInbox.Event) {
+        switch event {
+        case .registered(let token): alarmPush.didRegister(deviceToken: token)
+        case .registrationFailed: alarmPush.didFailToRegister()
+        case .opened: pendingAlarmScreen = true
+        case .received: activeAlarmStore?.liveEventReceived()
+        }
+    }
+
     private func isCurrentBudgetAPI(
         session: BoundSession,
         token: StoredReceiptDeviceToken,
-        generation: Int
+        generation: Int,
+        sessionGeneration expectedSession: Int,
+        expectedAccess: BudgetAccess
     ) -> Bool {
-        guard generation == budgetGeneration, session == sessionStore.currentSnapshot(),
-              NativeBudgetGate.isEligible(enabled: nativeBudgetEnabled, features: serverFeatures,
-                                          capabilities: capabilities) else { return false }
-        return token == receiptPairing.nativeBudgetCredential(for: session.origin, session: session)
+        guard generation == budgetGeneration,
+              expectedSession == sessionGeneration,
+              budgetAccess == expectedAccess,
+              let live = receiptPairing.nativeBudgetCredential(for: session.origin, session: session),
+              let ownerKey = live.ownerKey else { return false }
+        return live.credential.tokenID == token.credential.tokenID
+            && ownerKey == token.ownerKey
+            && live.credential.token == token.credential.token
+    }
+
+    private func currentBudgetReadFence() -> BudgetReadFence? {
+        guard let session = sessionStore.currentSnapshot(),
+              let access = budgetAccess,
+              let token = receiptPairing.nativeBudgetCredential(for: session.origin, session: session),
+              let ownerKey = token.ownerKey,
+              !token.credential.tokenID.isEmpty, !token.credential.token.isEmpty else { return nil }
+        return BudgetReadFence(
+            sessionGeneration: sessionGeneration, access: access,
+            tokenID: token.credential.tokenID, ownerKey: ownerKey, bearer: token.credential.token
+        )
+    }
+
+    /// Any change of session, BudgetAccess, or the installed credential closes Budget.
+    private func syncOpenBudgetBinding() {
+        guard let store = activeBudgetStore, !store.isCleared else { return }
+        guard let fence = currentBudgetReadFence(), fence == openBudgetFence else {
+            closeBudget()
+            return
+        }
     }
 
     func makeBudgetStore(now: Date = Date()) -> BudgetStore? {
         guard phase == .ready else { return nil }
         closeBudget()
-        guard let api = budgetAPI else { return nil }
-        let store = BudgetStore(api: api, now: now)
+        guard let api = budgetAPI, let access = budgetAccess, let fence = currentBudgetReadFence() else { return nil }
+        let store = BudgetStore(api: api, access: access, now: now)
         activeBudgetStore = store
+        openBudgetFence = fence
         return store
     }
 
@@ -276,6 +712,7 @@ final class AppState {
         budgetGeneration += 1
         activeBudgetStore?.clear()
         activeBudgetStore = nil
+        openBudgetFence = nil
     }
 
     var receiptReviewEnabled = AppConfig.receiptReviewEnabledForBuild {
@@ -311,6 +748,11 @@ final class AppState {
                 break
             }
             return true
+        }, allowsEvidence: { [weak self] in
+            guard let self, isCurrentReceiptReviewAPI(session: session, token: token, generation: generation) else { return false }
+            return ReceiptReviewGate.allowsEvidence(token, features: serverFeatures, capabilities: capabilities)
+        }, allowsGroupDetail: { [weak self] in
+            self?.serverFeatures?.receiptDeviceGroupDetail == true
         })
     }
 
@@ -340,9 +782,24 @@ final class AppState {
             guard let self, isCurrentReceiptReviewAPI(session: session, token: token, generation: generation),
                   let capabilities else { return false }
             return ReceiptReviewGate.allowsMatching(token, capabilities: capabilities)
+        }, allowsTransactionSearch: { [weak self] in
+            guard let self, isCurrentReceiptReviewAPI(session: session, token: token, generation: generation) else { return false }
+            return ReceiptReviewGate.allowsTransactionSearch(token, features: serverFeatures, capabilities: capabilities)
+        }, allowsTransactionPickerV2: { [weak self] in
+            guard let self, isCurrentReceiptReviewAPI(session: session, token: token, generation: generation) else { return false }
+            return ReceiptReviewGate.allowsTransactionPickerV2(token, features: serverFeatures, capabilities: capabilities)
+        }, allowsEvidence: { [weak self] in
+            guard let self, isCurrentReceiptReviewAPI(session: session, token: token, generation: generation) else { return false }
+            return ReceiptReviewGate.allowsEvidence(token, features: serverFeatures, capabilities: capabilities)
+        }, allowsGroupDetail: { [weak self] in
+            self?.serverFeatures?.receiptDeviceGroupDetail == true
+        }, allowsGroupPayment: { [weak self] in
+            ReceiptReviewGate.allowsGroupPayment(
+                token, features: self?.serverFeatures, capabilities: self?.capabilities
+            )
         }, isCurrent: { [weak self] in
             self?.isCurrentReceiptReviewAPI(session: session, token: token, generation: generation) == true
-        })
+        }, evidenceDetailCooldown: receiptPairing.evidenceDetailCooldown, sessionCommitID: session.commitID)
         activeReceiptReviewStore = store
         return store
     }
@@ -405,14 +862,36 @@ final class AppState {
     init(api: (any HestiaAPI)? = nil,
          receiptPairing: ReceiptPairing? = nil,
          sessionStore: CredentialSessionStore = CredentialSessionStore(),
+         logoutQueue: LogoutRetryQueue? = nil,
          redeemQRLogin: (@Sendable (URL, String) async throws -> QRLoginResponse)? = nil,
          events: @escaping @Sendable (SSESessionSnapshot) -> AsyncStream<EventStream.Event> = { EventStream.changes(snapshot: $0) },
-         eventRetryDelay: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }) {
+         eventRetryDelay: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
+         presence: PresenceReporter? = nil,
+         alarmAPI: (any AlarmAPI)? = nil,
+         alarmPush: AlarmPushRegistrar? = nil) {
         let backendURLStore = sessionStore.backendURLStore
         let receiptPairing = receiptPairing ?? ReceiptPairing(serverURL: { backendURLStore.currentEffectiveURL() })
         self.sessionStore = sessionStore
         self.receiptPairing = receiptPairing
-        self.api = api ?? APIClient(receiptPairing: receiptPairing, sessionStore: sessionStore)
+        let resolvedAPI = api ?? APIClient(receiptPairing: receiptPairing, sessionStore: sessionStore)
+        self.api = resolvedAPI
+        // The app's own client persists the queue in the Keychain. An injected API brings its own queue, if any.
+        self.logoutQueue = logoutQueue ?? (api != nil ? nil : LogoutRetryQueue(
+            send: { await resolvedAPI.remoteLogout(token: $0, origin: $1) },
+            isLive: { [sessionStore] token in sessionStore.currentSnapshot()?.token == token }
+        ))
+        // An injected API (tests) never touches the device's location or Keychain unless it brings a reporter.
+        self.presence = presence ?? (api != nil
+            ? PresenceReporter(api: nil, location: InertPresenceLocation(), store: MemoryPresenceHomeStore())
+            : PresenceReporter(api: resolvedAPI as? any PresenceReportingAPI, location: CoreLocationPresenceProvider(),
+                               store: KeychainPresenceHomeStore(), scheduler: BackgroundPresenceRefreshScheduler()))
+        // An injected API (tests) never prompts for notifications or registers with APNs unless it brings a registrar.
+        self.alarmAPI = alarmAPI ?? (api != nil ? nil : resolvedAPI as? any AlarmAPI)
+        self.alarmPush = alarmPush ?? (api != nil
+            ? AlarmPushRegistrar(api: nil, permission: InertNotificationSeam(), registering: InertNotificationSeam(),
+                                 store: MemoryAlarmPushStore())
+            : AlarmPushRegistrar(api: resolvedAPI as? any AlarmPushAPI, permission: SystemNotificationPermission(),
+                                 registering: SystemRemoteNotifications(), store: DefaultsAlarmPushStore()))
         self.redeemQRLogin = redeemQRLogin ?? QRLoginAPI().redeem
         self.makeEvents = events
         self.eventRetryDelay = eventRetryDelay
@@ -420,6 +899,10 @@ final class AppState {
         tempScale = TempScale(rawValue: UserDefaults.standard.string(forKey: Self.tempScaleKey) ?? "C") ?? .celsius
         appLanguage = UserDefaults.standard.string(forKey: Self.languageKey)
         receiptPairing.bindSessionStore(sessionStore)
+        self.presence.target = { [weak self] in self?.presenceTarget() }
+        self.presence.isAllowed = { [weak self] in self?.presenceAllowedByCapabilities ?? false }
+        self.alarmPush.target = { [weak self] in self?.alarmTarget() }
+        self.alarmPush.isAllowed = { [weak self] in self?.alarmPushAllowedByCapabilities ?? false }
     }
 
     // MARK: - Session
@@ -429,6 +912,7 @@ final class AppState {
     func bootstrap() async {
         guard !didBootstrap else { return }
         didBootstrap = true
+        receiptPairing.migrateStorageAccessibility()
         #if DEBUG
         // Screenshot/demo bootstrap: `-vesta.url <url> [-vesta.user u -vesta.pass p]`.
         // DEBUG-only — stripped from Release builds.
@@ -539,6 +1023,10 @@ final class AppState {
         sessionStorageError = nil
         backendURLString = activeOrigin.absoluteString
         receiptPairing.retryInterruptedDetach()
+        retryPendingLogouts()
+        // Record the restored account's device-only binding for a later locked wake.
+        resumePresence(presenceBinding)
+        if sessionStore.currentSnapshot() == nil { presence.finishInterruptedSignOut() }
     }
 
     private func isCurrentRestore(_ snapshot: RefreshSnapshot, attempt: Int) -> Bool {
@@ -592,8 +1080,6 @@ final class AppState {
         }
         await finishInitialAuth(using: commit.hydration)
         await commit.cleanup?.value
-        guard attempt.id == authAttempt, sessionStore.currentSnapshot() == commit.session, !Task.isCancelled else { return }
-        await pairReceiptsAfterLogin(user: user, password: password, server: commit.session.origin)
     }
 
     func signIn(with payload: QRLoginPayload) async throws {
@@ -649,9 +1135,21 @@ final class AppState {
         var stagedDevice: StoredReceiptDeviceToken?
         // Preserve the V2b receipt handoff across crashes. The authoritative
         // Keychain write still precedes publishing the replacement session.
-        let committed = try sessionStore.commitAuthoritative(origin: origin, actor: actor, token: token) { replacement in
-            stagedDevice = try receiptPairing.prepareForLogin(from: oldSession, to: replacement)
+        var suspended: PresenceBinding?
+        let committed: BoundSession
+        do {
+            committed = try sessionStore.commitAuthoritative(origin: origin, actor: actor, token: token) { replacement in
+                suspended = try presence.suspendBinding(unless: PresenceBinding(session: replacement),
+                                                        required: receiptPairing.mayReportPresence)
+                stagedDevice = try receiptPairing.prepareForLogin(from: oldSession, to: replacement)
+            }
+        } catch {
+            resumePresence(suspended)
+            throw error
         }
+        #if VESTA_UAT
+        UATSeam.recordSessionJTI(for: committed.token)
+        #endif
         sessionGeneration += 1
         sessionStorageError = nil
         needsSessionRestore = false
@@ -662,6 +1160,15 @@ final class AppState {
         backendURLString = committed.origin.absoluteString
         prepareInitialAuth(features: preloadedProbe ?? serverFeatures)
         let detached = stagedDevice.flatMap { receiptPairing.finishStagedDetachment($0) }
+        // Another account or server: the previous opt-in and home point do not carry over.
+        if stagedDevice != nil { presence.stop(clearingOptIn: true) }
+        if let oldSession, oldSession.actor != committed.actor || !OriginMatcher.matches(oldSession.origin, committed.origin) {
+            receiptPairing.endSession(oldSession)
+        }
+        expiredPresenceSession = nil
+        // Consent and home belong to one account: another user or server never inherits them.
+        resumePresence(presenceBinding)
+        alarmPush.bind(account: presenceBinding?.accountDigest)
         let logout = oldSession.flatMap { old -> BoundSession? in
             let sameOrigin = OriginMatcher.matches(old.origin, committed.origin)
             guard !sameOrigin || (old.actor != committed.actor && old.token != committed.token) else { return nil }
@@ -670,7 +1177,8 @@ final class AppState {
         let cleanupTask = logout != nil || detached != nil
             ? scheduleCleanup(.init(oldSession: logout, detachedDevice: detached)) : nil
         let hydration = beginCapabilityRefresh(source: .initialAuth, preloadedProbe: preloadedProbe)
-        return LoginCommit(session: committed, hydration: hydration, cleanup: cleanupTask)
+        retryPendingLogouts()
+        return LoginCommit(hydration: hydration, cleanup: cleanupTask)
     }
 
     private func prepareInitialAuth(features: ServerFeatures?) {
@@ -693,17 +1201,15 @@ final class AppState {
         }
         guard isCurrent(fence), matchesRefresh(refreshSnapshot) else { return }
         try? await exchangeDeviceToken(reason: .automatic)
+        if isCurrent(fence) {
+            presence.refresh()
+            alarmPush.refresh()
+        }
     }
 
-    /// Admins get a receipts device token from the same credentials, so they
-    /// don't have to copy a pairing code. Any failure leaves the code flow.
-    private func pairReceiptsAfterLogin(user: String, password: String, server: URL) async {
-        guard !receiptsUseExchange, capabilities?.canUseReceipts == true, receiptPairing.status != .paired else { return }
-        try? await receiptPairing.pair(username: user, password: password,
-                                       deviceName: ReceiptPairing.deviceName, server: server)
-    }
-
-    func pairReceiptsByExchange() async throws {
+    /// Manual pair. True when this call installed or replaced the device token.
+    @discardableResult
+    func pairReceiptsByExchange() async throws -> Bool {
         try await exchangeDeviceToken(reason: .manual)
     }
 
@@ -715,22 +1221,24 @@ final class AppState {
         return saveAndConnect(activeOrigin.absoluteString)
     }
 
-    private func exchangeDeviceToken(reason: ReceiptPairing.ExchangeReason, refreshOnDenial: Bool = true) async throws {
+    /// True when the exchange installed or replaced the device token.
+    @discardableResult
+    private func exchangeDeviceToken(reason: ReceiptPairing.ExchangeReason, refreshOnDenial: Bool = true,
+                                     deniedCredential: StoredReceiptDeviceToken? = nil) async throws -> Bool {
         guard phase == .ready, receiptsUseExchange, let session = sessionStore.currentSnapshot(), let capabilities,
               capabilities.canUseReceipts || NativeBudgetGate.isEligible(enabled: nativeBudgetEnabled,
                                                                          features: serverFeatures, capabilities: capabilities)
-        else { return }
+        else { return false }
+        // An unreadable opt-in is not an opt-out: exchanging now would drop presence.report from the token.
+        guard presence.isIntentKnown() else { throw DevicePairingError.storage }
         let previous = currentReceiptScope
-        let budgetToken = receiptPairing.nativeBudgetCredential(for: session.origin, session: session)
         let reviewToken = receiptPairing.receiptReviewCredential(
             for: session.origin, session: session, enabled: receiptReviewEnabled
         )
         defer {
             if session == sessionStore.currentSnapshot() {
                 if previous != currentReceiptScope { receiptAccessGeneration += 1 }
-                if let budgetToken, budgetToken != receiptPairing.nativeBudgetCredential(for: session.origin, session: session) {
-                    closeBudget()
-                }
+                syncOpenBudgetBinding()
                 if reviewToken != receiptPairing.receiptReviewCredential(
                     for: session.origin, session: session, enabled: receiptReviewEnabled
                 ) {
@@ -738,10 +1246,28 @@ final class AppState {
                 }
             }
         }
+        defer {
+            // Reconcile with the current intent once this exchange settles, and send a place that was
+            // waiting for the newly installed bearer.
+            if session == sessionStore.currentSnapshot() {
+                unenrollPresenceIfNeeded()
+                presence.deliverPending()
+            }
+        }
+        let withdrawal = presence.withdrawal
         do {
-            try await receiptPairing.exchange(session: session, capabilities: capabilities, deviceName: ReceiptPairing.deviceName,
-                                              nativeBudgetEnabled: nativeBudgetEnabled,
-                                              receiptReviewEnabled: receiptReviewEnabled, reason: reason)
+            let installed = try await receiptPairing.exchange(session: session, capabilities: capabilities, deviceName: ReceiptPairing.deviceName,
+                                                     nativeBudgetEnabled: nativeBudgetEnabled,
+                                                     receiptReviewEnabled: receiptReviewEnabled, reason: reason,
+                                                     deniedCredential: deniedCredential,
+                                                     presenceOptIn: presence.isEnabled(for: presenceBinding))
+            if installed, session == sessionStore.currentSnapshot(), let token = try? receiptPairing.currentActiveToken() {
+                // A removal confirmed during the exchange outlives a response issued before it.
+                let enrolledAgain = withdrawal == presence.withdrawal
+                    && token.issuedPermissions?.contains(Permission.presenceReport.rawValue) == true
+                presence.tokenInstalled(token.credential.tokenID, enrolledAgain: enrolledAgain)
+            }
+            return installed
         } catch DeviceExchangeError.http(403, "budget_forbidden") {
             guard session == sessionStore.currentSnapshot(), !Task.isCancelled else { throw CancellationError() }
             if refreshOnDenial { reportDenial() }
@@ -771,20 +1297,38 @@ final class AppState {
         let originalOrigin = activeOrigin
         var stagedDevice: StoredReceiptDeviceToken?
         var preservesOrigin = false
-        let oldSession = try sessionStore.clearAuthoritative(savingOverride: savingOverride) { old in
-            preservesOrigin = savingOverride.map { OriginMatcher.matches($0, old?.origin ?? originalOrigin) } ?? false
-            if preservesOrigin {
-                try receiptPairing.prepareCodeReauthentication(from: old)
-            } else {
-                stagedDevice = try receiptPairing.stageActiveDetachment(receiptPairing.currentActiveToken())
+        // Captured before the session is cleared: the push registration is deleted with it.
+        let pushTarget = alarmTarget()
+        var suspended: PresenceBinding?
+        let oldSession: BoundSession?
+        do {
+            oldSession = try sessionStore.clearAuthoritative(savingOverride: savingOverride) { old in
+                preservesOrigin = savingOverride.map { OriginMatcher.matches($0, old?.origin ?? originalOrigin) } ?? false
+                if preservesOrigin {
+                    try receiptPairing.prepareCodeReauthentication(from: old)
+                } else {
+                    suspended = try presence.suspendBinding(required: receiptPairing.mayReportPresence)
+                    stagedDevice = try receiptPairing.stageActiveDetachment(receiptPairing.currentActiveToken())
+                }
             }
+        } catch {
+            resumePresence(suspended)
+            throw error
         }
         sessionGeneration += 1
+        receiptPairing.evidenceDetailCooldown.clear()
         needsSessionRestore = false
         retryMigrationCleanup = false
         rejectedLegacyBearer = false
         retryInvalidation = false
         backendURLString = activeOrigin.absoluteString
+        expiredPresenceSession = nil
+        if !preservesOrigin {
+            presence.stop(clearingOptIn: true)
+            alarmPush.stop(target: pushTarget)
+            receiptPairing.endSession(oldSession)
+        }
+        closeAlarm()
         let detachedDevice = preservesOrigin ? nil : receiptPairing.finishStagedDetachment(stagedDevice)
         return CleanupSnapshot(oldSession: oldSession, detachedDevice: detachedDevice)
     }
@@ -793,9 +1337,17 @@ final class AppState {
     private func scheduleCleanup(_ snapshot: CleanupSnapshot, reconnect: Bool = false) -> Task<Void, Never> {
         let previous = resetTask
         let generation = sessionGeneration
-        let cleanup = Task { [api, receiptPairing] in
+        // Push writes may still need the old session's bearer.
+        let pushWrites = alarmPush.joinPendingWrites()
+        let cleanup = Task { [api, receiptPairing, logoutQueue] in
             if let token = snapshot.detachedDevice { try? await receiptPairing.revokeDetached(token) }
-            if let session = snapshot.oldSession { await api.remoteLogout(token: session.token, origin: session.origin) }
+            await pushWrites?.value
+            guard let session = snapshot.oldSession else { return }
+            if let logoutQueue {
+                await logoutQueue.revoke(token: session.token, origin: session.origin)
+            } else {
+                await api.remoteLogout(token: session.token, origin: session.origin)
+            }
         }
         resetTask = Task { [weak self] in
             await previous?.value
@@ -806,7 +1358,16 @@ final class AppState {
         return cleanup
     }
 
+    /// Retries queued logouts in the background, so it never delays sign-in or sign-out.
+    /// The queue compares each bearer with the current session right before sending it.
+    @discardableResult
+    func retryPendingLogouts() -> Task<Void, Never>? {
+        guard let logoutQueue else { return nil }
+        return Task { await logoutQueue.retryDue() }
+    }
+
     private func invalidateSession(features: ServerFeatures? = nil) {
+        if let current = sessionStore.currentSnapshot() { expiredPresenceSession = current }
         do {
             try clearInvalidatedSession()
         } catch {
@@ -818,6 +1379,7 @@ final class AppState {
         sessionGeneration += 1
         clearAuthorization(keeping: features ?? serverFeatures)
         phase = .needsAuth
+        closeAlarm()
         if !retryInvalidation { receiptPairing.retryInterruptedDetach() }
     }
 
@@ -850,6 +1412,7 @@ final class AppState {
 
     private func clearAuthorization(keeping features: ServerFeatures?) {
         cancelCapabilityRefresh()
+        endUserRefresh()
         publishAuthorization(features: features, capabilities: nil)
         notice = nil
     }
@@ -904,7 +1467,36 @@ final class AppState {
         guard isCurrent(snapshot, phase: expectedPhase) else { return nil }
         // A confirmed feature rollback is enough to stop sending exchanged bearers,
         // even if the capability request fails or stays in flight.
-        if !features.supports(.deviceExchange) { updateReceiptPairing(features: features, capabilities: nil) }
+        if !features.supports(.deviceExchange) {
+            updateReceiptPairing(features: features, capabilities: nil)
+        } else if var published = serverFeatures,
+                  (published.receiptDeviceTransactionSearch && !features.receiptDeviceTransactionSearch)
+                    || (published.receiptDeviceEvidence && !features.receiptDeviceEvidence)
+                    || (published.receiptDeviceTransactionPickerV2 && !features.receiptDeviceTransactionPickerV2)
+                    || (published.receiptDeviceGroupDetail && !features.receiptDeviceGroupDetail)
+                    || (published.supports(.budgetNativeRead) && !features.supports(.budgetNativeRead))
+                    || (published.budgetDelegatedRead && !features.budgetDelegatedRead) {
+            // Withdrawn receipt/budget features stop sending before the permission refresh finishes.
+            let narrowedFeatures = published.supports(.budgetNativeRead) && !features.supports(.budgetNativeRead)
+                ? published.features.subtracting([.budgetNativeRead])
+                : published.features
+            published = ServerFeatures(
+                authContract: published.authContract,
+                features: narrowedFeatures,
+                qrOrigin: published.qrOrigin,
+                isLegacy: published.isLegacy,
+                receiptDeviceTransactionSearch: published.receiptDeviceTransactionSearch
+                    && features.receiptDeviceTransactionSearch,
+                receiptDeviceEvidence: published.receiptDeviceEvidence && features.receiptDeviceEvidence,
+                receiptDeviceTransactionPickerV2: published.receiptDeviceTransactionPickerV2
+                    && features.receiptDeviceTransactionPickerV2,
+                receiptDeviceGroupDetail: published.receiptDeviceGroupDetail && features.receiptDeviceGroupDetail,
+                budgetDelegatedRead: published.budgetDelegatedRead && features.budgetDelegatedRead
+            )
+            let grants = capabilities
+            setAuthorization(features: published, capabilities: grants)
+            updateReceiptPairing(features: published, capabilities: grants)
+        }
         if expectedPhase == .needsAuth {
             publishAuthorization(features: features, capabilities: nil)
             return nil
@@ -922,6 +1514,7 @@ final class AppState {
                 invalidateSession(features: features)
             case .forbidden:
                 publishAuthorization(features: features, capabilities: nil)
+                pendingAlarmScreen = false
                 if phase == .connecting {
                     phase = .failed(.forbidden)
                 } else {
@@ -942,35 +1535,81 @@ final class AppState {
             authContract: min(published.authContract, probed.authContract),
             features: features,
             qrOrigin: features.contains(.qrLogin) && published.qrOrigin == probed.qrOrigin ? published.qrOrigin : nil,
-            isLegacy: published.isLegacy || probed.isLegacy
+            isLegacy: published.isLegacy || probed.isLegacy,
+            receiptDeviceTransactionSearch: published.receiptDeviceTransactionSearch && probed.receiptDeviceTransactionSearch,
+            receiptDeviceEvidence: published.receiptDeviceEvidence && probed.receiptDeviceEvidence,
+            receiptDeviceTransactionPickerV2: published.receiptDeviceTransactionPickerV2 && probed.receiptDeviceTransactionPickerV2,
+            receiptDeviceGroupDetail: published.receiptDeviceGroupDetail && probed.receiptDeviceGroupDetail,
+            budgetDelegatedRead: published.budgetDelegatedRead && probed.budgetDelegatedRead
         )
-        authorization = (narrowed, capabilities)
+        setAuthorization(features: narrowed, capabilities: capabilities)
+        receiptPairing.narrowServerFeatures(narrowed)
         if calendarAPI == nil { closeAgenda() }
-        if budgetAPI == nil { closeBudget() }
+        syncOpenBudgetBinding()
+        if receiptReviewAPI == nil { closeReceiptReview() }
+        else { activeReceiptReviewStore?.updateMatchAccess() }
     }
 
     private func publishAuthorization(features: ServerFeatures?, capabilities published: Capabilities?) {
-        if capabilities != published { capabilitiesGeneration += 1 }
         if capabilities?.canUseReceipts == true, published?.canUseReceipts != true {
             receiptAccessGeneration += 1
         }
-        authorization = (features, published)
+        setAuthorization(features: features, capabilities: published)
         receiptPairing.setUnauthenticatedOrigin(published?.isAuthOff == true ? activeOrigin : nil)
         updateReceiptPairing(features: published == nil ? nil : features, capabilities: published)
         if published != nil { receiptPairing.refreshStatus() }
         if calendarAPI == nil { closeAgenda() }
-        if budgetAPI == nil { closeBudget() }
+        syncOpenBudgetBinding()
         if receiptReviewAPI == nil { closeReceiptReview() }
         else { activeReceiptReviewStore?.updateMatchAccess() }
         applyIOCGrant(published?.canViewIOC == true)
         openReceiptFlow?.updateMatchAccess()
+        // Fail closed: capabilities that no longer grant presence.report (or an older hestia) end reporting.
+        if let published, !published.installation.contains(.presenceReport), presence.isEnabled || presence.hasHome {
+            presence.stop(clearingOptIn: true)
+        } else if published != nil {
+            resumePresence(presenceBinding)
+            presence.deliverPending()
+        }
+        // Fail closed: without alarm.view (or on an older hestia) the screen closes and push stops locally.
+        if !canViewAlarm {
+            closeAlarm()
+            // A tap still waiting behind a sheet must not open the screen after a later grant.
+            if published != nil { pendingAlarmScreen = false }
+        }
+        if let published, !published.canViewAlarm, alarmPush.isEnabled {
+            alarmPush.stop(target: nil)
+        } else if published != nil {
+            alarmPush.bind(account: presenceBinding?.accountDigest)
+        }
+        // A stream that is already open keeps the contract it was opened with.
+        if let openEventContract, openEventContract.version != desiredEventContract { startEvents() }
+    }
+
+    private func setAuthorization(features: ServerFeatures?, capabilities nextCapabilities: Capabilities?) {
+        // Home controls keep the pre-0.87.0 comparison. `delegatedBudget` is not part of it,
+        // so a budget-only grant change does not skip an in-flight thermostat or A/C command.
+        if homeControlCapabilities(authorization.capabilities) != homeControlCapabilities(nextCapabilities) {
+            capabilitiesGeneration += 1
+        }
+        authorization = (features, nextCapabilities)
+    }
+
+    private func homeControlCapabilities(_ capabilities: Capabilities?) -> Capabilities? {
+        capabilities.map {
+            Capabilities(
+                user: $0.user, installation: $0.installation, ownBudget: $0.ownBudget,
+                delegatedReceipts: $0.delegatedReceipts, householdAvailable: $0.householdAvailable,
+                isAuthOff: $0.isAuthOff, legacyRole: $0.legacyRole
+            )
+        }
     }
 
     private func updateReceiptPairing(features: ServerFeatures?, capabilities: Capabilities?) {
         let previous = currentReceiptScope
         receiptPairing.setServerFeatures(features, capabilities: capabilities)
         if previous != currentReceiptScope { receiptAccessGeneration += 1 }
-        if budgetAPI == nil { closeBudget() }
+        syncOpenBudgetBinding()
         if receiptReviewAPI == nil { closeReceiptReview() }
         else { activeReceiptReviewStore?.updateMatchAccess() }
     }
@@ -996,7 +1635,7 @@ final class AppState {
             default: code = "device_token_invalid"
             }
             guard let rejection = receiptPairing.handleTokenRejection(used, status: 401, code: code) else { return }
-            if budgetAPI == nil { closeBudget() }
+            syncOpenBudgetBinding()
             receiptAccessGeneration += 1
             switch rejection {
             case .retired: reason = .retired
@@ -1007,11 +1646,17 @@ final class AppState {
         default:
             return
         }
+        // Fix the denied slot and this session generation before the refresh await.
+        let denied = reason == .ceilingExpansion ? used : nil
+        let generation = sessionGeneration
         guard let refresh = beginCapabilityRefresh(source: .denial) else { return }
-        Task { [weak self] in
-            guard let fence = await refresh.task.value, let self, isCurrent(fence),
-                  matchesRefresh(refresh.snapshot) else { return }
-            try? await exchangeDeviceToken(reason: reason, refreshOnDenial: false)
+        deviceDenialFollowUp = Task { [weak self] in
+            guard let fence = await refresh.task.value, let self, generation == self.sessionGeneration,
+                  isCurrent(fence), matchesRefresh(refresh.snapshot) else { return }
+            if reason == .ceilingExpansion {
+                guard let denied, receiptPairing.matchesActiveCredential(denied) else { return }
+            }
+            try? await exchangeDeviceToken(reason: reason, refreshOnDenial: false, deniedCredential: denied)
         }
     }
 
@@ -1024,6 +1669,7 @@ final class AppState {
         stopEvents()
         rooms = []
         summary = nil
+        homeMode = nil
         globals = nil
         klima = nil
         klimaState = nil
@@ -1041,12 +1687,17 @@ final class AppState {
     func enterForeground() {
         isInForeground = true
         lifecycleGeneration += 1
+        presence.allowRefusedRetry()
+        receiptPairing.migrateStorageAccessibility()
         if didBootstrap, needsSessionRestore {
             Task { [weak self] in await self?.connect(configuredOnly: true) }
             return
         }
         retrySessionPersistence()
         if !needsSessionRestore, !retryInvalidation { receiptPairing.retryInterruptedDetach() }
+        if !needsSessionRestore { retryPendingLogouts() }
+        // An expired session still reports with the device token.
+        if phase == .needsAuth { presence.refresh() }
         guard let refresh = beginCapabilityRefresh(source: .foreground) else { return }
         let lifecycle = lifecycleGeneration
         Task { [weak self] in
@@ -1054,6 +1705,10 @@ final class AppState {
                   lifecycle == lifecycleGeneration else { return }
             if canViewIOC { startEvents() }
             try? await exchangeDeviceToken(reason: .refresh)
+            if isCurrent(fence) {
+                presence.refresh()
+                alarmPush.refresh()
+            }
         }
     }
 
@@ -1065,14 +1720,38 @@ final class AppState {
         stopEvents()
     }
 
+    /// The latest user refresh wins: it supersedes an older one (whose probe may be stuck),
+    /// and the user-refresh token fences the older one's discovery so it can't overwrite newer state.
     func refresh() async {
-        guard let refresh = beginCapabilityRefresh(source: .userPull), let fence = await refresh.task.value,
-              isCurrent(fence), matchesRefresh(refresh.snapshot) else { return }
+        userRefreshToken += 1
+        let token = userRefreshToken
+        isRefreshing = true
+        // A superseded follower can't clear its own flag (its token no longer matches).
+        isRefreshFollowingNewerCheck = false
+        defer { releaseUserRefresh(token) }
+        await withTaskCancellationHandler {
+            await performUserRefresh(token: token)
+        } onCancel: {
+            // A cancelled pull frees the button now, not when the request it abandoned ends.
+            Task { @MainActor [weak self] in self?.releaseUserRefresh(token) }
+        }
+    }
+
+    private func performUserRefresh(token: Int) async {
+        guard let checked = await awaitUserRefreshCapabilities(token: token) else { return }
+        let (fence, snapshot) = checked
         if !canViewIOC {
+            guard isCurrent(fence), matchesRefresh(snapshot), userRefreshToken == token else { return }
             try? await exchangeDeviceToken(reason: .refresh)
             return
         }
-        guard await loadDiscovery() == .loaded, isCurrentDiscovery(fence.discovery) else { return }
+        // Fenced by the user-refresh token, not the refresh revision: a denial permission check
+        // started meanwhile must not drop this snapshot (it doesn't reload one), while a newer
+        // user refresh still supersedes it. Any discovery load that starts later (a foreground
+        // stream restart, a control, an event) wins by load order; session and IOC access stay
+        // fenced by the discovery fence.
+        guard await loadDiscovery(failingOnTransient: false, refreshSnapshot: nil, userRefresh: token) == .loaded,
+              isCurrentDiscovery(fence.discovery) else { return }
         switch eventStage {
         case nil, .backingOff:
             startEvents(after: fence.discovery)
@@ -1081,8 +1760,41 @@ final class AppState {
         case .opening, .connected:
             break
         }
-        guard isCurrent(fence), matchesRefresh(refresh.snapshot) else { return }
+        guard isCurrent(fence), matchesRefresh(snapshot), userRefreshToken == token else { return }
         try? await exchangeDeviceToken(reason: .refresh)
+    }
+
+    /// The permission check a user refresh finishes on. A foreground or denial check that
+    /// supersedes it mid-flight is followed rather than abandoning the refresh: the refresh
+    /// waits for that newer check and then loads discovery itself. It gives up on a session
+    /// change, a sign-out or failed check, cancellation, or a newer user refresh.
+    private func awaitUserRefreshCapabilities(token: Int) async -> (Fence, RefreshSnapshot)? {
+        guard var refresh = beginCapabilityRefresh(source: .userPull) else { return nil }
+        defer { if userRefreshToken == token { isRefreshFollowingNewerCheck = false } }
+        while true {
+            // Forward this refresh's cancellation only to its own check: a followed foreground or
+            // denial check is shared and must still finish its own follow-up work.
+            let capabilityTask = refresh.task
+            let owned = refresh.source == .userPull
+            let result = await withTaskCancellationHandler {
+                await capabilityTask.value
+            } onCancel: {
+                if owned { capabilityTask.cancel() }
+            }
+            if let result, isCurrent(result), matchesRefresh(refresh.snapshot) { return (result, refresh.snapshot) }
+            let current = currentRefreshSnapshot
+            guard !Task.isCancelled, userRefreshToken == token, phase == .ready,
+                  refresh.snapshot.session == current.session, refresh.snapshot.origin == current.origin,
+                  refresh.snapshot.revision < current.revision else { return nil }
+            if let newer = activeCapabilitiesRefresh, newer.snapshot == current {
+                refresh = newer
+                isRefreshFollowingNewerCheck = true
+                continue
+            }
+            // The newer check has already finished; finish on what it published.
+            guard capabilities != nil else { return nil }
+            return (currentFence, current)
+        }
     }
 
     @discardableResult
@@ -1090,17 +1802,25 @@ final class AppState {
         await loadDiscovery(failingOnTransient: failingOnTransient, refreshSnapshot: nil)
     }
 
-    private func loadDiscovery(failingOnTransient: Bool, refreshSnapshot: RefreshSnapshot?) async -> DiscoveryOutcome {
+    private func loadDiscovery(failingOnTransient: Bool, refreshSnapshot: RefreshSnapshot?,
+                               userRefresh: Int? = nil) async -> DiscoveryOutcome {
         let fence = currentDiscoveryFence
         func isCurrentLoad() -> Bool {
             isCurrentDiscovery(fence) && matchesRefresh(refreshSnapshot)
+                && (userRefresh.map { $0 == userRefreshToken } ?? true)
         }
         guard isCurrentLoad() else { return .cancelledOrStale }
+        discoveryLoadsStarted += 1
+        let load = discoveryLoadsStarted
         do {
             let discovery = try await api.discovery()
             guard isCurrentLoad() else { return .cancelledOrStale }
+            // A load that started later already published a newer snapshot: keep it.
+            guard load > publishedDiscoveryLoad else { return .loaded }
+            publishedDiscoveryLoad = load
             rooms = RoomGroup.group(discovery)
             summary = discovery.summary
+            homeMode = discovery.mode
             globals = discovery.globals
             klima = discovery.klima
             klimaState = discovery.klimaState
@@ -1120,6 +1840,18 @@ final class AppState {
                 return .transientFailure
             }
         }
+    }
+
+    /// Clears `isRefreshing` if `token` is still the latest user refresh.
+    private func releaseUserRefresh(_ token: Int) {
+        if userRefreshToken == token { isRefreshing = false }
+    }
+
+    /// Releases the refresh flag, superseding any user refresh still in flight.
+    private func endUserRefresh() {
+        userRefreshToken += 1
+        isRefreshing = false
+        isRefreshFollowingNewerCheck = false
     }
 
     private func matchesRefresh(_ snapshot: RefreshSnapshot?) -> Bool {
@@ -1176,14 +1908,27 @@ final class AppState {
 
     // MARK: - Air conditioning (klima / IR)
 
+    /// Sends `on_<mode>_<temp>` only when that setpoint is advertised in the current `klima.power_on`.
     func klimaSet(mode: String, temp: Int) async {
-        guard let file = klima?.file else { return }
-        await runIR(file: file, button: Control.klimaButton(mode: mode, temp: temp))
+        let controls = KlimaControls(klima)
+        guard let file = controls.file, let button = controls.setButton(mode: mode, temp: temp) else { return }
+        await runKlima(file: file, button: button)
     }
 
+    /// Sends `off` only when the current `klima.presets` advertises it.
     func klimaOff() async {
-        guard let file = klima?.file else { return }
-        await runIR(file: file, button: "off")
+        let controls = KlimaControls(klima)
+        guard let file = controls.file, let button = controls.offButton else { return }
+        await runKlima(file: file, button: button)
+    }
+
+    /// Rechecks the LIVE advertisement immediately before transmitting: a discovery reload or
+    /// `clearIOC` between the tap and the send must not let a withdrawn command through.
+    private func runKlima(file: String, button: String) async {
+        await runControl { _ in
+            guard KlimaControls(klima).allows(file: file, button: button) else { return }
+            try await api.sendIR(file: file, button: button)
+        }
     }
 
     // MARK: - Whole-home
@@ -1236,10 +1981,6 @@ final class AppState {
         await runControl { _ in try await action(api, node) }
     }
 
-    private func runIR(file: String, button: String) async {
-        await runControl { _ in try await api.sendIR(file: file, button: button) }
-    }
-
     private func runScene(_ op: Components.Schemas.SceneRequest.OpPayload, value: Int? = nil) async {
         await runControl { _ in try await api.scene(op, value: value) }
     }
@@ -1266,7 +2007,15 @@ final class AppState {
         eventTask = nil
         eventRunID = nil
         eventStage = nil
+        openEventContract = nil
     }
+
+    var isEventStreamConnected: Bool {
+        if case .connected = eventStage { true } else { false }
+    }
+
+    /// Only a hestia that grants alarm.view (0.90.0+) is asked for the live alarm frame.
+    private var desiredEventContract: String? { canViewAlarm ? AlarmContract.liveEventVersion : nil }
 
     private func startEvents(after snapshot: DiscoveryFence? = nil) {
         guard isInForeground, phase == .ready, canViewIOC else { return }
@@ -1322,13 +2071,18 @@ final class AppState {
     private func consumeEvents(id: UUID, fence: DiscoveryFence, backoff: inout Duration) async -> Bool {
         guard isCurrentDiscovery(fence), eventRunID == id else { return false }
         let session = sessionStore.currentSnapshot()
-        let snapshot = SSESessionSnapshot(origin: session?.origin ?? activeOrigin, session: session)
+        let contract = desiredEventContract
+        openEventContract = (contract, id)
+        let snapshot = SSESessionSnapshot(origin: session?.origin ?? activeOrigin, session: session,
+                                          contractVersion: contract)
         for await event in makeEvents(snapshot) {
             guard isCurrentDiscovery(fence), eventRunID == id else { return false }
             switch event {
             case .connected:
                 eventStage = .connected
                 backoff = .seconds(1)
+                // Alarm frames sent while the stream was down are lost, and polling stops now.
+                activeAlarmStore?.liveEventReceived()
             case .change(let node):
                 if let node { markChanged(String(node)) }
                 switch await loadDiscovery() {
@@ -1336,6 +2090,8 @@ final class AppState {
                 case .transientFailure: return true
                 case .denied, .unauthenticated, .cancelledOrStale: return false
                 }
+            case .alarm:
+                activeAlarmStore?.liveEventReceived()
             case .forbidden:
                 stopForIOCDenial()
                 return false

@@ -1,4 +1,11 @@
 name: Vesta
+# UAT is a Debug-type configuration used only by the VestaUAT scheme (`make uat`, docs/UAT.md):
+# it adds VESTA_UAT, which compiles in the UAT sign-in and receipt-text seams.
+configs:
+  Debug: debug
+  Release: release
+  UAT: debug
+
 options:
   deploymentTarget:
     iOS: "26.0"
@@ -8,7 +15,7 @@ options:
 settings:
   SWIFT_VERSION: "6.0"
   PRODUCT_NAME: Vesta
-  MARKETING_VERSION: "2.0.0"
+  MARKETING_VERSION: "2.0.1"
   CURRENT_PROJECT_VERSION: "2"
   ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS: YES
 
@@ -115,6 +122,13 @@ targets:
         # Receipts: the document camera reads a paper receipt; text recognition
         # runs on the device and only the (card-redacted) text reaches hestia.
         NSCameraUsageDescription: Vesta uses the camera to scan receipts and sign-in codes. The text is read on your iPhone; the photo is not saved or uploaded.
+        # Away alarm: a device-only home geofence. Only home/away is sent to hestia.
+        NSLocationWhenInUseUsageDescription: Vesta uses your location to save your home on this iPhone. Your location is never sent; hestia only learns whether you’re home or away.
+        NSLocationAlwaysAndWhenInUseUsageDescription: Vesta notices when you leave or return home so the away alarm knows whether you’re home. Your location stays on this iPhone; only home or away is sent to hestia.
+        UIBackgroundModes:
+          - fetch
+        BGTaskSchedulerPermittedIdentifiers:
+          - ie.klatt.vesta.presence-refresh
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
         UILaunchScreen:
@@ -135,6 +149,15 @@ targets:
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         CODE_SIGN_STYLE: Automatic
         TARGETED_DEVICE_FAMILY: "1"
+      configs:
+        # Alarm push (hestia #441): development APNs for Debug/UAT, production for Release (TestFlight).
+        Debug:
+          CODE_SIGN_ENTITLEMENTS: Vesta/Vesta-Debug.entitlements
+        UAT:
+          SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) VESTA_UAT"
+          CODE_SIGN_ENTITLEMENTS: Vesta/Vesta-Debug.entitlements
+        Release:
+          CODE_SIGN_ENTITLEMENTS: Vesta/Vesta-Release.entitlements
     scheme:
       testTargets:
         - VestaTests
@@ -178,3 +201,35 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: ie.klatt.vesta.legacyreceipts090tests
+
+  # Opt-in UAT flow against a LOCAL dev hestia (docs/UAT.md, `make uat`).
+  # Deliberately absent from the Vesta scheme, so `make test` and CI never run it.
+  VestaUATTests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - VestaUATTests
+    dependencies:
+      - target: Vesta
+    settings:
+      base:
+        PRODUCT_NAME: VestaUATTests
+        PRODUCT_MODULE_NAME: VestaUATTests
+        PRODUCT_BUNDLE_IDENTIFIER: ie.klatt.vesta.uattests
+        GENERATE_INFOPLIST_FILE: YES
+        CODE_SIGN_STYLE: Automatic
+        TEST_TARGET_NAME: Vesta
+
+schemes:
+  VestaUAT:
+    build:
+      targets:
+        Vesta: all
+        VestaUATTests: [test]
+    run:
+      config: UAT
+    test:
+      config: UAT
+      gatherCoverageData: false
+      targets:
+        - VestaUATTests

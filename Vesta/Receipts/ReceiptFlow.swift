@@ -34,6 +34,13 @@ struct ReceiptDay: Equatable {
     }
 }
 
+extension ReceiptCandidate {
+    var scanDisplay: (date: String, amount: String) {
+        let date = transactionDate ?? bookingDate ?? valueDate ?? "—"
+        return (date, "\(displayAmount) \(currency)")
+    }
+}
+
 /// The editable header of a parsed receipt draft, plus the chosen bank match.
 /// To change the parsed items in the scan UI, edit the text and read it again.
 struct ReceiptForm: Equatable {
@@ -55,6 +62,8 @@ struct ReceiptForm: Equatable {
     private(set) var parsedShopName = ""
     private(set) var parsedNIP = ""
     private var documentKind: BudgetReceiptSummaryWire.DocumentKindPayload?
+    private(set) var canConfirmStatus = true
+    private(set) var canConfirmKind = true
     private var invoiceNumber: String?
     private var parsedLines: [ReceiptLine] = []
 
@@ -73,20 +82,27 @@ struct ReceiptForm: Equatable {
         nip = summary.rawNip ?? ""
         parsedShopName = shopName
         parsedNIP = nip
-        kind = summary.receiptKind == .refund ? .refund : .purchase
+        if let confirmKind = summary.receiptKind.confirmValue {
+            kind = confirmKind
+        } else {
+            canConfirmKind = false
+        }
         day = summary.receiptDate.flatMap(ReceiptDay.init(iso:))
         time = summary.receiptTime ?? ""
         total = summary.totalAmount ?? ""
         currency = summary.currency ?? "PLN"
         payment = summary.paymentMethod.flatMap(ReceiptConfirmRequest.PaymentMethodPayload.init(rawValue:)) ?? .unknown
         documentKind = summary.documentKind
+        canConfirmStatus = summary.status != .unknown
         invoiceNumber = summary.invoiceNumber
         parsedLines = draft.lines
         lines = draft.lines
         // Pre-select only an unambiguous match: exactly one candidate on a
         // card/BLIK payment. Otherwise the owner picks (or saves unlinked).
-        if candidates.count == 1, payment == .card || payment == .blik {
-            candidate = CandidateID(candidates[0])
+        if !draft.hasUnknownReviewMetadata, candidates.count == 1,
+           let match = candidates.first, match.matchStrength != .unknown, !match.isFXConflicting,
+           payment == .card || payment == .blik {
+            candidate = CandidateID(match)
         }
     }
 
@@ -126,14 +142,14 @@ struct ReceiptForm: Equatable {
     }
 
     private var hasValidHeader: Bool {
-        guard day != nil else { return false }
+        guard canConfirmStatus, canConfirmKind, day != nil else { return false }
         guard nip.isEmpty || PANRedactor.validNIP(nip) else { return false }
         guard time.isEmpty || Self.validTime(time) else { return false }
         return currency.wholeMatch(of: /[A-Z]{3}/) != nil
     }
 
     private var linePlan: Result<ReceiptConfirmLinePlan, ReceiptConfirmLineError>? {
-        guard let total = normalizedTotal else { return nil }
+        guard canConfirmKind, let total = normalizedTotal else { return nil }
         return linePlan(total: total)
     }
 
@@ -149,6 +165,8 @@ struct ReceiptForm: Equatable {
         guard hasValidHeader, let day, let total = normalizedTotal,
               case .success(let plan) = linePlan(total: total) else { return nil }
         let chosen = canLink && !matchFieldsEdited ? candidates.first { CandidateID($0) == candidate } : nil
+        // A conflicting FX candidate can't be linked; refuse rather than silently save unlinked.
+        if chosen?.isFXConflicting == true { return nil }
         // Free text leaves the phone too: the same card redaction applies.
         let shop = outgoingShopName
         let requestLines = ReceiptConfirmLines.linesForRequest(
@@ -243,9 +261,8 @@ actor ReceiptDraftJanitor {
     }
 }
 
-/// Capture → edit text → review the parsed draft → confirm. The photo only
-/// lives for the duration of ``recognize(_:)``; hestia receives the redacted
-/// text and nothing else.
+/// Capture → edit text → review the parsed draft → confirm. Decoded photos
+/// live only during recognition. Hestia receives the redacted text.
 ///
 /// One request at a time (``isBusy`` guards every network step). Leaving the
 /// flow (``abandon()``) cancels OCR and deletes the open draft, including one
@@ -263,6 +280,8 @@ final class ReceiptFlow {
     private(set) var isBusy = false
     private(set) var parsed: ReceiptParseResult?
     private(set) var confirmed: ReceiptDetail?
+    private(set) var linkOutcomeMessage: LocalizedStringResource?
+    private var overlapReview: ReceiptPhotoRecognition.OverlapReview?
     let scope: ReceiptSessionScope
 
     private let api: any ReceiptsAPI
@@ -294,6 +313,30 @@ final class ReceiptFlow {
 
     var canMatchReceipts: Bool { isScopeCurrent(scope) && allowsMatching() }
     var candidates: [ReceiptCandidate] { canMatchReceipts ? parsed?.candidates ?? [] : [] }
+    var candidateRows: [ReceiptCandidateLabels.Row] { ReceiptCandidateLabels.scanRows(for: candidates) }
+    var overlapReviewMessage: LocalizedStringResource? {
+        switch overlapReview {
+        case .textAlignment:
+            "Photo overlap was estimated. Check the receipt lines before confirming."
+        case .uncertain:
+            "Some photos may overlap. Check the receipt lines before confirming."
+        case .unresolvedPrices:
+            "Some prices could not be matched. Check the receipt lines before confirming."
+        case [.textAlignment, .unresolvedPrices]:
+            "Photo overlap was estimated. Some prices could not be matched. Check the receipt lines before confirming."
+        case [.uncertain, .unresolvedPrices]:
+            "Some photos may overlap, and some prices could not be matched. Check the receipt lines before confirming."
+        default:
+            nil
+        }
+    }
+
+    /// The bank-transaction picker's only write path: a conflicting FX candidate can't be chosen,
+    /// whatever the row's disabled state did with the tap (#62).
+    func chooseCandidate(_ id: ReceiptForm.CandidateID?) {
+        if let id, candidates.first(where: { ReceiptForm.CandidateID($0) == id })?.isFXConflicting != false { return }
+        form.candidate = id
+    }
 
     func updateMatchAccess() {
         guard !canMatchReceipts else { return }
@@ -303,16 +346,32 @@ final class ReceiptFlow {
 
     /// OCR the images in order, then redact card data before showing the text.
     func recognize(_ pages: [CGImage]) async {
-        await recognize(loading: { pages })
+        await recognize(pageCount: pages.count) { pages[$0] }
     }
 
-    /// Photo loading and recognition share one busy interval and capture generation.
+    /// Load and read each photo before loading the next, under one capture generation.
+    func recognize(pageCount: Int, loading loadPage: @escaping @MainActor (Int) async throws -> CGImage) async {
+        await recognize { generation in
+            try await self.readPhotos(pageCount: pageCount, generation: generation, loading: loadPage)
+        }
+    }
+
+    /// Keep the batch loader used by existing callers within the same busy interval.
     func recognize(loading loadPages: @escaping @MainActor () async throws -> [CGImage]) async {
+        await recognize { generation in
+            let pages = try await loadPages()
+            return try await self.readPhotos(pageCount: pages.count, generation: generation) { pages[$0] }
+        }
+    }
+
+    private func recognize(
+        reading read: @escaping @MainActor (Int) async throws -> ReceiptPhotoRecognition.Result
+    ) async {
         guard step == .capture, !isBusy, !abandoned, isCurrent else { return }
         let generation = captureGeneration
         isBusy = true
         error = nil
-        let task = Task { await performRecognition(loading: loadPages, generation: generation) }
+        let task = Task { await performRecognition(reading: read, generation: generation) }
         recognitionTask = task
         defer {
             recognitionTask = nil
@@ -325,30 +384,30 @@ final class ReceiptFlow {
         }
     }
 
+    private func readPhotos(
+        pageCount: Int, generation: Int, loading loadPage: @MainActor (Int) async throws -> CGImage
+    ) async throws -> ReceiptPhotoRecognition.Result {
+        guard pageCount > 0 else { throw ReceiptError.photoUnavailable }
+        return try await ReceiptPhotoRecognition.read(pageCount: pageCount, loadPage: { index in
+            guard isCurrentCapture(generation) else { throw CancellationError() }
+            let page = try await loadPage(index)
+            guard isCurrentCapture(generation) else { throw CancellationError() }
+            return page
+        }, recognizer: recognizer)
+    }
+
     private func performRecognition(
-        loading loadPages: @MainActor () async throws -> [CGImage], generation: Int
+        reading read: @MainActor (Int) async throws -> ReceiptPhotoRecognition.Result, generation: Int
     ) async {
         guard isCurrentCapture(generation) else { return }
         do {
-            let pages = try await loadPages()
+            let result = try await read(generation)
             guard isCurrentCapture(generation) else { return }
-            guard !pages.isEmpty else {
-                error = .photoUnavailable
-                return
-            }
-            var lines: [String] = []
-            for page in pages {
-                let fragments = try await recognizer.recognize(page)
-                guard isCurrentCapture(generation) else { return }
-                let aspectRatio = CGFloat(page.height) / CGFloat(page.width)
-                lines += ReceiptLineOrdering.lines(from: fragments, imageAspectRatio: aspectRatio)
-            }
-            let recognizedText = lines.joined(separator: "\n")
-            guard !recognizedText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            guard !result.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
                 error = .noReadableText
                 return
             }
-            useText(recognizedText, source: .localOcr)
+            useText(result.text, source: .localOcr, overlapReview: result.overlapReview)
         } catch {
             guard isCurrentCapture(generation), !APIError.isCancellation(error),
                   (error as? CocoaError)?.code != .userCancelled else { return }
@@ -365,14 +424,17 @@ final class ReceiptFlow {
     /// Text from Live Text / the clipboard, or OCR output. An absurdly large
     /// paste is refused before redaction (which is linear, but no reason to
     /// spend it on something hestia will reject anyway).
-    func useText(_ raw: String, source: ReceiptSourceKind = .paste) {
+    func useText(_ raw: String, source: ReceiptSourceKind = .paste,
+                 overlapReview: ReceiptPhotoRecognition.OverlapReview? = nil) {
         guard !abandoned, isCurrent else { return }
         captureGeneration += 1
         guard raw.utf8.count <= ReceiptText.maxBytes * 2 else {
             error = .tooLarge
             return
         }
+        linkOutcomeMessage = nil
         text = PANRedactor.redact(raw)
+        self.overlapReview = overlapReview
         self.source = source
         error = nil
         if source == .localOcr {
@@ -390,7 +452,9 @@ final class ReceiptFlow {
     func startOver() {
         guard step == .edit, !isBusy, !abandoned, isCurrent else { return }
         captureGeneration += 1
+        linkOutcomeMessage = nil
         text = ""
+        overlapReview = nil
         source = .paste
         step = .capture
     }
@@ -407,8 +471,7 @@ final class ReceiptFlow {
             guard !abandoned, isCurrent else { return }
             var result = try await api.parseReceiptText(prepared, source: source, scope: scope)
             if abandoned || !isCurrent {
-                await janitor.enqueue(.init(id: result.receiptId, version: result.version, scope: scope))
-                await drainCleanup()
+                await drainCleanup(adding: result)
                 return
             }
             if !canMatchReceipts { result.candidates = [] }
@@ -425,34 +488,57 @@ final class ReceiptFlow {
 
     func confirm() async {
         guard step == .review, !isBusy, !abandoned, isCurrent, let parsed else { return }
+        let candidates = self.candidates
         guard let request = form.request(receiptID: parsed.receiptId, version: parsed.version, candidates: candidates) else {
             if let lineError = form.confirmLineError { error = lineError }
             return
         }
+        let linkedCandidate = request.link.flatMap { link in
+            candidates.first {
+                $0.accountId == link.accountId && $0.entryReference == link.entryReference
+                    && $0.candidateToken == link.candidateToken
+            }
+        }
         isBusy = true
         defer { isBusy = false }
         error = nil
+        let receipt: ReceiptDetail?
         do {
-            let result = try await api.confirmReceipt(request, scope: scope)
-            finishConfirmation(with: result)
+            receipt = try await api.confirmReceipt(request, scope: scope)
         } catch ReceiptError.alreadySubmitted {
-            finishConfirmation(with: nil)
+            receipt = nil
         } catch {
             if abandoned {
                 await deleteCurrentDraft()
             } else if isCurrent, !(error is CancellationError) {
                 self.error = ReceiptError.wrap(error)
             }
+            return
         }
+        finishConfirmation(with: receipt, sentLink: request.link != nil, candidate: linkedCandidate)
     }
 
-    private func finishConfirmation(with receipt: ReceiptDetail?) {
+    private func finishConfirmation(with receipt: ReceiptDetail?, sentLink: Bool, candidate: ReceiptCandidate?) {
         let mayPublish = isCurrent
         // The server already settled this draft, even if its sheet is obsolete.
         parsed = nil
         guard mayPublish else { return }
         confirmed = receipt
-        if !abandoned { step = .done }
+        guard !abandoned else { return }
+        let summary = receipt?.summary
+        // An already-submitted response has no receipt to inspect.
+        let isLinked = summary?.linked ?? sentLink
+        if !isLinked {
+            linkOutcomeMessage = "Waiting for the bank transaction"
+        } else if let summary, let candidate,
+                  (summary.linkedAccountId ?? candidate.accountId) == candidate.accountId,
+                  (summary.linkedEntryRef ?? candidate.entryReference) == candidate.entryReference {
+            let display = candidate.scanDisplay
+            linkOutcomeMessage = "Linked to transaction: \(display.date) \(display.amount)"
+        } else {
+            linkOutcomeMessage = "Linked to transaction"
+        }
+        step = .done
     }
 
     /// Back from review to the text: the draft is dropped server-side.
@@ -462,6 +548,7 @@ final class ReceiptFlow {
         defer { isBusy = false }
         await deleteCurrentDraft()
         guard !abandoned, isCurrent else { return }
+        linkOutcomeMessage = nil
         step = .edit
     }
 
@@ -477,14 +564,15 @@ final class ReceiptFlow {
     /// Delete the open draft plus any earlier failed deletes. Best effort: a
     /// draft hestia can't delete now expires after 48 h anyway.
     private func deleteCurrentDraft() async {
-        if let parsed {
-            self.parsed = nil
-            await janitor.enqueue(.init(id: parsed.receiptId, version: parsed.version, scope: scope))
-        }
-        await drainCleanup()
+        let draft = parsed
+        parsed = nil
+        await drainCleanup(adding: draft)
     }
 
-    private func drainCleanup() async {
+    private func drainCleanup(adding draft: ReceiptParseResult?) async {
+        if let draft, draft.draft.summary.status != .unknown {
+            await janitor.enqueue(.init(id: draft.receiptId, version: draft.version, scope: scope))
+        }
         guard isCleanupScopeCurrent(scope) else { return }
         await janitor.drain(using: api, scope: scope, isScopeCurrent: isCleanupScopeCurrent)
     }

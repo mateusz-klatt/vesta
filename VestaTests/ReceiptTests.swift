@@ -1056,17 +1056,21 @@ private func body(_ s: String) -> Data { Data(s.utf8) }
 final class CapturingTransport: ClientTransport, @unchecked Sendable {
     private let status: Int
     private let response: String
+    private let headers: [String: String]
     private let lock = NSLock()
     private var captured: (request: HTTPRequest, body: Data)?
     var last: (request: HTTPRequest, body: Data)? { lock.withLock { captured } }
 
-    init(status: Int, body: String) { (self.status, self.response) = (status, body) }
+    init(status: Int, body: String, headers: [String: String] = [:]) {
+        (self.status, self.response, self.headers) = (status, body, headers)
+    }
 
     func send(_ request: HTTPRequest, body: HTTPBody?, baseURL: URL, operationID: String) async throws -> (HTTPResponse, HTTPBody?) {
         let data = if let body { try await Data(collecting: body, upTo: 1 << 20) } else { Data() }
         lock.withLock { captured = (request, data) }
         var response = HTTPResponse(status: .init(code: status))
         response.headerFields[.contentType] = "application/json"
+        for (name, value) in headers { response.headerFields[HTTPField.Name(name)!] = value }
         return (response, HTTPBody(self.response))
     }
 }
@@ -1081,6 +1085,7 @@ final class ReceiptsClientTests: XCTestCase {
     func testParseDecodesDraftAndCandidates() async throws {
         let api = pairedClient(transport: StubTransport { request in
             XCTAssertEqual(request.path, "/api/budget/receipts/parse-text")
+            XCTAssertNil(request.headerFields[HTTPField.Name("X-Hestia-Contract-Version")!])
             return (200, body(sampleParseJSON))
         })
         let result = try await api.parseReceiptText("BIEDRONKA", source: .paste)
@@ -1118,15 +1123,27 @@ final class ReceiptsClientTests: XCTestCase {
 
         let sent = try XCTUnwrap(transport.last)
         XCTAssertEqual(sent.request.path, "/api/budget/receipts/confirm")
+        XCTAssertNil(sent.request.headerFields[HTTPField.Name("X-Hestia-Contract-Version")!])
         XCTAssertEqual(sent.request.headerFields[.contentLength], String(sent.body.count))
-        let object = try XCTUnwrap(JSONSerialization.jsonObject(with: sent.body) as? [String: Any])
-        let keys = try XCTUnwrap(ExplicitNullsMiddleware.required["confirmBudgetReceipt"])
-        XCTAssertEqual(Set(object.keys), Set(keys.top))
-        XCTAssertTrue(object["link"] is NSNull)
-        XCTAssertTrue(object["receipt_time"] is NSNull)
-        let line = try XCTUnwrap((object["lines"] as? [[String: Any]])?.first)
-        XCTAssertEqual(Set(line.keys), Set(keys.lines))
-        XCTAssertTrue(line["raw_unit"] is NSNull)
+        let object = try XCTUnwrap(JSONSerialization.jsonObject(with: sent.body) as? NSDictionary)
+        let expected = try XCTUnwrap(JSONSerialization.jsonObject(with: body(#"""
+        {
+          "receipt_id":"0f8fad5b-d9cb-469f-a165-70867728950e","expected_version":1,
+          "raw_shop_name":"BIEDRONKA","raw_nip":"7791011327","receipt_kind":"purchase",
+          "receipt_date":"2026-11-22","receipt_time":null,"total_amount":"8","currency":"PLN",
+          "payment_method":"cash","link":null,
+          "lines":[
+            {"line_kind":"item","raw_name":"MLEKO","ptu_code":"C","quantity":"1","raw_unit":null,
+             "unit_price_raw":"3.49","gross_line_total":"3.49","discount_amount":"0","net_line_total":"3.49"},
+            {"line_kind":"item","raw_name":"CHLEB","ptu_code":"C","quantity":"1","raw_unit":null,
+             "unit_price_raw":"4.49","gross_line_total":"4.49","discount_amount":"0","net_line_total":"4.49"},
+            {"line_kind":"item","raw_name":"Pozostałe / nierozpoznane pozycje","ptu_code":null,"quantity":"1",
+             "raw_unit":null,"unit_price_raw":null,
+             "gross_line_total":"0.02","discount_amount":"0","net_line_total":"0.02"}
+          ]
+        }
+        """#)) as? NSDictionary)
+        XCTAssertEqual(object, expected)
     }
 
     func testConfirmWireOmitsUnchangedLines() async throws {
@@ -1368,7 +1385,7 @@ final class ReceiptsClientTests: XCTestCase {
         let store = MemoryDeviceTokenStore(.init(server: AppConfig.serverURL, credential: fakeDeviceToken))
         let pairing = ReceiptPairing(store: store)
         let api = APIClient(transport: StubTransport { _ in (429, nil) }, receiptPairing: pairing)
-        await assertReceiptError(try await api.parseReceiptText("x", source: .paste), .rateLimited)
+        await assertReceiptError(try await api.parseReceiptText("x", source: .paste), .rateLimited(retryAfter: nil))
         XCTAssertEqual(pairing.status, .paired)
         XCTAssertNotNil(store.load())
     }
@@ -1405,6 +1422,37 @@ final class ReceiptFormTests: XCTestCase {
         XCTAssertEqual(form.candidate, ReceiptForm.CandidateID(p.candidates[0]))
         XCTAssertEqual(form.day?.iso, "2026-11-22")
         XCTAssertNil(form.totalAdjustment)
+        XCTAssertTrue(form.isValid)
+    }
+
+    func testUnknownDraftStatusBlocksConfirmationAndPreselection() throws {
+        var p = try parsed()
+        p.draft.summary.status = .unknown
+        let form = ReceiptForm(draft: p.draft, candidates: p.candidates)
+
+        XCTAssertFalse(form.canConfirmStatus)
+        XCTAssertFalse(form.isValid)
+        XCTAssertNil(form.candidate)
+        XCTAssertNil(form.request(receiptID: p.receiptId, version: p.version, candidates: p.candidates))
+    }
+
+    func testUnknownDraftReceiptKindCannotBeConfirmed() throws {
+        var p = try parsed()
+        p.draft.summary.receiptKind = .unknown
+        var form = ReceiptForm(draft: p.draft, candidates: p.candidates)
+
+        XCTAssertFalse(form.canConfirmKind)
+        form.kind = .refund
+        XCTAssertFalse(form.isValid)
+        XCTAssertNil(form.request(receiptID: p.receiptId, version: p.version, candidates: p.candidates))
+    }
+
+    func testUnknownCandidateStrengthDoesNotPreselectOnScan() throws {
+        var p = try parsed()
+        p.candidates[0].matchStrength = .unknown
+        let form = ReceiptForm(draft: p.draft, candidates: p.candidates)
+
+        XCTAssertNil(form.candidate)
         XCTAssertTrue(form.isValid)
     }
 
@@ -1604,6 +1652,7 @@ actor MockReceiptsAPI: ReceiptsAPI {
     private(set) var scopes: [ReceiptSessionScope?] = []
     private(set) var confirmRequest: ReceiptConfirmRequest?
     private let parseResult: ReceiptParseResult?
+    private let confirmResult: ReceiptDetail?
     private var parseError: ReceiptError?
     private var deleteError: ReceiptError?
     private var parseGate: CheckedContinuation<Void, Never>?
@@ -1611,7 +1660,10 @@ actor MockReceiptsAPI: ReceiptsAPI {
     private var deleteGate: CheckedContinuation<Void, Never>?
     private var holdDelete = false
 
-    init(parseResult: ReceiptParseResult? = nil) { self.parseResult = parseResult }
+    init(parseResult: ReceiptParseResult? = nil, confirmResult: ReceiptDetail? = nil) {
+        self.parseResult = parseResult
+        self.confirmResult = confirmResult
+    }
 
     func failParse(_ error: ReceiptError) { parseError = error }
     func failDelete(_ error: ReceiptError?) { deleteError = error }
@@ -1636,6 +1688,7 @@ actor MockReceiptsAPI: ReceiptsAPI {
         calls.append(.confirm(request.link?.entryReference))
         scopes.append(scope)
         confirmRequest = request
+        if let confirmResult { return confirmResult }
         return try JSONDecoder().decode(ReceiptParseResult.self, from: Data(sampleParseJSON.utf8)).draft
     }
 
@@ -1709,13 +1762,7 @@ final class ReceiptTests: XCTestCase {
     }
 
     func test409AlreadySubmittedAndLegacyLinkNullConfirm() async throws {
-        let origin = URL(string: "https://hestia.example")!
-        let store = MemoryDeviceTokenStore(.init(server: origin, credential: fakeDeviceToken))
-        let pairing = ReceiptPairing(store: store, serverURL: { origin })
-        let transport = AlreadySubmittedTransport()
-        let api = APIClient(transport: transport, receiptPairing: pairing)
-        let scope = ReceiptSessionScope(origin: origin, actor: nil, ownerKey: nil, credential: fakeDeviceToken)
-        let flow = ReceiptFlow(api: api, scope: scope)
+        let (flow, transport) = makeAlreadySubmittedFlow()
         flow.useText("BIEDRONKA")
         await flow.send()
         flow.form.payment = .cash
@@ -1727,12 +1774,79 @@ final class ReceiptTests: XCTestCase {
         XCTAssertEqual(flow.step, .done)
         XCTAssertNil(flow.parsed)
         XCTAssertNil(flow.error)
+        XCTAssertEqual(String(localized: try XCTUnwrap(flow.linkOutcomeMessage)), "Waiting for the bank transaction")
         let operations = await transport.operations
         XCTAssertEqual(operations, [Operations.ParseBudgetReceiptText.id, Operations.ConfirmBudgetReceipt.id])
         let sent = await transport.confirmBody
         let body = try XCTUnwrap(sent)
         let object = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: Any])
         XCTAssertTrue(object["link"] is NSNull)
+    }
+
+    func test409AlreadySubmittedWithSentLinkShowsGenericOutcome() async throws {
+        let (flow, transport) = makeAlreadySubmittedFlow()
+        flow.useText("BIEDRONKA")
+        await flow.send()
+        await flow.confirm()
+
+        XCTAssertEqual(flow.step, .done)
+        XCTAssertNil(flow.confirmed)
+        XCTAssertEqual(String(localized: try XCTUnwrap(flow.linkOutcomeMessage)), "Linked to transaction")
+        let sent = await transport.confirmBody
+        let body = try XCTUnwrap(sent)
+        let object = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: Any])
+        let link = try XCTUnwrap(object["link"] as? [String: String])
+        XCTAssertEqual(link["account_id"], "acc1")
+        XCTAssertEqual(link["entry_reference"], "tx1")
+    }
+
+    private func makeAlreadySubmittedFlow() -> (ReceiptFlow, AlreadySubmittedTransport) {
+        let origin = URL(string: "https://hestia.example")!
+        let store = MemoryDeviceTokenStore(.init(server: origin, credential: fakeDeviceToken))
+        let pairing = ReceiptPairing(store: store, serverURL: { origin })
+        let transport = AlreadySubmittedTransport()
+        let api = APIClient(transport: transport, receiptPairing: pairing)
+        let scope = ReceiptSessionScope(origin: origin, actor: nil, ownerKey: nil, credential: fakeDeviceToken)
+        return (ReceiptFlow(api: api, scope: scope), transport)
+    }
+
+    /// #62: like the web panel, a conflicting FX candidate stays visible but is never preselected or sent.
+    func testConflictingFXCandidateIsShownButNeverPreselectedOrSent() async throws {
+        let conflictingFX = #"{"source":"nbp","receipt_amount":"7.98","receipt_currency":"EUR","booked_amount":"34.00","booked_currency":"PLN","implied_rate":"4.2607","quote":null,"stated_rate":null,"explicit_fee":null,"conflicting":true}"#
+        let json = sampleParseJSON.replacingOccurrences(
+            of: #""candidate_token":"tok-1234567890123456789012345678901234567"}"#,
+            with: #""candidate_token":"tok-1234567890123456789012345678901234567","fx":\#(conflictingFX)}"#
+        )
+        XCTAssertNotEqual(json, sampleParseJSON, "fixture substitution must apply")
+        let parsed = try JSONDecoder().decode(ReceiptParseResult.self, from: Data(json.utf8))
+        let conflict = try XCTUnwrap(parsed.candidates.first)
+        XCTAssertTrue(conflict.isFXConflicting)
+
+        let api = MockReceiptsAPI(parseResult: parsed)
+        let flow = ReceiptFlow(api: api, janitor: ReceiptDraftJanitor())
+        flow.useText("Receipt text")
+        await flow.send()
+        XCTAssertEqual(flow.step, .review)
+        XCTAssertEqual(flow.candidates, [conflict], "still shown, like the web panel")
+        XCTAssertNil(flow.form.candidate, "a sole conflicting card match must not be preselected")
+
+        // The picker's write path refuses it.
+        flow.chooseCandidate(.init(conflict))
+        XCTAssertNil(flow.form.candidate)
+
+        // Even if a selection were forced past the picker, Save never sends it.
+        flow.form.candidate = .init(conflict)
+        await flow.confirm()
+        var calls = await api.calls
+        XCTAssertFalse(calls.contains { if case .confirm = $0 { true } else { false } })
+
+        // Clearing the selection saves the receipt unlinked, exactly once.
+        flow.chooseCandidate(nil)
+        await flow.confirm()
+        calls = await api.calls
+        XCTAssertEqual(calls.filter { if case .confirm = $0 { true } else { false } }, [.confirm(nil)])
+        let sent = await api.confirmRequest
+        XCTAssertNil(sent?.link)
     }
 
     func testMatchLossClearsOpenReviewCandidatesAndFormSelection() async throws {
@@ -1849,17 +1963,247 @@ final class ReceiptFlowTests: XCTestCase {
         XCTAssertEqual(pasteFlow.step, .review)
     }
 
-    func testSendThenConfirmHappyPath() async {
-        let api = MockReceiptsAPI()
+    func testSendThenConfirmHappyPath() async throws {
+        let parsed = try JSONDecoder().decode(ReceiptParseResult.self, from: body(sampleParseJSON))
+        let candidate = try XCTUnwrap(parsed.candidates.first)
+        let display = candidate.scanDisplay
+        XCTAssertEqual(display.date, "2026-11-22")
+        let api = MockReceiptsAPI(parseResult: parsed, confirmResult: confirmedReceipt(parsed.draft, linkedTo: candidate))
         let flow = ReceiptFlow(api: api, recognizer: StubRecognizer(fragments: []))
         flow.useText("BIEDRONKA\nSUMA PLN 7,98")
         await flow.send()
         XCTAssertEqual(flow.step, .review)
         XCTAssertEqual(flow.form.candidate?.entry, "tx1")
+        XCTAssertNil(flow.linkOutcomeMessage)
         await flow.confirm()
         XCTAssertEqual(flow.step, .done)
         let calls = await api.calls
         XCTAssertEqual(calls, [.parse("BIEDRONKA\nSUMA PLN 7,98"), .confirm("tx1")])
+        XCTAssertEqual(String(localized: try XCTUnwrap(flow.linkOutcomeMessage)), "Linked to transaction: \(display.date) \(display.amount)")
+    }
+
+    func testStartingAndEditingAnotherReceiptClearsLinkOutcome() async throws {
+        let parsed = try JSONDecoder().decode(ReceiptParseResult.self, from: body(sampleParseJSON))
+        let api = MockReceiptsAPI(parseResult: parsed, confirmResult: confirmedReceipt(parsed.draft, linkedTo: nil))
+        let flow = ReceiptFlow(api: api)
+        flow.useText("First receipt")
+        await flow.send()
+        await flow.confirm()
+        XCTAssertEqual(flow.step, .done)
+        XCTAssertNotNil(flow.linkOutcomeMessage)
+
+        flow.useText("Second receipt")
+        XCTAssertEqual(flow.step, .edit)
+        XCTAssertNil(flow.linkOutcomeMessage)
+
+        await flow.send()
+        await flow.confirm()
+        XCTAssertEqual(flow.step, .done)
+        XCTAssertNotNil(flow.linkOutcomeMessage)
+
+        await flow.backToEdit()
+        XCTAssertEqual(flow.step, .edit)
+        XCTAssertNil(flow.linkOutcomeMessage)
+
+        flow.startOver()
+        XCTAssertEqual(flow.step, .capture)
+        XCTAssertNil(flow.linkOutcomeMessage)
+    }
+
+    func testConfirmShowsWaitingWhenResponseRejectsSentLink() async throws {
+        let parsed = try JSONDecoder().decode(ReceiptParseResult.self, from: body(sampleParseJSON))
+        let api = MockReceiptsAPI(parseResult: parsed, confirmResult: confirmedReceipt(parsed.draft, linkedTo: nil))
+        let flow = ReceiptFlow(api: api)
+        flow.useText("Receipt text")
+        await flow.send()
+        await flow.confirm()
+
+        XCTAssertEqual(flow.step, .done)
+        let request = await api.confirmRequest
+        XCTAssertEqual(request?.link?.entryReference, "tx1")
+        XCTAssertEqual(String(localized: try XCTUnwrap(flow.linkOutcomeMessage)), "Waiting for the bank transaction")
+    }
+
+    func testConfirmShowsWaitingWhenNoLinkWasSelected() async throws {
+        let parsed = try JSONDecoder().decode(ReceiptParseResult.self, from: body(sampleParseJSON))
+        let api = MockReceiptsAPI(parseResult: parsed, confirmResult: confirmedReceipt(parsed.draft, linkedTo: nil))
+        let flow = ReceiptFlow(api: api)
+        flow.useText("Receipt text")
+        await flow.send()
+        flow.form.candidate = nil
+        await flow.confirm()
+
+        XCTAssertEqual(flow.step, .done)
+        let request = await api.confirmRequest
+        XCTAssertNil(request?.link)
+        XCTAssertEqual(String(localized: try XCTUnwrap(flow.linkOutcomeMessage)), "Waiting for the bank transaction")
+    }
+
+    func testConfirmShowsGenericLinkWhenResponseLinksWithoutCandidateDetails() async throws {
+        let parsed = try JSONDecoder().decode(ReceiptParseResult.self, from: body(sampleParseJSON))
+        let linkedTransaction = ReceiptCandidate(accountId: "acc2", entryReference: "tx2")
+        let api = MockReceiptsAPI(parseResult: parsed, confirmResult: confirmedReceipt(parsed.draft, linkedTo: linkedTransaction))
+        let flow = ReceiptFlow(api: api)
+        flow.useText("Receipt text")
+        await flow.send()
+        XCTAssertNotNil(flow.form.candidate)
+        flow.form.payment = .cash
+        await flow.confirm()
+
+        XCTAssertEqual(flow.step, .done)
+        let request = await api.confirmRequest
+        XCTAssertNil(request?.link)
+        XCTAssertEqual(String(localized: try XCTUnwrap(flow.linkOutcomeMessage)), "Linked to transaction")
+    }
+
+    func testConfirmShowsGenericLinkWhenResponseIdentifiesDifferentTransaction() async throws {
+        let parsed = try JSONDecoder().decode(ReceiptParseResult.self, from: body(sampleParseJSON))
+        let submitted = try XCTUnwrap(parsed.candidates.first)
+        for linked in [
+            ReceiptCandidate(accountId: "acc2", entryReference: submitted.entryReference),
+            ReceiptCandidate(accountId: submitted.accountId, entryReference: "tx2"),
+        ] {
+            let api = MockReceiptsAPI(parseResult: parsed, confirmResult: confirmedReceipt(parsed.draft, linkedTo: linked))
+            let flow = ReceiptFlow(api: api)
+            flow.useText("Receipt text")
+            await flow.send()
+            await flow.confirm()
+
+            XCTAssertEqual(flow.step, .done)
+            let request = await api.confirmRequest
+            XCTAssertEqual(request?.link?.accountId, submitted.accountId)
+            XCTAssertEqual(request?.link?.entryReference, submitted.entryReference)
+            XCTAssertEqual(String(localized: try XCTUnwrap(flow.linkOutcomeMessage)), "Linked to transaction")
+        }
+    }
+
+    func testConfirmShowsGenericLinkWhenResponseOnlyProvidesDifferentLinkedAccount() async throws {
+        let parsed = try JSONDecoder().decode(ReceiptParseResult.self, from: body(sampleParseJSON))
+        let candidate = try XCTUnwrap(parsed.candidates.first)
+        var receipt = confirmedReceipt(parsed.draft, linkedTo: candidate)
+        receipt.summary.linkedAccountId = "acc2"
+        receipt.summary.linkedEntryRef = nil
+        let api = MockReceiptsAPI(parseResult: parsed, confirmResult: receipt)
+        let flow = ReceiptFlow(api: api)
+        flow.useText("Receipt text")
+        await flow.send()
+        await flow.confirm()
+
+        XCTAssertEqual(flow.step, .done)
+        let request = await api.confirmRequest
+        XCTAssertEqual(request?.link?.accountId, candidate.accountId)
+        XCTAssertEqual(String(localized: try XCTUnwrap(flow.linkOutcomeMessage)), "Linked to transaction")
+    }
+
+    func testConfirmShowsCandidateDetailsWhenOnlyMatchingAccountOrNoIdentifiersAreReported() async throws {
+        let parsed = try JSONDecoder().decode(ReceiptParseResult.self, from: body(sampleParseJSON))
+        let candidate = try XCTUnwrap(parsed.candidates.first)
+        for accountId in [candidate.accountId, nil] {
+            var receipt = confirmedReceipt(parsed.draft, linkedTo: candidate)
+            receipt.summary.linkedAccountId = accountId
+            receipt.summary.linkedEntryRef = nil
+            let flow = ReceiptFlow(api: MockReceiptsAPI(parseResult: parsed, confirmResult: receipt))
+            flow.useText("Receipt text")
+            await flow.send()
+            await flow.confirm()
+
+            XCTAssertEqual(flow.step, .done)
+            XCTAssertEqual(String(localized: try XCTUnwrap(flow.linkOutcomeMessage)), "Linked to transaction: 2026-11-22 7.98 PLN")
+        }
+    }
+
+    func testConfirmShowsGenericLinkWhenResponseOnlyProvidesDifferentLinkedEntry() async throws {
+        let parsed = try JSONDecoder().decode(ReceiptParseResult.self, from: body(sampleParseJSON))
+        let candidate = try XCTUnwrap(parsed.candidates.first)
+        var receipt = confirmedReceipt(parsed.draft, linkedTo: candidate)
+        receipt.summary.linkedAccountId = nil
+        receipt.summary.linkedEntryRef = "tx2"
+        let api = MockReceiptsAPI(parseResult: parsed, confirmResult: receipt)
+        let flow = ReceiptFlow(api: api)
+        flow.useText("Receipt text")
+        await flow.send()
+        await flow.confirm()
+
+        XCTAssertEqual(flow.step, .done)
+        let request = await api.confirmRequest
+        XCTAssertEqual(request?.link?.entryReference, candidate.entryReference)
+        XCTAssertEqual(String(localized: try XCTUnwrap(flow.linkOutcomeMessage)), "Linked to transaction")
+    }
+
+    func testConfirmByTotalShowsSelectedLinkDetails() async throws {
+        var parsed = try JSONDecoder().decode(ReceiptParseResult.self, from: body(sampleParseJSON))
+        parsed.draft.lines[0].grossLineTotal = "3"
+        parsed.draft.lines[0].discountAmount = "4"
+        parsed.draft.lines[0].netLineTotal = "-1"
+        var selected = try XCTUnwrap(parsed.candidates.first)
+        selected.accountId = "acc2"
+        selected.candidateToken = "tok-2345678901234567890123456789012345"
+        selected.transactionDate = "2026-11-25"
+        selected.bookingDate = "2026-11-24"
+        selected.amount = "−7.98"
+        selected.creditDebitIndicator = .unknown
+        parsed.candidates.append(selected)
+        let api = MockReceiptsAPI(parseResult: parsed, confirmResult: confirmedReceipt(parsed.draft, linkedTo: selected))
+        let flow = ReceiptFlow(api: api)
+        flow.useText("Receipt text")
+        await flow.send()
+        XCTAssertEqual(flow.form.totalAdjustment, .summary)
+        XCTAssertNil(flow.form.candidate)
+        flow.form.candidate = .init(selected)
+        await flow.confirm()
+
+        XCTAssertEqual(flow.step, .done)
+        let request = await api.confirmRequest
+        XCTAssertEqual(request?.lines?.map(\.rawName), ["Tylko suma"])
+        XCTAssertEqual(request?.link?.accountId, selected.accountId)
+        XCTAssertEqual(request?.link?.candidateToken, selected.candidateToken)
+        XCTAssertEqual(String(localized: try XCTUnwrap(flow.linkOutcomeMessage)), "Linked to transaction: 2026-11-25 7.98 PLN")
+    }
+
+    private func confirmedReceipt(_ draft: ReceiptDetail, linkedTo candidate: ReceiptCandidate?) -> ReceiptDetail {
+        var receipt = draft
+        receipt.summary.status = .confirmed
+        receipt.summary.version += 1
+        receipt.summary.linked = candidate != nil
+        receipt.summary.linkedAccountId = candidate?.accountId
+        receipt.summary.linkedEntryRef = candidate?.entryReference
+        return receipt
+    }
+
+    func testUnknownDraftStatusDoesNotConfirmOrDelete() async throws {
+        var parsed = try JSONDecoder().decode(ReceiptParseResult.self, from: body(sampleParseJSON))
+        parsed.draft.summary.status = .unknown
+        let api = MockReceiptsAPI(parseResult: parsed)
+        let flow = ReceiptFlow(api: api)
+        flow.useText("Receipt text")
+
+        await flow.send()
+        XCTAssertEqual(flow.step, .review)
+        await flow.confirm()
+        await flow.backToEdit()
+        await flow.abandon()
+
+        let calls = await api.calls
+        XCTAssertEqual(calls, [.parse("Receipt text")])
+    }
+
+    func testAbandonedLateUnknownDraftDoesNotDelete() async throws {
+        var parsed = try JSONDecoder().decode(ReceiptParseResult.self, from: body(sampleParseJSON))
+        parsed.draft.summary.status = .unknown
+        let api = MockReceiptsAPI(parseResult: parsed)
+        await api.holdNextParse()
+        let flow = ReceiptFlow(api: api)
+        flow.useText("Receipt text")
+        let reading = Task { await flow.send() }
+        defer { Task { await api.releaseParse() } }
+        try await waitUntil("the held parse request") { await api.calls.count == 1 }
+
+        await flow.abandon()
+        await api.releaseParse()
+        await reading.value
+
+        let calls = await api.calls
+        XCTAssertEqual(calls, [.parse("Receipt text")])
     }
 
     func testOneConfirmLinksPreselectedMatchWithPartiallyReadItems() async throws {

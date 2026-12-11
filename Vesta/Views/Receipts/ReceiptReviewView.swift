@@ -4,7 +4,8 @@ struct ReceiptReviewView: View {
     @Environment(\.dismiss) private var dismiss
     let store: ReceiptReviewStore
     var onClose: () -> Void = {}
-    @State private var shownReceipt: ImportedReceiptSummary?
+    @State private var shownReceipt: ReceiptReviewSummary?
+    @State private var showsConfirmedGroups = false
 
     var body: some View {
         NavigationStack {
@@ -26,12 +27,18 @@ struct ReceiptReviewView: View {
                 }
                 .task { await store.load() }
                 .navigationDestination(item: $shownReceipt) { receipt in
-                    ImportedReceiptDetailView(store: store, summary: receipt)
+                    ReceiptReviewDetailView(store: store, summary: receipt)
+                }
+                .navigationDestination(isPresented: $showsConfirmedGroups) {
+                    ConfirmedReceiptGroupsView(store: store)
                 }
         }
         .privacySensitive()
-        .sheet(isPresented: Binding(get: { store.groupID != nil }, set: { if !$0 { store.dismissGroup() } })) {
-            ReceiptGroupSheet(store: store)
+        .onChange(of: showsConfirmedGroups) { _, isShown in
+            if !isShown { store.closeConfirmedGroupDiscovery() }
+        }
+        .onChange(of: store.canDiscoverReceiptGroups) { _, canDiscover in
+            if !canDiscover { showsConfirmedGroups = false }
         }
         .onDisappear {
             onClose()
@@ -53,43 +60,53 @@ struct ReceiptReviewView: View {
     }
 
     private var list: some View {
-        let receiptsByGroup = Dictionary(grouping: store.receipts) { $0.linkGroup?.groupId }
-        return List {
+        List {
+            if store.canDiscoverReceiptGroups {
+                Button {
+                    showsConfirmedGroups = true
+                } label: {
+                    Label("Receipt groups", systemImage: "link")
+                }
+                .disabled(store.isBusy)
+            }
+            if store.evidenceState == .attached {
+                Section { Label("Payment evidence attached", systemImage: "checkmark.circle") }
+            }
             if let failure = store.failure {
                 Section {
                     ReceiptReviewErrorView(error: failure) { Task { await store.load() } }
                 }
             }
             if store.receipts.isEmpty, !store.isBusy {
-                ContentUnavailableView("No imported receipts", systemImage: "tray")
+                ContentUnavailableView("No receipts to review", systemImage: "tray")
                     .listRowBackground(Color.clear)
             }
             ForEach(store.groups) { group in
                 Section {
                     ForEach(group.receipts) { receipt in
-                        VStack(alignment: .leading, spacing: 4) {
-                            Button {
-                                shownReceipt = receipt
-                                Task { await store.select(receipt) }
-                            } label: {
-                                ImportedReceiptRow(receipt: receipt)
-                            }
-                            .buttonStyle(.plain)
-                            .disabled(store.isBusy)
-                            if let badge = ReceiptGroupBadgeContent(group: receipt.linkGroup,
-                                                                   members: receiptsByGroup[receipt.linkGroup?.groupId] ?? []) {
-                                ReceiptGroupBadge(content: badge, store: store)
-                            }
+                        Button {
+                            shownReceipt = receipt
+                            Task { await store.select(receipt) }
+                        } label: {
+                            ReceiptReviewRow(receipt: receipt)
+                                // The whole row is the tap target, not just its text: a plain-style
+                                // button only hit-tests its label, so the Spacer would be a dead zone.
+                                .contentShape(Rectangle())
                         }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("receipts.row")
+                        .disabled(store.isBusy)
                     }
                 } header: {
                     HStack {
                         if let name = group.name { Text(verbatim: name) }
                         else { Text("Unknown merchant") }
                         Spacer()
-                        if group.canConfirmWithoutLinking {
-                            Button("Confirm all without linking") {
+                        if let title = group.bulkConfirmationTitle {
+                            Button {
                                 Task { await store.confirmMerchant(group) }
+                            } label: {
+                                Text(title)
                             }
                             .font(.caption)
                             .disabled(store.isBusy)
@@ -100,7 +117,7 @@ struct ReceiptReviewView: View {
             if !store.outcomes.isEmpty {
                 Section("Receipts") {
                     ForEach(store.outcomes) { outcome in
-                        ReceiptConfirmationOutcomeRow(outcome: outcome)
+                        ReceiptConfirmationOutcomeRow(outcome: outcome, showsFX: store.canMatchReceipts)
                     }
                 }
             }
@@ -109,99 +126,353 @@ struct ReceiptReviewView: View {
     }
 }
 
-private struct ImportedReceiptRow: View {
+private struct ConfirmedReceiptGroupsView: View {
+    let store: ReceiptReviewStore
+    @State private var selectedReceiptID: String?
+
+    private var receiptSelection: Binding<String?> {
+        Binding(get: { selectedReceiptID }, set: { newValue in
+            let previous = selectedReceiptID
+            selectedReceiptID = newValue
+            if newValue == nil, let previous { store.closeConfirmedGroupSelection(receiptID: previous) }
+        })
+    }
+
+    var body: some View {
+        List {
+            if store.canDiscoverReceiptGroups {
+                discoveryStatus
+                ForEach(store.confirmedGroupReceipts, id: \.receiptId) { receipt in
+                    Button {
+                        if store.selectConfirmedGroupReceipt(id: receipt.receiptId) {
+                            selectedReceiptID = receipt.receiptId
+                        }
+                    } label: {
+                        VStack(alignment: .leading, spacing: 4) {
+                            if let name = receipt.shopNameForDisplay { Text(verbatim: name) }
+                            else { Text("Unknown merchant") }
+                            ReceiptReviewRow(receipt: receipt)
+                        }
+                        // The whole row is the tap target, not just its text: a plain-style
+                        // button only hit-tests its label, so the Spacer would be a dead zone.
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(store.isBusy || store.isRefreshingConfirmedGroups)
+                }
+                paginationControls
+            }
+        }
+        .navigationTitle("Receipt groups")
+        .navigationBarTitleDisplayMode(.inline)
+        .navigationDestination(item: receiptSelection) { receiptID in
+            if store.canDiscoverReceiptGroups, store.isShowingConfirmedGroupReceipt,
+               let receipt = store.detail?.summary, receipt.receiptId == receiptID {
+                ReceiptReviewDetailView(store: store, summary: receipt, fromGroupDiscovery: true)
+            }
+        }
+        .onChange(of: store.isShowingConfirmedGroupReceipt) { _, isShowing in
+            if !isShowing { selectedReceiptID = nil }
+        }
+        .privacySensitive()
+        .task {
+            if store.confirmedGroupListState == .idle { await store.loadConfirmedGroupReceipts() }
+        }
+        .refreshable { await store.loadConfirmedGroupReceipts() }
+    }
+
+    @ViewBuilder private var discoveryStatus: some View {
+        let isEmpty = store.confirmedGroupReceipts.isEmpty && !store.hasMoreConfirmedGroupReceipts
+        if store.isRefreshingConfirmedGroups {
+            if isEmpty { ProgressView().frame(maxWidth: .infinity) }
+        } else {
+            switch store.confirmedGroupListState {
+            case .idle:
+                Button("Try again") { Task { await store.loadConfirmedGroupReceipts() } }
+            case .loaded where isEmpty:
+                ContentUnavailableView("No receipt groups found", systemImage: "tray")
+            case .unavailable where isEmpty:
+                ContentUnavailableView {
+                    Label("Receipt group unavailable", systemImage: "exclamationmark.triangle")
+                } actions: {
+                    Button("Try again") { Task { await store.loadConfirmedGroupReceipts() } }
+                }
+            case .unavailable:
+                Label("Receipt group unavailable", systemImage: "exclamationmark.triangle")
+                Button("Try again") { Task { await store.loadConfirmedGroupReceipts() } }
+            case .loaded, .paginationFailed:
+                EmptyView()
+            }
+        }
+    }
+
+    @ViewBuilder private var paginationControls: some View {
+        if store.hasMoreConfirmedGroupReceipts, !store.isRefreshingConfirmedGroups {
+            if store.isLoadingConfirmedGroups {
+                ProgressView().frame(maxWidth: .infinity)
+            } else {
+                let retry = store.confirmedGroupListState == .paginationFailed
+                if retry {
+                    Label("Receipt group unavailable", systemImage: "exclamationmark.triangle")
+                }
+                Button {
+                    Task { await store.loadMoreConfirmedGroupReceipts() }
+                } label: {
+                    if retry { Text("Try again") } else { Text("Load more") }
+                }
+            }
+        }
+    }
+}
+
+extension ReceiptReviewSummary.StatusPayload {
+    var reviewBadge: LocalizedStringResource {
+        switch self {
+        case .imported: "Imported"
+        case .needsReview: "Needs review"
+        case .draft: "Draft"
+        case .confirmed: "Receipt saved"
+        case .unknown: "Unknown"
+        }
+    }
+
+    var requiresWebReview: Bool { self == .draft || self == .needsReview }
+}
+
+private struct ReceiptReviewStatusBadge: View {
+    let status: ReceiptReviewSummary.StatusPayload
+
+    var body: some View {
+        Text(status.reviewBadge)
+            .font(.caption.weight(.medium))
+            .foregroundStyle(Theme.textSecondary)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
+            .background(.thinMaterial, in: Capsule())
+    }
+}
+
+private struct ReceiptReviewRow: View {
     @Environment(\.locale) private var locale
-    let receipt: ImportedReceiptSummary
+    let receipt: ReceiptReviewSummary
 
     var body: some View {
         HStack(alignment: .top) {
             VStack(alignment: .leading, spacing: 4) {
+                ReceiptReviewStatusBadge(status: receipt.status)
                 if let date = receipt.receiptDate ?? receipt.dueDate {
                     Text(verbatim: date).font(.caption).foregroundStyle(Theme.textSecondary)
                 }
                 if let number = receipt.invoiceNumber {
                     Text(verbatim: number).font(.caption).foregroundStyle(Theme.textSecondary)
                 }
-                ReceiptHints(gatewayStatus: receipt.gatewayStatus?.rawValue, payeeHost: receipt.payeeHost,
+                ReceiptHints(gatewayStatus: receipt.gatewayStatus, payeeHost: receipt.payeeHost,
                              hasDocument: receipt.hasDocument)
+                ReceiptLinkIndicator(transaction: receipt.linkedTransaction)
             }
             Spacer()
             if let amount = receipt.totalAmount {
-                Text(verbatim: receiptAmountText(amount, currency: receipt.currency, locale: locale))
+                Text(verbatim: amountText(amount, currency: receipt.currency))
                     .font(.subheadline.weight(.medium))
             }
         }
         .foregroundStyle(Theme.textPrimary)
     }
+
+    private func amountText(_ amount: String, currency: String?) -> String {
+        guard let currency, let value = Decimal(string: amount, locale: Locale(identifier: "en_US_POSIX")) else {
+            return [amount, currency].compactMap { $0 }.joined(separator: " ")
+        }
+        return value.formatted(.currency(code: currency).locale(locale))
+    }
 }
 
-private struct ImportedReceiptDetailView: View {
-    @Environment(\.dismiss) private var dismiss
-    let store: ReceiptReviewStore
-    let summary: ImportedReceiptSummary
+struct ReceiptLinkIndicator: View {
+    let transaction: BudgetReceiptLinkedTransactionWire?
+
+    var text: String? {
+        guard let transaction else { return nil }
+        let amount = [transaction.amount, transaction.currency].compactMap { $0 }.joined(separator: " ")
+        let details = [transaction.bookingDate ?? "", amount].filter { !$0.isEmpty }.joined(separator: " · ")
+        return details.isEmpty ? "🏦" : "🏦 \(details)"
+    }
 
     var body: some View {
-        let loadedSummary = store.detail?.summary
-        let detail = loadedSummary?.receiptId == summary.receiptId ? loadedSummary : nil
-        let group = detail == nil ? summary.linkGroup : detail?.linkGroup
-        let groupMembers = group.map { group in store.receipts.filter { $0.linkGroup?.groupId == group.groupId } } ?? []
-        let pendingSummary = group != nil && store.failure == nil ? summary : nil
+        if let text {
+            Text(verbatim: text)
+                .font(.caption)
+                .foregroundStyle(Theme.textSecondary)
+        }
+    }
+}
+
+struct ReceiptFXBreakdown: View {
+    let fx: ReceiptFXWire
+
+    var receiptAmount: String { fx.receiptAmountDisplay }
+    var bookedAmount: String { fx.bookedAmountDisplay }
+    var quotedRateAndDate: String? { fx.quotedRateAndDateDisplay }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            LabeledContent("Receipt amount", value: receiptAmount)
+            LabeledContent("Booked amount", value: bookedAmount)
+            if let quotedRateAndDate {
+                LabeledContent("NBP rate", value: quotedRateAndDate)
+            }
+        }
+        .font(.caption)
+        .foregroundStyle(Theme.textSecondary)
+    }
+}
+
+private struct ReceiptReviewDetailView: View {
+    @Environment(\.dismiss) private var dismiss
+    let store: ReceiptReviewStore
+    let summary: ReceiptReviewSummary
+    var fromGroupDiscovery = false
+    @State private var showsTransactionPicker = false
+    @State private var showsReceiptGroup = false
+    @State private var evidenceToConfirm: ReceiptEvidenceSuggestion?
+
+    private var showsEvidenceConfirmation: Binding<Bool> {
+        Binding(
+            get: { evidenceToConfirm != nil },
+            set: { if !$0 { evidenceToConfirm = nil } }
+        )
+    }
+
+    private var currentDetail: ReceiptDetail? {
+        if fromGroupDiscovery && (!store.canDiscoverReceiptGroups || !store.isShowingConfirmedGroupReceipt) { return nil }
+        guard let detail = store.detail, detail.summary.receiptId == summary.receiptId else { return nil }
+        return detail
+    }
+
+    private var displayedShopName: String? {
+        (currentDetail?.summary ?? (fromGroupDiscovery ? nil : summary))?.shopNameForDisplay
+    }
+
+    private var canPresentReceiptGroup: Bool {
+        store.canOpenReceiptGroup && !store.isBusy && !store.isLoadingReceiptGroup
+            && !showsReceiptGroup && !showsTransactionPicker
+    }
+
+    var body: some View {
         List {
-            if !store.isCleared, let displayed = detail ?? pendingSummary {
+            if let currentDetail {
+                let detail = currentDetail.summary
                 Section("Receipt") {
-                    if let shop = displayed.rawShopName { LabeledContent("Shop", value: shop) }
-                    if let date = displayed.receiptDate ?? displayed.dueDate { LabeledContent("Date", value: date) }
-                    if let total = displayed.totalAmount {
-                        LabeledContent("Total", value: [total, displayed.currency].compactMap { $0 }.joined(separator: " "))
+                    ReceiptReviewStatusBadge(status: detail.status)
+                    if let shop = detail.shopNameForDisplay { LabeledContent("Shop", value: shop) }
+                    if let date = detail.receiptDate ?? detail.dueDate { LabeledContent("Date", value: date) }
+                    if let total = detail.totalAmount {
+                        LabeledContent("Total", value: [total, detail.currency].compactMap { $0 }.joined(separator: " "))
                     }
-                    if let number = displayed.invoiceNumber { LabeledContent("Receipt", value: number) }
-                    ReceiptHints(gatewayStatus: displayed.gatewayStatus?.rawValue, payeeHost: displayed.payeeHost,
-                                 hasDocument: displayed.hasDocument)
-                    if let badge = ReceiptGroupBadgeContent(group: group, members: groupMembers) {
-                        ReceiptGroupBadge(content: badge, store: store)
+                    if let number = detail.invoiceNumber { LabeledContent("Receipt", value: number) }
+                    ReceiptHints(gatewayStatus: detail.gatewayStatus, payeeHost: detail.payeeHost,
+                                 hasDocument: detail.hasDocument)
+                    ReceiptLinkIndicator(transaction: detail.linkedTransaction)
+                    if store.canMatchReceipts, let fx = currentDetail.fxLink {
+                        ReceiptFXBreakdown(fx: fx)
+                    }
+                    if store.canOpenReceiptGroup {
+                        Button {
+                            guard canPresentReceiptGroup else { return }
+                            showsReceiptGroup = true
+                        } label: {
+                            Label("In group", systemImage: "link")
+                        }
+                        .disabled(!canPresentReceiptGroup)
                     }
                 }
-                if group == nil, summary.linkGroup == nil {
-                    transactionSection
-                    confirmationSection
+                if store.canEditSelectedReceipt {
+                    confirmationSections
+                } else if detail.status.requiresWebReview || (summary.status.requiresWebReview && detail.status == .imported) {
+                    Text("Finish this receipt on the web.")
+                        .foregroundStyle(Theme.textSecondary)
                 }
             } else if store.isBusy {
                 ProgressView().frame(maxWidth: .infinity)
             }
-            if let failure = store.failure {
+            if !fromGroupDiscovery { evidenceStatus }
+            if !fromGroupDiscovery, let failure = store.failure {
                 Section {
-                    Text(failure.message).foregroundStyle(Theme.textSecondary)
+                    Text(failure.reviewMessage).foregroundStyle(Theme.textSecondary)
                     Text(verbatim: failure.reviewCode).font(.caption).foregroundStyle(Theme.textSecondary)
+                    if failure == .staleCandidate {
+                        Button("Try again") { Task { await store.select(summary) } }
+                            .disabled(store.isBusy)
+                    }
                 }
             }
         }
-        .navigationTitle(store.isCleared ? Text("Receipt") : summary.rawShopName.map { Text(verbatim: $0) } ?? Text("Receipt"))
+        .accessibilityIdentifier("receipts.detail")
+        .navigationTitle(displayedShopName.map { Text(verbatim: $0) } ?? Text("Receipt"))
         .navigationBarTitleDisplayMode(.inline)
         .privacySensitive()
-        .onChange(of: store.confirmedReceiptID) { _, confirmed in
-            if confirmed == summary.receiptId { dismiss() }
+        .alert("Attach this receipt as payment evidence?", isPresented: showsEvidenceConfirmation,
+               presenting: evidenceToConfirm) { suggestion in
+            Button("Attach as evidence") { Task { await store.attachEvidence(suggestion) } }
+            Button("Cancel", role: .cancel) { }
+        }
+        .onChange(of: store.evidenceSuggestion) { _, suggestion in
+            if evidenceToConfirm != suggestion { evidenceToConfirm = nil }
+        }
+        .sheet(isPresented: $showsTransactionPicker, onDismiss: dismissIfConfirmed) {
+            ReceiptTransactionPickerView(store: store)
+        }
+        .sheet(isPresented: $showsReceiptGroup, onDismiss: {
+            if store.detailID == summary.receiptId { store.closeReceiptGroup() }
+        }) {
+            ReceiptGroupSheet(store: store, receiptID: summary.receiptId)
+        }
+        .onChange(of: store.canPickTransaction) { _, canPick in
+            if !canPick && store.confirmedReceiptID != summary.receiptId {
+                showsTransactionPicker = false
+            }
+        }
+        .onChange(of: store.confirmedReceiptID) { _, _ in dismissIfConfirmed() }
+    }
+
+    private func dismissIfConfirmed() {
+        guard store.confirmedReceiptID == summary.receiptId else { return }
+        if showsTransactionPicker {
+            showsTransactionPicker = false
+        } else {
+            dismiss()
         }
     }
 
-    private var transactionSection: some View {
+    @ViewBuilder private var confirmationSections: some View {
         Section("Transaction") {
             if store.canMatchReceipts {
-                ForEach(store.candidates, id: \.self) { candidate in
-                    Button { store.selectCandidate(candidate) } label: {
+                ForEach(store.candidateRows, id: \.candidate) { row in
+                    Button { store.selectCandidate(row.candidate) } label: {
                         HStack(alignment: .top) {
                             VStack(alignment: .leading, spacing: 4) {
-                                Text(verbatim: candidate.bookingDate ?? candidate.transactionDate ?? "—")
-                                Text(verbatim: "\(candidate.amount) \(candidate.currency)")
-                                    .font(.caption).foregroundStyle(Theme.textSecondary)
+                                Text(verbatim: row.headline)
+                                if let fx = row.candidate.fx {
+                                    ReceiptFXBreakdown(fx: fx)
+                                    if fx.conflicting {
+                                        Text("Conflicting conversion evidence")
+                                            .font(.caption.bold()).foregroundStyle(Theme.textSecondary)
+                                    }
+                                } else {
+                                    Text(verbatim: "\(row.candidate.displayAmount) \(row.candidate.currency)")
+                                        .font(.caption).foregroundStyle(Theme.textSecondary)
+                                }
                             }
                             Spacer()
-                            if store.selectedCandidate == ReceiptForm.CandidateID(candidate) {
+                            if store.selectedCandidate == ReceiptForm.CandidateID(row.candidate) {
                                 Image(systemName: "checkmark").foregroundStyle(Theme.accent)
                             }
                         }
+                        // The whole row is the tap target, not just its text: a plain-style
+                        // button only hit-tests its label, so the Spacer would be a dead zone.
+                        .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .disabled(store.isBusy)
+                    .disabled(!store.canSelectCandidate(row.candidate))
                 }
             } else {
                 Text("No matching transaction yet. You can save the receipt without one.")
@@ -217,14 +488,27 @@ private struct ImportedReceiptDetailView: View {
                 }
             }
             .disabled(store.isBusy || !store.canMatchReceipts)
+            if store.canPickTransaction {
+                Button {
+                    guard !showsReceiptGroup else { return }
+                    showsTransactionPicker = true
+                } label: {
+                    Label("Find another transaction…", systemImage: "magnifyingglass")
+                }
+                .disabled(store.isBusy || showsReceiptGroup)
+            }
         }
-    }
-
-    private var confirmationSection: some View {
+        if let suggestion = store.evidenceSuggestion {
+            evidenceSection(suggestion)
+        }
         Section {
-            if let error = store.confirmLineError {
+            if store.hasUnknownSelectedReceiptKind {
+                LabeledContent("Type") { Text("Unknown") }
+                    .font(.caption)
+                    .foregroundStyle(Theme.textSecondary)
+            } else if let error = store.confirmLineError {
                 Text(error.title)
-                Text(error.message)
+                Text(error.reviewMessage)
                     .font(.caption)
                     .foregroundStyle(Theme.textSecondary)
             } else if let adjustment = store.totalAdjustment {
@@ -238,205 +522,355 @@ private struct ImportedReceiptDetailView: View {
                 .frame(maxWidth: .infinity)
         }
     }
-}
 
-struct ReceiptGroupBadgeContent: Equatable {
-    let groupID: String
-    let memberCount: Int
-    let total: ReceiptGroupTotal?
-
-    init?(group: ReceiptLinkGroupRefWire?, members: [ImportedReceiptSummary]) {
-        guard let group else { return nil }
-        groupID = group.groupId
-        memberCount = group.memberCount
-        let currentMembers = members.filter {
-            $0.linkGroup?.groupId == group.groupId && $0.linkGroup?.groupVersion == group.groupVersion
-        }
-        total = ReceiptGroupTotal(group: group, members: currentMembers)
-    }
-}
-
-struct ReceiptGroupTotal: Equatable {
-    let amount: Decimal
-    let currency: String
-
-    init?(group: ReceiptLinkGroupRefWire, members: [ImportedReceiptSummary]) {
-        let receipts = members.filter { $0.receiptId != group.evidenceReceiptId }
-        guard receipts.count == group.memberCount, Set(receipts.map(\.receiptId)).count == receipts.count,
-              let currency = receipts.first?.currency, currency.wholeMatch(of: /[A-Z]{3}/) != nil else { return nil }
-        let posix = Locale(identifier: "en_US_POSIX")
-        var sum = Decimal.zero
-        for receipt in receipts {
-            guard receipt.currency == currency, let total = receipt.totalAmount,
-                  total.wholeMatch(of: /[0-9]+(?:\.[0-9]+)?/) != nil,
-                  let amount = Decimal(string: total, locale: posix) else { return nil }
-            sum += receipt.receiptKind == .refund ? -amount : amount
-        }
-        guard !sum.isNaN else { return nil }
-        self.amount = sum
-        self.currency = currency
-    }
-
-    func formatted(in locale: Locale) -> String {
-        amount.formatted(.currency(code: currency).locale(locale))
-    }
-}
-
-struct ReceiptGroupSheetContent {
-    struct Receipt: Identifiable, Equatable {
-        let id: String
-        let shop: String?
-        let date: String?
-        let total: String?
-        let currency: String?
-
-        init(_ receipt: ImportedReceiptSummary) {
-            id = receipt.receiptId
-            shop = receipt.rawShopName
-            date = receipt.receiptDate ?? receipt.dueDate
-            total = receipt.totalAmount
-            currency = receipt.currency
+    private func evidenceSection(_ suggestion: ReceiptEvidenceSuggestion) -> some View {
+        Section("Suggested receipt") {
+            if let merchant = suggestion.target.rawShopName?.trimmingCharacters(in: .whitespacesAndNewlines),
+               !merchant.isEmpty, merchant != "[usunięto]" {
+                Text(verbatim: merchant)
+                LabeledContent("Date", value: suggestion.target.receiptDate)
+            } else {
+                Text("Receipt from \(suggestion.target.receiptDate)")
+            }
+            if let amount = suggestion.receiptAmount {
+                LabeledContent("Total", value: [amount, suggestion.receiptCurrency].compactMap { $0 }.joined(separator: " "))
+            }
+            Button("Attach as evidence") { evidenceToConfirm = suggestion }
+                .disabled(!store.canAttachEvidence)
         }
     }
 
-    let transactionReference: String?
-    let memberCount: Int
-    let total: ReceiptGroupTotal?
-    let members: [Receipt]
-    let evidence: Receipt?
-
-    init(_ detail: BudgetReceiptGroupDetailResultWire) {
-        transactionReference = detail.linkedEntryRef
-        memberCount = detail.group.memberCount
-        total = ReceiptGroupTotal(group: detail.group, members: detail.members)
-        members = detail.members.map(Receipt.init)
-        evidence = detail.evidence.map(Receipt.init)
-    }
-}
-
-private struct ReceiptGroupBadge: View {
-    @Environment(\.locale) private var locale
-    let content: ReceiptGroupBadgeContent
-    let store: ReceiptReviewStore
-
-    var body: some View {
-        Button {
-            Task { await store.loadGroup(id: content.groupID) }
-        } label: {
-            HStack(spacing: 8) {
-                Label("In group", systemImage: "link")
-                Label {
-                    Text(content.memberCount, format: .number)
-                } icon: {
-                    Image(systemName: "doc.on.doc")
-                }
-                .accessibilityLabel("Receipts")
-                .accessibilityValue(Text(content.memberCount, format: .number))
-                if let total = content.total {
-                    let amount = total.formatted(in: locale)
-                    Text(verbatim: amount)
-                        .accessibilityLabel("Total")
-                        .accessibilityValue(Text(verbatim: amount))
+    @ViewBuilder private var evidenceStatus: some View {
+        switch store.evidenceState {
+        case .idle:
+            EmptyView()
+        case .attaching:
+            Section { ProgressView("Attaching evidence…") }
+        case .attached:
+            Section { Label("Payment evidence attached", systemImage: "checkmark.circle") }
+        case .failed(let error):
+            Section {
+                Label(error.evidenceReviewMessage, systemImage: "exclamationmark.triangle")
+                Text(verbatim: error.reviewCode).font(.caption).foregroundStyle(Theme.textSecondary)
+                if error.requiresEvidenceConflictRefresh || error == .notFound,
+                   let receipt = store.receipts.first(where: { $0.receiptId == summary.receiptId }) {
+                    Button("Try again") { Task { await store.select(receipt) } }
+                        .disabled(store.isBusy)
                 }
             }
-            .font(.caption.weight(.medium))
-            .padding(.horizontal, 8)
-            .padding(.vertical, 4)
-            .background(Theme.accent.opacity(0.12), in: Capsule())
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
         }
-        .buttonStyle(.borderless)
-        .disabled(store.isBusy)
     }
 }
 
 private struct ReceiptGroupSheet: View {
+    @Environment(\.dismiss) private var dismiss
     @Environment(\.locale) private var locale
     let store: ReceiptReviewStore
+    let receiptID: String
+    @State private var hasCompletedLoad = false
+
+    private var canReadGroup: Bool {
+        store.detailID == receiptID && store.canOpenReceiptGroup
+    }
 
     var body: some View {
         NavigationStack {
-            Group {
-                if let detail = store.groupDetail {
-                    groupList(ReceiptGroupSheetContent(detail))
-                } else if let failure = store.groupFailure, let id = store.groupID {
-                    ReceiptReviewErrorView(error: failure) { Task { await store.loadGroup(id: id) } }
-                } else if store.groupID != nil {
-                    ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+            content
+                .background(Theme.background)
+                .navigationTitle("Group")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Done") { dismiss() }
+                    }
                 }
-            }
-            .background(Theme.background)
-            .navigationTitle("Group")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Done") { store.dismissGroup() }
-                }
-            }
         }
         .privacySensitive()
+        .task {
+            guard !hasCompletedLoad else { return }
+            if canReadGroup { await store.loadReceiptGroup() }
+            guard !Task.isCancelled else { return }
+            hasCompletedLoad = true
+        }
     }
 
-    private func groupList(_ content: ReceiptGroupSheetContent) -> some View {
+    @ViewBuilder private var content: some View {
+        if canReadGroup, let group = store.receiptGroup {
+            groupList(group)
+        } else if canReadGroup, !hasCompletedLoad || store.isLoadingReceiptGroup {
+            ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            ContentUnavailableView("Receipt group unavailable", systemImage: "exclamationmark.triangle")
+        }
+    }
+
+    private func groupList(_ group: ReceiptDeviceGroupDetail) -> some View {
         List {
-            Section("Bank transaction") {
-                Text("Transaction details unavailable")
-                    .foregroundStyle(Theme.textSecondary)
-                if let reference = content.transactionReference {
-                    DisclosureGroup("Technical details") {
-                        Text(verbatim: reference).font(.caption.monospaced())
+            Section("Receipts") {
+                if let total = group.total {
+                    LabeledContent("Total", value: total.amount.formatted(.currency(code: total.currency).locale(locale)))
+                }
+                ForEach(group.members) { member in
+                    receiptRow(member)
+                }
+            }
+            if let evidence = group.evidence {
+                Section("Payment evidence") { receiptRow(evidence) }
+            }
+            if let transaction = group.linkedTransaction {
+                Section("Bank transaction") {
+                    Text(verbatim: transaction.accountLabel)
+                    if let date = transaction.bookingDate {
+                        LabeledContent("Date", value: date)
+                    }
+                    if let amount = transaction.amount {
+                        LabeledContent("Booked amount", value: [amount, transaction.currency].compactMap { $0 }
+                            .joined(separator: " "))
                     }
                 }
             }
-            Section {
-                LabeledContent("Receipts", value: content.memberCount.formatted(.number.locale(locale)))
-                if let total = content.total { LabeledContent("Total", value: total.formatted(in: locale)) }
-                ForEach(content.members) { receipt in
-                    receiptRow(receipt)
-                }
-            } header: {
-                Text("Receipts")
-            }
-            if let evidence = content.evidence {
-                Section("Payment evidence") { receiptRow(evidence) }
-            }
         }
     }
 
-    private func receiptRow(_ receipt: ReceiptGroupSheetContent.Receipt) -> some View {
+    private func receiptRow(_ receipt: ReceiptDeviceGroupMember) -> some View {
         HStack(alignment: .top) {
             VStack(alignment: .leading, spacing: 4) {
-                if let shop = receipt.shop { Text(verbatim: shop) }
+                if let shop = receipt.shopName { Text(verbatim: shop) }
                 else { Text("Unknown merchant") }
                 if let date = receipt.date {
                     Text(verbatim: date).font(.caption).foregroundStyle(Theme.textSecondary)
                 }
             }
             Spacer()
-            if let amount = receipt.total {
-                Text(verbatim: receiptAmountText(amount, currency: receipt.currency, locale: locale))
+            if let amount = receipt.amount {
+                let displayAmount = receipt.currency.map { amount.formatted(.currency(code: $0).locale(locale)) }
+                    ?? amount.formatted(.number.locale(locale))
+                Text(verbatim: displayAmount)
                     .font(.subheadline.weight(.medium))
             }
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+private struct ReceiptTransactionPickerView: View {
+    private struct SearchInput: Equatable {
+        var query = ""
+        var sort: ReceiptTransactionSort = .date
+        var includeLinked = false
+        var retryCount = 0
+    }
+
+    private struct SearchTaskID: Equatable {
+        let input: SearchInput
+        let hasV2Access: Bool
+    }
+
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.locale) private var locale
+    let store: ReceiptReviewStore
+    @State private var input = SearchInput()
+
+    private func binding<Value: Equatable>(for keyPath: WritableKeyPath<SearchInput, Value>) -> Binding<Value> {
+        Binding(get: { input[keyPath: keyPath] }, set: { value in
+            guard value != input[keyPath: keyPath] else { return }
+            store.cancelTransactionSearch()
+            input[keyPath: keyPath] = value
+        })
+    }
+
+    var body: some View {
+        let usesV2 = store.canUseTransactionPickerV2
+        NavigationStack {
+            List {
+                if store.canPickTransaction {
+                    Section {
+                        TextField("Search by amount or text", text: binding(for: \.query))
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .submitLabel(.search)
+                        if usesV2 {
+                            Picker("Sort", selection: binding(for: \.sort)) {
+                                Text("Closest date").tag(ReceiptTransactionSort.date)
+                                Text("Closest amount").tag(ReceiptTransactionSort.amount)
+                            }
+                            Toggle("Show linked", isOn: binding(for: \.includeLinked))
+                        }
+                    }
+                    .disabled(store.isBusy)
+                    if store.isBusy {
+                        ProgressView("Linking transaction…")
+                    }
+                    if let error = store.transactionConfirmError {
+                        confirmationError(error)
+                    }
+                    searchResults
+                }
+            }
+            .navigationTitle("Bank transaction")
+            .navigationBarTitleDisplayMode(.inline)
+            .scrollDismissesKeyboard(.interactively)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel", role: .cancel) {
+                        store.cancelTransactionSearch()
+                        dismiss()
+                    }
+                    .disabled(store.isBusy)
+                }
+            }
+        }
+        .privacySensitive()
+        .interactiveDismissDisabled(store.isBusy)
+        // A server rejection retries within the store without restarting this task.
+        .task(id: SearchTaskID(input: input, hasV2Access: store.hasTransactionPickerV2Access)) { [input] in
+            await store.searchTransactions(input.query, sort: input.sort, includeLinked: input.includeLinked)
+        }
+        .onDisappear { store.cancelTransactionSearch() }
+    }
+
+    @ViewBuilder private var searchResults: some View {
+        switch store.transactionSearchState {
+        case .idle:
+            EmptyView()
+        case .loading:
+            ProgressView("Searching transactions…")
+        case .results(let transactions):
+            Section {
+                if transactions.isEmpty {
+                    ContentUnavailableView("No transactions", systemImage: "magnifyingglass")
+                        .listRowBackground(Color.clear)
+                }
+                ForEach(transactions) { transaction in
+                    if transaction.linkedTo != nil {
+                        transactionRow(transaction)
+                    } else {
+                        Button {
+                            Task { await store.confirmTransaction(transaction) }
+                        } label: {
+                            transactionRow(transaction)
+                                // The whole row is the tap target, not just its text: a plain-style
+                                // button only hit-tests its label, so the Spacer would be a dead zone.
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(!store.canConfirmTransaction(transaction))
+                    }
+                }
+                if let error = store.transactionPaginationError {
+                    searchError(error)
+                }
+                if store.canLoadMoreTransactions {
+                    if store.isLoadingMoreTransactions {
+                        ProgressView("Searching transactions…")
+                    } else {
+                        let title: LocalizedStringKey = store.transactionPaginationError == nil ? "Load more" : "Try again"
+                        Button(title) {
+                            Task { await store.loadMoreTransactions() }
+                        }
+                        .disabled(store.isBusy)
+                    }
+                }
+            } footer: {
+                if transactions.contains(where: { $0.linkedTo == nil }) {
+                    Text("Tap a transaction to link it and save the receipt.")
+                }
+            }
+        case .failed(let error):
+            Section {
+                searchError(error)
+                if !error.isAccessDenial || error == .forbidden {
+                    Button("Try again") { input.retryCount += 1 }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private func searchError(_ error: ReceiptError) -> some View {
+        Label("Couldn’t search transactions", systemImage: "exclamationmark.triangle")
+        Text(error.reviewMessage).font(.caption).foregroundStyle(Theme.textSecondary)
+    }
+
+    private func transactionRow(_ transaction: BudgetReceiptTransactionSearchItemWire) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            LabeledContent {
+                Text(verbatim: amountText(transaction)).monospacedDigit()
+            } label: {
+                if let counterparty = transaction.counterparty ?? transaction.title {
+                    Text(verbatim: counterparty)
+                } else {
+                    Text("Unknown")
+                }
+            }
+            HStack {
+                Text(verbatim: transaction.date ?? "—")
+                if let delta = transaction.localizedPickerDateDelta(locale: locale) {
+                    Text(delta).monospacedDigit()
+                }
+                Text(verbatim: transaction.accountLabel)
+            }
+            .font(.caption)
+            .foregroundStyle(Theme.textSecondary)
+            if let link = transaction.linkedTo {
+                Label(linkLabel(for: link), systemImage: "link")
+                    .font(.caption).foregroundStyle(Theme.textSecondary)
+            }
+            if !store.transactionCurrencyMatches(transaction) {
+                Text("Currency differs from the receipt")
+                    .font(.caption)
+                    .foregroundStyle(Theme.textSecondary)
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private func linkLabel(for link: ReceiptTransactionLink) -> LocalizedStringKey {
+        switch link.kind {
+        case .receipt: "Linked to a receipt"
+        case .group: "Reserved for a receipt group"
+        case .transfer: "Part of a transfer"
+        case .unknown: "Linked transaction"
+        }
+    }
+
+    private func amountText(_ transaction: BudgetReceiptTransactionSearchItemWire) -> String {
+        guard let value = Decimal(string: transaction.amount, locale: Locale(identifier: "en_US_POSIX")) else {
+            return "\(transaction.amount) \(transaction.currency)"
+        }
+        return value.formatted(.currency(code: transaction.currency).locale(locale))
+    }
+
+    private func confirmationError(_ error: ReceiptError) -> some View {
+        Section {
+            if error == .alreadyLinked || error == .versionConflict || error == .staleCandidate {
+                Text(error.title)
+            } else {
+                Text("Couldn’t link the receipt")
+            }
+            if error == .alreadyLinked || error == .staleCandidate {
+                Text(error.reviewMessage).font(.caption).foregroundStyle(Theme.textSecondary)
+            }
+            Text(verbatim: error.reviewCode).font(.caption).foregroundStyle(Theme.textSecondary)
         }
     }
 }
 
-private func receiptAmountText(_ amount: String, currency: String?, locale: Locale) -> String {
-    guard let currency, let value = Decimal(string: amount, locale: Locale(identifier: "en_US_POSIX")) else {
-        return [amount, currency].compactMap { $0 }.joined(separator: " ")
+extension BudgetReceiptTransactionSearchItemWire {
+    func localizedPickerDateDelta(locale: Locale) -> LocalizedStringResource? {
+        guard let dateDeltaDays else { return nil }
+        let days = dateDeltaDays.formatted(.number.sign(strategy: .always(includingZero: false)).locale(locale))
+        return LocalizedStringResource("\(days) d", locale: locale)
     }
-    return value.formatted(.currency(code: currency).locale(locale))
 }
 
 private struct ReceiptHints: View {
-    let gatewayStatus: String?
+    let gatewayStatus: ReceiptReviewSummary.GatewayStatusPayload?
     let payeeHost: String?
     let hasDocument: Bool?
 
     var body: some View {
-        if let gatewayStatus {
-            LabeledContent("Payment", value: gatewayStatus)
+        if let gatewayStatus, gatewayStatus != .unknown {
+            LabeledContent("Payment", value: gatewayStatus.rawValue)
                 .font(.caption)
                 .foregroundStyle(Theme.textSecondary)
         }
@@ -454,15 +888,22 @@ private struct ReceiptHints: View {
 
 private struct ReceiptConfirmationOutcomeRow: View {
     let outcome: ReceiptConfirmationOutcome
+    let showsFX: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            if let name = outcome.receipt.rawShopName { Text(verbatim: name) }
+            if let name = outcome.receipt.shopNameForDisplay { Text(verbatim: name) }
             else { Text("Receipt") }
             if let error = outcome.error {
-                Text(error.message).font(.caption).foregroundStyle(Theme.textSecondary)
+                Text(error.reviewMessage).font(.caption).foregroundStyle(Theme.textSecondary)
             } else {
                 Text("Receipt saved").font(.caption).foregroundStyle(Theme.textSecondary)
+                if let linkOutcomeMessage = outcome.linkOutcomeMessage {
+                    Text(linkOutcomeMessage).font(.caption).foregroundStyle(Theme.textSecondary)
+                }
+                if showsFX, let fx = outcome.fxLink {
+                    ReceiptFXBreakdown(fx: fx)
+                }
                 if let adjustment = outcome.adjustment {
                     Text(adjustment.message).font(.caption).foregroundStyle(Theme.textSecondary)
                 }
@@ -480,7 +921,7 @@ private struct ReceiptReviewErrorView: View {
         ContentUnavailableView {
             Label(error.title, systemImage: error.isAccessDenial ? "lock.fill" : "exclamationmark.triangle")
         } description: {
-            Text(error.message)
+            Text(error.reviewMessage)
         } actions: {
             if let retry, !error.isAccessDenial {
                 Button("Try again", action: retry)

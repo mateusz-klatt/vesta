@@ -36,7 +36,7 @@ enum BudgetError: LocalizedError, Equatable {
     var message: LocalizedStringResource {
         switch self {
         case .unauthorized, .expiredDeviceToken, .revokedDeviceToken, .invalidDeviceToken: APIError.unauthorized.message
-        case .forbidden: "Only an admin can view the household budget."
+        case .forbidden: APIError.forbidden.message
         case .unavailable: ReceiptError.unavailable.message
         case .staleCursor, .failed: APIError.cannotConnect.message
         }

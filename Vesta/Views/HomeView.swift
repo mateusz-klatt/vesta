@@ -11,11 +11,18 @@ struct HomeView: View {
     @State private var budgetStore: BudgetStore?
     @State private var reviewStore: ReceiptReviewStore?
     @State private var agendaStore: AgendaStore?
+    @State private var alarmStore: AlarmStore?
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 16) {
+                    if let notice = app.budgetPairingNotice {
+                        Text(notice)
+                            .font(.footnote)
+                            .foregroundStyle(Theme.textSecondary)
+                            .accessibilityIdentifier("budget.pairAgain")
+                    }
                     if let notice = app.notice {
                         Label { Text(notice.message) } icon: { Image(systemName: "exclamationmark.circle") }
                             .foregroundStyle(Theme.textSecondary)
@@ -24,11 +31,14 @@ struct HomeView: View {
                             .foregroundStyle(Theme.textSecondary)
                     }
                     if app.canViewIOC {
-                        if let globals = app.globals {
+                        if let globals = app.globals, globals.hasHeaderContent {
                             GlobalsHeader(globals: globals)
                         }
+                        if let overview = app.homeOverview {
+                            HomeOverviewCard(overview: overview)
+                        }
                         if let klima = app.klima, klima.file != nil,
-                           !(klima.powerOn?.additionalProperties.isEmpty ?? true) {
+                           KlimaControls(klima).isAvailable {
                             KlimaCard(klima: klima, state: app.klimaState)
                         }
                         if app.hasLights || app.hasBlinds {
@@ -49,7 +59,7 @@ struct HomeView: View {
                         Button { reviewStore = app.makeReceiptReviewStore() } label: {
                             Image(systemName: "doc.text.magnifyingglass")
                         }
-                        .accessibilityLabel("Review imported receipts")
+                        .accessibilityLabel("Review receipts")
                     }
                 }
                 if app.budgetAPI != nil {
@@ -63,7 +73,7 @@ struct HomeView: View {
                 if app.receiptsAPI != nil {
                     ToolbarItem(placement: .topBarTrailing) {
                         Button {
-                            if app.receiptPairing.status == .paired {
+                            if app.canCaptureReceipt {
                                 if let flow = app.makeReceiptFlow() {
                                     receiptFlow = (flow, app.receiptAccessGeneration)
                                 }
@@ -71,10 +81,19 @@ struct HomeView: View {
                                 pairingPresentation.present(in: app)
                             }
                         } label: {
-                            Image(systemName: app.receiptPairing.status == .paired ? "doc.text.viewfinder" : "link")
+                            Image(systemName: app.canCaptureReceipt ? "doc.text.viewfinder" : "link")
                         }
-                        .accessibilityLabel(app.receiptPairing.status == .paired ? Text("Add receipt") : Text("Pair iPhone"))
+                        .accessibilityLabel(app.canCaptureReceipt ? Text("Add receipt") : Text("Pair iPhone"))
                         .disabled(app.receiptPairing.isBusy)
+                    }
+                }
+                if app.canViewAlarm {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button { alarmStore = app.makeAlarmStore() } label: {
+                            Image(systemName: "shield.lefthalf.filled")
+                        }
+                        .accessibilityLabel("Alarm")
+                        .accessibilityIdentifier("home.alarm")
                     }
                 }
                 if app.calendarAPI != nil {
@@ -92,6 +111,9 @@ struct HomeView: View {
             }
             .sheet(isPresented: $showSettings) { SettingsView().appLanguage(app.appLanguage) }
             .receiptPairingSheet($pairingPresentation, app: app)
+            .onChange(of: app.isPairingSheetUp) { _, up in
+                if !up { openAlarmFromNotification(afterSheet: true) }
+            }
             .receiptNewDeviceAlert(app: app, enabled: !showSettings && receiptFlow == nil && reviewStore == nil &&
                                    !pairingPresentation.isPresented(accessGeneration: app.receiptAccessGeneration))
             .sheet(isPresented: Binding(get: { agendaStore != nil }, set: { if !$0 { closeAgenda() } })) {
@@ -111,6 +133,23 @@ struct HomeView: View {
                 if let reviewStore {
                     ReceiptReviewView(store: reviewStore, onClose: closeReceiptReview).appLanguage(app.appLanguage)
                 }
+            }
+            .sheet(isPresented: Binding(get: { alarmStore != nil }, set: { if !$0 { closeAlarm() } })) {
+                if let alarmStore {
+                    AlarmView(store: alarmStore, onClose: closeAlarm).appLanguage(app.appLanguage)
+                }
+            }
+            .onChange(of: app.canViewAlarm) { _, allowed in
+                if !allowed { closeAlarm() }
+            }
+            .onChange(of: alarmStore?.isCleared) { _, cleared in
+                if cleared == true { closeAlarm() }
+            }
+            .onChange(of: app.alarmScreenRequestReady, initial: true) { _, ready in
+                if ready { openAlarmFromNotification() }
+            }
+            .onChange(of: receiptFlow == nil) { _, idle in
+                if idle, app.alarmScreenRequestReady { openAlarmFromNotification() }
             }
             .onChange(of: app.receiptReviewAPI == nil) { _, unavailable in
                 if unavailable { closeReceiptReview() }
@@ -135,12 +174,14 @@ struct HomeView: View {
                     closeBudget()
                     closeReceiptReview()
                     closeAgenda()
+                    closeAlarm()
                 }
             }
             .onDisappear {
                 closeBudget()
                 closeReceiptReview()
                 closeAgenda()
+                closeAlarm()
             }
             .onChange(of: app.receiptAccessGeneration) { _, generation in
                 if receiptFlow?.accessGeneration != generation { closeReceipt() }
@@ -177,6 +218,33 @@ struct HomeView: View {
         app.closeAgenda()
         agendaStore = nil
     }
+
+    private func closeAlarm() {
+        app.closeAlarm()
+        alarmStore = nil
+    }
+
+    /// Home's own sheets a notification tap never interrupts; `AppState.isPairingSheetUp` covers every pairing sheet.
+    private var holdsAlarmRoute: Bool {
+        receiptFlow != nil
+            || pairingPresentation.isPresented(accessGeneration: app.receiptAccessGeneration)
+    }
+
+    /// A notification tap: dismiss other sheets (never a receipt or pairing in progress), then show the alarm screen.
+    private func openAlarmFromNotification(afterSheet: Bool = false) {
+        guard app.canOpenPendingAlarmScreen(isCovered: holdsAlarmRoute) else { return }
+        let covered = afterSheet || showSettings || budgetStore != nil || reviewStore != nil || agendaStore != nil
+        showSettings = false
+        closeBudget()
+        closeReceiptReview()
+        closeAgenda()
+        Task {
+            // A sheet that is still dismissing would swallow the new presentation.
+            if covered { try? await Task.sleep(for: .milliseconds(500)) }
+            guard let store = app.takePendingAlarmScreen(isCovered: holdsAlarmRoute) else { return }
+            alarmStore = store
+        }
+    }
 }
 
 // MARK: - Header
@@ -184,13 +252,6 @@ struct HomeView: View {
 private struct GlobalsHeader: View {
     @Environment(AppState.self) private var app
     let globals: Globals
-
-    // Outdoor temp + humidity come from one 433 feeder, whose battery flag rides along;
-    // render the block if any of the three has something to say (so a low battery still
-    // shows even if the temp reading is momentarily absent).
-    private var showOutdoor: Bool {
-        globals.outdoorTemp != nil || globals.outdoorHumidity != nil || globals.outdoorBatteryOk == false
-    }
 
     var body: some View {
         // Tick once a minute so "N ago" keeps counting up and a reading crosses into
@@ -206,7 +267,7 @@ private struct GlobalsHeader: View {
                         FreshnessBadge(ts: globals.cribTempTs, now: context.date)
                     }
                 }
-                if showOutdoor {
+                if globals.hasOutdoorReading {
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(spacing: 6) {
                             Label(app.formatTemp(globals.outdoorTemp) ?? "—", systemImage: "cloud.sun")
@@ -223,6 +284,35 @@ private struct GlobalsHeader: View {
         }
         .font(.subheadline)
         .foregroundStyle(Theme.textPrimary)
+        .vestaCard()
+    }
+}
+
+// MARK: - Home overview
+
+/// Discovery counters and Hestia's mode, matching vesta-android's Home overview card.
+private struct HomeOverviewCard: View {
+    @Environment(AppState.self) private var app
+    let overview: HomeOverview
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Home overview").font(.headline)
+            Text("Devices: \(overview.devices)")
+            Text("Confirmed: \(overview.confirmed)")
+            Text("Unknown: \(overview.unknown)")
+            if let mode = overview.mode {
+                Text("Mode: \(mode)")
+            }
+            // AppState keeps refreshes single-flight (shared with pull-to-refresh).
+            Button("Refresh") { Task { await app.refresh() } }
+                .buttonStyle(.bordered)
+                .disabled(app.isRefreshing)
+            .padding(.top, 4)
+        }
+        .font(.subheadline)
+        .foregroundStyle(Theme.textPrimary)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .vestaCard()
     }
 }
@@ -275,10 +365,12 @@ private struct KlimaCard: View {
     @State private var mode = ""
     @State private var temp = 0
 
-    private var programs: [String: [Int]] { klima.powerOn?.additionalProperties ?? [:] }
+    private var controls: KlimaControls { KlimaControls(klima) }
+    private var programs: [String: [Int]] { controls.programs }
     private var modes: [String] { programs.keys.sorted() }
     private var temps: [Int] { (programs[mode] ?? []).sorted() }
-    private var tempRange: ClosedRange<Int> { (temps.first ?? 16)...(max(temps.first ?? 16, temps.last ?? 30)) }
+    private var setpointControl: KlimaSetpointControl { KlimaSetpointControl(temps: temps) }
+    private var target: Int? { KlimaSetpoints.setTarget(programs: programs, mode: mode, current: temp) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -294,15 +386,20 @@ private struct KlimaCard: View {
             HStack {
                 Text("Temperature").font(.subheadline).foregroundStyle(Theme.textSecondary)
                 Spacer()
-                Text(verbatim: app.formatSetpoint(temp)).foregroundStyle(Theme.textPrimary)
+                Text(verbatim: app.formatSetpoint(target ?? temp)).foregroundStyle(Theme.textPrimary)
             }
-            TemperatureSlider(celsius: $temp, range: tempRange)
+            KlimaSetpointPicker(control: setpointControl, celsius: $temp, format: app.formatSetpoint)
             HStack {
                 Spacer()
-                Button("Set") { Task { await app.klimaSet(mode: mode, temp: temp) } }
-                    .buttonStyle(.borderedProminent)
+                Button("Set") {
+                    guard let target else { return }
+                    Task { await app.klimaSet(mode: mode, temp: target) }
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(target.flatMap { controls.setButton(mode: mode, temp: $0) } == nil)
                 Button("Turn off") { Task { await app.klimaOff() } }
                     .buttonStyle(.bordered)
+                    .disabled(!controls.canTurnOff)
             }
         }
         .disabled(app.isReadOnly)
@@ -313,6 +410,10 @@ private struct KlimaCard: View {
         }
         .onChange(of: mode) { _, _ in
             if !temps.contains(temp), let first = temps.first { temp = first }
+        }
+        .onChange(of: temps) { _, _ in
+            // A refresh can shrink the learned setpoints of the selected mode; keep `temp` valid.
+            if let target, target != temp { temp = target }
         }
     }
 
@@ -423,6 +524,7 @@ private struct RoomCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(verbatim: room.name(locale: locale)).font(.headline)
+                .accessibilityIdentifier("home.roomName")
             ForEach(room.devices) { item in
                 DeviceRow(item: item)
             }

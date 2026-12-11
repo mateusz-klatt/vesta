@@ -2,17 +2,26 @@ import Foundation
 
 enum NativeBudgetGate {
     static func isEligible(enabled: Bool, features: ServerFeatures?, capabilities: Capabilities?) -> Bool {
-        guard enabled, features?.supports(.budgetNativeRead) == true, let ownBudget = capabilities?.ownBudget else {
-            return false
-        }
-        return ownBudget.canView && ownBudget.permissions.contains(.budgetView)
+        BudgetAccess.resolve(enabled: enabled, features: features, capabilities: capabilities) != nil
     }
 
-    static func allowsDevice(_ token: StoredReceiptDeviceToken?, origin: URL, actor: String?) -> Bool {
-        guard let actor, let token, token.provenance == .exchanged, token.actor == actor, token.owner == actor,
+    static func allowsDevice(
+        _ token: StoredReceiptDeviceToken?,
+        origin: URL,
+        actor: String?,
+        access: BudgetAccess? = nil
+    ) -> Bool {
+        guard let actor, !actor.isEmpty, let token, token.provenance == .exchanged, token.actor == actor,
+              token.owner?.isEmpty == false,
               token.deviceScope == .device, token.ownerKey?.isEmpty == false,
               OriginMatcher.matches(origin, token.server) else { return false }
-        return token.issuedPermissions?.contains(Permission.budgetView.rawValue) == true
+        guard token.issuedPermissions?.contains(Permission.budgetView.rawValue) == true else { return false }
+        switch access?.role {
+        case .delegate:
+            return token.owner != actor
+        case .owner, nil:
+            return token.owner == actor
+        }
     }
 }
 

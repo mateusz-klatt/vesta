@@ -49,6 +49,8 @@ struct BudgetCategory: Identifiable, Hashable, Sendable {
     let refunds: Decimal
     let netSpending: Decimal
     let limit: BudgetCategoryLimit?
+    /// Hestia's `color_hue` for this row, when it reports one; see `BudgetCategoryHue`.
+    let colorHue: Int?
 
     var id: String {
         if let oneOffKey { return oneOffKey }
@@ -64,7 +66,8 @@ struct BudgetCategory: Identifiable, Hashable, Sendable {
         expenses: Decimal,
         refunds: Decimal,
         netSpending: Decimal,
-        limit: BudgetCategoryLimit?
+        limit: BudgetCategoryLimit?,
+        colorHue: Int? = nil
     ) {
         self.categoryID = categoryID
         self.name = name
@@ -74,6 +77,7 @@ struct BudgetCategory: Identifiable, Hashable, Sendable {
         self.refunds = refunds
         self.netSpending = netSpending
         self.limit = limit
+        self.colorHue = colorHue
     }
 }
 
@@ -113,15 +117,43 @@ struct BudgetTransaction: Identifiable, Equatable, Sendable {
     let accountID: String
     let entryReference: String
     let amount: Decimal
-    let isCredit: Bool
+    let creditDebitIndicator: BudgetAnalyticsTransactionWire.CreditDebitIndicatorPayload
     let currency: String
     let bookingDate: String?
     let payee: String?
     let details: String?
     let categoryID: String?
     let kind: String
+    let receipt: BudgetTransactionReceipt?
 
-    var signedAmount: Decimal { isCredit ? amount : -amount }
+    var isCredit: Bool { creditDebitIndicator == .crdt }
+
+    var signedAmount: Decimal? {
+        switch creditDebitIndicator {
+        case .crdt: amount
+        case .dbit: -amount
+        case .unknown: nil
+        }
+    }
+
+    func formattedAmount(locale: Locale) -> String {
+        let value = (signedAmount ?? abs(amount)).formatted(.currency(code: currency).locale(locale))
+        return isCredit ? "+\(value)" : value
+    }
+}
+
+struct BudgetTransactionReceipt: Equatable, Sendable {
+    let shopName: String?
+    let total: Decimal?
+    let currency: String?
+    let status: BudgetAnalyticsTransactionReceiptWire.Status
+
+    init(wire: Components.Schemas.BudgetAnalyticsTransactionReceipt) {
+        shopName = wire.shopName
+        total = wire.total.flatMap { try? BudgetWire.decimal($0) }
+        currency = wire.currency
+        status = wire.status
+    }
 }
 
 struct BudgetTransactionPage: Equatable, Sendable {
@@ -262,6 +294,7 @@ extension BudgetCategory {
         refunds = try BudgetWire.decimal(wire.refunds)
         netSpending = try BudgetWire.decimal(wire.netSpending)
         limit = try wire.limit.map(BudgetCategoryLimit.init(wire:))
+        colorHue = BudgetCategoryHue.valid(wire.colorHue)
     }
 }
 
@@ -284,14 +317,89 @@ extension BudgetTransaction {
         entryReference = wire.entryReference
         id = "\(wire.accountId)\u{1f}\(wire.entryReference)"
         amount = try BudgetWire.decimal(wire.amount)
-        isCredit = wire.creditDebitIndicator == .crdt
+        creditDebitIndicator = wire.creditDebitIndicator
         currency = wire.currency
         bookingDate = wire.bookingDate ?? wire.valueDate ?? wire.transactionDate
-        payee = isCredit ? wire.metadata?.debtorName : wire.metadata?.creditorName
+        payee = switch creditDebitIndicator {
+        case .crdt: wire.metadata?.debtorName
+        case .dbit: wire.metadata?.creditorName
+        case .unknown: wire.metadata?.creditorName ?? wire.metadata?.debtorName
+        }
         let details = wire.remittanceInformation.filter { !$0.isEmpty }.joined(separator: " · ")
         self.details = details.isEmpty ? nil : details
         categoryID = wire.effective.categoryId
         kind = wire.effective.kind
+        receipt = wire.receipt.map(BudgetTransactionReceipt.init(wire:))
+    }
+}
+
+// Keep the optional anyOf-null receipt alongside the existing generated field types.
+struct BudgetAnalyticsTransactionWire: Codable, Hashable, Sendable {
+    enum CreditDebitIndicatorPayload: String, Codable, Hashable, Sendable, CaseIterable, APIResponseStringEnum {
+        case crdt = "CRDT", dbit = "DBIT", unknown
+    }
+
+    enum StatusPayload: String, Codable, Hashable, Sendable, CaseIterable, APIResponseStringEnum {
+        case book = "BOOK", unknown
+    }
+
+    let accountId: String
+    let amount: String
+    let annotation: Components.Schemas.BudgetAnalyticsAnnotation
+    let apiObservedAt: Double?
+    let bookingDate: String?
+    let counterpartyAccount: String?
+    let counterpartyAccountKey: String?
+    let creditDebitIndicator: CreditDebitIndicatorPayload
+    let currency: String
+    let effective: Components.Schemas.BudgetAnalyticsEffective
+    let entryReference: String
+    let fingerprint: String
+    let metadata: Components.Schemas.BudgetAnalyticsMetadata?
+    let observedAt: Double
+    let receipt: Components.Schemas.BudgetAnalyticsTransactionReceipt?
+    let remittanceInformation: [String]
+    let source: String
+    let status: StatusPayload
+    let transactionDate: String?
+    let transfer: Components.Schemas.BudgetAnalyticsTransactionTransfer
+    let transferFingerprint: String
+    let valueDate: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case accountId = "account_id", amount, annotation, apiObservedAt = "api_observed_at"
+        case bookingDate = "booking_date", counterpartyAccount = "counterparty_account"
+        case counterpartyAccountKey = "counterparty_account_key", creditDebitIndicator = "credit_debit_indicator"
+        case currency, effective, entryReference = "entry_reference", fingerprint, metadata, observedAt = "observed_at"
+        case receipt, remittanceInformation = "remittance_information", source, status
+        case transactionDate = "transaction_date", transfer, transferFingerprint = "transfer_fingerprint", valueDate = "value_date"
+    }
+
+    init(from decoder: any Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        accountId = try values.decode(String.self, forKey: .accountId)
+        amount = try values.decode(String.self, forKey: .amount)
+        annotation = try values.decode(Components.Schemas.BudgetAnalyticsAnnotation.self, forKey: .annotation)
+        apiObservedAt = try values.decodeIfPresent(Double.self, forKey: .apiObservedAt)
+        bookingDate = try values.decodeIfPresent(String.self, forKey: .bookingDate)
+        counterpartyAccount = try values.decodeIfPresent(String.self, forKey: .counterpartyAccount)
+        counterpartyAccountKey = try values.decodeIfPresent(String.self, forKey: .counterpartyAccountKey)
+        creditDebitIndicator = try values.decode(CreditDebitIndicatorPayload.self, forKey: .creditDebitIndicator)
+        currency = try values.decode(String.self, forKey: .currency)
+        effective = try values.decode(Components.Schemas.BudgetAnalyticsEffective.self, forKey: .effective)
+        entryReference = try values.decode(String.self, forKey: .entryReference)
+        fingerprint = try values.decode(String.self, forKey: .fingerprint)
+        metadata = try values.decodeIfPresent(Components.Schemas.BudgetAnalyticsMetadata.self, forKey: .metadata)
+        observedAt = try values.decode(Double.self, forKey: .observedAt)
+        // A malformed receipt summary only affects the chip on this row.
+        receipt = try? values.decodeIfPresent(Components.Schemas.BudgetAnalyticsTransactionReceipt.self, forKey: .receipt)
+        remittanceInformation = try values.decode([String].self, forKey: .remittanceInformation)
+        source = try values.decode(String.self, forKey: .source)
+        status = try values.decode(StatusPayload.self, forKey: .status)
+        transactionDate = try values.decodeIfPresent(String.self, forKey: .transactionDate)
+        transfer = try values.decode(Components.Schemas.BudgetAnalyticsTransactionTransfer.self, forKey: .transfer)
+        transferFingerprint = try values.decode(String.self, forKey: .transferFingerprint)
+        valueDate = try values.decodeIfPresent(String.self, forKey: .valueDate)
     }
 }
 
@@ -300,6 +408,114 @@ extension BudgetTransactionPage {
         transactions = try wire.transactions.map(BudgetTransaction.init(wire:))
         nextCursor = wire.nextCursor
         filteredTotal = wire.filteredTotal
+    }
+}
+
+/// Pinned `BudgetConnectionStatus` keeps `request_limits` required. A delegated
+/// status omits it; decode that omission as no shared limit state.
+struct BudgetConnectionStatusWire: Codable, Hashable, Sendable {
+    var accounts: [Components.Schemas.BudgetAccountStatus]
+    var configuredAccounts: Int
+    var connection: String
+    var controlVersion: Int
+    var enabled: Bool
+    var failures: Int
+    var lastAttempt: Double?
+    var lastError: String?
+    var lastSuccess: Double?
+    var nextAttempt: Double
+    var offlineImports: Int
+    var offlineTransactions: Int
+    var offlineUnresolved: Int
+    var owner: String
+    var paused: Bool
+    var renewalDue: Bool
+    var requestLimits: Components.Schemas.BudgetSharedState?
+    var selectedAccounts: Int
+    var selectionPolicyVersion: Int
+    var transactions: Int
+    var uncertainTransactions: Int
+    var unresolved: Int
+    var validUntil: Double?
+
+    private enum CodingKeys: String, CodingKey {
+        case accounts
+        case configuredAccounts = "configured_accounts"
+        case connection
+        case controlVersion = "control_version"
+        case enabled
+        case failures
+        case lastAttempt = "last_attempt"
+        case lastError = "last_error"
+        case lastSuccess = "last_success"
+        case nextAttempt = "next_attempt"
+        case offlineImports = "offline_imports"
+        case offlineTransactions = "offline_transactions"
+        case offlineUnresolved = "offline_unresolved"
+        case owner
+        case paused
+        case renewalDue = "renewal_due"
+        case requestLimits = "request_limits"
+        case selectedAccounts = "selected_accounts"
+        case selectionPolicyVersion = "selection_policy_version"
+        case transactions
+        case uncertainTransactions = "uncertain_transactions"
+        case unresolved
+        case validUntil = "valid_until"
+    }
+
+    init(from decoder: any Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        accounts = try values.decode([Components.Schemas.BudgetAccountStatus].self, forKey: .accounts)
+        configuredAccounts = try values.decode(Int.self, forKey: .configuredAccounts)
+        connection = try values.decode(String.self, forKey: .connection)
+        controlVersion = try values.decode(Int.self, forKey: .controlVersion)
+        enabled = try values.decode(Bool.self, forKey: .enabled)
+        failures = try values.decode(Int.self, forKey: .failures)
+        lastAttempt = try values.decodeIfPresent(Double.self, forKey: .lastAttempt)
+        lastError = try values.decodeIfPresent(String.self, forKey: .lastError)
+        lastSuccess = try values.decodeIfPresent(Double.self, forKey: .lastSuccess)
+        nextAttempt = try values.decode(Double.self, forKey: .nextAttempt)
+        offlineImports = try values.decode(Int.self, forKey: .offlineImports)
+        offlineTransactions = try values.decode(Int.self, forKey: .offlineTransactions)
+        offlineUnresolved = try values.decode(Int.self, forKey: .offlineUnresolved)
+        owner = try values.decode(String.self, forKey: .owner)
+        paused = try values.decode(Bool.self, forKey: .paused)
+        renewalDue = try values.decode(Bool.self, forKey: .renewalDue)
+        requestLimits = try values.decodeIfPresent(Components.Schemas.BudgetSharedState.self, forKey: .requestLimits)
+        selectedAccounts = try values.decode(Int.self, forKey: .selectedAccounts)
+        selectionPolicyVersion = try values.decode(Int.self, forKey: .selectionPolicyVersion)
+        transactions = try values.decode(Int.self, forKey: .transactions)
+        uncertainTransactions = try values.decode(Int.self, forKey: .uncertainTransactions)
+        unresolved = try values.decode(Int.self, forKey: .unresolved)
+        validUntil = try values.decodeIfPresent(Double.self, forKey: .validUntil)
+    }
+
+    func encode(to encoder: any Encoder) throws {
+        var values = encoder.container(keyedBy: CodingKeys.self)
+        try values.encode(accounts, forKey: .accounts)
+        try values.encode(configuredAccounts, forKey: .configuredAccounts)
+        try values.encode(connection, forKey: .connection)
+        try values.encode(controlVersion, forKey: .controlVersion)
+        try values.encode(enabled, forKey: .enabled)
+        try values.encode(failures, forKey: .failures)
+        try values.encodeIfPresent(lastAttempt, forKey: .lastAttempt)
+        try values.encodeIfPresent(lastError, forKey: .lastError)
+        try values.encodeIfPresent(lastSuccess, forKey: .lastSuccess)
+        try values.encode(nextAttempt, forKey: .nextAttempt)
+        try values.encode(offlineImports, forKey: .offlineImports)
+        try values.encode(offlineTransactions, forKey: .offlineTransactions)
+        try values.encode(offlineUnresolved, forKey: .offlineUnresolved)
+        try values.encode(owner, forKey: .owner)
+        try values.encode(paused, forKey: .paused)
+        try values.encode(renewalDue, forKey: .renewalDue)
+        try values.encodeIfPresent(requestLimits, forKey: .requestLimits)
+        try values.encode(selectedAccounts, forKey: .selectedAccounts)
+        try values.encode(selectionPolicyVersion, forKey: .selectionPolicyVersion)
+        try values.encode(transactions, forKey: .transactions)
+        try values.encode(uncertainTransactions, forKey: .uncertainTransactions)
+        try values.encode(unresolved, forKey: .unresolved)
+        try values.encodeIfPresent(validUntil, forKey: .validUntil)
     }
 }
 

@@ -1,4 +1,5 @@
 import Foundation
+import HTTPTypes
 import OpenAPIRuntime
 import OpenAPIURLSession
 
@@ -86,7 +87,7 @@ actor APIClient: HestiaAPI {
     private let backendURLStore: BackendURLStore
     private let sessionStore: CredentialSessionStore?
     private let receiptPairing: ReceiptPairing?
-    private let transport: any ClientTransport
+    let transport: any ClientTransport
     private let probeTransport: any ClientTransport
     private let budgetScopeOverride: ReceiptSessionScope?
     let budgetEnabled: @Sendable () -> Bool
@@ -164,7 +165,10 @@ actor APIClient: HestiaAPI {
         )
     }
 
-    func requestReceiptReviewClient(scope: ReceiptSessionScope, requiresMatch: Bool) -> Client {
+    func requestReceiptReviewClient(
+        scope: ReceiptSessionScope, requiresMatch: Bool, transactionPicker: Bool, requiresEvidence: Bool,
+        listFilter: ReceiptReviewListFilter?, contract: ReceiptReviewContract
+    ) -> Client {
         Client(
             serverURL: scope.origin,
             transport: transport,
@@ -173,19 +177,59 @@ actor APIClient: HestiaAPI {
                 BearerAuthMiddleware(session: sessionStore?.currentSnapshot(), receiptPairing: receiptPairing,
                                      receiptScope: scope, budgetEnabled: budgetEnabled,
                                      receiptReviewEnabled: receiptReviewEnabled, reviewScoped: true,
-                                     reviewRequiresMatch: requiresMatch),
+                                     reviewRequiresMatch: requiresMatch, reviewTransactionPicker: transactionPicker,
+                                     reviewEvidence: requiresEvidence, reviewListFilter: listFilter, reviewContract: contract),
             ]
         )
     }
 
-    func currentReceiptReviewScope(requiresMatch: Bool = false) async -> ReceiptSessionScope? {
+    func currentReceiptReviewScope(
+        requiresMatch: Bool = false, transactionPicker: Bool = false,
+        transactionPickerV2: Bool = false, requiresEvidence: Bool = false, requiresGroupDetail: Bool = false
+    ) async -> ReceiptSessionScope? {
         guard receiptReviewEnabled(), let session = sessionStore?.currentSnapshot(),
               let device = await receiptPairing?.receiptReviewCredential(
-                for: session.origin, session: session, enabled: true, requiresMatch: requiresMatch
-              ) else { return nil }
+                for: session.origin, session: session, enabled: true, requiresMatch: requiresMatch,
+                requiresTransactionSearch: transactionPicker, requiresTransactionPickerV2: transactionPickerV2,
+                requiresEvidence: requiresEvidence, requiresGroupDetail: requiresGroupDetail
+              ), session == sessionStore?.currentSnapshot(), !Task.isCancelled else { return nil }
         return ReceiptSessionScope(
             origin: session.origin, actor: session.actor, ownerKey: device.ownerKey, credential: device.credential
         )
+    }
+
+    func receiptGroupDetail(id: String, scope: ReceiptSessionScope) async throws -> ReceiptDeviceGroupDetail {
+        guard ReceiptDeviceGroupContract.isGroupID(id) else { throw ReceiptError.notFound }
+        guard let session = sessionStore?.currentSnapshot(),
+              await currentReceiptReviewScope(requiresGroupDetail: true) == scope,
+              session == sessionStore?.currentSnapshot() else { throw CancellationError() }
+
+        var request = HTTPRequest(method: .get, scheme: nil, authority: nil,
+                                  path: ReceiptDeviceGroupContract.path + "?group_id=" + id)
+        request.headerFields[.accept] = "application/json"
+        request.headerFields[HTTPField.Name("X-Hestia-Contract-Version")!] = ReceiptDeviceGroupContract.version
+        let middleware = BearerAuthMiddleware(
+            session: session, receiptPairing: receiptPairing, receiptScope: scope, budgetEnabled: budgetEnabled,
+            receiptReviewEnabled: receiptReviewEnabled, reviewScoped: true
+        )
+        let operation = ReceiptDeviceGroupContract.operationID
+        let (_, body) = try await middleware.intercept(
+            request, body: nil, baseURL: scope.origin, operationID: operation
+        ) { [transport] request, body, origin in
+            try await transport.send(request, body: body, baseURL: origin, operationID: operation)
+        }
+        try Task.checkCancellation()
+        guard session == sessionStore?.currentSnapshot() else { throw CancellationError() }
+        guard let body else { throw ReceiptError.api(.unexpected("Missing receipt group response")) }
+        let data = try await Data(collecting: body, upTo: 1_048_576)
+        guard session == sessionStore?.currentSnapshot(),
+              await currentReceiptReviewScope(requiresGroupDetail: true) == scope,
+              session == sessionStore?.currentSnapshot() else { throw CancellationError() }
+        do {
+            return try JSONDecoder().decode(ReceiptDeviceGroupDetail.self, from: data)
+        } catch {
+            throw ReceiptError.api(.unexpected("Invalid receipt group response"))
+        }
     }
 
     func whoami() async throws -> Components.Schemas.WhoAmI {
@@ -204,15 +248,62 @@ actor APIClient: HestiaAPI {
     func probeFeatures(on origin: URL) async throws -> ServerFeatures {
         try Task.checkCancellation()
         guard origin.user == nil, origin.password == nil else { throw URLError(.badURL) }
-        let probe = Client(serverURL: origin, transport: probeTransport)
+        let versions = [ReceiptTransactionSearchContract.pickerV2Version, ReceiptDeviceEvidenceContract.version,
+                        ReceiptTransactionSearchContract.version]
+        var features = ServerFeatures.legacy
+        // Hestia omits both receipt flags when a newer contract header is unsupported.
+        // A false advertisement is definitive, just like a true advertisement.
+        for version in versions {
+            let probe = try await probeFeatures(on: origin, version: version)
+            guard !probe.features.isLegacy else { break }
+            features = probe.features
+            if probe.hasReceiptAdvertisement || !features.supports(.deviceExchange) { break }
+        }
+        // Keep the existing receipt negotiation usable when the optional group probe fails.
+        if receiptReviewEnabled(), features.supports(.deviceExchange),
+           features.receiptDeviceTransactionSearch || features.receiptDeviceEvidence {
+            do {
+                let groupProbe = try await probeFeatures(on: origin, version: ReceiptDeviceGroupContract.version)
+                try Task.checkCancellation()
+                features.receiptDeviceGroupDetail = groupProbe.features.receiptDeviceGroupDetail
+            } catch {
+                if APIError.isCancellation(error) { throw CancellationError() }
+            }
+        }
+        // Keep the base budget/receipt features usable when the optional 0.87.0 probe fails.
+        if budgetEnabled(), features.supports(.deviceExchange), features.supports(.budgetNativeRead) {
+            do {
+                let delegatedProbe = try await probeFeatures(on: origin, version: DelegatedBudgetContract.version)
+                try Task.checkCancellation()
+                if !delegatedProbe.features.isLegacy {
+                    features.budgetDelegatedRead = delegatedProbe.features.budgetDelegatedRead
+                }
+            } catch {
+                if APIError.isCancellation(error) { throw CancellationError() }
+            }
+        }
+        return features
+    }
+
+    private func probeFeatures(on origin: URL, version: String) async throws
+        -> (features: ServerFeatures, hasReceiptAdvertisement: Bool) {
+        try Task.checkCancellation()
+        let qrOrigin = AuthFeaturesQROrigin()
+        let probe = Client(serverURL: origin, transport: probeTransport, middlewares: [qrOrigin])
+        let headers = Operations.AuthFeatures.Input.Headers(xHestiaContractVersion: version)
         do {
-            guard case .ok(let ok) = try await probe.authFeatures(.init()) else { return .legacy }
-            return try ok.body.json.serverFeatures
+            guard case .ok(let ok) = try await probe.authFeatures(.init(headers: headers)) else { return (.legacy, false) }
+            let payload = try ok.body.json
+            var features = payload.serverFeatures(qrOrigin: await qrOrigin.origin, contractVersion: version)
+            let groupAdvertised = await qrOrigin.receiptDeviceGroupDetail
+            features.receiptDeviceGroupDetail = version == ReceiptDeviceGroupContract.version
+                && features.supports(.deviceExchange) && groupAdvertised
+            return (features, payload.receiptDeviceEvidence != nil || payload.receiptDeviceTransactionSearch != nil)
         } catch {
             let underlying = (error as? ClientError)?.underlyingError ?? error
             if let urlError = underlying as? URLError { throw urlError }
             if underlying is CancellationError { throw CancellationError() }
-            return .legacy
+            return (.legacy, false)
         }
     }
 
@@ -260,9 +351,36 @@ actor APIClient: HestiaAPI {
         } catch { throw Self.requestError(error) }
     }
 
-    func remoteLogout(token: String, origin: URL) async {
+    /// Logs a signed-out bearer out on the origin it was issued for. Never throws.
+    /// Only 408, 429, 502, 503 (hestia#408 `logout_unavailable`), 504 and network failures are worth a retry.
+    @discardableResult
+    func remoteLogout(token: String, origin: URL) async -> LogoutOutcome {
         let session = BoundSession(origin: origin, actor: nil, token: token)
-        _ = try? await makeClient(on: origin, session: session).logout(.init())
+        do {
+            switch try await makeClient(on: origin, session: session).logout(.init()) {
+            case .ok: return .revoked
+            case .undocumented(let code, _): return Self.logoutOutcome(status: code)
+            }
+        } catch {
+            return Self.logoutOutcome(error: error)
+        }
+    }
+
+    static func logoutOutcome(status: Int) -> LogoutOutcome {
+        switch status {
+        case 200..<300, 401: .revoked
+        // 503 is hestia#408's logout_unavailable. 408, 502 and 504 come from a proxy while hestia is unreachable.
+        // 429 means the logout was throttled, not that the bearer was revoked.
+        case 408, 429, 502, 503, 504: .retry
+        default: .rejected
+        }
+    }
+
+    static func logoutOutcome(error: any Error) -> LogoutOutcome {
+        let underlying = (error as? ClientError)?.underlyingError ?? error
+        // A cancelled or unreachable request left the bearer valid: keep it for the next pass.
+        if underlying is URLError || underlying is CancellationError { return .retry }
+        return .rejected
     }
 
     func setSwitch(node: Int, on: Bool, endpoint: Int? = nil) async throws {

@@ -6,6 +6,8 @@ enum Permission: String, Hashable, Codable, Sendable, CaseIterable {
     case budgetReceiptsAdd = "budget.receipts.add", budgetReceiptsView = "budget.receipts.view"
     case budgetReceiptsEdit = "budget.receipts.edit", budgetReceiptsMatch = "budget.receipts.match"
     case householdView = "household.view"
+    case presenceReport = "presence.report"
+    case alarmView = "alarm.view", alarmControl = "alarm.control"
 
     static let deviceEligibleReceiptIDs: Set<Permission> = [
         .budgetReceiptsAdd, .budgetReceiptsView, .budgetReceiptsEdit, .budgetReceiptsMatch,
@@ -33,21 +35,29 @@ struct Capabilities: Equatable, Sendable {
         let canUse: Bool
     }
 
+    struct DelegatedBudget: Equatable, Sendable {
+        let permissions: Set<Permission>
+        let canView: Bool
+        let canUseReceipts: Bool
+    }
+
     let user: String?
     let installation: Set<Permission>
     let ownBudget: OwnBudget?
     let delegatedReceipts: DelegatedReceipts?
+    let delegatedBudget: DelegatedBudget?
     let householdAvailable: Bool
     let isAuthOff: Bool
     let legacyRole: String?
 
     init(user: String? = nil, installation: Set<Permission> = [], ownBudget: OwnBudget? = nil,
-         delegatedReceipts: DelegatedReceipts? = nil, householdAvailable: Bool = false,
-         isAuthOff: Bool = false, legacyRole: String? = nil) {
+         delegatedReceipts: DelegatedReceipts? = nil, delegatedBudget: DelegatedBudget? = nil,
+         householdAvailable: Bool = false, isAuthOff: Bool = false, legacyRole: String? = nil) {
         self.user = user
         self.installation = installation
         self.ownBudget = ownBudget
         self.delegatedReceipts = delegatedReceipts
+        self.delegatedBudget = delegatedBudget
         self.householdAvailable = householdAvailable
         self.isAuthOff = isAuthOff
         self.legacyRole = legacyRole
@@ -61,6 +71,9 @@ struct Capabilities: Equatable, Sendable {
         if let delegatedReceipts, delegatedReceipts.canUse {
             permissions.formUnion(delegatedReceipts.permissions)
         }
+        if let delegatedBudget, delegatedBudget.canUseReceipts {
+            permissions.formUnion(delegatedBudget.permissions)
+        }
         return permissions
     }
 
@@ -69,16 +82,26 @@ struct Capabilities: Equatable, Sendable {
     }
 
     var effectiveDeviceEligiblePermissions: Set<Permission> {
-        guard let ownBudget, ownBudget.canView, ownBudget.permissions.contains(.budgetView) else {
-            return effectiveDeviceReceiptPermissions
+        var permissions = effectiveDeviceReceiptPermissions
+        if ownBudget?.canView == true, ownBudget?.permissions.contains(.budgetView) == true {
+            permissions.insert(.budgetView)
         }
-        return effectiveDeviceReceiptPermissions.union([.budgetView])
+        if delegatedBudget?.canView == true, delegatedBudget?.permissions.contains(.budgetView) == true {
+            permissions.insert(.budgetView)
+        }
+        return permissions
     }
 
     var canUseReceipts: Bool { effectiveDeviceReceiptPermissions.contains(.budgetReceiptsAdd) }
     var canMatchReceipts: Bool { effectiveDeviceReceiptPermissions.contains(.budgetReceiptsMatch) }
     var canViewIOC: Bool { isAuthOff || installation.contains(.iocView) }
     var canControlIOC: Bool { isAuthOff || installation.contains(.iocControl) }
+    /// hestia gates status, events, push, and the live frame on both grants, while capabilities list each alone.
+    var canViewAlarm: Bool {
+        !isAuthOff && installation.isSuperset(of: [.alarmView, .systemManageUsers])
+    }
+    /// The mode and acknowledgements.
+    var canControlAlarm: Bool { canViewAlarm && installation.contains(.alarmControl) }
     var canViewCalendar: Bool { isAuthOff || installation.contains(.calendarView) }
 
     static func fromLegacyRole(role: String?, user: String?) -> Capabilities {

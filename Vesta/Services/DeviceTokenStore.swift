@@ -98,6 +98,9 @@ protocol DeviceTokenStoring {
     func saveUntrustedExchangeTokens(_ tokens: [StoredReceiptDeviceToken]) throws
     func loadDeviceExchangeLimits() throws -> [DeviceExchangeLimit]
     func saveDeviceExchangeLimits(_ limits: [DeviceExchangeLimit]) throws
+    /// Moves every item this store owns to its current accessibility class. Idempotent; false while
+    /// an item cannot be updated yet (for example the iPhone is locked), so the caller retries later.
+    func migrateAccessibility() -> Bool
 }
 
 private let pendingRevocationLimit = 5
@@ -113,6 +116,7 @@ extension DeviceTokenStoring {
     func saveUntrustedExchangeTokens(_ tokens: [StoredReceiptDeviceToken]) throws { throw DevicePairingError.storage }
     func loadDeviceExchangeLimits() throws -> [DeviceExchangeLimit] { [] }
     func saveDeviceExchangeLimits(_ limits: [DeviceExchangeLimit]) throws { throw DevicePairingError.storage }
+    func migrateAccessibility() -> Bool { true }
 
     func addPendingRevocation(_ token: StoredReceiptDeviceToken, preservingExisting: Bool = false) throws {
         var pending = try loadPendingRevocations()
@@ -141,7 +145,7 @@ protocol DeviceTokenKeychain {
     func delete(_ query: [String: Any]) -> OSStatus
 }
 
-private struct SystemDeviceTokenKeychain: DeviceTokenKeychain {
+struct SystemDeviceTokenKeychain: DeviceTokenKeychain {
     func copyMatching(_ query: [String: Any]) -> (status: OSStatus, item: CFTypeRef?) {
         var item: CFTypeRef?
         let status = SecItemCopyMatching(query as CFDictionary, &item)
@@ -162,6 +166,13 @@ private struct SystemDeviceTokenKeychain: DeviceTokenKeychain {
 }
 
 struct KeychainDeviceTokenStore: DeviceTokenStoring {
+    /// Readable after the first unlock since boot, so a region wake on a locked iPhone can still report
+    /// presence with the device token. Never synced to iCloud and never restored onto another device.
+    static let accessibility = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly as String
+    /// Every item suffix this store writes, after the base account.
+    static let itemSuffixes = ["", "-pending-revocations", "-revocation-overflow", "-rotation-journal",
+                               "-rollback-quarantine", "-untrusted-exchanges", "-exchange-limits", "-device-name"]
+
     private let account: String
     private let keychain: any DeviceTokenKeychain
 
@@ -195,7 +206,7 @@ struct KeychainDeviceTokenStore: DeviceTokenStoring {
     fileprivate func saveData(_ data: Data, query: [String: Any]) throws {
         let attributes: [String: Any] = [
             kSecValueData as String: data,
-            kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly,
+            kSecAttrAccessible as String: Self.accessibility,
         ]
         let status = keychain.update(query, attributes: attributes)
         if status == errSecSuccess { return }
@@ -213,6 +224,17 @@ struct KeychainDeviceTokenStore: DeviceTokenStoring {
         guard status == errSecSuccess || status == errSecItemNotFound else { throw DevicePairingError.storage }
     }
 
+    func migrateAccessibility() -> Bool {
+        var complete = true
+        for suffix in Self.itemSuffixes {
+            // Only the accessibility changes, so the stored token survives even if a later item fails.
+            let status = keychain.update(itemQuery(account: account + suffix),
+                                         attributes: [kSecAttrAccessible as String: Self.accessibility])
+            if status != errSecSuccess, status != errSecItemNotFound { complete = false }
+        }
+        return complete
+    }
+
     func load() throws -> StoredReceiptDeviceToken? {
         guard let data = try loadData(query) else { return nil }
         return try JSONDecoder().decode(StoredReceiptDeviceToken.self, from: data)
@@ -220,6 +242,20 @@ struct KeychainDeviceTokenStore: DeviceTokenStoring {
 
     func save(_ token: StoredReceiptDeviceToken) throws {
         try saveData(JSONEncoder().encode(token), query: query)
+        recordForUAT([token])
+    }
+
+    /// UAT build configuration only: hand every device token this store persists (current, pending
+    /// revocation, rotation journal, quarantine, untrusted exchange) to scripts/uat.sh, which checks
+    /// after the run that hestia reports each one revoked and scans its artifacts for them. A token
+    /// that only reaches a side list (e.g. a rotation finishing during sign-out) is still recorded,
+    /// so cleanup fails closed instead of missing it.
+    private func recordForUAT(_ tokens: [StoredReceiptDeviceToken]) {
+        #if VESTA_UAT
+        for token in tokens {
+            UATSeam.recordDeviceToken(token.credential.token, tokenID: token.credential.tokenID)
+        }
+        #endif
     }
 
     func clear() throws {
@@ -237,6 +273,7 @@ struct KeychainDeviceTokenStore: DeviceTokenStoring {
             return
         }
         try saveData(JSONEncoder().encode(tokens), query: pendingQuery)
+        recordForUAT(tokens)
     }
 
     func hasPendingRevocationOverflow() throws -> Bool {
@@ -248,13 +285,22 @@ struct KeychainDeviceTokenStore: DeviceTokenStoring {
     }
 
     func loadRotationJournal() throws -> [RotationJournalRecord] { try loadRecords("rotation-journal") }
-    func saveRotationJournal(_ records: [RotationJournalRecord]) throws { try saveRecords(records, "rotation-journal") }
+    func saveRotationJournal(_ records: [RotationJournalRecord]) throws {
+        try saveRecords(records, "rotation-journal")
+        recordForUAT(records.flatMap { [$0.priorToken] + ($0.replacement.map { [$0] } ?? []) })
+    }
 
     func loadRollbackQuarantine() throws -> [StoredReceiptDeviceToken] { try loadRecords("rollback-quarantine") }
-    func saveRollbackQuarantine(_ tokens: [StoredReceiptDeviceToken]) throws { try saveRecords(tokens, "rollback-quarantine") }
+    func saveRollbackQuarantine(_ tokens: [StoredReceiptDeviceToken]) throws {
+        try saveRecords(tokens, "rollback-quarantine")
+        recordForUAT(tokens)
+    }
 
     func loadUntrustedExchangeTokens() throws -> [StoredReceiptDeviceToken] { try loadRecords("untrusted-exchanges") }
-    func saveUntrustedExchangeTokens(_ tokens: [StoredReceiptDeviceToken]) throws { try saveRecords(tokens, "untrusted-exchanges") }
+    func saveUntrustedExchangeTokens(_ tokens: [StoredReceiptDeviceToken]) throws {
+        try saveRecords(tokens, "untrusted-exchanges")
+        recordForUAT(tokens)
+    }
 
     func loadDeviceExchangeLimits() throws -> [DeviceExchangeLimit] { try loadRecords("exchange-limits") }
     func saveDeviceExchangeLimits(_ limits: [DeviceExchangeLimit]) throws { try saveRecords(limits, "exchange-limits") }

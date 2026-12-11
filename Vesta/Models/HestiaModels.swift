@@ -39,3 +39,41 @@ struct RoomGroup: Identifiable, Sendable {
             .sorted { $0.name.localizedCompare($1.name) == .orderedAscending }
     }
 }
+
+/// The "Home overview" counters from `GET /api/discovery`, mirroring vesta-android's
+/// Home overview card (devices, confirmed, unknown and Hestia's mode).
+struct HomeOverview: Equatable, Sendable {
+    let devices: Int
+    let confirmed: Int
+    let unknown: Int
+    /// Hestia's mode (e.g. "standalone"), shown verbatim; nil when the server sends a blank one.
+    let mode: String?
+
+    init(devices: Int, confirmed: Int, unknown: Int, mode: String?) {
+        self.devices = devices
+        self.confirmed = confirmed
+        self.unknown = unknown
+        let trimmed = mode?.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.mode = trimmed?.isEmpty == false ? trimmed : nil
+    }
+
+    /// nil until a discovery snapshot has supplied the counters.
+    init?(summary: Summary?, mode: String?) {
+        guard let summary else { return nil }
+        self.init(devices: summary.total, confirmed: summary.confirmed, unknown: summary.unknown, mode: mode)
+    }
+}
+
+extension Globals {
+    /// Outdoor temperature and humidity come from one 433 feeder whose battery flag
+    /// rides along: show the block if any of the three has something to say, so a low
+    /// battery still shows while the reading is momentarily absent.
+    var hasOutdoorReading: Bool {
+        outdoorTemp != nil || outdoorHumidity != nil || outdoorBatteryOk == false
+    }
+
+    /// Whether the Home header has anything to render; without a reading it would be an empty card.
+    var hasHeaderContent: Bool {
+        cribTemp != nil || hasOutdoorReading
+    }
+}

@@ -31,6 +31,7 @@ final class BudgetStore {
 
     private let api: any BudgetAPI
     private let now: Date
+    let access: BudgetAccess?
     private var generation = 0
     private var activeTask: Task<Void, Never>?
     private var activeQuery: TransactionQuery?
@@ -56,13 +57,15 @@ final class BudgetStore {
     private(set) var isLoadingMore = false
 
     var isDenied: Bool { state == .forbidden || state == .unauthorized }
+    var isDelegatedReadOnly: Bool { access?.isDelegatedReadOnly == true }
     private var isTerminal: Bool { isCleared || isDenied }
     var period: String { Self.period(for: monthDate) }
     var maxPeriod: String { serverCurrentMonth ?? Self.period(for: now) }
     var canGoNext: Bool { period < maxPeriod }
 
-    init(api: any BudgetAPI, now: Date = Date()) {
+    init(api: any BudgetAPI, access: BudgetAccess? = nil, now: Date = Date()) {
         self.api = api
+        self.access = access
         self.now = now
         monthDate = Self.startOfMonth(for: now) ?? now
     }
