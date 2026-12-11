@@ -29,6 +29,8 @@ final class AlarmDevicesStore {
     @ObservationIgnored private let api: any AlarmDevicesAPI
     @ObservationIgnored let target: AlarmSessionTarget
     @ObservationIgnored private let canManageNow: @MainActor () -> Bool
+    /// Hides everything for now without giving up what was loaded.
+    @ObservationIgnored private let isPaused: @MainActor () -> Bool
     @ObservationIgnored private let isCurrent: @MainActor () -> Bool
     @ObservationIgnored private let onForbidden: @MainActor () -> Void
     @ObservationIgnored private let onUnauthorized: @MainActor () -> Void
@@ -40,6 +42,7 @@ final class AlarmDevicesStore {
     init(api: any AlarmDevicesAPI,
          target: AlarmSessionTarget,
          canManage: @escaping @MainActor () -> Bool,
+         isPaused: @escaping @MainActor () -> Bool = { false },
          isCurrent: @escaping @MainActor () -> Bool = { true },
          onForbidden: @escaping @MainActor () -> Void = {},
          onUnauthorized: @escaping @MainActor () -> Void = {},
@@ -47,6 +50,7 @@ final class AlarmDevicesStore {
         self.api = api
         self.target = target
         canManageNow = canManage
+        self.isPaused = isPaused
         self.isCurrent = isCurrent
         self.onForbidden = onForbidden
         self.onUnauthorized = onUnauthorized
@@ -54,7 +58,13 @@ final class AlarmDevicesStore {
     }
 
     /// `alarm.control` with the alarm screen's own grants, until hestia refuses: without it nothing is listed or removed.
-    var canManage: Bool { !isCleared && failure != .forbidden && canManageNow() }
+    var canManage: Bool { !isCleared && failure != .forbidden && !isPaused() && canManageNow() }
+
+    /// The message to show. Without access it says why nothing is listed.
+    var notice: Failure? { canManage ? failure : .forbidden }
+
+    /// The removal dialog. It goes away with the grant.
+    var isConfirmingRemoval: Bool { pendingRemoval != nil && canManage }
 
     // MARK: - Loading
 

@@ -81,6 +81,11 @@ final class AppState {
     private let alarmAPI: (any AlarmAPI)?
     @ObservationIgnored private weak var activeAlarmStore: AlarmStore?
     @ObservationIgnored private var alarmDevices: AlarmDevicesStore?
+    @ObservationIgnored private var alarmRefusal = AlarmReadRefusal()
+    /// The check that one more alarm recheck follows. A newer check or another session outdates it.
+    @ObservationIgnored private var queuedAlarmRecheck: RefreshSnapshot?
+    /// `notice` says that the open alarm screen closed for lost access.
+    @ObservationIgnored private var showsAlarmLoss = false
     /// A notification tap asked for the alarm screen; Home opens it once the session is ready.
     private(set) var pendingAlarmScreen = false
     /// The pairing sheets requested or on screen, each until it has finished dismissing.
@@ -107,6 +112,7 @@ final class AppState {
         didSet {
             alarmDevices?.clear()
             alarmDevices = nil
+            alarmRefusal = AlarmReadRefusal()
         }
     }
     private var capabilitiesGeneration = 0
@@ -535,25 +541,45 @@ final class AppState {
                 guard let self else { return false }
                 return sessionGeneration == session && alarmTarget() == target && canViewAlarm
             },
-            // Without `ioc.view`, or while the stream is down, no live frame reaches the screen.
+            // Without `ioc.view`, or while the stream is down, no live frame reaches the screen. After a refused
+            // read a quiet stream would leave it hidden, so it polls until a read succeeds.
             needsPolling: { [weak self] in
                 guard let self else { return false }
-                return isInForeground && !isEventStreamConnected
+                return isInForeground && (!isEventStreamConnected || alarmRefusal.isRefused)
             },
             sleep: pollSleep,
             onForbidden: { [weak self] in
                 guard let self, sessionGeneration == session else { return }
-                closeAlarm()
-                _ = beginCapabilityRefresh(source: .denial)
+                recheckAlarmAccess()
             },
             onUnauthorized: { [weak self] in
                 guard let self, sessionGeneration == session else { return }
                 invalidateSession()
             },
-            devices: alarmDevicesStore(api: api as? any AlarmDevicesAPI, target: target)
+            devices: alarmDevicesStore(api: api as? any AlarmDevicesAPI, target: target),
+            refusal: alarmRefusal
         )
         activeAlarmStore = store
         return store
+    }
+
+    /// hestia refused an alarm request. A check already in flight may predate the refusal, so one more follows it.
+    private func recheckAlarmAccess() {
+        guard let active = activeCapabilitiesRefresh, active.source == .denial,
+              active.snapshot == currentRefreshSnapshot else {
+            _ = beginCapabilityRefresh(source: .denial)
+            return
+        }
+        guard queuedAlarmRecheck != active.snapshot else { return }
+        queuedAlarmRecheck = active.snapshot
+        Task { [weak self] in
+            _ = await active.task.value
+            guard let self else { return }
+            if queuedAlarmRecheck == active.snapshot { queuedAlarmRecheck = nil }
+            // A newer check started after the refusal, so it answers it.
+            guard active.snapshot == currentRefreshSnapshot else { return }
+            _ = beginCapabilityRefresh(source: .denial)
+        }
     }
 
     /// One store per session: closing and reopening the alarm screen keeps a removal that is in flight.
@@ -565,6 +591,8 @@ final class AppState {
         let store = AlarmDevicesStore(
             api: api, target: target,
             canManage: { [weak self] in self?.canControlAlarm ?? false },
+            // While hestia refuses the alarm screen's own reads.
+            isPaused: { [weak self] in self?.alarmRefusal.isRefused == true },
             isCurrent: { [weak self] in
                 guard let self else { return false }
                 return sessionGeneration == session && alarmTarget() == target && canViewAlarm
@@ -572,15 +600,17 @@ final class AppState {
             // The alarm screen stays open and says so; the refreshed grants decide what it still offers.
             onForbidden: { [weak self] in
                 guard let self, sessionGeneration == session else { return }
-                _ = beginCapabilityRefresh(source: .denial)
+                recheckAlarmAccess()
             },
             onUnauthorized: { [weak self] in
                 guard let self, sessionGeneration == session else { return }
                 invalidateSession()
             },
             onRemoved: { [weak self] deviceID in
-                guard let self, sessionGeneration == session else { return }
+                guard let self else { return }
+                // Also after the session expired meanwhile: the device token outlives it, and is matched by account.
                 alarmDeviceRemoved(deviceID, account: account)
+                guard sessionGeneration == session else { return }
                 // Removing a device can arm the alarm: hestia's status says whether it did.
                 activeAlarmStore?.liveEventReceived()
             }
@@ -1415,6 +1445,7 @@ final class AppState {
         endUserRefresh()
         publishAuthorization(features: features, capabilities: nil)
         notice = nil
+        showsAlarmLoss = false
     }
 
     // MARK: - Capabilities
@@ -1504,8 +1535,18 @@ final class AppState {
         do {
             let resolved = try await api.capabilities(on: snapshot.origin, features: features)
             guard isCurrent(snapshot, phase: expectedPhase) else { return nil }
+            // A foreground check that confirms the loss keeps the explanation.
+            let keepsNotice = source == .foreground && showsAlarmLoss && notice == .forbidden && !resolved.canViewAlarm
+            if !keepsNotice, source == .foreground || source == .userPull {
+                notice = nil
+                showsAlarmLoss = false
+            }
             publishAuthorization(features: features, capabilities: resolved)
-            if source == .foreground || source == .userPull { notice = nil }
+            if canViewAlarm, queuedAlarmRecheck != snapshot {
+                // Also with the screen closed: opening it again then only needs a read.
+                alarmRefusal.isAccessConfirmed = true
+                activeAlarmStore?.accessConfirmed()
+            }
             return currentFence
         } catch {
             guard isCurrent(snapshot, phase: expectedPhase), !APIError.isCancellation(error) else { return nil }
@@ -1571,8 +1612,18 @@ final class AppState {
             resumePresence(presenceBinding)
             presence.deliverPending()
         }
+        if !canControlAlarm {
+            // A choice waiting for confirmation must not come back with a later grant.
+            activeAlarmStore?.cancelPendingMode()
+            alarmDevices?.cancelRemoval()
+        }
         // Fail closed: without alarm.view (or on an older hestia) the screen closes and push stops locally.
         if !canViewAlarm {
+            // An open screen does not just disappear: Home says why.
+            if published != nil, activeAlarmStore?.isCleared == false {
+                notice = .forbidden
+                showsAlarmLoss = true
+            }
             closeAlarm()
             // A tap still waiting behind a sheet must not open the screen after a later grant.
             if published != nil { pendingAlarmScreen = false }

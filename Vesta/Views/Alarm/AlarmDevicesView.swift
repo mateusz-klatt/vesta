@@ -10,7 +10,7 @@ struct AlarmDevicesView: View {
                 Label { Text("The alarm is now armed.") } icon: { Image(systemName: "lock.shield.fill") }
                     .accessibilityIdentifier("alarm.devices.armed")
             }
-            if let failure = store.failure {
+            if let failure = store.notice {
                 Label { Text(failure.message) } icon: { Image(systemName: "exclamationmark.circle") }
                     .foregroundStyle(Theme.textSecondary)
             }
@@ -33,7 +33,7 @@ struct AlarmDevicesView: View {
         .onDisappear { store.screenClosed() }
         .confirmationDialog(
             Text("Remove this device?"),
-            isPresented: Binding(get: { store.pendingRemoval != nil },
+            isPresented: Binding(get: { store.isConfirmingRemoval },
                                  set: { if !$0 { store.cancelRemoval() } }),
             titleVisibility: .visible,
             presenting: store.pendingRemoval

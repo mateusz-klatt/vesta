@@ -1143,6 +1143,31 @@ final class AlarmPresenceAppTests: XCTestCase {
 
     private static let account = PresenceBinding(origin: PresenceFixture.origin, actor: "owner")
 
+    func testARemovalConfirmedAfterTheSessionExpiredIsStillRecorded() async throws {
+        let manager = Capabilities(
+            user: "owner", installation: [.presenceReport, .alarmView, .alarmControl, .systemManageUsers],
+            ownBudget: .init(permissions: PresenceFixture.ownerPermissions, canView: true, canUseReceipts: true,
+                             canManageDevices: true),
+            householdAvailable: true
+        )
+        let alarm = AlarmDevicesAPIStub()
+        let harness = try await makeHarness(token: PresenceFixture.token(presence: true), capabilities: manager,
+                                            alarmAPI: alarm)
+        let app = harness.app
+        let devices = try XCTUnwrap(app.makeAlarmStore()?.devices)
+        await alarm.holdUnenroll()
+        let removal = try XCTUnwrap(devices.confirmRemoval(AlarmDevicesAPIStub.device(PresenceFixture.credential.tokenID)))
+        try await waitUntil("removal in flight") { await alarm.isUnenrollWaiting }
+        await alarm.setList(.failure(.unauthorized))
+        await devices.load()
+        XCTAssertEqual(app.phase, .needsAuth)
+        XCTAssertNil(app.presence.withdrawal)
+        await alarm.releaseUnenroll()
+        await removal.value
+        XCTAssertTrue(app.presence.isWithdrawn(PresenceFixture.credential.tokenID, for: Self.account))
+        XCTAssertNotNil(harness.store.loadWithdrawal())
+    }
+
     func testATokenInstalledForTheSameDeviceClearsARemovalOnlyWhenEnrolledAgain() {
         let reporter = PresenceReporter(api: nil, location: FakePresenceLocation(), store: MemoryPresenceHomeStore())
         reporter.recordWithdrawal(of: "test-phone", for: Self.account)
