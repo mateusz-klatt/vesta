@@ -40,6 +40,9 @@ final class AlarmStore {
     @ObservationIgnored private var loadMoreWaiter: CheckedContinuation<Void, Never>?
     @ObservationIgnored private let needsPolling: @MainActor () -> Bool
     @ObservationIgnored private let sleep: @Sendable (Duration) async throws -> Void
+    /// Presence devices, when this build has their client. The screen offers them with `canControl`.
+    /// They belong to the session, so closing this screen does not clear them.
+    @ObservationIgnored let devices: AlarmDevicesStore?
 
     static let pollInterval = Duration.seconds(30)
     private static let maxReloadPages = 5
@@ -52,7 +55,8 @@ final class AlarmStore {
          needsPolling: @escaping @MainActor () -> Bool = { false },
          sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
          onForbidden: @escaping @MainActor () -> Void = {},
-         onUnauthorized: @escaping @MainActor () -> Void = {}) {
+         onUnauthorized: @escaping @MainActor () -> Void = {},
+         devices: AlarmDevicesStore? = nil) {
         self.api = api
         self.target = target
         self.pageSize = pageSize
@@ -62,6 +66,7 @@ final class AlarmStore {
         self.sleep = sleep
         self.onForbidden = onForbidden
         self.onUnauthorized = onUnauthorized
+        self.devices = devices
     }
 
     /// `alarm.control`: without it the mode and acknowledgements are read-only.

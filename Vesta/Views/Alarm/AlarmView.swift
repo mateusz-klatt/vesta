@@ -17,6 +17,7 @@ struct AlarmView: View {
                     modeSection(status)
                     if !status.members.isEmpty { membersSection(status) }
                 }
+                if store.canControl, let devices = store.devices { devicesSection(devices) }
                 eventsSection
             }
             .overlay {
@@ -100,6 +101,17 @@ struct AlarmView: View {
                     Text(verbatim: member.username)
                 }
             }
+        }
+    }
+
+    private func devicesSection(_ devices: AlarmDevicesStore) -> some View {
+        Section {
+            NavigationLink {
+                AlarmDevicesView(store: devices)
+            } label: {
+                Text("Presence devices")
+            }
+            .accessibilityIdentifier("alarm.devices")
         }
     }
 

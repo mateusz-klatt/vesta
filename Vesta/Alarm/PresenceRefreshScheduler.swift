@@ -39,6 +39,7 @@ final class InertPresenceLocation: PresenceLocationProviding {
 final class MemoryPresenceHomeStore: PresenceHomeStoring {
     private(set) var record = PresenceDeviceRecord()
     private var home: HomeLocation?
+    private var withdrawal: PresenceWithdrawal?
 
     @discardableResult
     func update(_ change: (inout PresenceDeviceRecord) -> Void) -> Bool {
@@ -53,4 +54,6 @@ final class MemoryPresenceHomeStore: PresenceHomeStoring {
     func loadHome() -> HomeLocation? { home }
     func saveHome(_ home: HomeLocation) throws { self.home = home }
     func clearHome() { home = nil }
+    func loadWithdrawal() -> PresenceWithdrawal? { withdrawal }
+    func saveWithdrawal(_ withdrawal: PresenceWithdrawal?) { self.withdrawal = withdrawal }
 }

@@ -242,6 +242,13 @@ struct PresenceBinding: Codable, Equatable, Sendable {
     }
 }
 
+/// An enrollment a manager removed: hestia withdrew `presence.report` from this device of this account.
+/// It is separate from the opt-in, which stays for the next pairing.
+struct PresenceWithdrawal: Codable, Equatable, Sendable {
+    let account: String
+    let deviceID: String
+}
+
 /// Device-only storage for the away-alarm opt-in and home point.
 @MainActor
 protocol PresenceHomeStoring: AnyObject {
@@ -265,9 +272,14 @@ protocol PresenceHomeStoring: AnyObject {
     func loadHome() -> HomeLocation?
     func saveHome(_ home: HomeLocation) throws
     func clearHome()
+    func loadWithdrawal() -> PresenceWithdrawal?
+    /// Nil removes it.
+    func saveWithdrawal(_ withdrawal: PresenceWithdrawal?)
 }
 
 extension PresenceHomeStoring {
+    func loadWithdrawal() -> PresenceWithdrawal? { nil }
+    func saveWithdrawal(_ withdrawal: PresenceWithdrawal?) {}
     var isAvailable: Bool { true }
     var legacyAccount: String? { nil }
     func resolveLegacy(for binding: PresenceBinding) {}
@@ -312,6 +324,7 @@ final class KeychainPresenceHomeStore: PresenceHomeStoring {
     static let service = "ie.klatt.vesta.presence"
     static let homeAccount = "home"
     static let stateAccount = "state"
+    static let withdrawalAccount = "withdrawn"
     static let accessibility = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly as String
     static let legacyEnabledKey = "vesta.presence.enabled"
     static let legacyAccountKey = "vesta.presence.account"
@@ -442,6 +455,19 @@ final class KeychainPresenceHomeStore: PresenceHomeStoring {
 
     func clearHome() {
         _ = keychain.delete(Self.query(Self.homeAccount))
+    }
+
+    func loadWithdrawal() -> PresenceWithdrawal? {
+        guard case .found(let data) = read(Self.withdrawalAccount) else { return nil }
+        return try? JSONDecoder().decode(PresenceWithdrawal.self, from: data)
+    }
+
+    func saveWithdrawal(_ withdrawal: PresenceWithdrawal?) {
+        if let withdrawal, let data = try? JSONEncoder().encode(withdrawal) {
+            _ = write(data, account: Self.withdrawalAccount)
+        } else {
+            _ = keychain.delete(Self.query(Self.withdrawalAccount))
+        }
     }
 
     private enum ReadResult {

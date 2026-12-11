@@ -31,6 +31,10 @@ final class PresenceReporter {
     private(set) var isSettingHome = false
     /// hestia refused this device's report (401/403): the token must be paired again with presence.
     private(set) var reportingRefused = false
+    /// The credential hestia refused. Nothing more is sent with it until the app starts or comes to the foreground.
+    @ObservationIgnored private var refusedTarget: PresenceReportTarget?
+    /// The enrollment a manager removed. Nothing is reported for it until a new one replaces it.
+    private(set) var withdrawal: PresenceWithdrawal?
     /// The last state hestia accepted in this launch.
     private(set) var lastReported: ReportedPresence?
 
@@ -83,6 +87,7 @@ final class PresenceReporter {
             return
         }
         awaitingStore = false
+        withdrawal = store.loadWithdrawal() ?? withdrawal
         if let currentAccount { store.resolveLegacy(for: currentAccount) }
         isEnabled = store.isEnabled && !withdrawn
         if let currentAccount { reconcile(currentAccount) }
@@ -141,6 +146,7 @@ final class PresenceReporter {
         withdrawn = false
         isEnabled = true
         reportingRefused = false
+        refusedTarget = nil
         notice = nil
         requestedAlways = false
         requestPermission()
@@ -249,6 +255,10 @@ final class PresenceReporter {
         location.requestState()
     }
 
+    /// The app came to the foreground: a refused credential gets another try, since a misconfigured hestia
+    /// refuses every token. The refusal itself stays shown until a report is accepted.
+    func allowRefusedRetry() { refusedTarget = nil }
+
     /// Sends a place recorded while access or the credential was not yet usable, as soon as it is.
     /// Called whenever authorization resolves, independent of any screen.
     func deliverPending() {
@@ -288,10 +298,38 @@ final class PresenceReporter {
         hasHome = false
         notice = nil
         reportingRefused = false
+        refusedTarget = nil
         guard clearingOptIn else { return true }
         isEnabled = false
         withdrawn = !store.clearConsent()
         return !withdrawn
+    }
+
+    /// A manager removed this iPhone's enrollment, so hestia withdrew `presence.report` from its token.
+    /// It is kept across launches; a report still in flight cannot clear it.
+    func recordWithdrawal(of deviceID: String, for binding: PresenceBinding) {
+        drainID = nil
+        drainTask?.cancel()
+        drainTask = nil
+        desired = nil
+        let removed = PresenceWithdrawal(account: binding.accountDigest, deviceID: deviceID)
+        withdrawal = removed
+        store.saveWithdrawal(removed)
+    }
+
+    func isWithdrawn(_ deviceID: String, for binding: PresenceBinding) -> Bool {
+        guard let withdrawal, withdrawal.deviceID == deviceID else { return false }
+        return withdrawal.account == binding.accountDigest
+    }
+
+    /// A pairing installed this device's token: another device, or the same one enrolled again.
+    func tokenInstalled(_ deviceID: String, enrolledAgain: Bool) {
+        // A refusal of the previous bearer says nothing about this one.
+        reportingRefused = false
+        refusedTarget = nil
+        guard let withdrawal, enrolledAgain || withdrawal.deviceID != deviceID else { return }
+        self.withdrawal = nil
+        store.saveWithdrawal(nil)
     }
 
     // MARK: - Location events
@@ -379,13 +417,14 @@ final class PresenceReporter {
         var attempt = 0
         while drainID == id, let next = desired {
             // Without a usable credential the newest state waits for the next foreground or refresh.
-            guard isEnabled, isAllowed(), let api, let target = target() else { return }
+            guard isEnabled, isAllowed(), let api, let target = target(), target != refusedTarget else { return }
             let captured = generation
             do {
                 _ = try await api.reportPresence(next.state, to: target)
                 guard captured == generation, drainID == id else { return }
                 attempt = 0
                 reportingRefused = false
+                refusedTarget = nil
                 lastReported = next.state
                 if desired?.revision == next.revision {
                     desired = nil
@@ -393,6 +432,13 @@ final class PresenceReporter {
             } catch {
                 guard captured == generation, drainID == id else { return }
                 let failure = error as? PresenceReportFailure
+                if failure == .unauthorized, self.target() == target {
+                    // Every state would be refused alike. A newer place waits for another credential or try.
+                    reportingRefused = true
+                    refusedTarget = target
+                    if desired?.revision == next.revision { dropPending() }
+                    return
+                }
                 // Fence by credential and revision: a failure for an old bearer or a superseded state
                 // must not drop a newer place or ask for a new pairing. Try the newest state again.
                 let superseded = desired?.revision != next.revision || self.target() != target
@@ -403,7 +449,6 @@ final class PresenceReporter {
                         guard attempt <= Self.maxRetryAttempts else { return }
                         continue
                     }
-                    if failure == .unauthorized { reportingRefused = true }
                     dropPending()
                     return
                 case .retryable, nil:

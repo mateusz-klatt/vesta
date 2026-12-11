@@ -1,3 +1,5 @@
+import Foundation
+import HTTPTypes
 import OpenAPIRuntime
 
 /// The away-alarm presence report. The bearer middleware binds the captured device
@@ -73,6 +75,47 @@ extension APIClient: AlarmAPI, AlarmPushAPI {
                 headers: .init(xHestiaContractVersion: AlarmContract.pushVersion),
                 body: .json(.init(deviceInstallId: installID))
             ).ok
+        }
+    }
+}
+
+/// Presence devices (hestia #453, contract 0.94.0). The pinned spec does not carry these routes, so the two
+/// calls are written by hand instead of generated. Only they send the 0.94.0 contract header.
+extension APIClient: AlarmDevicesAPI {
+    func alarmDevices(at target: AlarmSessionTarget) async throws -> [AlarmDeviceWire] {
+        let list: AlarmDevicesListWire = try await alarmDevicesCall(
+            .get, AlarmDevicesContract.listPath, operationID: AlarmDevicesContract.listOperationID, json: nil, at: target
+        )
+        return list.devices
+    }
+
+    func unenrollAlarmDevice(id: String, at target: AlarmSessionTarget) async throws -> AlarmDeviceUnenrollResultWire {
+        let json = try JSONEncoder().encode(AlarmDeviceUnenrollRequestWire(deviceId: id))
+        return try await alarmDevicesCall(
+            .post, AlarmDevicesContract.unenrollPath, operationID: AlarmDevicesContract.unenrollOperationID,
+            json: json, at: target
+        )
+    }
+
+    private func alarmDevicesCall<Response: Decodable & Sendable>(
+        _ method: HTTPRequest.Method, _ path: String, operationID: String, json: Data?, at target: AlarmSessionTarget
+    ) async throws -> Response {
+        try await alarmCall {
+            var request = HTTPRequest(method: method, scheme: nil, authority: nil, path: path)
+            request.headerFields[.accept] = "application/json"
+            request.headerFields[HTTPField.Name("X-Hestia-Contract-Version")!] = AlarmDevicesContract.version
+            if json != nil { request.headerFields[.contentType] = "application/json" }
+            let (_, responseBody) = try await AlarmSessionMiddleware(target: target).intercept(
+                request, body: json.map { HTTPBody($0) }, baseURL: target.origin, operationID: operationID
+            ) { [transport] outgoing, payload, origin in
+                let sent = try await transport.send(outgoing, body: payload, baseURL: origin, operationID: operationID)
+                // 501 from a hestia without these routes, like its 404: not there yet, rather than a failure to retry.
+                if sent.0.status.code == 501 { throw AlarmAPIError.unavailable }
+                return sent
+            }
+            guard let responseBody else { throw AlarmAPIError.transient }
+            let data = try await Data(collecting: responseBody, upTo: 1_048_576)
+            return try JSONDecoder().decode(Response.self, from: data)
         }
     }
 }
