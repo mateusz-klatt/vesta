@@ -1146,10 +1146,7 @@ final class AppState {
     /// Manual pair. True when this call installed or replaced the device token.
     @discardableResult
     func pairReceiptsByExchange() async throws -> Bool {
-        let before = try receiptPairing.currentActiveToken()
         try await exchangeDeviceToken(reason: .manual)
-        let after = try receiptPairing.currentActiveToken()
-        return after != nil && after != before
     }
 
     @discardableResult
@@ -1160,12 +1157,14 @@ final class AppState {
         return saveAndConnect(activeOrigin.absoluteString)
     }
 
+    /// True when the exchange installed or replaced the device token.
+    @discardableResult
     private func exchangeDeviceToken(reason: ReceiptPairing.ExchangeReason, refreshOnDenial: Bool = true,
-                                     deniedCredential: StoredReceiptDeviceToken? = nil) async throws {
+                                     deniedCredential: StoredReceiptDeviceToken? = nil) async throws -> Bool {
         guard phase == .ready, receiptsUseExchange, let session = sessionStore.currentSnapshot(), let capabilities,
               capabilities.canUseReceipts || NativeBudgetGate.isEligible(enabled: nativeBudgetEnabled,
                                                                          features: serverFeatures, capabilities: capabilities)
-        else { return }
+        else { return false }
         // An unreadable opt-in is not an opt-out: exchanging now would drop presence.report from the token.
         guard presence.isIntentKnown() else { throw DevicePairingError.storage }
         let previous = currentReceiptScope
@@ -1192,11 +1191,11 @@ final class AppState {
             }
         }
         do {
-            try await receiptPairing.exchange(session: session, capabilities: capabilities, deviceName: ReceiptPairing.deviceName,
-                                              nativeBudgetEnabled: nativeBudgetEnabled,
-                                              receiptReviewEnabled: receiptReviewEnabled, reason: reason,
-                                              deniedCredential: deniedCredential,
-                                              presenceOptIn: presence.isEnabled(for: presenceBinding))
+            return try await receiptPairing.exchange(session: session, capabilities: capabilities, deviceName: ReceiptPairing.deviceName,
+                                                     nativeBudgetEnabled: nativeBudgetEnabled,
+                                                     receiptReviewEnabled: receiptReviewEnabled, reason: reason,
+                                                     deniedCredential: deniedCredential,
+                                                     presenceOptIn: presence.isEnabled(for: presenceBinding))
         } catch DeviceExchangeError.http(403, "budget_forbidden") {
             guard session == sessionStore.currentSnapshot(), !Task.isCancelled else { throw CancellationError() }
             if refreshOnDenial { reportDenial() }

@@ -569,15 +569,17 @@ final class ReceiptPairing {
 }
 
 extension ReceiptPairing {
+    /// True when this call installed or replaced the device token.
+    @discardableResult
     func exchange(session: BoundSession, capabilities: Capabilities, deviceName: String,
                   nativeBudgetEnabled: Bool = false, receiptReviewEnabled: Bool = false,
                   reason: ExchangeReason = .automatic,
                   deniedCredential: StoredReceiptDeviceToken? = nil,
-                  presenceOptIn: Bool = false) async throws {
+                  presenceOptIn: Bool = false) async throws -> Bool {
         guard !isBusy, let actor = session.actor, !actor.isEmpty,
               sessionStore?.currentSnapshot() == session, supportsExchange(in: session),
               capabilities.user == nil || capabilities.user == actor,
-              publishedCapabilities.map({ $0 == capabilities }) ?? true else { return }
+              publishedCapabilities.map({ $0 == capabilities }) ?? true else { return false }
         // `presenceOptIn` is the user's persisted intent. A fresh pair asks for presence only with the intent
         // on and a presence.report grant (hestia rejects the key before 0.90.0, which never grants it): issuing
         // presence.report enrolls this iPhone in the household quorum, where a silent device blocks auto-arm.
@@ -585,14 +587,14 @@ extension ReceiptPairing {
         let budgetEligible = NativeBudgetGate.isEligible(enabled: nativeBudgetEnabled, features: publishedFeatures,
                                                          capabilities: capabilities)
         let reviewEligible = ReceiptReviewGate.isEligible(enabled: receiptReviewEnabled, capabilities: capabilities)
-        guard capabilities.canUseReceipts || budgetEligible else { return }
+        guard capabilities.canUseReceipts || budgetEligible else { return false }
         let retryingRejectedRequest = rejectedRequestSession == session
-        if retryingRejectedRequest, reason != .manual, reason != .refresh { return }
+        if retryingRejectedRequest, reason != .manual, reason != .refresh { return false }
 
         try persistPendingExchangeWrites()
         try reconcileRotation(for: session)
         try restoreDeviceLimit(for: session)
-        guard deviceLimit == nil || reason == .manual || reason == .retired else { return }
+        guard deviceLimit == nil || reason == .manual || reason == .retired else { return false }
 
         let active = try store.load()
         let journal = try matchingRotation(for: session, active: active)
@@ -620,7 +622,7 @@ extension ReceiptPairing {
         } else {
             prior = try store.loadRollbackQuarantine().last { isBound($0, to: session) }
         }
-        if let prior, hasInFlightRevoke(for: prior) { return }
+        if let prior, hasInFlightRevoke(for: prior) { return false }
         // Same-slot rotation keeps this token's ledger. Request a scope only when
         // that ledger can grant it, so an own-ledger budget.view grant does not
         // rotate a delegated receipts token on every refresh.
@@ -629,24 +631,24 @@ extension ReceiptPairing {
            try !store.loadRollbackQuarantine().contains(where: eligibleActive.matchesBearer),
            !needsSameLedgerScopeUpgrade(eligibleActive, capabilities: capabilities,
                                         budgetEligible: budgetEligible, reviewEligible: reviewEligible),
-           !(Self.carriesPresence(eligibleActive) && !presenceOptIn) { return }
+           !(Self.carriesPresence(eligibleActive) && !presenceOptIn) { return false }
         if reason == .ceilingExpansion {
             // A pending journal is recovered by the normal exchange path. A 403
             // rotates only when this same bearer is still active and selected,
             // and only for a grant outside that token's ceiling.
-            guard journal == nil, let active, let prior else { return }
-            guard prior.matchesBearer(active), prior.ownerKey == active.ownerKey else { return }
+            guard journal == nil, let active, let prior else { return false }
+            guard prior.matchesBearer(active), prior.ownerKey == active.ownerKey else { return false }
             if let deniedCredential {
-                guard prior.matchesBearer(deniedCredential), prior.ownerKey == deniedCredential.ownerKey else { return }
+                guard prior.matchesBearer(deniedCredential), prior.ownerKey == deniedCredential.ownerKey else { return false }
             }
             if prior.provenance == .exchanged {
                 let ceiling = Set((prior.lastUsableCeiling ?? []).compactMap(Permission.init(rawValue:)))
-                guard !sameLedgerDeviceGrants(for: prior, capabilities: capabilities).isSubset(of: ceiling) else { return }
+                guard !sameLedgerDeviceGrants(for: prior, capabilities: capabilities).isSubset(of: ceiling) else { return false }
             }
         }
         if hasUnattributedActive, prior == nil, reason != .manual {
             // Wait for an explicit pairing tap before replacing a record with no actor binding.
-            return
+            return false
         }
 
         let revision = exchangeAuthorizationRevision
@@ -690,7 +692,7 @@ extension ReceiptPairing {
                     try await issueFresh(session: session, actor: actor, deviceName: deviceName, isOwner: knownOwner,
                                          invalidPrior: prior, revision: revision, startingActive: store.load(),
                                          presenceOptIn: freshOptIn)
-                    return
+                    return true
                 }
                 recordRequestRejection(error, session: session)
                 try preserveRotation(after: error, record: record, fromUnknown: isRetry)
@@ -731,6 +733,7 @@ extension ReceiptPairing {
             try await issueFresh(session: session, actor: actor, deviceName: deviceName, isOwner: knownOwner,
                                  invalidPrior: nil, revision: revision, startingActive: active, presenceOptIn: freshOptIn)
         }
+        return true
     }
 
     private func issueFresh(session: BoundSession, actor: String, deviceName: String, isOwner: Bool,
