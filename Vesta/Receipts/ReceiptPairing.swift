@@ -737,14 +737,16 @@ extension ReceiptPairing {
             try promoteRotation(replaced)
         } else {
             try await issueFresh(session: session, actor: actor, deviceName: deviceName, isOwner: knownOwner,
-                                 invalidPrior: nil, revision: revision, startingActive: active, presenceOptIn: freshOptIn)
+                                 invalidPrior: nil, revision: revision, startingActive: active, presenceOptIn: freshOptIn,
+                                 recordsDeviceLimit: !replacesForPresence)
         }
         return true
     }
 
     private func issueFresh(session: BoundSession, actor: String, deviceName: String, isOwner: Bool,
                             invalidPrior: StoredReceiptDeviceToken?, revision: Int,
-                            startingActive: StoredReceiptDeviceToken?, presenceOptIn: Bool) async throws {
+                            startingActive: StoredReceiptDeviceToken?, presenceOptIn: Bool,
+                            recordsDeviceLimit: Bool = true) async throws {
         let result: ExchangedDeviceToken
         rejectedRequestSession = nil
         do {
@@ -753,6 +755,10 @@ extension ReceiptPairing {
         } catch {
             guard isCurrentExchange(session, revision: revision), try store.load() == startingActive else {
                 throw CancellationError()
+            }
+            // The old token still works: a full device list must not stop its rotations.
+            if !recordsDeviceLimit, case .http(409, "device_token_limit_reached") = error as? DeviceExchangeError {
+                throw DevicePairingError.deviceLimit
             }
             recordRequestRejection(error, session: session)
             try reportExchangeError(error, session: session, actor: actor, deviceName: deviceName,
@@ -763,7 +769,8 @@ extension ReceiptPairing {
         guard isCurrentExchange(session, revision: revision),
               try matchesActiveSlot(startingActive, retaining: replacement) else {
             try quarantineUntrusted(replacement)
-            if endedSessions.contains(session), Self.carriesPresence(replacement), validExchange(replacement, actor: actor) {
+            // Not installed, so it would never report: revoke it, or this device holds up the quorum.
+            if Self.carriesPresence(replacement), validExchange(replacement, actor: actor) {
                 try await revokeLateReplacement(replacement)
             }
             throw CancellationError()

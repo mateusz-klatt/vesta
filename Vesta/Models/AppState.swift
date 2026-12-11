@@ -141,6 +141,8 @@ final class AppState {
     private var handledReceiptReviewDenialGeneration: Int?
     private weak var activeAgendaStore: AgendaStore?
     private var presenceUnenrollPending = false
+    /// The session whose user turned reporting on, until its device token has been replaced for it.
+    private var presencePairPending: BoundSession?
     /// The session a 401 or expiry ended. Presence keeps using its still-valid device token until the
     /// next sign-in or an explicit sign-out; neither the token nor the intent is touched.
     private var expiredPresenceSession: BoundSession?
@@ -428,9 +430,9 @@ final class AppState {
         let wasRemoved = isPresenceWithdrawn
         if enabled { presence.bind(presenceBinding) }
         presence.setEnabled(enabled, for: presenceBinding)
-        if enabled, !wasRemoved {
-            pairForPresenceIfNeeded()
-        } else if !enabled {
+        presencePairPending = enabled && !wasRemoved ? sessionStore.currentSnapshot() : nil
+        pairForPresenceIfNeeded()
+        if !enabled {
             presenceUnenrollPending = true
             unenrollPresenceIfNeeded()
         }
@@ -467,9 +469,12 @@ final class AppState {
 
     /// Replaces a device token issued without presence.report, so the user does not have to unpair and pair
     /// again. If that fails, the old token stays and `presenceOptInNotice` says what to do.
+    /// Waits for an exchange or a rotation already in flight.
     private func pairForPresenceIfNeeded() {
-        guard presence.isEnabled, showsPresenceSettings, let session = sessionStore.currentSnapshot(),
+        guard let session = presencePairPending, session == sessionStore.currentSnapshot(), presence.isEnabled,
+              !isPresenceWithdrawn, showsPresenceSettings, !receiptPairing.isBusy,
               receiptPairing.boundTokenLacksPresence(for: session) else { return }
+        presencePairPending = nil
         let generation = sessionGeneration
         Task { [weak self] in
             guard let self, generation == sessionGeneration, session == sessionStore.currentSnapshot(),
@@ -1298,6 +1303,7 @@ final class AppState {
             // waiting for the newly installed bearer.
             if session == sessionStore.currentSnapshot() {
                 unenrollPresenceIfNeeded()
+                pairForPresenceIfNeeded()
                 presence.deliverPending()
             }
         }
