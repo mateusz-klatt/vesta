@@ -152,7 +152,7 @@ final class AlarmDevicesStoreTests: XCTestCase {
         await store.load()
         let failures: [(AlarmAPIError, AlarmDevicesStore.Failure)] = [
             (.transient, .load), (.rejected, .load), (.unavailable, .unsupported),
-            (.rateLimited(retryAfter: 3), .rateLimited), (.forbidden, .forbidden),
+            (.rateLimited(retryAfter: 3), .rateLimited),
         ]
         for (error, expected) in failures {
             await api.setList(.failure(error))
@@ -160,15 +160,85 @@ final class AlarmDevicesStoreTests: XCTestCase {
             XCTAssertEqual(store.failure, expected, "\(error)")
             XCTAssertEqual(store.devices, [phone], "A failed read keeps the list")
         }
-        XCTAssertEqual(forbidden, 1)
         XCTAssertEqual(unauthorized, 0)
         await api.setList(.failure(.unauthorized))
         await store.load()
         XCTAssertEqual(unauthorized, 1)
+        await api.setList(.failure(.forbidden))
+        await store.load()
+        XCTAssertEqual(store.failure, .forbidden)
+        XCTAssertEqual(forbidden, 1)
+        XCTAssertNil(store.devices, "A refusal hides the rows")
+        XCTAssertFalse(store.canManage)
         await api.setList(.success([phone]))
         await store.load()
         XCTAssertNil(store.failure)
+        XCTAssertTrue(store.canManage)
         XCTAssertFalse(store.isLoading)
+    }
+
+    func testARefusedRemovalHidesTheRowsAndAnEarlierReadCannotBringThemBack() async throws {
+        await api.setList(.success([phone]))
+        let store = makeStore()
+        await store.load()
+        await api.holdList()
+        let read = Task { await store.load() }
+        try await waitUntil("read in flight") { await self.api.isListWaiting }
+        await api.setUnenroll(.failure(.forbidden))
+        await store.confirmRemoval(phone)?.value
+        XCTAssertEqual(forbidden, 1)
+        XCTAssertFalse(store.isLoading)
+        await api.releaseList()
+        await read.value
+        XCTAssertNil(store.devices)
+        XCTAssertEqual(store.failure, .forbidden)
+        XCTAssertNil(store.confirmRemoval(phone))
+        store.requestRemoval(phone)
+        XCTAssertNil(store.pendingRemoval)
+    }
+
+    func testAccessLostDuringAReadDiscardsTheList() async throws {
+        await api.setList(.success([phone]))
+        let store = makeStore()
+        await store.load()
+        await api.holdList()
+        let read = Task { await store.load() }
+        try await waitUntil("read in flight") { await self.api.isListWaiting }
+        manage = false
+        await api.releaseList()
+        await read.value
+        XCTAssertNil(store.devices)
+        XCTAssertEqual(store.failure, .forbidden)
+        XCTAssertFalse(store.isLoading)
+    }
+
+    func testClosingTheScreenDropsItsNoticesButNotARemovalInFlight() async throws {
+        await api.setList(.success([phone, tablet]))
+        let store = makeStore()
+        await store.reload()
+        store.requestRemoval(phone)
+        await api.setUnenroll(.success(true))
+        await api.holdUnenroll()
+        let removal = try XCTUnwrap(store.confirmRemoval(phone))
+        try await waitUntil("in flight") { await self.api.isUnenrollWaiting }
+        store.screenClosed()
+        await store.reload()
+        XCTAssertEqual(store.removing, "test-phone")
+        XCTAssertNil(store.confirmRemoval(tablet))
+        await api.releaseUnenroll()
+        await removal.value
+        XCTAssertEqual(ids(store), ["test-tablet"])
+        await store.reload()
+        XCTAssertTrue(store.armedByRemoval, "Opening the screen still announces it")
+        store.screenClosed()
+        XCTAssertFalse(store.armedByRemoval)
+
+        await api.setUnenroll(.failure(.transient))
+        await store.confirmRemoval(tablet)?.value
+        store.requestRemoval(tablet)
+        store.screenClosed()
+        XCTAssertNil(store.failure)
+        XCTAssertNil(store.pendingRemoval)
     }
 
     func testAnOlderServerSaysItIsNotSupportedYet() async throws {
@@ -259,7 +329,7 @@ final class AlarmDevicesStoreTests: XCTestCase {
         await store.load()
         let failures: [(AlarmAPIError, AlarmDevicesStore.Failure)] = [
             (.transient, .remove), (.rejected, .remove), (.unavailable, .unsupported),
-            (.rateLimited(retryAfter: 9), .rateLimited), (.forbidden, .forbidden),
+            (.rateLimited(retryAfter: 9), .rateLimited),
         ]
         for (error, expected) in failures {
             await api.setUnenroll(.failure(error))
@@ -267,7 +337,6 @@ final class AlarmDevicesStoreTests: XCTestCase {
             XCTAssertEqual(store.failure, expected, "\(error)")
             XCTAssertNil(store.removing, "\(error)")
         }
-        XCTAssertEqual(forbidden, 1)
         await api.setUnenroll(.failure(.unauthorized))
         await store.confirmRemoval(phone)?.value
         XCTAssertEqual(unauthorized, 1)
@@ -334,7 +403,7 @@ final class AlarmDevicesStoreTests: XCTestCase {
         XCTAssertFalse(store.canManage)
         await api.releaseUnenroll()
         await pending.value
-        XCTAssertEqual(removed, [], "A response after clear changes nothing")
+        XCTAssertEqual(removed, ["test-phone"], "The owner hears of it and checks the session")
         XCTAssertEqual(ids(store), ["test-phone"])
         await store.load()
         let reads = await api.count("GET devices")
@@ -350,7 +419,7 @@ final class AlarmDevicesStoreTests: XCTestCase {
         current = false
         await api.releaseUnenroll()
         await late.value
-        XCTAssertEqual(removed, [])
+        XCTAssertEqual(removed, ["test-phone", "test-phone"])
         XCTAssertNil(changing.removing)
         XCTAssertEqual(ids(changing), ["test-phone"])
 
@@ -370,7 +439,7 @@ final class AlarmDevicesStoreTests: XCTestCase {
         manage = false
         let store = makeStore()
         await store.load()
-        XCTAssertEqual(store.devices, [phone])
+        XCTAssertNil(store.devices)
         XCTAssertFalse(store.canManage)
         store.requestRemoval(phone)
         XCTAssertNil(store.pendingRemoval)
@@ -379,41 +448,13 @@ final class AlarmDevicesStoreTests: XCTestCase {
         XCTAssertEqual(posts, [])
     }
 
-    func testTheAlarmScreenOwnsTheDevicesAndReadsItsStatusAgainAfterARemoval() async throws {
-        await api.setList(.success([phone]))
-        await api.setUnenroll(.success(true))
-        let alarm = AlarmStore(api: api, target: AlarmDevicesAPIStub.target,
-                               canControl: { [unowned self] in manage },
-                               devicesAPI: api,
-                               onDevicesForbidden: { [unowned self] in forbidden += 1 },
-                               onDeviceRemoved: { [unowned self] in removed.append($0) })
-        await alarm.load()
-        XCTAssertEqual(alarm.status?.effectiveArmed, false)
-        let loads = await api.statusLoads
-        let devices = try XCTUnwrap(alarm.devices)
-        XCTAssertTrue(devices.canManage)
-        await devices.load()
-        await devices.confirmRemoval(phone)?.value
-        XCTAssertEqual(removed, ["test-phone"])
-        try await waitUntil("status read again") { await self.api.statusLoads > loads }
-        try await waitUntil("armed on the alarm screen") { alarm.status?.effectiveArmed == true }
-
-        await api.setList(.failure(.forbidden))
-        await devices.load()
-        XCTAssertEqual(devices.failure, .forbidden)
-        XCTAssertEqual(forbidden, 1)
-        XCTAssertFalse(alarm.isCleared, "A refused device list leaves the alarm screen open")
-        XCTAssertNil(alarm.failure)
-
-        manage = false
-        XCTAssertFalse(devices.canManage, "The same gate as the mode and acknowledgements")
-        manage = true
+    func testClosingTheAlarmScreenLeavesTheDevicesToTheSession() async {
+        let devices = makeStore()
+        let alarm = AlarmStore(api: api, target: AlarmDevicesAPIStub.target, canControl: { true }, devices: devices)
         alarm.clear()
-        XCTAssertTrue(devices.isCleared)
-        XCTAssertFalse(devices.canManage)
-
-        let plain = AlarmStore(api: api, target: AlarmDevicesAPIStub.target, canControl: { true })
-        XCTAssertNil(plain.devices, "Without the devices client the screen offers no row")
+        XCTAssertFalse(devices.isCleared)
+        XCTAssertNil(AlarmStore(api: api, target: AlarmDevicesAPIStub.target, canControl: { true }).devices,
+                     "Without the devices client the screen offers no row")
     }
 }
 
@@ -543,7 +584,7 @@ final class AlarmDevicesClientTests: XCTestCase {
         let cases: [(Int, String, String?, AlarmAPIError)] = [
             (404, "Not Found", nil, .unavailable),
             (404, #"{"ok":false,"error":"not_found"}"#, nil, .unavailable),
-            (404, #"{"ok":false,"error":"alarm_device_missing"}"#, nil, .notFound),
+            (404, #"{"ok":false,"error":"alarm_event_missing"}"#, nil, .unavailable),
             (400, #"{"ok":false,"error":"contract_version_invalid"}"#, nil, .unavailable),
             (400, #"{"ok":false,"error":"alarm_invalid_request"}"#, nil, .rejected),
             (501, "{}", nil, .unavailable),
@@ -573,6 +614,25 @@ final class AlarmDevicesClientTests: XCTestCase {
                 XCTAssertEqual(error as? AlarmAPIError, expected, "unenroll \(status) \(json)")
             }
             XCTAssertEqual(transport.records.count, 2, "Nothing is retried behind the user's back")
+        }
+    }
+
+    func testOnlyAnUnenrollTreatsAMissingDeviceAsGone() async throws {
+        let transport = DevicesTransport()
+        transport.status = 404
+        transport.json = #"{"ok":false,"error":"alarm_device_missing"}"#
+        let client = APIClient(transport: transport)
+        do {
+            _ = try await client.unenrollAlarmDevice(id: "test-phone", at: target)
+            XCTFail("Should throw")
+        } catch {
+            XCTAssertEqual(error as? AlarmAPIError, .notFound)
+        }
+        do {
+            _ = try await client.acknowledgeAlarmEvent(id: "e1", at: target)
+            XCTFail("Should throw")
+        } catch {
+            XCTAssertEqual(error as? AlarmAPIError, .unavailable)
         }
     }
 
@@ -658,7 +718,19 @@ final class AlarmDevicesAppTests: XCTestCase {
         let targets = await manager.api.targets
         XCTAssertEqual(targets, [AlarmDevicesAPIStub.target])
         manager.app.closeAlarm()
-        XCTAssertTrue(devices.isCleared)
+        XCTAssertFalse(devices.isCleared, "The devices belong to the session, not the sheet")
+        XCTAssertTrue(manager.app.makeAlarmStore()?.devices === devices)
+    }
+
+    func testARemovalReadsTheAlarmStatusAgain() async throws {
+        let harness = try await makeHarness(control: true)
+        let alarm = try XCTUnwrap(harness.app.makeAlarmStore())
+        let devices = try XCTUnwrap(alarm.devices)
+        await alarm.load()
+        XCTAssertEqual(alarm.status?.effectiveArmed, false)
+        await harness.api.setUnenroll(.success(true))
+        await devices.confirmRemoval(AlarmDevicesAPIStub.device("test-phone"))?.value
+        try await waitUntil("armed on the alarm screen") { alarm.status?.effectiveArmed == true }
     }
 
     func testARefusedListSaysSoRefreshesTheGrantsAndKeepsTheAlarmScreen() async throws {
@@ -672,6 +744,7 @@ final class AlarmDevicesAppTests: XCTestCase {
         let before = await harness.mock.capabilityRequests.count
         await devices.load()
         XCTAssertEqual(devices.failure, .forbidden)
+        XCTAssertNil(devices.devices)
         XCTAssertEqual(devices.failure?.message.key, "You don’t have access to presence devices.")
         try await waitUntil("capabilities asked again") { await harness.mock.capabilityRequests.count > before }
         try await waitUntil("control removed") { !app.canControlAlarm }

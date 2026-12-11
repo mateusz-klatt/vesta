@@ -3,8 +3,9 @@ import Observation
 
 /// Presence devices on the alarm screen (hestia #453): the enrolled devices, and removing one.
 ///
-/// The list loads when the screen opens and on pull to refresh; nothing polls. Loads are newest-wins and
-/// one removal runs at a time. `clear()` (or a session change seen through `isCurrent`) makes every late
+/// One store lives as long as the session, so a removal in flight survives closing and reopening the
+/// screen. The list loads when the screen opens and on pull to refresh; nothing polls. Loads are newest-wins
+/// and one removal runs at a time. `clear()` (or a session change seen through `isCurrent`) makes every late
 /// response a no-op.
 @MainActor
 @Observable
@@ -26,11 +27,12 @@ final class AlarmDevicesStore {
     private(set) var isCleared = false
 
     @ObservationIgnored private let api: any AlarmDevicesAPI
-    @ObservationIgnored private let target: AlarmSessionTarget
+    @ObservationIgnored let target: AlarmSessionTarget
     @ObservationIgnored private let canManageNow: @MainActor () -> Bool
     @ObservationIgnored private let isCurrent: @MainActor () -> Bool
     @ObservationIgnored private let onForbidden: @MainActor () -> Void
     @ObservationIgnored private let onUnauthorized: @MainActor () -> Void
+    /// hestia confirmed that a device is gone. Called even after `clear()`: the owner checks the session.
     @ObservationIgnored private let onRemoved: @MainActor (String) -> Void
     @ObservationIgnored private var generation = 0
     @ObservationIgnored private var loadRevision = 0
@@ -51,20 +53,28 @@ final class AlarmDevicesStore {
         self.onRemoved = onRemoved
     }
 
-    /// `alarm.control` with the alarm screen's own grants: without it nothing can be removed.
-    var canManage: Bool { !isCleared && canManageNow() }
+    /// `alarm.control` with the alarm screen's own grants, until hestia refuses: without it nothing is listed or removed.
+    var canManage: Bool { !isCleared && failure != .forbidden && canManageNow() }
 
     // MARK: - Loading
 
-    /// The screen opened or the user pulled to refresh: notices about an earlier removal go away.
+    /// The user pulled to refresh: notices about an earlier removal go away.
     func load() async {
         armedByRemoval = false
         if failure == .remove { failure = nil }
         await reload()
     }
 
-    /// Reads the list. A newer reload or a clear discards this one's result; if the read fails, the old list stays.
-    private func reload() async {
+    /// The screen closed: what it showed goes away. A removal still in flight reports when the screen opens again.
+    func screenClosed() {
+        pendingRemoval = nil
+        armedByRemoval = false
+        if failure == .remove { failure = nil }
+    }
+
+    /// The screen opened, or a removal finished. Reads the list. A newer reload or a clear discards this
+    /// one's result; if the read fails, the old list stays.
+    func reload() async {
         guard !isCleared else { return }
         loadRevision += 1
         let revision = loadRevision
@@ -74,6 +84,7 @@ final class AlarmDevicesStore {
         do {
             let loaded = try await api.alarmDevices(at: target)
             guard isLive(captured), revision == loadRevision else { return }
+            guard canManageNow() else { return accessLost() }
             devices = loaded
             if failure != .remove { failure = nil }
         } catch {
@@ -107,8 +118,6 @@ final class AlarmDevicesStore {
 
     private func remove(_ id: String, generation captured: Int) async {
         guard await sendRemoval(id, generation: captured) else { return }
-        // The removal may have armed the alarm, and this iPhone may have been the device.
-        onRemoved(id)
         await reload()
     }
 
@@ -116,33 +125,43 @@ final class AlarmDevicesStore {
     private func sendRemoval(_ id: String, generation captured: Int) async -> Bool {
         defer { if captured == generation { removing = nil } }
         guard isLive(captured) else { return false }
+        let armed: Bool
         do {
-            let result = try await api.unenrollAlarmDevice(id: id, at: target)
-            guard isLive(captured) else { return false }
-            failure = nil
-            armedByRemoval = result.effectiveArmed
-        } catch {
-            guard isLive(captured) else { return false }
+            armed = try await api.unenrollAlarmDevice(id: id, at: target).effectiveArmed
+        } catch AlarmAPIError.notFound {
             // Already removed elsewhere (404 `alarm_device_missing`): show hestia's current list.
-            guard case .notFound = error as? AlarmAPIError else {
-                handle(error, as: .remove)
-                return false
-            }
-            if failure == .remove { failure = nil }
+            armed = false
+        } catch {
+            if isLive(captured) { handle(error, as: .remove) }
+            return false
         }
+        // The alarm may have armed, and this iPhone may have been the device.
+        onRemoved(id)
+        guard isLive(captured) else { return false }
+        failure = nil
+        armedByRemoval = armed
         devices?.removeAll { $0.deviceId == id }
         return true
     }
 
     // MARK: - Lifecycle
 
-    /// The alarm screen closed or the session changed: nothing loads or changes any more.
+    /// The session changed: nothing loads or changes any more.
     func clear() {
         generation += 1
         isCleared = true
         isLoading = false
         removing = nil
         pendingRemoval = nil
+    }
+
+    /// Nothing is listed any more, and a read already under way cannot bring the rows back.
+    private func accessLost() {
+        loadRevision += 1
+        isLoading = false
+        devices = nil
+        pendingRemoval = nil
+        failure = .forbidden
     }
 
     private func isLive(_ captured: Int) -> Bool {
@@ -155,7 +174,7 @@ final class AlarmDevicesStore {
         case .unauthorized:
             onUnauthorized()
         case .forbidden:
-            failure = .forbidden
+            accessLost()
             onForbidden()
         case .unavailable:
             failure = .unsupported

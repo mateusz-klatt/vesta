@@ -31,6 +31,8 @@ final class PresenceReporter {
     private(set) var isSettingHome = false
     /// hestia refused this device's report (401/403): the token must be paired again with presence.
     private(set) var reportingRefused = false
+    /// The enrollment a manager removed. Nothing is reported for it until a new one replaces it.
+    private(set) var withdrawal: PresenceWithdrawal?
     /// The last state hestia accepted in this launch.
     private(set) var lastReported: ReportedPresence?
 
@@ -83,6 +85,7 @@ final class PresenceReporter {
             return
         }
         awaitingStore = false
+        withdrawal = store.loadWithdrawal() ?? withdrawal
         if let currentAccount { store.resolveLegacy(for: currentAccount) }
         isEnabled = store.isEnabled && !withdrawn
         if let currentAccount { reconcile(currentAccount) }
@@ -295,14 +298,27 @@ final class PresenceReporter {
     }
 
     /// A manager removed this iPhone's enrollment, so hestia withdrew `presence.report` from its token.
-    /// That is the state a refused report leaves; a report still in flight cannot clear it.
-    func reportingWithdrawn() {
-        guard isEnabled else { return }
+    /// It is kept across launches; a report still in flight cannot clear it.
+    func recordWithdrawal(of deviceID: String, for binding: PresenceBinding) {
         drainID = nil
         drainTask?.cancel()
         drainTask = nil
         desired = nil
-        reportingRefused = true
+        let removed = PresenceWithdrawal(account: binding.accountDigest, deviceID: deviceID)
+        withdrawal = removed
+        store.saveWithdrawal(removed)
+    }
+
+    func isWithdrawn(_ deviceID: String, for binding: PresenceBinding) -> Bool {
+        guard let withdrawal, withdrawal.deviceID == deviceID else { return false }
+        return withdrawal.account == binding.accountDigest
+    }
+
+    /// A pairing installed this device's token: another device, or the same one enrolled again.
+    func tokenInstalled(_ deviceID: String, enrolledAgain: Bool) {
+        guard let withdrawal, enrolledAgain || withdrawal.deviceID != deviceID else { return }
+        self.withdrawal = nil
+        store.saveWithdrawal(nil)
     }
 
     // MARK: - Location events

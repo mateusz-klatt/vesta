@@ -16,8 +16,8 @@ struct AlarmView: View {
                     statusSection(status)
                     modeSection(status)
                     if !status.members.isEmpty { membersSection(status) }
-                    if store.canControl, let devices = store.devices { devicesSection(devices) }
                 }
+                if store.canControl, let devices = store.devices { devicesSection(devices) }
                 eventsSection
             }
             .overlay {

@@ -14,7 +14,7 @@ struct AlarmDevicesView: View {
                 Label { Text(failure.message) } icon: { Image(systemName: "exclamationmark.circle") }
                     .foregroundStyle(Theme.textSecondary)
             }
-            if let devices = store.devices {
+            if store.canManage, let devices = store.devices {
                 if devices.isEmpty {
                     Text("No devices report presence yet.").foregroundStyle(Theme.textSecondary)
                 }
@@ -29,7 +29,8 @@ struct AlarmDevicesView: View {
         .navigationTitle("Presence devices")
         .navigationBarTitleDisplayMode(.inline)
         .refreshable { await store.load() }
-        .task(id: ObjectIdentifier(store)) { await store.load() }
+        .task(id: ObjectIdentifier(store)) { await store.reload() }
+        .onDisappear { store.screenClosed() }
         .confirmationDialog(
             Text("Remove this device?"),
             isPresented: Binding(get: { store.pendingRemoval != nil },
@@ -71,11 +72,9 @@ struct AlarmDevicesView: View {
                 .foregroundStyle(Theme.textSecondary)
             }
             Spacer()
-            if store.canManage {
-                Button("Remove", role: .destructive) { store.requestRemoval(device) }
-                    .buttonStyle(.bordered)
-                    .disabled(store.removing != nil)
-            }
+            Button("Remove", role: .destructive) { store.requestRemoval(device) }
+                .buttonStyle(.bordered)
+                .disabled(store.removing != nil)
         }
     }
 }

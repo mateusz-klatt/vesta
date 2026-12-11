@@ -80,6 +80,7 @@ final class AppState {
     let alarmPush: AlarmPushRegistrar
     private let alarmAPI: (any AlarmAPI)?
     @ObservationIgnored private weak var activeAlarmStore: AlarmStore?
+    @ObservationIgnored private var alarmDevices: AlarmDevicesStore?
     /// A notification tap asked for the alarm screen; Home opens it once the session is ready.
     private(set) var pendingAlarmScreen = false
     /// The pairing sheets requested or on screen, each until it has finished dismissing.
@@ -102,7 +103,12 @@ final class AppState {
     private var authAttempt = 0
     /// Bumped on sign-out and backend change so a login still in flight
     /// can't pair against the new session.
-    private var sessionGeneration = 0
+    private var sessionGeneration = 0 {
+        didSet {
+            alarmDevices?.clear()
+            alarmDevices = nil
+        }
+    }
     private var capabilitiesGeneration = 0
     private var discoveryGeneration = 0
     private var refreshRevision = 0
@@ -402,7 +408,8 @@ final class AppState {
         guard showsPresenceSettings, presence.isEnabled else { return nil }
         let session = sessionStore.currentSnapshot()
         if hasBoundDeviceForSettings {
-            guard presence.reportingRefused || receiptPairing.boundTokenLacksPresence(for: session) else { return nil }
+            guard presence.reportingRefused || isPresenceWithdrawn
+                    || receiptPairing.boundTokenLacksPresence(for: session) else { return nil }
             return "To report when you’re away, unpair this device and then pair it again in Settings."
         }
         return "To report when you’re away, pair this device in Settings."
@@ -456,11 +463,11 @@ final class AppState {
     private func presenceTarget() -> PresenceReportTarget? {
         if let session = sessionStore.currentSnapshot() {
             guard let token = receiptPairing.presenceCredential(for: session) else { return nil }
-            return PresenceReportTarget(origin: session.origin, credential: token.credential)
+            return presenceTarget(token, origin: session.origin)
         }
         if let expired = expiredPresenceSession {
             guard let token = receiptPairing.presenceCredential(for: expired, afterSessionExpiry: true) else { return nil }
-            return PresenceReportTarget(origin: expired.origin, credential: token.credential)
+            return presenceTarget(token, origin: expired.origin)
         }
         // No session: a cold region wake on a locked iPhone cannot read it yet (it is readable only while
         // unlocked), or it expired in an earlier launch. The device-only binding names the account the opt-in
@@ -469,7 +476,14 @@ final class AppState {
         guard let binding = presence.binding else { return nil }
         let bound = BoundSession(origin: binding.origin, actor: binding.actor, token: "")
         guard let token = receiptPairing.presenceCredential(for: bound, afterSessionExpiry: true) else { return nil }
-        return PresenceReportTarget(origin: binding.origin, credential: token.credential)
+        return presenceTarget(token, origin: binding.origin)
+    }
+
+    /// Nil for an enrollment a manager removed: hestia would refuse the report.
+    private func presenceTarget(_ token: StoredReceiptDeviceToken, origin: URL) -> PresenceReportTarget? {
+        guard let actor = token.actor,
+              !presence.isWithdrawn(token.credential.tokenID, for: PresenceBinding(origin: origin, actor: actor)) else { return nil }
+        return PresenceReportTarget(origin: origin, credential: token.credential)
     }
 
     // MARK: - Away alarm screen and push
@@ -536,27 +550,59 @@ final class AppState {
                 guard let self, sessionGeneration == session else { return }
                 invalidateSession()
             },
-            devicesAPI: api as? any AlarmDevicesAPI,
-            // The alarm screen stays open and says so; the refreshed grants decide what it still offers.
-            onDevicesForbidden: { [weak self] in
-                guard let self, sessionGeneration == session else { return }
-                _ = beginCapabilityRefresh(source: .denial)
-            },
-            onDeviceRemoved: { [weak self] deviceID in
-                guard let self, sessionGeneration == session else { return }
-                alarmDeviceRemoved(deviceID)
-            }
+            devices: alarmDevicesStore(api: api as? any AlarmDevicesAPI, target: target)
         )
         activeAlarmStore = store
         return store
     }
 
-    /// A manager removed a presence enrollment on the alarm screen. When it is this iPhone's own, its
-    /// device token no longer carries `presence.report`: the reporter records the refusal the next report
-    /// would get, so Settings asks for a fresh pairing instead of going on as if it reported.
-    private func alarmDeviceRemoved(_ deviceID: String) {
-        guard (try? receiptPairing.currentActiveToken())?.credential.tokenID == deviceID else { return }
-        presence.reportingWithdrawn()
+    /// One store per session: closing and reopening the alarm screen keeps a removal that is in flight.
+    private func alarmDevicesStore(api: (any AlarmDevicesAPI)?, target: AlarmSessionTarget) -> AlarmDevicesStore? {
+        guard let api, let account = presenceBinding else { return nil }
+        if let open = alarmDevices, !open.isCleared, open.target == target { return open }
+        alarmDevices?.clear()
+        let session = sessionGeneration
+        let store = AlarmDevicesStore(
+            api: api, target: target,
+            canManage: { [weak self] in self?.canControlAlarm ?? false },
+            isCurrent: { [weak self] in
+                guard let self else { return false }
+                return sessionGeneration == session && alarmTarget() == target && canViewAlarm
+            },
+            // The alarm screen stays open and says so; the refreshed grants decide what it still offers.
+            onForbidden: { [weak self] in
+                guard let self, sessionGeneration == session else { return }
+                _ = beginCapabilityRefresh(source: .denial)
+            },
+            onUnauthorized: { [weak self] in
+                guard let self, sessionGeneration == session else { return }
+                invalidateSession()
+            },
+            onRemoved: { [weak self] deviceID in
+                guard let self, sessionGeneration == session else { return }
+                alarmDeviceRemoved(deviceID, account: account)
+                // Removing a device can arm the alarm: hestia's status says whether it did.
+                activeAlarmStore?.liveEventReceived()
+            }
+        )
+        alarmDevices = store
+        return store
+    }
+
+    /// A manager removed a presence enrollment. When it is this iPhone's own, its device token no longer
+    /// carries `presence.report`: Settings asks for a fresh pairing instead of going on as if it reported.
+    private func alarmDeviceRemoved(_ deviceID: String, account: PresenceBinding) {
+        guard let token = try? receiptPairing.currentActiveToken(), token.credential.tokenID == deviceID,
+              token.actor == account.actor, OriginMatcher.matches(token.server, account.origin) else { return }
+        presence.recordWithdrawal(of: deviceID, for: account)
+    }
+
+    /// A manager removed the enrollment of the device token this session holds.
+    private var isPresenceWithdrawn: Bool {
+        guard let withdrawal = presence.withdrawal, let account = presenceBinding,
+              let token = try? receiptPairing.currentActiveToken(),
+              token.credential.tokenID == withdrawal.deviceID else { return false }
+        return presence.isWithdrawn(withdrawal.deviceID, for: account)
     }
 
     func closeAlarm() {
@@ -1208,12 +1254,20 @@ final class AppState {
                 presence.deliverPending()
             }
         }
+        let withdrawal = presence.withdrawal
         do {
-            return try await receiptPairing.exchange(session: session, capabilities: capabilities, deviceName: ReceiptPairing.deviceName,
+            let installed = try await receiptPairing.exchange(session: session, capabilities: capabilities, deviceName: ReceiptPairing.deviceName,
                                                      nativeBudgetEnabled: nativeBudgetEnabled,
                                                      receiptReviewEnabled: receiptReviewEnabled, reason: reason,
                                                      deniedCredential: deniedCredential,
                                                      presenceOptIn: presence.isEnabled(for: presenceBinding))
+            if installed, session == sessionStore.currentSnapshot(), let token = try? receiptPairing.currentActiveToken() {
+                // A removal confirmed during the exchange outlives a response issued before it.
+                let enrolledAgain = withdrawal == presence.withdrawal
+                    && token.issuedPermissions?.contains(Permission.presenceReport.rawValue) == true
+                presence.tokenInstalled(token.credential.tokenID, enrolledAgain: enrolledAgain)
+            }
+            return installed
         } catch DeviceExchangeError.http(403, "budget_forbidden") {
             guard session == sessionStore.currentSnapshot(), !Task.isCancelled else { throw CancellationError() }
             if refreshOnDenial { reportDenial() }
