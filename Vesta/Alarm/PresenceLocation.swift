@@ -214,6 +214,8 @@ extension CoreLocationPresenceProvider: CLLocationManagerDelegate {
 
     nonisolated func locationManager(_ manager: CLLocationManager, monitoringDidFailFor region: CLRegion?,
                                      withError error: any Error) {
+        // Events for this region still come, only later: replacing it would discard them.
+        if (error as? CLError)?.code == .regionMonitoringResponseDelayed { return }
         let identifier = region?.identifier
         MainActor.assumeIsolated {
             guard isCurrent(identifier) else { return }

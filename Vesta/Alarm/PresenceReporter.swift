@@ -57,6 +57,8 @@ final class PresenceReporter {
     @ObservationIgnored private var requestedAlways = false
     /// Consecutive failed registrations of the home region.
     @ObservationIgnored private var monitoringFailures = 0
+    /// A delayed registration retry is waiting, so a background wake stays until it has run.
+    @ObservationIgnored private var monitoringRetryPending = false
     /// Called whenever the home region may be monitored: opted in, home set, location always allowed.
     @ObservationIgnored var onReady: @MainActor () -> Void = {}
     /// The device-only store was unreadable at launch (locked before the first unlock).
@@ -279,7 +281,7 @@ final class PresenceReporter {
         let captured = generation
         refresh()
         for _ in 0..<Self.backgroundPolls {
-            guard captured == generation, awaitingState || drainTask != nil else { return }
+            guard captured == generation, awaitingState || drainTask != nil || monitoringRetryPending else { return }
             do { try await sleep(.seconds(1)) } catch { return }
         }
     }
@@ -298,6 +300,7 @@ final class PresenceReporter {
         awaitingState = false
         isSettingHome = false
         monitoringFailures = 0
+        monitoringRetryPending = false
         location.stopMonitoring()
         scheduler?.cancel()
         store.clearHome()
@@ -421,8 +424,10 @@ final class PresenceReporter {
         guard monitoringFailures > 1 else { return refresh() }
         let delay = Self.backoff(monitoringFailures - 1)
         let captured = generation
+        monitoringRetryPending = true
         Task { [weak self] in
             guard let self else { return }
+            defer { if captured == generation { monitoringRetryPending = false } }
             do { try await sleep(.seconds(delay)) } catch { return }
             guard captured == generation else { return }
             refresh()

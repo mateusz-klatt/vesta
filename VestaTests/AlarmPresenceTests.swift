@@ -754,6 +754,28 @@ final class PresenceReporterTests: XCTestCase {
         XCTAssertNil(location.monitored)
     }
 
+    func testABackgroundWakeWaitsForADelayedRegistrationRetry() async throws {
+        let location = FakePresenceLocation()
+        let gate = SleepGate()
+        // Polls pass quickly; only the registration retry is held.
+        let (reporter, _) = try makeReporter(location: location, sleep: { duration in
+            if duration == .seconds(1) { try await Task.sleep(for: .milliseconds(10)) } else { await gate.sleep(duration) }
+        })
+        var finished = false
+        let wake = Task { await reporter.backgroundRefresh(); finished = true }
+        try await waitUntil("asked for the state") { location.stateRequests >= 1 }
+        location.failMonitoring()
+        location.failMonitoring()
+        try await waitUntil("retry waiting") { await gate.pending == 1 }
+        try await Task.sleep(for: .milliseconds(80))
+        XCTAssertFalse(finished, "The wake waits for the retry")
+        let starts = location.startCount
+        location.answer = .home
+        await gate.releaseAll()
+        await wake.value
+        XCTAssertEqual(location.startCount, starts + 1, "Registered again within the wake")
+    }
+
     func testAPlaceFromBeforeLosingAlwaysIsNotSentWhenItComesBack() async throws {
         let location = FakePresenceLocation()
         let api = PresenceAPIRecorder()
@@ -1518,6 +1540,24 @@ final class AlarmPresenceAppTests: XCTestCase {
         _ = try await rotation.value
         let optIns = await harness.pairingAPI.optIns
         XCTAssertEqual(optIns, [true, false])
+    }
+
+    func testLosingAlwaysBeforeAQueuedEnrollmentKeepsTheRequest() async throws {
+        let location = FakePresenceLocation()
+        let harness = try await makeHarness(token: PresenceFixture.token(presence: false), enabled: false, location: location)
+        harness.app.setPresenceEnabled(true)
+        await harness.app.setPresenceHome()
+        // The queued enrollment runs after Always is gone.
+        location.authorization = .whenInUse
+        harness.app.presence.handle(.authorizationChanged(.whenInUse))
+        try await Task.sleep(for: .milliseconds(50))
+        XCTAssertTrue(harness.app.presence.isEnrollmentPending)
+
+        location.authorization = .always
+        harness.app.presence.handle(.authorizationChanged(.always))
+        try await waitUntil("enrolled once Always is back") {
+            harness.tokens.load()?.issuedPermissions?.contains(Permission.presenceReport.rawValue) == true
+        }
     }
 
     func testARequestToEnrollOutlivesARelaunch() async throws {

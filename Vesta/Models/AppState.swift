@@ -500,7 +500,7 @@ final class AppState {
         Task { [weak self] in
             // Another exchange that got in first keeps the request; it runs when that one settles.
             guard let self, generation == sessionGeneration, session == sessionStore.currentSnapshot(),
-                  session == presencePairPending, presence.isEnabled, !receiptPairing.isBusy else { return }
+                  session == presencePairPending, presence.isMonitoringReady, !receiptPairing.isBusy else { return }
             // One attempt per request: a refusal shows its notice and waits for the user.
             requestPresencePair(false)
             try? await exchangeDeviceToken(reason: .presence)
