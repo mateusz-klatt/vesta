@@ -151,12 +151,14 @@ private actor PresencePairingStub: DevicePairingAPI {
     private(set) var revokedTokens: [String] = []
     private let issuePresence: Bool
     private var holdNext = false
+    private var nextError: DeviceExchangeError?
     private var gate: CheckedContinuation<Void, Never>?
 
     init(issuePresence: Bool) { self.issuePresence = issuePresence }
 
     var isHeld: Bool { gate != nil }
     func hold() { holdNext = true }
+    func failNext(with error: DeviceExchangeError) { nextError = error }
     func release() {
         gate?.resume()
         gate = nil
@@ -174,6 +176,10 @@ private actor PresencePairingStub: DevicePairingAPI {
         if holdNext {
             holdNext = false
             await withCheckedContinuation { gate = $0 }
+        }
+        if let error = nextError {
+            nextError = nil
+            throw error
         }
         let permissions = PresenceFixture.devicePermissions.map(\.rawValue)
             + (presenceOptIn && issuePresence ? [Permission.presenceReport.rawValue] : [])
@@ -1137,8 +1143,12 @@ final class AlarmPresenceAppTests: XCTestCase {
         let revoked = await harness.pairingAPI.revoked
         XCTAssertEqual(revoked, [], "Budget access stays")
 
+        let before = await harness.pairingAPI.optIns
         app.setPresenceEnabled(true)
         XCTAssertNotNil(app.presenceOptInNotice, "Reporting still needs a fresh pairing")
+        try await Task.sleep(for: .milliseconds(50))
+        let after = await harness.pairingAPI.optIns
+        XCTAssertEqual(after, before, "A removed iPhone does not join again by itself")
     }
 
     private static let account = PresenceBinding(origin: PresenceFixture.origin, actor: "owner")
@@ -1195,22 +1205,23 @@ final class AlarmPresenceAppTests: XCTestCase {
         XCTAssertEqual(harness.tokens.load()?.issuedPermissions?.contains(Permission.presenceReport.rawValue), true)
     }
 
-    func testNarrowTokenToggleOnNoticeUnpairPairThenReports() async throws {
-        let harness = try await makeHarness(token: PresenceFixture.token(presence: false), enabled: false)
+    func testTurningReportingOnReplacesATokenWithoutPresence() async throws {
+        let narrow = PresenceFixture.token(presence: false)
+        let harness = try await makeHarness(token: narrow, enabled: false)
         let app = harness.app
         XCTAssertNil(app.presenceOptInNotice)
 
         app.setPresenceEnabled(true)
-        XCTAssertEqual(app.presenceOptInNotice?.key,
-                       "To report when you’re away, unpair this device and then pair it again in Settings.")
-        let target = try XCTUnwrap(app.receiptUnpairTarget())
-        try await app.unpairReceipts(target)
-        XCTAssertTrue(app.presence.isEnabled, "The intent survives Unpair")
-        try await app.pairReceiptsByExchange()
+        try await waitUntil("the old token revoked") {
+            await harness.pairingAPI.revokedTokens == [narrow.credential.token]
+        }
         let optIns = await harness.pairingAPI.optIns
-        XCTAssertEqual(optIns.last, true)
+        let priors = await harness.pairingAPI.priors
+        XCTAssertEqual(optIns, [true])
+        XCTAssertEqual(priors, [nil], "A rotation cannot add presence.report")
         let installed = try XCTUnwrap(harness.tokens.load())
         XCTAssertEqual(installed.issuedPermissions?.contains(Permission.presenceReport.rawValue), true)
+        XCTAssertTrue(app.presence.isEnabled)
         XCTAssertNil(app.presenceOptInNotice)
 
         await app.presence.setHomeHere()
@@ -1218,6 +1229,84 @@ final class AlarmPresenceAppTests: XCTestCase {
         try await waitUntil("report after pairing") { await harness.api.states.last == .away }
         let targets = await harness.api.targets
         XCTAssertEqual(targets.last?.credential, installed.credential)
+    }
+
+    func testTurningReportingOnKeepsTheTokenWhenHestiaRefusesANewOne() async throws {
+        for (status, code) in [(409, "device_token_limit_reached"), (401, "native_session_required")] {
+            let narrow = PresenceFixture.token(presence: false)
+            let harness = try await makeHarness(token: narrow, enabled: false)
+            let app = harness.app
+            await harness.pairingAPI.failNext(with: .http(status: status, code: code))
+
+            app.setPresenceEnabled(true)
+            try await waitUntil("refused") { await harness.pairingAPI.optIns == [true] }
+            try await waitUntil("settled") { !app.receiptPairing.isBusy }
+            XCTAssertNil(app.receiptPairing.deviceLimit, "A full device list must not block rotations")
+            XCTAssertEqual(app.receiptPairing.requiresExchangeSignIn, status == 401)
+            XCTAssertEqual(harness.tokens.load(), narrow)
+            let revoked = await harness.pairingAPI.revoked
+            XCTAssertEqual(revoked, [])
+            XCTAssertNotNil(app.presenceOptInNotice)
+        }
+    }
+
+    func testTurningReportingOnDuringAnExchangeWaitsForIt() async throws {
+        let harness = try await makeHarness(token: PresenceFixture.token(presence: false), enabled: false)
+        let app = harness.app
+        await harness.pairingAPI.hold()
+        let rotation = Task { try await app.pairReceiptsByExchange() }
+        try await waitUntil("rotation in flight") { await harness.pairingAPI.isHeld }
+        app.setPresenceEnabled(true)
+        let during = await harness.pairingAPI.optIns
+        XCTAssertEqual(during, [false])
+        await harness.pairingAPI.release()
+        _ = try await rotation.value
+        try await waitUntil("paired again") {
+            harness.tokens.load()?.issuedPermissions?.contains(Permission.presenceReport.rawValue) == true
+        }
+        let optIns = await harness.pairingAPI.optIns
+        XCTAssertEqual(optIns, [false, true])
+    }
+
+    func testAFreshPresenceTokenThatCannotBeInstalledIsRevoked() async throws {
+        let narrow = PresenceFixture.token(presence: false)
+        let harness = try await makeHarness(token: narrow, enabled: false)
+        await harness.pairingAPI.hold()
+        harness.app.setPresenceEnabled(true)
+        try await waitUntil("in flight") { await harness.pairingAPI.isHeld }
+        harness.app.saveAndConnect(PresenceFixture.origin.absoluteString)
+        await harness.pairingAPI.release()
+        try await waitUntil("revoked") { await harness.pairingAPI.revokedTokens == ["fresh-token-1"] }
+        XCTAssertEqual(harness.tokens.load(), narrow)
+    }
+
+    func testAFreshPresenceTokenThatCannotBeSavedIsRevoked() async throws {
+        let narrow = PresenceFixture.token(presence: false)
+        let harness = try await makeHarness(token: narrow, enabled: false)
+        await harness.pairingAPI.hold()
+        harness.app.setPresenceEnabled(true)
+        try await waitUntil("in flight") { await harness.pairingAPI.isHeld }
+        harness.tokens.failNextSave()
+        harness.tokens.failNextPendingSave()
+        await harness.pairingAPI.release()
+        try await waitUntil("revoked") { await harness.pairingAPI.revokedTokens == ["fresh-token-1"] }
+        XCTAssertEqual(harness.tokens.load(), narrow)
+    }
+
+    func testAFreshTokenWithoutPresenceDoesNotReplaceTheOldOne() async throws {
+        let narrow = PresenceFixture.token(presence: false)
+        let harness = try await makeHarness(token: narrow, enabled: false, issuePresence: false)
+        harness.app.setPresenceEnabled(true)
+        try await waitUntil("revoked") { await harness.pairingAPI.revokedTokens == ["fresh-token-1"] }
+        XCTAssertEqual(harness.tokens.load(), narrow)
+    }
+
+    func testTurningReportingOnWithAnEnrolledTokenExchangesNothing() async throws {
+        let harness = try await makeHarness(token: PresenceFixture.token(presence: true))
+        harness.app.setPresenceEnabled(true)
+        try await Task.sleep(for: .milliseconds(50))
+        let optIns = await harness.pairingAPI.optIns
+        XCTAssertEqual(optIns, [])
     }
 
     func testToggleOffRotatesWithoutTheOptInSoHestiaUnenrolls() async throws {

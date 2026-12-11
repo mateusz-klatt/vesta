@@ -6,7 +6,7 @@ import UIKit
 @Observable
 final class ReceiptPairing {
     enum Status { case notPaired, paired, pairAgain }
-    enum ExchangeReason { case automatic, refresh, manual, ceilingExpansion, retired }
+    enum ExchangeReason { case automatic, refresh, manual, ceilingExpansion, retired, presence }
     enum TokenRejection { case retired, rollback }
 
     private enum ExchangeWrite {
@@ -594,7 +594,7 @@ extension ReceiptPairing {
         try persistPendingExchangeWrites()
         try reconcileRotation(for: session)
         try restoreDeviceLimit(for: session)
-        guard deviceLimit == nil || reason == .manual || reason == .retired else { return false }
+        guard deviceLimit == nil || reason == .manual || reason == .retired || reason == .presence else { return false }
 
         let active = try store.load()
         let journal = try matchingRotation(for: session, active: active)
@@ -610,8 +610,14 @@ extension ReceiptPairing {
         let eligibleActive = active.flatMap { token in
             isBound(token, to: session) && (token.provenance == .exchanged || selfSlotEligible) ? token : nil
         }
+        // A rotation cannot add presence.report, so turning reporting on replaces a token without it.
+        let replacesForPresence = reason == .presence && freshOptIn && journal == nil
+            && eligibleActive.map(Self.carriesPresence) == false
+        if reason == .presence, !replacesForPresence { return false }
         let prior: StoredReceiptDeviceToken?
-        if reason == .manual, hasUnattributedActive {
+        if replacesForPresence {
+            prior = nil
+        } else if reason == .manual, hasUnattributedActive {
             prior = nil
         } else if let journal {
             prior = journal.priorToken
@@ -731,14 +737,16 @@ extension ReceiptPairing {
             try promoteRotation(replaced)
         } else {
             try await issueFresh(session: session, actor: actor, deviceName: deviceName, isOwner: knownOwner,
-                                 invalidPrior: nil, revision: revision, startingActive: active, presenceOptIn: freshOptIn)
+                                 invalidPrior: nil, revision: revision, startingActive: active, presenceOptIn: freshOptIn,
+                                 upgradesPresence: replacesForPresence)
         }
         return true
     }
 
     private func issueFresh(session: BoundSession, actor: String, deviceName: String, isOwner: Bool,
                             invalidPrior: StoredReceiptDeviceToken?, revision: Int,
-                            startingActive: StoredReceiptDeviceToken?, presenceOptIn: Bool) async throws {
+                            startingActive: StoredReceiptDeviceToken?, presenceOptIn: Bool,
+                            upgradesPresence: Bool = false) async throws {
         let result: ExchangedDeviceToken
         rejectedRequestSession = nil
         do {
@@ -748,35 +756,26 @@ extension ReceiptPairing {
             guard isCurrentExchange(session, revision: revision), try store.load() == startingActive else {
                 throw CancellationError()
             }
+            // The old token still works: a full device list must not stop its rotations.
+            if upgradesPresence, case .http(409, "device_token_limit_reached") = error as? DeviceExchangeError {
+                throw DevicePairingError.deviceLimit
+            }
             recordRequestRejection(error, session: session)
             try reportExchangeError(error, session: session, actor: actor, deviceName: deviceName,
                                     prior: invalidPrior, isOwner: isOwner)
             throw error
         }
         let replacement = storedExchange(result, server: session.origin)
-        guard isCurrentExchange(session, revision: revision),
-              try matchesActiveSlot(startingActive, retaining: replacement) else {
-            try quarantineUntrusted(replacement)
-            if endedSessions.contains(session), Self.carriesPresence(replacement), validExchange(replacement, actor: actor) {
-                try await revokeLateReplacement(replacement)
-            }
-            throw CancellationError()
-        }
-        guard validExchange(replacement, actor: actor) else {
-            try quarantineUntrusted(replacement)
-            throw invalidExchangeResponse()
-        }
-
         let old = invalidPrior ?? startingActive
         do {
-            if let old, old.provenance == .legacyMigrated1x, old.actor == nil {
-                // Keep the issuing bearer for exact-device recovery without associating it with this session.
-                try quarantineUntrusted(old)
-            }
-            try store.save(replacement)
+            try await saveFresh(replacement, session: session, actor: actor, old: old,
+                                revision: revision, startingActive: startingActive, upgradesPresence: upgradesPresence)
         } catch {
-            try quarantineUntrusted(replacement)
-            throw DevicePairingError.storage
+            // Not installed, whatever failed, so it would never report: revoke it, or this device holds up the quorum.
+            if Self.carriesPresence(replacement), validExchange(replacement, actor: actor) {
+                try? await revokeLateReplacement(replacement)
+            }
+            throw error
         }
         status = .paired
         pairingNotice = invalidPrior == nil ? nil : Self.newDeviceNotice
@@ -789,6 +788,37 @@ extension ReceiptPairing {
         }
     }
 
+    /// Saves a fresh token as the active one, or throws without having installed it.
+    private func saveFresh(_ replacement: StoredReceiptDeviceToken, session: BoundSession, actor: String,
+                           old: StoredReceiptDeviceToken?, revision: Int,
+                           startingActive: StoredReceiptDeviceToken?, upgradesPresence: Bool) async throws {
+        guard isCurrentExchange(session, revision: revision),
+              try matchesActiveSlot(startingActive, retaining: replacement) else {
+            try quarantineUntrusted(replacement)
+            throw CancellationError()
+        }
+        guard validExchange(replacement, actor: actor) else {
+            try quarantineUntrusted(replacement)
+            throw invalidExchangeResponse()
+        }
+        if upgradesPresence, !Self.carriesPresence(replacement) {
+            // The grant is gone meanwhile: nothing was gained, so the working token stays.
+            try await revokeLateReplacement(replacement)
+            throw CancellationError()
+        }
+
+        do {
+            if let old, old.provenance == .legacyMigrated1x, old.actor == nil {
+                // Keep the issuing bearer for exact-device recovery without associating it with this session.
+                try quarantineUntrusted(old)
+            }
+            try store.save(replacement)
+        } catch {
+            try quarantineUntrusted(replacement)
+            throw DevicePairingError.storage
+        }
+    }
+
     /// Called when a session is signed out or replaced by another account. An exchange that completes
     /// for it afterwards revokes what hestia issued instead of leaving it live.
     func endSession(_ session: BoundSession?) {
@@ -798,7 +828,8 @@ extension ReceiptPairing {
     }
 
     private func revokeLateReplacement(_ replacement: StoredReceiptDeviceToken) async throws {
-        try store.addPendingRevocation(replacement, preservingExisting: true)
+        // A failed queue write must not stop the revoke itself, which queues the token again if it fails.
+        try? store.addPendingRevocation(replacement, preservingExisting: true)
         try await revokeDetached(replacement)
     }
 
