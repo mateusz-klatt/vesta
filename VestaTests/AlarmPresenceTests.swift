@@ -1287,6 +1287,7 @@ final class AlarmPresenceAppTests: XCTestCase {
         harness.app.setPresenceEnabled(true)
         try await waitUntil("in flight") { await harness.pairingAPI.isHeld }
         harness.tokens.failNextSave()
+        harness.tokens.failNextPendingSave()
         await harness.pairingAPI.release()
         try await waitUntil("revoked") { await harness.pairingAPI.revokedTokens == ["fresh-token-1"] }
         XCTAssertEqual(harness.tokens.load(), narrow)

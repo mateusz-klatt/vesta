@@ -826,7 +826,8 @@ extension ReceiptPairing {
     }
 
     private func revokeLateReplacement(_ replacement: StoredReceiptDeviceToken) async throws {
-        try store.addPendingRevocation(replacement, preservingExisting: true)
+        // A failed queue write must not stop the revoke itself, which queues the token again if it fails.
+        try? store.addPendingRevocation(replacement, preservingExisting: true)
         try await revokeDetached(replacement)
     }
 
