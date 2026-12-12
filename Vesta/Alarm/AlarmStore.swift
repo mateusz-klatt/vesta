@@ -232,8 +232,10 @@ final class AlarmStore {
                 // A reload since this page was requested replaced the list and its cursor: ask again.
                 guard revision == loadRevision else { continue }
                 let known = Set(events.map(\.id))
-                events += page.events.filter { !known.contains($0.id) }
-                nextCursor = page.nextCursor
+                let newRows = page.events.filter { !known.contains($0.id) }
+                events += newRows
+                // A page without a new row ends the list, so a repeating cursor cannot keep Load more there.
+                nextCursor = newRows.isEmpty ? nil : page.nextCursor
                 // A pull that a write cancelled before this page was asked for must not drop it again.
                 resetRequested = false
                 return
@@ -379,6 +381,8 @@ final class AlarmStore {
         nextCursor = nil
         devices?.cancelRemoval()
         invalidateReads()
+        // Asked for while the refused read ran. It is one more read, not a loop: only a new trigger asks again.
+        startQueuedRefresh()
     }
 
     /// A permission check sent after the last refusal still grants the alarm: what was hidden may be read again.

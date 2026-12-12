@@ -622,6 +622,21 @@ final class AlarmStoreTests: XCTestCase {
         XCTAssertNotNil(store.status, "A later read shows it again")
     }
 
+    func testALiveEventDuringARefusedReadIsStillRead() async throws {
+        let store = makeStore()
+        await api.setStatus(.failure(.forbidden))
+        await store.load()
+        await api.statusGate.arm()
+        store.accessConfirmed()
+        try await waitUntil("the retry in flight") { await self.api.statusGate.isWaiting }
+        await store.refreshLive()
+        await api.statusGate.release()
+        try await waitUntil("refused, then read once more") { await self.api.statusLoads == 3 }
+        try await settle(store)
+        let loads = await api.statusLoads
+        XCTAssertEqual(loads, 3, "No loop")
+    }
+
     func testAnAcknowledgementKeepsTheMessageOfARefusedModeChange() async throws {
         let store = makeStore()
         await store.load()
@@ -871,6 +886,9 @@ final class AlarmStoreTests: XCTestCase {
         await store.refreshLive()
         XCTAssertEqual(store.events.map(\.id), ["e0", "e1"])
         XCTAssertEqual(log.count("GET events n1") - before, 1)
+        await store.loadMore()
+        XCTAssertEqual(store.events.map(\.id), ["e0", "e1"])
+        XCTAssertFalse(store.hasMoreEvents, "Load more cannot repeat the same page")
     }
 
     func testAnAckDuringAPullKeepsThePageLoadedAfterIt() async throws {
@@ -891,22 +909,32 @@ final class AlarmStoreTests: XCTestCase {
         XCTAssertEqual(store.events.map(\.id), ["e1", "e2", "e3", "e4", "e5"])
     }
 
+    /// Lets the main-actor tasks created so far start, then waits for the reads they began.
+    private func settle(_ store: AlarmStore) async throws {
+        for _ in 0..<3 {
+            await Task { @MainActor in }.value
+            try await waitUntil("idle") { !store.isLoading }
+        }
+    }
+
     func testABurstOfLiveCallbacksReloadsOnce() async throws {
         let store = await makeTwoPageStore()
+        await api.holdEvents(at: "n1")
         for _ in 0..<4 { store.liveEventReceived() }
-        try await waitUntil("reloaded") { self.log.count("GET status") == 2 && !store.isLoading }
-        for _ in 0..<50 { await Task.yield() }
-        XCTAssertEqual(log.count("GET status"), 2)
+        try await waitUntil("reload in flight") { await self.api.eventsGate.isWaiting }
+        await Task { @MainActor in }.value
+        await api.eventsGate.release()
+        try await settle(store)
+        XCTAssertEqual(log.count("GET status"), 2, "One read covers callbacks from before it began")
 
-        // One that arrives during the read still gets its own refresh.
+        // Those that arrive during the read get one more.
         await api.holdEvents(at: "n1")
         store.liveEventReceived()
         try await waitUntil("reload in flight") { await self.api.eventsGate.isWaiting }
         for _ in 0..<4 { store.liveEventReceived() }
-        for _ in 0..<50 { await Task.yield() }
+        await Task { @MainActor in }.value
         await api.eventsGate.release()
-        try await waitUntil("one refresh after it") { self.log.count("GET status") == 4 && !store.isLoading }
-        for _ in 0..<50 { await Task.yield() }
+        try await settle(store)
         XCTAssertEqual(log.count("GET status"), 4)
     }
 
