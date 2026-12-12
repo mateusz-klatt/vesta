@@ -1,0 +1,33 @@
+name: Diag iOS 27
+on:
+  push:
+    branches: [diag/ios27-nav]
+permissions:
+  contents: read
+jobs:
+  ios27:
+    runs-on: xcode-27
+    timeout-minutes: 45
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10  # v6.0.3
+      - run: brew install xcodegen
+      - name: Test
+        run: |
+          make setup
+          xcrun simctl list devices available | grep -A14 'iOS 27.2'
+          id="$(xcrun simctl list devices available -j | python3 -I -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for k,v in d.items() if k.endswith("iOS-27-2") for x in v if x["name"].startswith("iPhone 1")))')"
+          xcrun simctl boot "$id"; xcrun simctl bootstatus "$id" > /dev/null
+          xcodebuild test -project Vesta.xcodeproj -scheme Vesta -destination "id=$id" -skipPackagePluginValidation -only-testing:VestaTests/${ONLY:-TmpNavTests} > out.log 2>&1; echo "rc=$?"
+          grep -E "NAVTEST|NAVLOG|Terminating app|reason:|: error|Test Case .*(passed|failed)|TEST (SUCC|FAIL)" out.log | cut -c1-1200 | head -120
+          tail -5 out.log
+          for f in ~/Library/Logs/DiagnosticReports/Vesta*.ips; do [ -f "$f" ] && { echo "== $f"; python3 -I - "$f" <<'P'
+          import json,sys
+          t=open(sys.argv[1]).read(); d=json.loads(t[t.index('\n')+1:])
+          print(d.get('exception'), d.get('asi'))
+          imgs=d['usedImages']
+          for k in ('lastExceptionBacktrace',):
+              for fr in (d.get(k) or [])[:60]: print(' ', imgs[fr['imageIndex']].get('name'), fr.get('symbol'), fr.get('symbolLocation'))
+          P
+          }; done; true
