@@ -154,7 +154,8 @@ final class AlarmStore {
         let revision = loadRevision
         let captured = generation
         // A reset cancelled by a write is carried out by the reload that follows it.
-        let wanted = resetRequested ? 0 : events.count
+        let startsOver = resetRequested
+        let wanted = startsOver ? 0 : events.count
         isLoading = true
         defer {
             if revision == loadRevision, captured == generation {
@@ -179,7 +180,7 @@ final class AlarmStore {
             }
             status = loadedStatus
             events = page.events
-            if wanted == 0 { exhaustedCursor = nil }
+            if startsOver { exhaustedCursor = nil }
             nextCursor = page.nextCursor == exhaustedCursor ? nil : page.nextCursor
             if [.load, .unavailable, .rateLimited, .forbidden].contains(failure) { failure = nil }
         } catch {

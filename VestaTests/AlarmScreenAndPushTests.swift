@@ -891,6 +891,13 @@ final class AlarmStoreTests: XCTestCase {
         XCTAssertFalse(store.hasMoreEvents, "Load more cannot repeat the same page")
         await store.refreshLive()
         XCTAssertFalse(store.hasMoreEvents, "A live refresh does not bring it back")
+        await api.setStatus(.failure(.forbidden))
+        await store.refreshLive()
+        XCTAssertEqual(store.events, [])
+        await api.setStatus(.success(AlarmFixture.status()))
+        store.accessConfirmed()
+        try await waitUntil("read again") { store.status != nil }
+        XCTAssertFalse(store.hasMoreEvents, "Nor does the read after a refusal")
         await store.load()
         XCTAssertTrue(store.hasMoreEvents, "A pull starts over")
     }
