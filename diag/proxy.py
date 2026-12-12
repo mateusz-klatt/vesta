@@ -9,6 +9,11 @@ class H(http.server.BaseHTTPRequestHandler):
         body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
         path = self.path.split("?")[0]; k = f"{self.command} {path}"
         print(time.strftime("%T"), k, flush=True)
+        # Like a real hestia: everything but the feature probe and sign-in needs a credential.
+        if mode == "replay" and not self.headers.get("Authorization") and path not in ("/api/auth/features", "/api/login"):
+            data = b'{"error":"unauthorized"}'
+            self.send_response(401); self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(data))); self.end_headers(); self.wfile.write(data); return
         if path == "/api/events":
             self.send_response(200); self.send_header("Content-Type", "text/event-stream"); self.send_header("Connection", "close"); self.end_headers()
             try:
