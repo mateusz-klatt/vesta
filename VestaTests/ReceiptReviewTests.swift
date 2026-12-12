@@ -142,6 +142,8 @@ private actor MockReceiptReviewAPI: ReceiptReviewAPI {
     }
 
     private(set) var calls: [Call] = []
+    var diagListDelay = 0
+    func setDiagListDelay(_ ms: Int) { diagListDelay = ms }
     private(set) var confirms: [ReceiptConfirmRequest] = []
     private(set) var transactionSearches: [Components.Schemas.BudgetReceiptTransactionSearchRequest] = []
     private var pages: [String: ReceiptReviewPage] = [:]
@@ -199,6 +201,7 @@ private actor MockReceiptReviewAPI: ReceiptReviewAPI {
         cursor: ReceiptReviewCursor?, firstPageFilter: ReceiptReviewListFilter, scope: ReceiptSessionScope
     ) async throws -> ReceiptReviewPage {
         calls.append(.list(cursor?.value))
+        if diagListDelay > 0 { try await Task.sleep(for: .milliseconds(diagListDelay)) }
         let filter = cursor?.filter ?? firstPageFilter
         listFilters.append(filter)
         if filter == .needsAction && !supportsMultiStatus { throw ReceiptError.unsupportedContractVersion }
@@ -2730,4 +2733,59 @@ final class ReceiptReviewClientTests: XCTestCase {
             XCTAssertNil(transport.last, operation)
         }
     }
+}
+
+import SwiftUI
+import OSLog
+
+@MainActor
+final class TmpHomeNavTests: XCTestCase {
+    private func run(_ step: String?, delay: Int, list: Int = 80, late: Bool = false, groups: Bool = false,
+                     open: String = "receipts", mid: (@MainActor (AppState) async -> Void)? = nil) async throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
+        let start = Date()
+        let fixture = try ReviewAppFixture()
+        var receipts = (0..<4).map { ReviewFixtures.summary($0, shop: "Shop \($0 % 2)") }
+        if groups { receipts[0].linkGroup = ReceiptDeviceGroupFixture.reference }
+        let features = ServerFeatures(authContract: 2, features: [.capabilities, .deviceExchange], qrOrigin: nil,
+                                      isLegacy: false, receiptDeviceTransactionSearch: true)
+        await fixture.review.setDiagListDelay(list)
+        Diag.step = step; Diag.delay = delay; Diag.open = open
+        if !late { await fixture.connect(features: features); await fixture.review.setPage(cursor: nil, receipts: receipts, next: nil) }
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = UIHostingController(rootView: HomeView().environment(fixture.app).environment(\.locale, Locale(identifier: "pl")))
+        window.makeKeyAndVisible()
+        if late {
+            try await Task.sleep(for: .milliseconds(300))
+            await fixture.connect(features: features)
+            await fixture.review.setPage(cursor: nil, receipts: receipts, next: nil)
+        }
+        if let mid { await mid(fixture.app) }
+        try await Task.sleep(for: .seconds(3))
+        let calls = await fixture.review.calls
+        print("NAVTEST step=\(step ?? "-") delay=\(delay) list=\(list) late=\(late) presented=\(window.rootViewController?.presentedViewController != nil) calls=\(calls)")
+        let log = try OSLogStore(scope: .currentProcessIdentifier)
+        for e in try log.getEntries(at: log.position(date: start)) where e.composedMessage.lowercased().contains("navigation") || e.composedMessage.contains("toolbar") {
+            print("NAVLOG \(e.composedMessage.prefix(500))")
+        }
+        Diag.open = nil; Diag.step = nil
+        window.rootViewController?.dismiss(animated: false)
+        window.isHidden = true
+    }
+    func testA_open() async throws { try await run(nil, delay: 0) }
+    func testB_detailNow() async throws { try await run("detail", delay: 0) }
+    func testC_detail300() async throws { try await run("detail", delay: 300) }
+    func testD_detail900() async throws { try await run("detail", delay: 900) }
+    func testE_back() async throws { try await run("detailback", delay: 600) }
+    func testF_groupsNow() async throws { try await run("groups", delay: 0) }
+    func testG_groups900() async throws { try await run("groups", delay: 900) }
+    func testH_reload() async throws { try await run("reload", delay: 500) }
+    func testI_doneNow() async throws { try await run("done", delay: 0) }
+    func testJ_done600() async throws { try await run("done", delay: 600) }
+    func testK_late() async throws { try await run(nil, delay: 0, late: true) }
+    func testL_lateDetail() async throws { try await run("detail", delay: 300, late: true) }
+    func testM_midRefresh() async throws { try await run(nil, delay: 0, list: 400) { app in try? await Task.sleep(for: .milliseconds(500)); await app.refresh() } }
+    func testN_midClose() async throws { try await run(nil, delay: 0, list: 300) { app in try? await Task.sleep(for: .milliseconds(450)); app.closeReceiptReview() } }
+    func testO_detailMidClose() async throws { try await run("detail", delay: 500) { app in try? await Task.sleep(for: .milliseconds(1100)); app.closeReceiptReview() } }
+    func testP_settings() async throws { try await run(nil, delay: 0, open: "settings") }
 }

@@ -51,7 +51,7 @@ struct HomeView: View {
                 }
                 .padding()
             }
-            .background(Theme.background)
+            .background(Theme.background.task { await diagOpen() })
             .navigationTitle("Rooms")
             .toolbar {
                 if app.receiptReviewAPI != nil {
@@ -201,6 +201,16 @@ struct HomeView: View {
         guard let flow = receiptFlow?.flow else { return }
         receiptFlow = nil
         Task { await flow.abandon() }
+    }
+
+    private func diagOpen() async {
+                guard let open = Diag.open else { return }
+                for _ in 0..<400 {
+                    if open == "receipts", app.receiptReviewAPI != nil { reviewStore = app.makeReceiptReviewStore(); break }
+                    if open == "settings" { showSettings = true; break }
+                    try? await Task.sleep(for: .milliseconds(5))
+                }
+                print("DIAG opened \(open)")
     }
 
     private func closeBudget() {
