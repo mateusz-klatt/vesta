@@ -823,15 +823,34 @@ final class PresenceReporterTests: XCTestCase {
         XCTAssertEqual(whenInUse.alwaysRequests, 1)
     }
 
-    func testUnpairKeepsTheOptInButDeletesTheHomePoint() throws {
+    func testUnpairKeepsTheOptInAndHomeButWatchesNothingUntilPairedAgain() async throws {
         let location = FakePresenceLocation()
-        let (reporter, store) = try makeReporter(location: location)
+        let api = PresenceAPIRecorder()
+        let (reporter, store) = try makeReporter(location: location, api: api)
         reporter.stop(clearingOptIn: false)
         XCTAssertTrue(reporter.isEnabled)
-        XCTAssertTrue(store.isEnabled)
-        XCTAssertFalse(reporter.hasHome)
-        XCTAssertNil(store.loadHome())
+        XCTAssertTrue(reporter.hasHome)
+        XCTAssertEqual(store.loadHome(), PresenceFixture.home)
         XCTAssertNil(location.monitored)
+
+        // Neither a late crossing, a refresh, new access, nor a background wake starts it again.
+        reporter.handle(.exited)
+        reporter.refresh()
+        reporter.handle(.authorizationChanged(.always))
+        await reporter.backgroundRefresh()
+        XCTAssertNil(location.monitored)
+        XCTAssertNil(reporter.unsentState)
+
+        // Nor does a relaunch, even if iOS still monitors the region.
+        let left = FakePresenceLocation(alreadyMonitoring: PresenceFixture.home)
+        let relaunched = PresenceReporter(api: api, location: left, store: store)
+        XCTAssertTrue(relaunched.hasHome)
+        XCTAssertNil(left.monitored)
+
+        location.answer = .home
+        reporter.tokenInstalled("new-token", enrolledAgain: true)
+        XCTAssertEqual(location.monitored?.home, PresenceFixture.home)
+        try await waitUntil("the fresh place") { await api.states == [.home] }
     }
 
     func testCoreLocationMappingAndInertSeam() async {
@@ -1107,8 +1126,7 @@ final class AlarmPresenceAppTests: XCTestCase {
         let target = try XCTUnwrap(app.receiptUnpairTarget())
         try await app.unpairReceipts(target)
         XCTAssertTrue(app.presence.isEnabled, "Unpair keeps the opt-in for the next pairing")
-        XCTAssertFalse(app.presence.hasHome)
-        XCTAssertNil(harness.store.loadHome())
+        XCTAssertTrue(app.presence.hasHome)
         XCTAssertNil(harness.location.monitored)
         XCTAssertEqual(app.presenceOptInNotice?.key, "To report when you’re away, pair this device in Settings.")
 
@@ -1526,6 +1544,30 @@ final class AlarmPresenceAppTests: XCTestCase {
         XCTAssertNil(harness.tokens.load())
         let optIns = await harness.pairingAPI.optIns
         XCTAssertEqual(optIns, [])
+    }
+
+    func testAnUnpairThatFailsKeepsReporting() async throws {
+        let enrolled = PresenceFixture.token(presence: true)
+        let harness = try await makeHarness(token: enrolled)
+        let target = try XCTUnwrap(harness.app.receiptUnpairTarget())
+        harness.tokens.failNextPendingSave()
+        do {
+            try await harness.app.unpairReceipts(target)
+            XCTFail("The unpair could not be stored")
+        } catch {}
+        XCTAssertEqual(harness.tokens.load(), enrolled)
+        XCTAssertEqual(harness.location.monitored?.home, PresenceFixture.home)
+        harness.app.presence.handle(.exited)
+        try await waitUntil("still reporting") { await harness.api.states.contains(.away) }
+    }
+
+    func testAnOptOutHestiaCannotRotateRevokesTheToken() async throws {
+        let enrolled = PresenceFixture.token(presence: true)
+        let harness = try await makeHarness(token: enrolled)
+        // Presence was the token's last permission, so hestia refuses to rotate it away.
+        await harness.pairingAPI.failNext(with: .http(status: 403, code: "budget_forbidden"))
+        harness.app.setPresenceEnabled(false)
+        try await waitUntil("revoked") { await harness.pairingAPI.revokedTokens.contains(enrolled.credential.token) }
     }
 
     func testAnOptOutDuringARefusedRotationIsNotSentAgain() async throws {

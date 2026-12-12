@@ -281,11 +281,17 @@ final class AppState {
     /// so an exchange or scope change between confirmation and this call never revokes a newer credential.
     func unpairReceipts(_ target: ReceiptUnpairTarget) async throws {
         guard target.accessGeneration == receiptAccessGeneration else { return }
-        // Stop before the revocation await. The opt-in stays, so pairing again asks hestia for presence.
+        // Stop before the revocation await. The opt-in and home stay, so pairing again enrolls this iPhone.
         presence.stop(clearingOptIn: false)
+        defer { resumePresenceIfStillPaired() }
         // Unpair also ends alarm push: delete the registration with the session, then unregister from APNs.
         alarmPush.stop(target: alarmTarget())
         try await receiptPairing.unpair(expected: target.token)
+    }
+
+    /// An unpair that failed, was interrupted, or met a newer token leaves this iPhone paired.
+    private func resumePresenceIfStillPaired() {
+        if let token = try? receiptPairing.currentActiveToken(), !token.credential.token.isEmpty { presence.resumeWatching() }
     }
 
     private var currentReceiptScope: ReceiptSessionScope {
@@ -466,6 +472,7 @@ final class AppState {
         if presence.isSuspended(for: binding),
            (try? receiptPairing.keepPresenceCredential(for: binding)) == nil { return }
         presence.bind(binding)
+        resumePresenceIfStillPaired()
         // A request waiting for Always or the home point outlives a relaunch.
         if presence.isEnabled, presence.isEnrollmentPending, !isPresenceWithdrawn {
             presencePairPending = sessionStore.currentSnapshot()
@@ -1368,6 +1375,10 @@ final class AppState {
             return installed
         } catch DeviceExchangeError.http(403, "budget_forbidden") {
             guard session == sessionStore.currentSnapshot(), !Task.isCancelled else { throw CancellationError() }
+            // Without presence this token would keep no permission, so hestia refuses the rotation of an opt-out.
+            if presence.isIntentKnown(), !presence.isEnabled, let token = receiptPairing.presenceCredential(for: session) {
+                try await receiptPairing.unpair(expected: token)
+            }
             if refreshOnDenial { reportDenial() }
             throw DevicePairingError.receipts(.forbidden)
         }

@@ -322,6 +322,8 @@ struct PresenceDeviceRecord: Codable, Equatable, Sendable {
     var consentID: UUID?
     /// The user asked to join the alarm, and this iPhone enrolls once it can report. It outlives a relaunch.
     var enrollmentPending: Bool?
+    /// The user unpaired this iPhone: the home point stays, but nothing watches it until a token is installed.
+    var isUnpaired: Bool?
 }
 
 /// Everything lives in the Keychain as this-device-only items readable after the first unlock, so a
