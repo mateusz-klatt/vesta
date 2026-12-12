@@ -283,15 +283,23 @@ final class AppState {
         guard target.accessGeneration == receiptAccessGeneration else { return }
         // Stop before the revocation await. The opt-in and home stay, so pairing again enrolls this iPhone.
         presence.stop(clearingOptIn: false)
+        requestPresencePair(false)
         defer { resumePresenceIfStillPaired() }
         // Unpair also ends alarm push: delete the registration with the session, then unregister from APNs.
         alarmPush.stop(target: alarmTarget())
         try await receiptPairing.unpair(expected: target.token)
     }
 
-    /// An unpair that failed, was interrupted, or met a newer token leaves this iPhone paired.
+    /// Pairing again, or an unpair that failed, was interrupted, or met a newer token, leaves a token that reports.
     private func resumePresenceIfStillPaired() {
-        if let token = try? receiptPairing.currentActiveToken(), !token.credential.token.isEmpty { presence.resumeWatching() }
+        guard let token = try? receiptPairing.currentActiveToken(),
+              token.issuedPermissions?.contains(Permission.presenceReport.rawValue) == true else { return }
+        presence.resumeWatching()
+    }
+
+    /// False also when the store can't be read.
+    private var hasNoDeviceToken: Bool {
+        do { return try receiptPairing.currentActiveToken() == nil } catch { return false }
     }
 
     private var currentReceiptScope: ReceiptSessionScope {
@@ -502,7 +510,7 @@ final class AppState {
            token.issuedPermissions?.contains(Permission.presenceReport.rawValue) == true { requestPresencePair(false) }
         guard let session = presencePairPending, session == sessionStore.currentSnapshot(), presence.isMonitoringReady,
               !isPresenceWithdrawn, showsPresenceSettings, !receiptPairing.isBusy,
-              receiptPairing.boundTokenLacksPresence(for: session) else { return }
+              hasNoDeviceToken || receiptPairing.boundTokenLacksPresence(for: session) else { return }
         let generation = sessionGeneration
         Task { [weak self] in
             // Another exchange that got in first keeps the request; it runs when that one settles.
@@ -510,7 +518,8 @@ final class AppState {
                   session == presencePairPending, presence.isMonitoringReady, !receiptPairing.isBusy else { return }
             // One attempt per request: a refusal shows its notice and waits for the user.
             requestPresencePair(false)
-            try? await exchangeDeviceToken(reason: .presence)
+            // Without a token, such as after an opt-out revoked it, this is an ordinary fresh pair.
+            try? await exchangeDeviceToken(reason: hasNoDeviceToken ? .automatic : .presence, enrolling: true)
         }
     }
 
@@ -1307,7 +1316,7 @@ final class AppState {
 
     /// True when the exchange installed or replaced the device token.
     @discardableResult
-    private func exchangeDeviceToken(reason: ReceiptPairing.ExchangeReason, refreshOnDenial: Bool = true,
+    private func exchangeDeviceToken(reason: ReceiptPairing.ExchangeReason, enrolling: Bool = false, refreshOnDenial: Bool = true,
                                      deniedCredential: StoredReceiptDeviceToken? = nil) async throws -> Bool {
         guard phase == .ready, receiptsUseExchange, let session = sessionStore.currentSnapshot(), let capabilities
         else { return false }
@@ -1355,22 +1364,24 @@ final class AppState {
         // Pairing by hand after Unpair still asks for presence: Unpair deletes the home point, and a later
         // fresh pair would need a device slot that hestia's limit may not have.
         let manual = reason == .manual
+        // After Unpair, only the user's own Pair or Set home (`enrolling`) enrolls again, never a foreground or a launch.
         let consents: @MainActor () -> Bool = { [presence] in
-            presence.isEnabled(for: binding) && (manual || presence.isMonitoringReady)
+            presence.isEnabled(for: binding)
+                && (manual || (presence.isMonitoringReady && (enrolling || !presence.isUnpaired)))
         }
         do {
             let installed = try await receiptPairing.exchange(session: session, capabilities: capabilities, deviceName: ReceiptPairing.deviceName,
                                                      nativeBudgetEnabled: nativeBudgetEnabled,
                                                      receiptReviewEnabled: receiptReviewEnabled, reason: reason,
                                                      deniedCredential: deniedCredential,
-                                                     presenceOptIn: presence.isEnabled(for: binding)
-                                                         && (isEnrolled || manual || presence.isMonitoringReady),
+                                                     presenceOptIn: consents() || (isEnrolled && presence.isEnabled(for: binding)),
                                                      presenceConsent: consents)
             if installed, session == sessionStore.currentSnapshot(), let token = try? receiptPairing.currentActiveToken() {
                 // A removal confirmed during the exchange outlives a response issued before it.
                 let enrolledAgain = withdrawal == presence.withdrawal
                     && token.issuedPermissions?.contains(Permission.presenceReport.rawValue) == true
                 presence.tokenInstalled(token.credential.tokenID, enrolledAgain: enrolledAgain)
+                resumePresenceIfStillPaired()
             }
             return installed
         } catch DeviceExchangeError.http(403, "budget_forbidden") {
@@ -1378,6 +1389,7 @@ final class AppState {
             // Without presence this token would keep no permission, so hestia refuses the rotation of an opt-out.
             if presence.isIntentKnown(), !presence.isEnabled, let token = receiptPairing.presenceCredential(for: session) {
                 try await receiptPairing.unpair(expected: token)
+                guard session == sessionStore.currentSnapshot(), !Task.isCancelled else { throw CancellationError() }
             }
             if refreshOnDenial { reportDenial() }
             throw DevicePairingError.receipts(.forbidden)

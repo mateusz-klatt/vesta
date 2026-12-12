@@ -65,6 +65,8 @@ final class PresenceReporter {
     @ObservationIgnored private var awaitingStore = false
     /// An opt-in was withdrawn but could not be removed from the store.
     @ObservationIgnored private var withdrawn = false
+    /// Paired again after Unpair, while the stored mark may still wait to be removed.
+    @ObservationIgnored private var isPairedAgain = false
     /// The signed-in account, kept to reconcile a record that becomes readable later.
     @ObservationIgnored private var currentAccount: PresenceBinding?
 
@@ -137,7 +139,7 @@ final class PresenceReporter {
     var isMonitoringReady: Bool { isEnabled && hasHome && authorization == .always }
 
     /// Unpair keeps the home point for the next pairing, but an unpaired iPhone doesn't watch it.
-    private var isUnpaired: Bool { store.record.isUnpaired == true }
+    var isUnpaired: Bool { store.record.isUnpaired == true && !isPairedAgain }
     private var isWatching: Bool { isMonitoringReady && !isUnpaired }
 
     // MARK: - Settings
@@ -262,6 +264,7 @@ final class PresenceReporter {
     /// Foreground: ask iOS whether this iPhone is inside the home region and report the answer.
     func refresh() {
         reloadIfNeeded()
+        clearUnpairedMark()
         deliverPending()
         guard isWatching, isAllowed() else { return }
         registerHomeIfNeeded()
@@ -311,6 +314,7 @@ final class PresenceReporter {
         monitoringRetryPending = false
         location.stopMonitoring()
         scheduler?.cancel()
+        isPairedAgain = false
         // Without a durable mark, a relaunch would watch the home of an unpaired iPhone.
         if clearingOptIn || !isEnabled || !store.update({ $0.isUnpaired = true }) {
             store.clearHome()
@@ -347,17 +351,24 @@ final class PresenceReporter {
         // A refusal of the previous bearer says nothing about this one.
         reportingRefused = false
         refusedTarget = nil
-        defer { resumeWatching() }
         guard let withdrawal, enrolledAgain || withdrawal.deviceID != deviceID else { return }
         self.withdrawal = nil
         store.saveWithdrawal(nil)
     }
 
-    /// This iPhone holds a token: one was installed after Unpair, or Unpair didn't finish.
+    /// This iPhone holds a token that reports: one was installed after Unpair, or Unpair didn't finish.
     /// The place comes from iOS again; none recorded before is sent.
     func resumeWatching() {
-        guard isUnpaired, store.update({ $0.isUnpaired = nil }) else { return }
+        guard isUnpaired else { return }
+        isPairedAgain = true
+        clearUnpairedMark()
         startMonitoringIfReady()
+    }
+
+    /// A write that fails now is tried again on every refresh.
+    private func clearUnpairedMark() {
+        guard isPairedAgain, store.record.isUnpaired == true else { return }
+        store.update { $0.isUnpaired = nil }
     }
 
     // MARK: - Location events
@@ -414,10 +425,12 @@ final class PresenceReporter {
     }
 
     private func startMonitoringIfReady() {
-        guard isWatching, store.loadHome() != nil else { return }
-        registerHomeIfNeeded()
-        scheduler?.schedule()
-        refresh()
+        guard isMonitoringReady, store.loadHome() != nil else { return }
+        if isWatching {
+            registerHomeIfNeeded()
+            scheduler?.schedule()
+            refresh()
+        }
         onReady()
     }
 

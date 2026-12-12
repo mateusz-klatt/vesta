@@ -1190,7 +1190,7 @@ final class AlarmClientTests: XCTestCase {
 
 /// A presence opt-in whose writes can be made to fail.
 @MainActor
-private final class WritablePresenceStore: PresenceHomeStoring {
+final class WritablePresenceStore: PresenceHomeStoring {
     private(set) var record = PresenceDeviceRecord()
     var failWrites = false
     private var home: HomeLocation?
