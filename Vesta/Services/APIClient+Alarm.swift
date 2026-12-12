@@ -8,7 +8,7 @@ extension APIClient: PresenceReportingAPI {
     func reportPresence(_ state: ReportedPresence, to target: PresenceReportTarget) async throws -> AlarmPresenceResultWire {
         let client = Client(
             serverURL: target.origin,
-            transport: transport,
+            transport: presenceTransport,
             middlewares: [BearerAuthMiddleware(presence: target)]
         )
         do {

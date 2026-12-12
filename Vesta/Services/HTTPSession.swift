@@ -10,6 +10,10 @@ import Foundation
 /// Ephemeral also keeps responses (home state, receipts) out of the disk cache.
 enum HTTPSession {
     static let shared = URLSession(configuration: configuration, delegate: HestiaRedirectDelegate(), delegateQueue: nil)
+    static let presenceReportTimeout: TimeInterval = 5
+    static let presenceReport = URLSession(
+        configuration: presenceReportConfiguration, delegate: HestiaRedirectDelegate(), delegateQueue: nil
+    )
     // A feature probe stays on the public route and uses no HTTP credentials.
     static let featuresProbe = URLSession(
         configuration: featuresProbeConfiguration,
@@ -26,6 +30,13 @@ enum HTTPSession {
         probeConfiguration.urlCredentialStorage = nil
         probeConfiguration.httpAdditionalHeaders = ["Cache-Control": "no-store"]
         return probeConfiguration
+    }
+
+    static var presenceReportConfiguration: URLSessionConfiguration {
+        let reportConfiguration = configuration
+        reportConfiguration.timeoutIntervalForRequest = presenceReportTimeout
+        reportConfiguration.timeoutIntervalForResource = presenceReportTimeout
+        return reportConfiguration
     }
 
     static var configuration: URLSessionConfiguration {

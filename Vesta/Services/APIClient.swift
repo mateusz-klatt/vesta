@@ -88,6 +88,7 @@ actor APIClient: HestiaAPI {
     private let sessionStore: CredentialSessionStore?
     private let receiptPairing: ReceiptPairing?
     let transport: any ClientTransport
+    let presenceTransport: any ClientTransport
     private let probeTransport: any ClientTransport
     private let budgetScopeOverride: ReceiptSessionScope?
     let budgetEnabled: @Sendable () -> Bool
@@ -103,6 +104,8 @@ actor APIClient: HestiaAPI {
          budgetScopeOverride: ReceiptSessionScope? = nil) {
         self.transport = transport ?? URLSessionTransport(
             configuration: .init(session: HTTPSession.shared, httpBodyProcessingMode: .buffered))
+        presenceTransport = transport ?? URLSessionTransport(
+            configuration: .init(session: HTTPSession.presenceReport, httpBodyProcessingMode: .buffered))
         probeTransport = transport ?? URLSessionTransport(
             configuration: .init(session: HTTPSession.featuresProbe, httpBodyProcessingMode: .buffered))
         backendURLStore = sessionStore?.backendURLStore ?? .shared

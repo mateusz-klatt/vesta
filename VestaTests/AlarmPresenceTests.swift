@@ -3,6 +3,7 @@ import Foundation
 import HTTPTypes
 import OpenAPIRuntime
 import Security
+import UIKit
 import os
 import XCTest
 @testable import Vesta
@@ -103,10 +104,27 @@ private final class FakePresenceLocation: PresenceLocationProviding {
 
 @MainActor
 private final class FakeScheduler: PresenceRefreshScheduling {
-    private(set) var scheduled = 0
+    private(set) var pendingReports: [Bool] = []
+    var scheduled: Int { pendingReports.count }
     private(set) var cancelled = 0
-    func schedule() { scheduled += 1 }
+    func schedule(hasPendingReport: Bool) { pendingReports.append(hasPendingReport) }
     func cancel() { cancelled += 1 }
+}
+
+@MainActor
+private final class FakeBackgroundTasks: PresenceBackgroundTaskRunning {
+    private(set) var began: [UIBackgroundTaskIdentifier] = []
+    private(set) var ended: [UIBackgroundTaskIdentifier] = []
+    private(set) var expire: (@MainActor @Sendable () -> Void)?
+
+    func beginBackgroundTask(expirationHandler: @escaping @MainActor @Sendable () -> Void) -> UIBackgroundTaskIdentifier {
+        let identifier = UIBackgroundTaskIdentifier(rawValue: began.count + 1)
+        began.append(identifier)
+        expire = expirationHandler
+        return identifier
+    }
+
+    func endBackgroundTask(_ identifier: UIBackgroundTaskIdentifier) { ended.append(identifier) }
 }
 
 private actor PresenceAPIRecorder: PresenceReportingAPI {
@@ -114,6 +132,7 @@ private actor PresenceAPIRecorder: PresenceReportingAPI {
     private var failures: [PresenceReportFailure] = []
     private var holdNext = false
     private var gate: CheckedContinuation<Void, Never>?
+    private(set) var cancelledCalls = 0
 
     var states: [ReportedPresence] { calls.map(\.state) }
     var targets: [PresenceReportTarget] { calls.map(\.target) }
@@ -133,6 +152,7 @@ private actor PresenceAPIRecorder: PresenceReportingAPI {
             holdNext = false
             await withCheckedContinuation { gate = $0 }
         }
+        if Task.isCancelled { cancelledCalls += 1 }
         if !failures.isEmpty { throw failures.removeFirst() }
         return AlarmPresenceResultWire(ok: true, deviceId: target.credential.tokenID,
                                        state: state == .home ? .home : .away, reportedAt: 1, effectiveArmed: false)
@@ -142,20 +162,32 @@ private actor PresenceAPIRecorder: PresenceReportingAPI {
 /// A retry wait the test releases explicitly.
 private actor SleepGate {
     private(set) var waits: [Duration] = []
-    private var gates: [CheckedContinuation<Void, Never>] = []
+    private var gates: [UUID: CheckedContinuation<Void, Never>] = [:]
 
     var pending: Int { gates.count }
 
-    func sleep(_ duration: Duration) async {
+    func sleep(_ duration: Duration, interruptible: Bool = false) async {
+        let id = UUID()
         waits.append(duration)
-        await withCheckedContinuation { gates.append($0) }
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { gates[id] = $0 }
+        } onCancel: {
+            if interruptible { Task { await self.release(id) } }
+        }
     }
 
     func releaseAll() {
         let held = gates
-        gates = []
-        for gate in held { gate.resume() }
+        gates = [:]
+        for gate in held.values { gate.resume() }
     }
+
+    func holdFirst(_ duration: Duration) async {
+        guard waits.isEmpty else { return }
+        await sleep(duration)
+    }
+
+    private func release(_ id: UUID) { gates.removeValue(forKey: id)?.resume() }
 }
 
 private actor PresencePairingStub: DevicePairingAPI {
@@ -306,17 +338,19 @@ private final class PresenceExchangeURLProtocol: URLProtocol, @unchecked Sendabl
 // MARK: - Reporter
 
 @MainActor
-final class PresenceReporterTests: XCTestCase {
+final class AlarmPresenceTests: XCTestCase {
     private func makeReporter(
         enabled: Bool = true, home: HomeLocation? = PresenceFixture.home,
-        location: FakePresenceLocation = FakePresenceLocation(), api: PresenceAPIRecorder = PresenceAPIRecorder(),
+        location: any PresenceLocationProviding = FakePresenceLocation(), api: PresenceAPIRecorder = PresenceAPIRecorder(),
         scheduler: FakeScheduler = FakeScheduler(),
+        backgroundTasks: FakeBackgroundTasks? = nil,
         sleep: @escaping @Sendable (Duration) async throws -> Void = { _ in }
     ) throws -> (PresenceReporter, MemoryPresenceHomeStore) {
         let store = MemoryPresenceHomeStore()
         store.isEnabled = enabled
         if let home { try store.saveHome(home) }
-        let reporter = PresenceReporter(api: api, location: location, store: store, scheduler: scheduler, sleep: sleep)
+        let reporter = PresenceReporter(api: api, location: location, store: store, scheduler: scheduler,
+                                        backgroundTasks: backgroundTasks, sleep: sleep)
         reporter.target = { PresenceFixture.target }
         reporter.isAllowed = { true }
         return (reporter, store)
@@ -419,40 +453,143 @@ final class PresenceReporterTests: XCTestCase {
         XCTAssertEqual(calls, [.away, .home], "Only the newest pending state follows the in-flight one")
     }
 
-    func testStateSupersededDuringARetryWaitIsNeverSent() async throws {
+    func testCrossingTakesAnAssertionBeforeTheDelegateReturnsAndEndsItOnSuccess() async throws {
+        let manager = SlowRegionManager()
+        let location = CoreLocationPresenceProvider(manager: manager)
         let api = PresenceAPIRecorder()
-        await api.fail(with: [.retryable(delay: nil)])
+        let assertions = FakeBackgroundTasks()
+        await api.hold()
+        let (reporter, _) = try makeReporter(location: location, api: api, backgroundTasks: assertions)
+        let region = try XCTUnwrap(manager.requested.first)
+
+        location.locationManager(manager, didEnterRegion: region)
+        XCTAssertEqual(assertions.began.count, 1)
+        XCTAssertTrue(assertions.ended.isEmpty)
+        let expire = try XCTUnwrap(assertions.expire)
+        try await waitUntil("held report") { await api.isHeld }
+        XCTAssertTrue(assertions.ended.isEmpty)
+        await api.release()
+        try await waitUntil("assertion ended") { assertions.ended == assertions.began }
+        XCTAssertEqual(reporter.lastReported, .home)
+        expire()
+        XCTAssertEqual(assertions.ended, assertions.began)
+    }
+
+    func testAssertionExpirationKeepsThePlacePendingForTheNextWake() async throws {
+        let location = FakePresenceLocation()
+        let api = PresenceAPIRecorder()
+        let assertions = FakeBackgroundTasks()
+        let scheduler = FakeScheduler()
+        let (reporter, _) = try makeReporter(location: location, api: api, scheduler: scheduler, backgroundTasks: assertions)
+        await api.hold()
+        location.onEvent?(.entered)
+        try await waitUntil("held report") { await api.isHeld }
+
+        let expire = try XCTUnwrap(assertions.expire)
+        expire()
+        expire()
+        XCTAssertEqual(assertions.ended, assertions.began)
+        XCTAssertEqual(reporter.unsentState, .home)
+        XCTAssertEqual(scheduler.pendingReports.last, true)
+        await api.release()
+        try await waitUntil("old request cancelled") { await api.cancelledCalls == 1 }
+
+        reporter.refresh()
+        try await waitUntil("home sent on the next wake") { reporter.lastReported == .home }
+        XCTAssertNil(reporter.unsentState)
+        XCTAssertEqual(assertions.began.count, 2)
+        XCTAssertEqual(assertions.ended, assertions.began)
+        XCTAssertEqual(scheduler.pendingReports.last, false)
+    }
+
+    func testNewerPlaceInterruptsAnOrdinaryRetryAndReceivesAllItsAttempts() async throws {
+        let api = PresenceAPIRecorder()
+        await api.fail(with: Array(repeating: .retryable(delay: nil), count: 4))
         let gate = SleepGate()
-        let (reporter, _) = try makeReporter(api: api, sleep: { await gate.sleep($0) })
+        let assertions = FakeBackgroundTasks()
+        let (reporter, _) = try makeReporter(api: api, backgroundTasks: assertions,
+                                             sleep: { await gate.sleep($0, interruptible: true) })
 
         reporter.handle(.exited)
         try await waitUntil("retry wait") { await gate.pending == 1 }
         reporter.handle(.entered)
-        await gate.releaseAll()
 
-        try await waitUntil("retried with the newest state") { await api.states.count == 2 }
+        for retry in 1...PresenceReporter.maxRetryAttempts {
+            try await waitUntil("home retry \(retry)") {
+                let states = await api.states
+                let waits = await gate.waits
+                return states.count == retry + 1 && waits.count == retry + 1
+            }
+            XCTAssertTrue(assertions.ended.isEmpty)
+            await gate.releaseAll()
+        }
         try await waitUntil("idle") { reporter.lastReported == .home }
         let calls = await api.states
-        XCTAssertEqual(calls, [.away, .home])
+        XCTAssertEqual(calls, [.away, .home, .home, .home, .home])
         let waits = await gate.waits
-        XCTAssertEqual(waits, [.seconds(5)])
+        XCTAssertEqual(waits, [.seconds(1), .seconds(1), .seconds(2), .seconds(3)])
+        XCTAssertEqual(assertions.ended, assertions.began)
     }
 
-    func testRetryAfterIsHonouredAndRetriesStopAtTheBound() async throws {
+    func testNewerPlaceWaitsForRetryAfter() async throws {
         let api = PresenceAPIRecorder()
-        await api.fail(with: [.retryable(delay: 42), .retryable(delay: nil), .retryable(delay: nil), .retryable(delay: nil)])
+        await api.fail(with: [.retryable(delay: 7)])
         let gate = SleepGate()
-        let (reporter, _) = try makeReporter(api: api, sleep: { await gate.sleep($0) })
+        let (reporter, _) = try makeReporter(api: api, sleep: { await gate.sleep($0, interruptible: true) })
+
+        reporter.handle(.exited)
+        try await waitUntil("server retry pause") { await gate.pending == 1 }
+        reporter.handle(.entered)
+        try await Task.sleep(for: .milliseconds(30))
+        let paused = await api.states
+        XCTAssertEqual(paused, [.away])
+        let waits = await gate.waits
+        XCTAssertEqual(waits.count, 1)
+        XCTAssertGreaterThan(waits.first ?? .zero, .seconds(6))
+
+        await gate.releaseAll()
+        try await waitUntil("home accepted after the server pause") { reporter.lastReported == .home }
+        let calls = await api.states
+        XCTAssertEqual(calls, [.away, .home])
+    }
+
+    func testLongRetryAfterRemainsInEffectAcrossWakes() async throws {
+        let api = PresenceAPIRecorder()
+        await api.fail(with: [.retryable(delay: 42)])
+        let assertions = FakeBackgroundTasks()
+        let (reporter, _) = try makeReporter(api: api, backgroundTasks: assertions)
+        reporter.handle(.exited)
+        try await waitUntil("first drain ended") { assertions.ended.count == 1 }
+        reporter.handle(.entered)
+        try await waitUntil("second drain ended") { assertions.ended.count == 2 }
+        let calls = await api.states
+        XCTAssertEqual(calls, [.away])
+        XCTAssertEqual(reporter.unsentState, .home)
+    }
+
+    func testAssertionEndsOnceAtTheRetryBoundAndThePlaceStaysPending() async throws {
+        let api = PresenceAPIRecorder()
+        await api.fail(with: Array(repeating: .retryable(delay: nil), count: 4))
+        let gate = SleepGate()
+        let assertions = FakeBackgroundTasks()
+        let scheduler = FakeScheduler()
+        let (reporter, _) = try makeReporter(api: api, scheduler: scheduler, backgroundTasks: assertions,
+                                             sleep: { await gate.sleep($0) })
 
         reporter.handle(.exited)
         for expected in 1...PresenceReporter.maxRetryAttempts {
             try await waitUntil("wait \(expected)") { await gate.pending == 1 }
+            XCTAssertTrue(assertions.ended.isEmpty)
             await gate.releaseAll()
             try await waitUntil("attempt \(expected + 1)") { await api.states.count == expected + 1 }
         }
+        try await waitUntil("assertion ended") { assertions.ended.count == 1 }
+        assertions.expire?()
+        XCTAssertEqual(assertions.ended, assertions.began)
+        XCTAssertEqual(reporter.unsentState, .away)
+        XCTAssertEqual(scheduler.pendingReports.last, true)
         let waits = await gate.waits
-        XCTAssertEqual(waits, [.seconds(42), .seconds(30), .seconds(120)])
-        XCTAssertEqual(PresenceReporter.backoff(1), 5)
+        XCTAssertEqual(waits, [.seconds(1), .seconds(2), .seconds(3)])
         XCTAssertNil(reporter.lastReported)
     }
 
@@ -460,12 +597,16 @@ final class PresenceReporterTests: XCTestCase {
         let location = FakePresenceLocation()
         let api = PresenceAPIRecorder()
         let scheduler = FakeScheduler()
+        let assertions = FakeBackgroundTasks()
         await api.hold()
-        let (reporter, store) = try makeReporter(location: location, api: api, scheduler: scheduler)
+        let (reporter, store) = try makeReporter(location: location, api: api, scheduler: scheduler, backgroundTasks: assertions)
 
         reporter.handle(.exited)
         try await waitUntil("held send") { await api.isHeld }
         reporter.setEnabled(false)
+        assertions.expire?()
+        XCTAssertEqual(assertions.began.count, 1)
+        XCTAssertEqual(assertions.ended, assertions.began)
         reporter.handle(.entered)
         await api.release()
         reporter.refresh()
@@ -928,6 +1069,15 @@ final class PresenceReporterTests: XCTestCase {
 // MARK: - Wire, middleware and exchange
 
 final class AlarmPresenceWireTests: XCTestCase {
+    func testOnlyPresenceSessionHasTheShortReportTimeout() {
+        let report = HTTPSession.presenceReport.configuration
+        XCTAssertEqual(report.timeoutIntervalForRequest, 5)
+        XCTAssertEqual(report.timeoutIntervalForResource, 5)
+        XCTAssertGreaterThan(HTTPSession.shared.configuration.timeoutIntervalForRequest, report.timeoutIntervalForRequest)
+        XCTAssertGreaterThan(HTTPSession.featuresProbe.configuration.timeoutIntervalForRequest, report.timeoutIntervalForRequest)
+        XCTAssertFalse(report.httpShouldSetCookies)
+    }
+
     func testUnknownFutureEnumValuesDegradeToUnknown() throws {
         let json = #"{"ok":true,"device_id":"d","state":"elsewhere","reported_at":1.5,"effective_armed":true,"extra":1}"#
         let result = try JSONDecoder().decode(AlarmPresenceResultWire.self, from: Data(json.utf8))
@@ -2066,24 +2216,130 @@ final class PresenceSystemAdapterTests: XCTestCase {
         XCTAssertEqual(submitted, [BackgroundPresenceRefreshScheduler.identifier])
     }
 
+    func testPendingPlaceRequestsAnEarlierRefresh() throws {
+        var dates: [Date] = []
+        let scheduler = BackgroundPresenceRefreshScheduler(registerHandler: { _ in true },
+                                                            submit: { if let date = $0.earliestBeginDate { dates.append(date) } })
+        scheduler.register()
+        let now = Date()
+        scheduler.schedule()
+        scheduler.schedule(hasPendingReport: true)
+        XCTAssertEqual(dates.count, 2)
+        XCTAssertEqual(try XCTUnwrap(dates.first).timeIntervalSince(now), 6 * 60 * 60, accuracy: 1)
+        XCTAssertEqual(try XCTUnwrap(dates.last).timeIntervalSince(now), 5 * 60, accuracy: 1)
+    }
+
     func testABackgroundTaskRunsTheRefreshAndCompletesAlsoWhenItExpires() async throws {
         var handler: BackgroundPresenceRefreshScheduler.Handler?
         let scheduler = BackgroundPresenceRefreshScheduler(registerHandler: { handler = $0; return true }, submit: { _ in })
         scheduler.register()
         let run = try XCTUnwrap(handler)
         var refreshes = 0
-        scheduler.onRefresh = { refreshes += 1 }
+        scheduler.onRefresh = { refreshes += 1; return true }
         let finished = FakeRefreshTask()
         run(finished)
         try await waitUntil("completed") { finished.completions == [true] }
         XCTAssertEqual(refreshes, 1)
 
-        scheduler.onRefresh = { try? await Task.sleep(for: .seconds(600)) }
+        let polls = SleepGate()
+        scheduler.onRefresh = {
+            await polls.sleep(.seconds(1))
+            refreshes += 1
+            return true
+        }
         let expired = FakeRefreshTask()
         run(expired)
+        try await waitUntil("refresh held with no report") { await polls.pending == 1 }
         let expire = try XCTUnwrap(expired.expirationHandler)
         expire()
         try await waitUntil("expired") { expired.completions == [false] }
+        await polls.releaseAll()
+        try await waitUntil("held refresh returned") { refreshes == 2 }
+        XCTAssertEqual(expired.completions, [false])
+    }
+
+    func testExpiredRefreshLeavesSuccessfulReportRunning() async throws {
+        try await assertExpiredRefreshLeavesReportRunning(failures: [])
+    }
+
+    func testExpiredRefreshLeavesFailedReportPending() async throws {
+        try await assertExpiredRefreshLeavesReportRunning(failures: Array(repeating: .retryable(delay: nil), count: 4))
+    }
+
+    private func assertExpiredRefreshLeavesReportRunning(failures: [PresenceReportFailure]) async throws {
+        var handler: BackgroundPresenceRefreshScheduler.Handler?
+        let scheduler = BackgroundPresenceRefreshScheduler(registerHandler: { handler = $0; return true }, submit: { _ in })
+        scheduler.register()
+        let store = MemoryPresenceHomeStore()
+        store.isEnabled = true
+        try store.saveHome(PresenceFixture.home)
+        let location = FakePresenceLocation()
+        location.answer = .home
+        let api = PresenceAPIRecorder()
+        await api.fail(with: failures)
+        await api.hold()
+        let assertions = FakeBackgroundTasks()
+        let polls = SleepGate()
+        let reporter = PresenceReporter(api: api, location: location, store: store, scheduler: scheduler,
+                                        backgroundTasks: assertions, sleep: { duration in
+            await polls.holdFirst(duration)
+        })
+        reporter.target = { PresenceFixture.target }
+        reporter.isAllowed = { true }
+        var refreshReturned = false
+        scheduler.onRefresh = {
+            let success = await reporter.backgroundRefresh()
+            refreshReturned = true
+            return success
+        }
+        let task = FakeRefreshTask()
+        let run = try XCTUnwrap(handler)
+        run(task)
+        try await waitUntil("held refresh poll") { await polls.pending == 1 }
+        try await waitUntil("held report") { await api.isHeld }
+
+        try XCTUnwrap(task.expirationHandler)()
+        try await waitUntil("expired refresh completes without its poll") { task.completions == [false] }
+        XCTAssertEqual(reporter.unsentState, .home)
+        XCTAssertEqual(assertions.began.count, 1)
+        XCTAssertTrue(assertions.ended.isEmpty)
+
+        await api.release()
+        try await waitUntil("report drain ended") { assertions.ended == assertions.began }
+        let cancelled = await api.cancelledCalls
+        XCTAssertEqual(cancelled, 0)
+        XCTAssertEqual(reporter.lastReported, failures.isEmpty ? .home : nil)
+        XCTAssertEqual(reporter.unsentState, failures.isEmpty ? nil : .home)
+        await polls.releaseAll()
+        try await waitUntil("refresh returned after expiration") { refreshReturned }
+        XCTAssertEqual(task.completions, [false])
+    }
+
+    func testRefreshPollBoundCompletesUnsuccessfullyWithAReportPending() async throws {
+        var handler: BackgroundPresenceRefreshScheduler.Handler?
+        let scheduler = BackgroundPresenceRefreshScheduler(registerHandler: { handler = $0; return true }, submit: { _ in })
+        scheduler.register()
+        let store = MemoryPresenceHomeStore()
+        store.isEnabled = true
+        try store.saveHome(PresenceFixture.home)
+        let location = FakePresenceLocation()
+        location.answer = .home
+        let api = PresenceAPIRecorder()
+        await api.hold()
+        let reporter = PresenceReporter(api: api, location: location, store: store, scheduler: scheduler, sleep: { _ in })
+        reporter.target = { PresenceFixture.target }
+        reporter.isAllowed = { true }
+        scheduler.onRefresh = { await reporter.backgroundRefresh() }
+
+        let task = FakeRefreshTask()
+        let run = try XCTUnwrap(handler)
+        run(task)
+        try await waitUntil("refresh reaches its poll bound") { task.completions == [false] }
+        try await waitUntil("report held") { await api.isHeld }
+        XCTAssertEqual(reporter.unsentState, .home)
+        await api.release()
+        try await waitUntil("home finishes after the poll bound") { reporter.lastReported == .home }
+        XCTAssertEqual(task.completions, [false])
     }
 
     func testABackgroundTaskOfAnUnpairedPhoneAsksForNoOther() async throws {
@@ -2134,6 +2390,7 @@ private final class SlowRegionManager: CLLocationManager {
     var requested: [CLRegion] = []
     var registered: Set<CLRegion> = []
     var stopped: [String] = []
+    override var authorizationStatus: CLAuthorizationStatus { .authorizedAlways }
     override var monitoredRegions: Set<CLRegion> { registered }
     override func startMonitoring(for region: CLRegion) { requested.append(region) }
     override func stopMonitoring(for region: CLRegion) { stopped.append(region.identifier) }
