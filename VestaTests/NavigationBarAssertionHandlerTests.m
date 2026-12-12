@@ -24,6 +24,8 @@
     UIWindow *window = [[UIWindow alloc] initWithWindowScene:scene];
     UINavigationBar *first = [[UINavigationBar alloc] initWithFrame:CGRectMake(0, 0, 320, 44)];
     UINavigationBar *second = [[UINavigationBar alloc] initWithFrame:CGRectMake(0, 100, 320, 44)];
+    // Keeps the trailing button on the right, whatever the simulator's language.
+    first.semanticContentAttribute = UISemanticContentAttributeForceLeftToRight;
     [window addSubview:first];
     [window addSubview:second];
     window.hidden = NO;
