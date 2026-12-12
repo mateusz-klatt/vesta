@@ -286,8 +286,9 @@ final class AppState {
         requestPresencePair(false)
         defer { presence.settleUnpaired() }
         // Unpair also ends alarm push: delete the registration with the session, then unregister from APNs.
-        alarmPush.stop(target: alarmTarget())
-        try await receiptPairing.unpair(expected: target.token)
+        // Only once the credential is gone: an unpair that fails leaves the alerts on.
+        let pushTarget = alarmTarget()
+        try await receiptPairing.unpair(expected: target.token) { alarmPush.stop(target: pushTarget) }
     }
 
     private var currentReceiptScope: ReceiptSessionScope {

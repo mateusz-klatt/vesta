@@ -1848,15 +1848,30 @@ final class AlarmAppTests: XCTestCase {
         harness.app.enterBackground()
     }
 
+    private static let pairedToken = StoredReceiptDeviceToken(
+        server: AlarmFixture.origin, provenance: .legacyCodeRedeem, actor: "owner", owner: "owner",
+        ownerKey: String(repeating: "q", count: 43), issuedPermissions: [], lastUsableCeiling: [], deviceScope: .device,
+        credential: ReceiptDeviceToken(token: "alarm-device-token", tokenID: "alarm-token-id", expiresAt: .string("e"))
+    )
+
     func testUnpairDeletesTheRegistrationWithTheSession() async throws {
-        let harness = try await makeHarness(capabilities: AlarmFixture.capabilities(view: true))
+        let token = Self.pairedToken
+        let tokens = MemoryDeviceTokenStore(nil)
+        let harness = try await makeHarness(capabilities: AlarmFixture.capabilities(view: true), tokens: tokens)
         try await enablePush(harness)
-        let token = StoredReceiptDeviceToken(
-            server: AlarmFixture.origin, provenance: .exchanged, actor: "owner", owner: "owner",
-            ownerKey: String(repeating: "q", count: 43), issuedPermissions: [], lastUsableCeiling: [], deviceScope: .device,
-            credential: ReceiptDeviceToken(token: "alarm-device-token", tokenID: "alarm-token-id", expiresAt: .string("e"))
-        )
-        try? await harness.app.unpairReceipts(.init(accessGeneration: harness.app.receiptAccessGeneration, token: token))
+        try tokens.save(token)
+        let target = AppState.ReceiptUnpairTarget(accessGeneration: harness.app.receiptAccessGeneration, token: token)
+        tokens.failNextPendingSave()
+        do {
+            try await harness.app.unpairReceipts(target)
+            XCTFail("The unpair could not be stored")
+        } catch {}
+        XCTAssertEqual(tokens.load(), token)
+        XCTAssertTrue(harness.app.alarmPush.isEnabled, "A failed unpair keeps the alerts")
+        XCTAssertEqual(harness.log.count("unregister"), 0)
+
+        try? await harness.app.unpairReceipts(target)
+        XCTAssertNil(tokens.load())
         try await waitUntil("deleted") { await harness.api.unregistrations.count == 1 }
         XCTAssertFalse(harness.app.alarmPush.isEnabled)
         XCTAssertEqual(harness.log.count("unregister"), 1)

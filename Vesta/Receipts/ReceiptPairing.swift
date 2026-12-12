@@ -432,11 +432,13 @@ final class ReceiptPairing {
     /// Unpairs only `expected`, the credential the user confirmed. When the stored credential has been
     /// replaced since (an exchange or a scope change), nothing is detached or revoked: the newer
     /// credential was never the one the user agreed to remove.
-    func unpair(expected: StoredReceiptDeviceToken) async throws {
-        try await detachAndRevoke { expected }
+    /// `onDetached` runs once the credential has left this iPhone, before the revocation is awaited.
+    func unpair(expected: StoredReceiptDeviceToken, onDetached: @MainActor () -> Void = {}) async throws {
+        try await detachAndRevoke({ expected }, onDetached: onDetached)
     }
 
-    private func detachAndRevoke(_ target: () throws -> StoredReceiptDeviceToken?) async throws {
+    private func detachAndRevoke(_ target: () throws -> StoredReceiptDeviceToken?,
+                                 onDetached: @MainActor () -> Void = {}) async throws {
         guard !isRevoking else { return }
         isRevoking = true
         defer { isRevoking = false }
@@ -448,12 +450,12 @@ final class ReceiptPairing {
             let detached = try detachActive(active)
             // Only once the credential has left the active slot: a kept credential keeps its deadline.
             if occupantLeftActiveSlot(active) { evidenceDetailCooldown.clear() }
-            if let detached {
-                try await revokeDetached(detached)
-            } else if let active, try currentActiveToken() == active, try isPairing || !protectsFromUse(active) {
-                // A rotation still reserves the token's slot. The token works, or will again if the exchange fails.
+            if let active, try currentActiveToken() == active {
+                // A rotation still reserves the token's slot. Its outcome, or its recovery, can make it usable again.
                 throw DevicePairingError.storage
             }
+            onDetached()
+            if let detached { try await revokeDetached(detached) }
         } catch {
             throw DevicePairingError.storage
         }
@@ -461,8 +463,8 @@ final class ReceiptPairing {
 
     /// A token that a rotation reserves in the journal is not detached. Settles the two states that leave it usable:
     /// a rotation that was never sent, and one that installed `active` but could not clean up. Throws when that can't
-    /// be stored, so the unpair is reported as failed. After a rotation with an unknown outcome the token is unusable
-    /// already, and its record stays for recovery.
+    /// be stored, so the unpair is reported as failed. A rotation with an unknown outcome stays for recovery, which can
+    /// bring the pairing back, so that unpair is reported as failed too.
     private func releaseFromRotation(_ active: StoredReceiptDeviceToken) throws {
         for record in try store.loadRotationJournal() {
             if record.state == .intent, record.priorToken.matchesBearer(active) {

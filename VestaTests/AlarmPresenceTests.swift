@@ -1726,6 +1726,26 @@ final class AlarmPresenceAppTests: XCTestCase {
         _ = try? await rotation.value
     }
 
+    func testAnUnpairAfterARotationWithAnUnknownOutcomeIsNotReportedAsDone() async throws {
+        let harness = try await makeHarness(token: PresenceFixture.token(presence: true))
+        let app = harness.app
+        await harness.pairingAPI.failNext(with: .http(status: 503, code: nil))
+        _ = try? await app.pairReceiptsByExchange()
+        XCTAssertEqual(harness.tokens.loadRotationJournal().map(\.state), [.outcomeUnknown])
+        let target = try XCTUnwrap(app.receiptUnpairTarget())
+        do {
+            try await app.unpairReceipts(target)
+            XCTFail("Recovery can still bring the pairing back")
+        } catch {}
+        XCTAssertEqual(harness.tokens.load(), target.token)
+
+        // The recovery settles the rotation; then the same request goes through.
+        _ = try await app.pairReceiptsByExchange()
+        try await app.unpairReceipts(XCTUnwrap(app.receiptUnpairTarget()))
+        XCTAssertNil(harness.tokens.load())
+        XCTAssertTrue(app.presence.isUnpaired)
+    }
+
     func testAnOptOutDuringARefusedRotationIsNotSentAgain() async throws {
         let harness = try await makeHarness(token: PresenceFixture.token(presence: true))
         let app = harness.app
