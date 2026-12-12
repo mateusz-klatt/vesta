@@ -75,6 +75,11 @@ private actor Gate {
     }
 }
 
+private struct HeldRevocationAPI: DevicePairingAPI {
+    let gate = Gate()
+    func revoke(_ token: ReceiptDeviceToken, server: URL) async throws { await gate.passIfArmed() }
+}
+
 /// A sleep that ends on `tick()` or cancellation.
 private final class PollClock: Sendable {
     private let recorded = Locked<[Duration]>([])
@@ -1236,6 +1241,7 @@ final class AlarmAppTests: XCTestCase {
 
     private func makeHarness(capabilities: Capabilities?, features: ServerFeatures = AlarmFixture.features,
                              presence: PresenceReporter? = nil, tokens: MemoryDeviceTokenStore = MemoryDeviceTokenStore(nil),
+                             pairingAPI: any DevicePairingAPI = HeldRevocationAPI(),
                              events: @escaping @Sendable (SSESessionSnapshot) -> AsyncStream<EventStream.Event> = { _ in
                                  AsyncStream { $0.finish() } },
                              discovery: Bool = false,
@@ -1268,7 +1274,7 @@ final class AlarmAppTests: XCTestCase {
                 targetMode: "standalone"
             ))
         }
-        let pairing = ReceiptPairing(store: tokens, serverURL: { AlarmFixture.origin })
+        let pairing = ReceiptPairing(api: pairingAPI, store: tokens, serverURL: { AlarmFixture.origin })
         let app = AppState(api: mock, receiptPairing: pairing, sessionStore: session, events: events,
                            presence: presence, alarmAPI: api, alarmPush: push)
         await app.connect()
@@ -1857,7 +1863,9 @@ final class AlarmAppTests: XCTestCase {
     func testUnpairDeletesTheRegistrationWithTheSession() async throws {
         let token = Self.pairedToken
         let tokens = MemoryDeviceTokenStore(nil)
-        let harness = try await makeHarness(capabilities: AlarmFixture.capabilities(view: true), tokens: tokens)
+        let revocation = HeldRevocationAPI()
+        let harness = try await makeHarness(capabilities: AlarmFixture.capabilities(view: true), tokens: tokens,
+                                            pairingAPI: revocation)
         try await enablePush(harness)
         try tokens.save(token)
         let target = AppState.ReceiptUnpairTarget(accessGeneration: harness.app.receiptAccessGeneration, token: token)
@@ -1870,8 +1878,13 @@ final class AlarmAppTests: XCTestCase {
         XCTAssertTrue(harness.app.alarmPush.isEnabled, "A failed unpair keeps the alerts")
         XCTAssertEqual(harness.log.count("unregister"), 0)
 
-        try? await harness.app.unpairReceipts(target)
+        await revocation.gate.arm()
+        let unpair = Task { try await harness.app.unpairReceipts(target) }
+        try await waitUntil("the revocation in flight") { await revocation.gate.isWaiting }
         XCTAssertNil(tokens.load())
+        XCTAssertFalse(harness.app.alarmPush.isEnabled, "The alerts end before hestia answers")
+        await revocation.gate.release()
+        try await unpair.value
         try await waitUntil("deleted") { await harness.api.unregistrations.count == 1 }
         XCTAssertFalse(harness.app.alarmPush.isEnabled)
         XCTAssertEqual(harness.log.count("unregister"), 1)

@@ -450,7 +450,7 @@ final class ReceiptPairing {
             let detached = try detachActive(active)
             // Only once the credential has left the active slot: a kept credential keeps its deadline.
             if occupantLeftActiveSlot(active) { evidenceDetailCooldown.clear() }
-            if let active, try currentActiveToken() == active {
+            if detached == nil, let active, try currentActiveToken() == active {
                 // A rotation still reserves the token's slot. Its outcome, or its recovery, can make it usable again.
                 throw DevicePairingError.storage
             }
