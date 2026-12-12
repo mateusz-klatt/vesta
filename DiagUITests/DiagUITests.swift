@@ -26,17 +26,16 @@ final class DiagUITests: XCTestCase {
         }
         let settings = label("Ustawienia")
         if !settings.waitForExistence(timeout: 15) {
-            for b in app.buttons.allElementsBoundByIndex where b.isHittable && b.label.hasPrefix("Zaloguj") { b.tap() }
+            let signIn = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Zaloguj'")).firstMatch
+            if signIn.exists { signIn.tap() }
         }
         XCTAssertTrue(settings.waitForExistence(timeout: 30)); sleep(3); shot("home"); alive("signed in")
-        note("buttons \(app.navigationBars.buttons.allElementsBoundByIndex.map(\.label))")
         let pair = label("Sparuj iPhone’a", "Sparuj iPhone'a", "Sparuj iPhone", "Sparuj tego iPhone’a")
         if pair.exists {
             pair.tap(); sleep(2); shot("pair")
             let inSheet = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Sparuj'")).allElementsBoundByIndex.last { $0.isHittable }
             inSheet?.tap(); sleep(6); shot("paired"); alive("pair")
         }
-        note("buttons \(app.navigationBars.buttons.allElementsBoundByIndex.map(\.label))")
         let names: [String: [String]] = ["receipts": ["Przejrzyj paragony", "Sprawdź paragony"]]
         func receipts() -> XCUIElement { app.buttons.matching(NSPredicate(format: "label IN %@", names["receipts"]!)).firstMatch }
         func close() { let d = label("Gotowe", "Anuluj", "Zamknij"); if d.waitForExistence(timeout: 3) { d.tap() } else { app.swipeDown(velocity: .fast) }; sleep(1) }
