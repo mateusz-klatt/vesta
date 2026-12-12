@@ -13,6 +13,7 @@ struct VestaApp: App {
         // UAT build configuration only: refuse to start outside scripts/uat.sh (docs/UAT.md).
         UATSeam.enforceHandshake()
         #endif
+        NavigationBarAssertionHandler.install()
         // Before AppState, which may ask for a refresh while it restores the presence opt-in.
         BackgroundPresenceRefreshScheduler.shared.register()
         let state = AppState()
