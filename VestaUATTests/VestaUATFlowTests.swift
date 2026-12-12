@@ -557,8 +557,9 @@ final class VestaUATFlowTests: XCTestCase {
         let read = app.buttons["Read receipt"]
         if scrollTo(read) {
             read.tap()
-            // The form's first section: its last rows exist only once they are scrolled to.
-            if app.staticTexts["Receipt"].waitForExistence(timeout: 30) {
+            // The form's first field: its last rows exist only once they are scrolled to.
+            let shop = app.textFields.matching(NSPredicate(format: "label == %@ OR placeholderValue == %@", "Shop", "Shop")).firstMatch
+            if shop.waitForExistence(timeout: 30) {
                 waitForSpinners()
                 settle()
                 capture(.addReceiptReview)
@@ -602,8 +603,14 @@ final class VestaUATFlowTests: XCTestCase {
         if app.staticTexts["No upcoming events"].exists {
             capture(.calendarEmpty)
         } else {
-            skip(.calendarEmpty, app.staticTexts["Calendars are off in hestia"].exists
-                 ? "Calendars are off on this server" : "The seed has upcoming events")
+            let failures = ["Calendars are off in hestia", "Calendars are unavailable right now", "Couldn’t load agenda"]
+            if let failure = failures.first(where: { app.staticTexts[$0].exists }) {
+                skip(.calendarEmpty, "The agenda did not load: \(failure)")
+            } else if app.activityIndicators.firstMatch.exists {
+                skip(.calendarEmpty, "The agenda was still loading")
+            } else {
+                skip(.calendarEmpty, "The seed has upcoming events")
+            }
         }
         closeSheet()
     }
@@ -904,10 +911,13 @@ final class VestaUATFlowTests: XCTestCase {
         }
     }
 
-    /// Identifiers and counts only, never labels or field values: screens can name the household members, and the
-    /// credential scan rejects output with the account's name.
+    /// The app's own identifiers, fixed titles and counts only, never labels or field values: screens can name the
+    /// household members, and the credential scan rejects output with the account's name.
     private func visibleSummary() -> String {
-        let bars = app.navigationBars.allElementsBoundByIndex.map { "bar:\($0.identifier)" }
+        // A bar's identifier is its title, which can be a shop or a category.
+        let fixed: Set = ["Add receipt", "Agenda", "Alarm", "Bank transaction", "Budget", "Group", "Pair again", "Pair iPhone",
+                          "Receipt groups", "Receipts", "Rooms", "Settings"]
+        let bars = app.navigationBars.allElementsBoundByIndex.map { "bar:\(fixed.contains($0.identifier) ? $0.identifier : "other")" }
         let system = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.count
         let counts = ["alerts:\(app.alerts.count)", "system alerts:\(system)", "texts:\(app.staticTexts.count)"]
         let buttons = app.buttons.allElementsBoundByIndex.prefix(15).map(\.identifier).filter { !$0.isEmpty }.map { "[\($0)]" }

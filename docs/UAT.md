@@ -258,8 +258,9 @@ lock is released last.
   passed on. The test relaunches the app with `VESTA_UAT_CREDENTIALS_FILE=<path>` and
   `VESTA_UAT_ORIGIN=<origin>` in its launch environment, and the seam signs in once
   without putting either value into a text field. The test never types or reads a
-  value, and no field holds one, so none can enter an XCTest activity or the
-  accessibility snapshots XCTest logs into its diagnostics.
+  value, and no field holds one. XCTest can still log a whole screen into its diagnostics,
+  so a screen that shows the account's name (the alarm's household list) makes the scan
+  refuse the run; the flow doesn't open it.
 - The receipt text for 28/29 is synthetic and comes from the launch environment
   (`VESTA_UAT_RECEIPT_TEXT`). In the UAT configuration "Paste text" uses only that
   fixture and does nothing without it, so the pasteboard is never read. The test
