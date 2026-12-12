@@ -1806,10 +1806,28 @@ final class PresenceSystemAdapterTests: XCTestCase {
         provider.stopMonitoring()
         provider.requestState()
 
-        let scheduler = BackgroundPresenceRefreshScheduler()
-        scheduler.schedule()
-        scheduler.cancel()
+        BackgroundPresenceRefreshScheduler.shared.schedule()
+        BackgroundPresenceRefreshScheduler.shared.cancel()
         XCTAssertEqual(BackgroundPresenceRefreshScheduler.identifier, "ie.klatt.vesta.presence-refresh")
+    }
+
+    /// iOS ends an app that submits a request before its launch handler is registered.
+    func testARefreshScheduledDuringLaunchIsSubmittedOnceTheLaunchFinished() {
+        var submitted: [String] = []
+        let scheduler = BackgroundPresenceRefreshScheduler { submitted.append($0.identifier) }
+        scheduler.schedule()
+        scheduler.schedule()
+        XCTAssertEqual(submitted, [])
+        scheduler.appDidFinishLaunching()
+        XCTAssertEqual(submitted, [BackgroundPresenceRefreshScheduler.identifier])
+        scheduler.schedule()
+        XCTAssertEqual(submitted.count, 2)
+
+        let cancelled = BackgroundPresenceRefreshScheduler { submitted.append($0.identifier) }
+        cancelled.schedule()
+        cancelled.cancel()
+        cancelled.appDidFinishLaunching()
+        XCTAssertEqual(submitted.count, 2)
     }
 }
 

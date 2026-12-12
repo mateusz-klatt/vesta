@@ -960,7 +960,7 @@ final class AppState {
         self.presence = presence ?? (api != nil
             ? PresenceReporter(api: nil, location: InertPresenceLocation(), store: MemoryPresenceHomeStore())
             : PresenceReporter(api: resolvedAPI as? any PresenceReportingAPI, location: CoreLocationPresenceProvider(),
-                               store: KeychainPresenceHomeStore(), scheduler: BackgroundPresenceRefreshScheduler()))
+                               store: KeychainPresenceHomeStore(), scheduler: BackgroundPresenceRefreshScheduler.shared))
         // An injected API (tests) never prompts for notifications or registers with APNs unless it brings a registrar.
         self.alarmAPI = alarmAPI ?? (api != nil ? nil : resolvedAPI as? any AlarmAPI)
         self.alarmPush = alarmPush ?? (api != nil

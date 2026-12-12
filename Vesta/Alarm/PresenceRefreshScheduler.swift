@@ -7,15 +7,39 @@ import Foundation
 final class BackgroundPresenceRefreshScheduler: PresenceRefreshScheduling {
     static let identifier = "ie.klatt.vesta.presence-refresh"
     static let interval: TimeInterval = 6 * 60 * 60
+    static let shared = BackgroundPresenceRefreshScheduler()
+
+    private let submit: @MainActor (BGAppRefreshTaskRequest) throws -> Void
+    private var hasLaunched = false
+    /// A request made before the launch finished.
+    private var isWaiting = false
+
+    init(submit: @escaping @MainActor (BGAppRefreshTaskRequest) throws -> Void = { try BGTaskScheduler.shared.submit($0) }) {
+        self.submit = submit
+    }
+
+    /// SwiftUI has registered the `.backgroundTask` handler by now. iOS ends an app that submits a request before
+    /// that, and the opt-in is restored, and scheduled, while `VestaApp` is still being created.
+    func appDidFinishLaunching() {
+        hasLaunched = true
+        guard isWaiting else { return }
+        isWaiting = false
+        schedule()
+    }
 
     func schedule() {
+        guard hasLaunched else {
+            isWaiting = true
+            return
+        }
         let request = BGAppRefreshTaskRequest(identifier: Self.identifier)
         request.earliestBeginDate = Date(timeIntervalSinceNow: Self.interval)
         // A refused request (for example Background App Refresh is off) leaves foreground and region wakes.
-        try? BGTaskScheduler.shared.submit(request)
+        try? submit(request)
     }
 
     func cancel() {
+        isWaiting = false
         BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: Self.identifier)
     }
 }
