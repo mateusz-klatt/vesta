@@ -444,6 +444,7 @@ final class ReceiptPairing {
             let active = try target()
             if let active, try currentActiveToken() != active { return }
             pairingCancelled = true
+            if let active, !isPairing { try finishInstalledRotation(of: active) }
             let detached = try detachActive(active)
             // Only once the credential has left the active slot: a kept credential keeps its deadline.
             if occupantLeftActiveSlot(active) { evidenceDetailCooldown.clear() }
@@ -452,6 +453,15 @@ final class ReceiptPairing {
             }
         } catch {
             throw DevicePairingError.storage
+        }
+    }
+
+    /// A rotation that installed `active` but could not finish its cleanup still reserves it in the journal, and a
+    /// reserved token is not detached. Finishes the cleanup, or throws so the unpair is reported as failed.
+    private func finishInstalledRotation(of active: StoredReceiptDeviceToken) throws {
+        for record in try store.loadRotationJournal() where record.state == .replaced {
+            guard let replacement = record.replacement, replacement.matchesBearer(active) else { continue }
+            try removeSupersededRotations(after: record, replacement: replacement)
         }
     }
 

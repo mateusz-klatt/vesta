@@ -62,8 +62,8 @@ final class CoreLocationPresenceProvider: NSObject, PresenceLocationProviding {
     private(set) var hasDeferredStateRequest = false
     var onEvent: (@MainActor (PresenceLocationEvent) -> Void)?
 
-    override init() {
-        manager = CLLocationManager()
+    init(manager: CLLocationManager = CLLocationManager()) {
+        self.manager = manager
         super.init()
         manager.desiredAccuracy = kCLLocationAccuracyNearestTenMeters
         currentIdentifier = manager.monitoredRegions.first { $0.identifier.hasPrefix(Self.regionPrefix) }?.identifier
@@ -138,6 +138,8 @@ final class CoreLocationPresenceProvider: NSObject, PresenceLocationProviding {
         for region in manager.monitoredRegions {
             manager.stopMonitoring(for: region)
         }
+        // iOS lists a region only once it has registered it.
+        if let registeredRegion { manager.stopMonitoring(for: registeredRegion) }
         currentIdentifier = nil
         registeredRegion = nil
         awaitingStart = false
@@ -161,7 +163,13 @@ final class CoreLocationPresenceProvider: NSObject, PresenceLocationProviding {
     }
 
     func didStartMonitoring(_ identifier: String) {
-        guard isCurrent(identifier) else { return }
+        guard isCurrent(identifier) else {
+            // Monitoring was stopped or moved while iOS was still registering this region.
+            for region in manager.monitoredRegions where region.identifier == identifier {
+                manager.stopMonitoring(for: region)
+            }
+            return
+        }
         awaitingStart = false
         if hasDeferredStateRequest { requestState() }
     }
@@ -342,6 +350,8 @@ final class KeychainPresenceHomeStore: PresenceHomeStoring {
     static let legacyPendingKey = "vesta.presence.pending"
     /// Set until a withdrawn opt-in is really gone from the Keychain. It can only ever turn presence off.
     static let optedOutKey = "vesta.presence.optedOut"
+    /// Set until a cleared home point is really gone from the Keychain, or another one replaced it.
+    static let homeClearedKey = "vesta.presence.homeCleared"
 
     private struct StoredHome: Codable {
         let latitude: Double
@@ -452,6 +462,7 @@ final class KeychainPresenceHomeStore: PresenceHomeStoring {
     }
 
     func loadHome() -> HomeLocation? {
+        guard finishClearingHome() else { return nil }
         guard case .found(let data) = read(Self.homeAccount),
               let stored = try? JSONDecoder().decode(StoredHome.self, from: data),
               stored.consentID == record.consentID else { return nil }
@@ -462,10 +473,23 @@ final class KeychainPresenceHomeStore: PresenceHomeStoring {
     func saveHome(_ home: HomeLocation) throws {
         let stored = StoredHome(latitude: home.latitude, longitude: home.longitude, consentID: record.consentID)
         guard write(try JSONEncoder().encode(stored), account: Self.homeAccount) else { throw DevicePairingError.storage }
+        defaults.removeObject(forKey: Self.homeClearedKey)
     }
 
     func clearHome() {
-        _ = keychain.delete(Self.query(Self.homeAccount))
+        // Marked first, so a Keychain that fails now cannot bring the home point back in a later launch.
+        defaults.set(true, forKey: Self.homeClearedKey)
+        finishClearingHome()
+    }
+
+    /// True once no cleared home point is left in the Keychain.
+    @discardableResult
+    private func finishClearingHome() -> Bool {
+        guard defaults.bool(forKey: Self.homeClearedKey) else { return true }
+        let status = keychain.delete(Self.query(Self.homeAccount))
+        guard status == errSecSuccess || status == errSecItemNotFound else { return false }
+        defaults.removeObject(forKey: Self.homeClearedKey)
+        return true
     }
 
     func loadWithdrawal() -> PresenceWithdrawal? {
