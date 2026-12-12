@@ -892,11 +892,12 @@ final class PresenceReporterTests: XCTestCase {
         XCTAssertNil(store.record.isUnpaired, "Removed on the next refresh")
         XCTAssertEqual(location.monitored?.home, PresenceFixture.home)
 
-        // An unpair that can't be recorded deletes the home point, so a relaunch watches nothing.
+        // An unpair that can't be recorded changes nothing: a relaunch would watch the home of an unpaired iPhone.
         store.failWrites = true
-        reporter.stop(clearingOptIn: false)
-        XCTAssertFalse(reporter.hasHome)
-        XCTAssertNil(store.loadHome())
+        XCTAssertFalse(reporter.stop(clearingOptIn: false))
+        XCTAssertFalse(reporter.isUnpaired)
+        XCTAssertEqual(store.loadHome(), PresenceFixture.home)
+        XCTAssertEqual(location.monitored?.home, PresenceFixture.home)
     }
 
     func testCoreLocationMappingAndInertSeam() async {
@@ -1689,6 +1690,24 @@ final class AlarmPresenceAppTests: XCTestCase {
         XCTAssertNil(harness.location.monitored)
     }
 
+    func testUnpairDropsARotationThatWasNeverSent() async throws {
+        let enrolled = PresenceFixture.token(presence: true)
+        let harness = try await makeHarness(token: enrolled)
+        harness.tokens.failNextRotationJournalSave { $0.contains { $0.state == .sent } }
+        do {
+            _ = try await harness.app.pairReceiptsByExchange()
+            XCTFail("The rotation could not be recorded as sent")
+        } catch {}
+        XCTAssertEqual(harness.tokens.loadRotationJournal().map(\.state), [.intent])
+        XCTAssertEqual(harness.tokens.load(), enrolled)
+
+        try await harness.app.unpairReceipts(XCTUnwrap(harness.app.receiptUnpairTarget()))
+        XCTAssertNil(harness.tokens.load())
+        XCTAssertTrue(harness.tokens.loadRotationJournal().isEmpty)
+        XCTAssertTrue(harness.app.presence.isUnpaired)
+        XCTAssertNil(harness.location.monitored)
+    }
+
     func testAnOptOutDuringARefusedRotationIsNotSentAgain() async throws {
         let harness = try await makeHarness(token: PresenceFixture.token(presence: true))
         let app = harness.app
@@ -2039,23 +2058,31 @@ final class PresenceSystemAdapterTests: XCTestCase {
         store.isEnabled = true
         try store.saveHome(PresenceFixture.home)
         let location = FakePresenceLocation()
+        let polls = AsyncStream.makeStream(of: Void.self)
+        let held = polls.stream
         let reporter = PresenceReporter(api: PresenceAPIRecorder(), location: location, store: store, scheduler: scheduler,
-                                        sleep: { _ in await Task.yield() })
+                                        sleep: { _ in for await _ in held {} })
         var isPaired = true
         reporter.target = { isPaired ? PresenceFixture.target : nil }
         reporter.isAllowed = { true }
         scheduler.onRefresh = { await reporter.backgroundRefresh() }
         let run = try XCTUnwrap(handler)
 
-        // Paired, and iOS never answers with a place: the next refresh is asked for, then the phone is unpaired.
+        // Paired, and iOS has not answered with a place: the refresh asks for the next one and waits.
+        let initial = submitted
         let waiting = FakeRefreshTask()
         run(waiting)
-        try await waitUntil("asked for the next one") { submitted > 0 }
+        try await waitUntil("waiting for a place") { submitted == initial + 1 }
+        XCTAssertEqual(waiting.completions, [])
+
+        // Unpaired meanwhile: neither this refresh nor one iOS still delivers asks for another.
+        let before = submitted
         isPaired = false
         reporter.stop(clearingOptIn: false)
+        polls.continuation.finish()
         try await waitUntil("the waiting refresh ended") { waiting.completions == [true] }
+        XCTAssertEqual(submitted, before)
 
-        let before = submitted
         let late = FakeRefreshTask()
         run(late)
         try await waitUntil("a late refresh ended") { late.completions == [true] }
@@ -2391,34 +2418,6 @@ final class PresenceLockedKeychainTests: XCTestCase {
     }
 
     // MARK: A home point belongs to one opt-in
-
-    func testAnUnpairThatNeitherMarksNorDeletesTheHomeIsStillFinalAfterARelaunch() throws {
-        let defaults = try defaults()
-        let keychain = LockableKeychain()
-        let store = KeychainPresenceHomeStore(defaults: defaults, keychain: keychain)
-        let reporter = PresenceReporter(api: nil, location: FakePresenceLocation(), store: store)
-        reporter.setEnabled(true, for: Self.binding)
-        try store.saveHome(PresenceFixture.home)
-        let home = { keychain.item(service: KeychainPresenceHomeStore.service, account: KeychainPresenceHomeStore.homeAccount) }
-
-        keychain.failWrites = true
-        keychain.failDeletes = true
-        reporter.stop(clearingOptIn: false)
-        XCTAssertNotNil(home())
-        let relaunched = KeychainPresenceHomeStore(defaults: defaults, keychain: keychain)
-        XCTAssertTrue(relaunched.isEnabled)
-        XCTAssertNil(relaunched.loadHome())
-
-        // The deletion is tried again, and a home saved later is kept.
-        keychain.failWrites = false
-        try relaunched.saveHome(PresenceFixture.home)
-        XCTAssertEqual(relaunched.loadHome(), PresenceFixture.home)
-        relaunched.clearHome()
-        XCTAssertNil(relaunched.loadHome())
-        keychain.failDeletes = false
-        XCTAssertNil(relaunched.loadHome())
-        XCTAssertNil(home())
-    }
 
     func testAHomePointThatCouldNotBeDeletedIsIgnoredByTheNextOptIn() throws {
         let defaults = try defaults()

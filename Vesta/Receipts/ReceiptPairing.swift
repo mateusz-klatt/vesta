@@ -444,7 +444,7 @@ final class ReceiptPairing {
             let active = try target()
             if let active, try currentActiveToken() != active { return }
             pairingCancelled = true
-            if let active, !isPairing { try finishInstalledRotation(of: active) }
+            if let active, !isPairing { try releaseFromRotation(active) }
             let detached = try detachActive(active)
             // Only once the credential has left the active slot: a kept credential keeps its deadline.
             if occupantLeftActiveSlot(active) { evidenceDetailCooldown.clear() }
@@ -456,12 +456,17 @@ final class ReceiptPairing {
         }
     }
 
-    /// A rotation that installed `active` but could not finish its cleanup still reserves it in the journal, and a
-    /// reserved token is not detached. Finishes the cleanup, or throws so the unpair is reported as failed.
-    private func finishInstalledRotation(of active: StoredReceiptDeviceToken) throws {
-        for record in try store.loadRotationJournal() where record.state == .replaced {
-            guard let replacement = record.replacement, replacement.matchesBearer(active) else { continue }
-            try removeSupersededRotations(after: record, replacement: replacement)
+    /// A token that a rotation reserves in the journal is not detached. Settles the two states that leave it usable:
+    /// a rotation that was never sent, and one that installed `active` but could not clean up. Throws when that can't
+    /// be stored, so the unpair is reported as failed. After a rotation with an unknown outcome the token is unusable
+    /// already, and its record stays for recovery.
+    private func releaseFromRotation(_ active: StoredReceiptDeviceToken) throws {
+        for record in try store.loadRotationJournal() {
+            if record.state == .intent, record.priorToken.matchesBearer(active) {
+                try removeRotation(record)
+            } else if record.state == .replaced, let replacement = record.replacement, replacement.matchesBearer(active) {
+                try removeSupersededRotations(after: record, replacement: replacement)
+            }
         }
     }
 

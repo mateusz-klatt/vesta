@@ -282,7 +282,7 @@ final class AppState {
     func unpairReceipts(_ target: ReceiptUnpairTarget) async throws {
         guard target.accessGeneration == receiptAccessGeneration else { return }
         // Stop before the revocation await. The opt-in and home stay, so pairing again enrolls this iPhone.
-        presence.stop(clearingOptIn: false)
+        guard presence.stop(clearingOptIn: false) else { throw DevicePairingError.storage }
         requestPresencePair(false)
         defer { presence.settleUnpaired() }
         // Unpair also ends alarm push: delete the registration with the session, then unregister from APNs.
