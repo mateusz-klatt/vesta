@@ -140,6 +140,9 @@ final class AlarmStore {
         }
     }
 
+    /// A cursor whose page brought nothing new. A live refresh doesn't offer it again; a pull does.
+    @ObservationIgnored private var exhaustedCursor: String?
+
     /// Reads the status and the events from page one until they cover the rows loaded now, or page one
     /// alone for a reset. The list and its cursor change in one step; if any read fails, the old ones stay.
     /// A newer reload or a clear discards this one's result.
@@ -176,7 +179,8 @@ final class AlarmStore {
             }
             status = loadedStatus
             events = page.events
-            nextCursor = page.nextCursor
+            if wanted == 0 { exhaustedCursor = nil }
+            nextCursor = page.nextCursor == exhaustedCursor ? nil : page.nextCursor
             if [.load, .unavailable, .rateLimited, .forbidden].contains(failure) { failure = nil }
         } catch {
             guard isLive(captured), revision == loadRevision else { return }
@@ -235,6 +239,7 @@ final class AlarmStore {
                 let newRows = page.events.filter { !known.contains($0.id) }
                 events += newRows
                 // A page without a new row ends the list, so a repeating cursor cannot keep Load more there.
+                if newRows.isEmpty { exhaustedCursor = cursor }
                 nextCursor = newRows.isEmpty ? nil : page.nextCursor
                 // A pull that a write cancelled before this page was asked for must not drop it again.
                 resetRequested = false

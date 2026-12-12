@@ -889,6 +889,10 @@ final class AlarmStoreTests: XCTestCase {
         await store.loadMore()
         XCTAssertEqual(store.events.map(\.id), ["e0", "e1"])
         XCTAssertFalse(store.hasMoreEvents, "Load more cannot repeat the same page")
+        await store.refreshLive()
+        XCTAssertFalse(store.hasMoreEvents, "A live refresh does not bring it back")
+        await store.load()
+        XCTAssertTrue(store.hasMoreEvents, "A pull starts over")
     }
 
     func testAnAckDuringAPullKeepsThePageLoadedAfterIt() async throws {
