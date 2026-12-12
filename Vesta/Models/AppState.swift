@@ -1338,6 +1338,8 @@ final class AppState {
             // Reconcile with the current intent once this exchange settles, and send a place that was
             // waiting for the newly installed bearer.
             if session == sessionStore.currentSnapshot() {
+                // Also after an exchange that failed once its token was installed.
+                presence.settleUnpaired()
                 unenrollPresenceIfNeeded()
                 pairForPresenceIfNeeded()
                 presence.deliverPending()
@@ -1370,7 +1372,6 @@ final class AppState {
                 let enrolledAgain = withdrawal == presence.withdrawal
                     && token.issuedPermissions?.contains(Permission.presenceReport.rawValue) == true
                 presence.tokenInstalled(token.credential.tokenID, enrolledAgain: enrolledAgain)
-                presence.settleUnpaired()
             }
             return installed
         } catch DeviceExchangeError.http(403, "budget_forbidden") {

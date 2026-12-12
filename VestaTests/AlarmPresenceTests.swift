@@ -1614,6 +1614,22 @@ final class AlarmPresenceAppTests: XCTestCase {
         XCTAssertEqual(harness.location.monitored?.home, PresenceFixture.home)
     }
 
+    func testAnEnrollmentWhoseCleanupFailsIsStillWatched() async throws {
+        // After Unpair, Vesta paired for receipts by itself.
+        let harness = try await makeHarness(token: PresenceFixture.token(presence: false))
+        harness.store.update { $0.isUnpaired = true }
+        harness.app.presence.settleUnpaired()
+        XCTAssertNil(harness.location.monitored)
+
+        harness.tokens.failNextPendingSave()
+        await harness.app.setPresenceHome()
+        try await waitUntil("enrolled and watching") {
+            harness.tokens.load()?.issuedPermissions?.contains(Permission.presenceReport.rawValue) == true
+                && harness.location.monitored != nil
+        }
+        XCTAssertFalse(harness.app.presence.isUnpaired)
+    }
+
     func testUnpairDropsAnEnrollmentRequestAndALateHomeFix() async throws {
         let location = FakePresenceLocation()
         let harness = try await makeHarness(token: PresenceFixture.token(presence: true), location: location)
