@@ -147,7 +147,7 @@ final class AppState {
     /// next sign-in or an explicit sign-out; neither the token nor the intent is touched.
     private var expiredPresenceSession: BoundSession?
     /// hestia ended the session, rather than the user: the sign-in screen says so.
-    var sessionEnded: Bool { expiredPresenceSession != nil }
+    var sessionEnded: Bool { expiredPresenceSession != nil || rejectedLegacyBearer }
 
     private struct DiscoveryFence: Equatable {
         let session: Int

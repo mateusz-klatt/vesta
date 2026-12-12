@@ -152,7 +152,14 @@ struct AlarmView: View {
 
 /// What went wrong, kept in view above a scrolling list.
 struct AlarmNotice: View {
+    @Environment(\.locale) private var locale
     let message: LocalizedStringResource
+
+    private var text: String {
+        var message = message
+        message.locale = locale
+        return String(localized: message)
+    }
 
     var body: some View {
         Label { Text(message) } icon: { Image(systemName: "exclamationmark.circle") }
@@ -162,5 +169,9 @@ struct AlarmNotice: View {
             .padding(.vertical, 10)
             .background(.bar)
             .accessibilityIdentifier("alarm.notice")
+            // It can appear far from the button that caused it. VoiceOver reads it without moving its focus.
+            .onChange(of: text, initial: true) { _, text in
+                AccessibilityNotification.Announcement(text).post()
+            }
     }
 }
