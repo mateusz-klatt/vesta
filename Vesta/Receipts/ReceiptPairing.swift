@@ -344,6 +344,11 @@ final class ReceiptPairing {
         try store.load()
     }
 
+    func hasWithdrawalRotation(for binding: PresenceBinding) throws -> Bool {
+        let account = BoundSession(origin: binding.origin, actor: binding.actor, token: "")
+        return try matchingRotation(for: account, active: store.load()) != nil
+    }
+
     /// Save the full issuing credential for exact revocation before clearing
     /// the active slot. A crash after either operation leaves a copy for cleanup.
     func detachActive(_ expected: StoredReceiptDeviceToken?) throws -> StoredReceiptDeviceToken? {
@@ -591,6 +596,21 @@ final class ReceiptPairing {
     func invalidate(_ used: StoredReceiptDeviceToken) {
         _ = handleTokenRejection(used, status: 401, code: "device_token_revoked")
     }
+
+    /// Apply a withdrawal only to the bearer that made it. Nil permissions mean it was revoked.
+    func applyPresenceWithdrawal(_ used: StoredReceiptDeviceToken, remaining: [String]?) throws -> Bool {
+        guard !isBusy, try store.load() == used, try !protectsFromUse(used) else { return false }
+        guard let remaining else {
+            return handleTokenRejection(used, status: 401, code: "device_token_revoked") == .retired
+        }
+        let ceiling = Set(remaining.compactMap(Permission.init(rawValue:)))
+            .intersection(Permission.deviceEligibleIDs).map(\.rawValue).sorted()
+        try store.save(.init(server: used.server, provenance: used.provenance, actor: used.actor,
+                             owner: used.owner, ownerKey: used.ownerKey, issuedPermissions: remaining,
+                             lastUsableCeiling: ceiling, deviceScope: used.deviceScope, credential: used.credential))
+        refreshDisplayedStatus()
+        return true
+    }
 }
 
 extension ReceiptPairing {
@@ -602,6 +622,8 @@ extension ReceiptPairing {
                   reason: ExchangeReason = .automatic,
                   deniedCredential: StoredReceiptDeviceToken? = nil,
                   presenceOptIn: Bool = false,
+                  withdrawingPresence: Bool = false,
+                  replacePresence: Bool = false,
                   presenceConsent: @MainActor () -> Bool = { true },
                   didInstall: @MainActor (StoredReceiptDeviceToken) -> Void = { _ in }) async throws -> Bool {
         guard !isBusy, let actor = session.actor, !actor.isEmpty,
@@ -615,7 +637,8 @@ extension ReceiptPairing {
         let budgetEligible = NativeBudgetGate.isEligible(enabled: nativeBudgetEnabled, features: publishedFeatures,
                                                          capabilities: capabilities)
         let reviewEligible = ReceiptReviewGate.isEligible(enabled: receiptReviewEnabled, capabilities: capabilities)
-        guard capabilities.canUseReceipts || budgetEligible else { return false }
+        let mayExchange = capabilities.canUseReceipts || budgetEligible || (replacePresence && freshOptIn)
+        guard mayExchange || withdrawingPresence else { return false }
         let retryingRejectedRequest = rejectedRequestSession == session
         if retryingRejectedRequest, reason != .manual, reason != .refresh { return false }
 
@@ -626,6 +649,7 @@ extension ReceiptPairing {
 
         let active = try store.load()
         let journal = try matchingRotation(for: session, active: active)
+        guard mayExchange || journal != nil else { return false }
         let hasUnattributedActive = active.map {
             $0.provenance == .legacyMigrated1x && $0.actor == nil && OriginMatcher.matches($0.server, session.origin)
         } ?? false
@@ -639,8 +663,8 @@ extension ReceiptPairing {
             isBound(token, to: session) && (token.provenance == .exchanged || selfSlotEligible) ? token : nil
         }
         // A rotation cannot add presence.report, so turning reporting on replaces a token without it.
-        let replacesForPresence = reason == .presence && freshOptIn && journal == nil
-            && eligibleActive.map(Self.carriesPresence) == false
+        let replacesForPresence = freshOptIn && journal == nil
+            && (replacePresence || (reason == .presence && eligibleActive.map(Self.carriesPresence) == false))
         if reason == .presence, !replacesForPresence { return false }
         let prior: StoredReceiptDeviceToken?
         if replacesForPresence {
@@ -665,7 +689,7 @@ extension ReceiptPairing {
            try !store.loadRollbackQuarantine().contains(where: eligibleActive.matchesBearer),
            !needsSameLedgerScopeUpgrade(eligibleActive, capabilities: capabilities,
                                         budgetEligible: budgetEligible, reviewEligible: reviewEligible),
-           !(Self.carriesPresence(eligibleActive) && !presenceOptIn) { return false }
+           !(Self.carriesPresence(eligibleActive) && !presenceOptIn && !withdrawingPresence) { return false }
         if reason == .ceilingExpansion {
             // A pending journal is recovered by the normal exchange path. A 403
             // rotates only when this same bearer is still active and selected,

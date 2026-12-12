@@ -302,10 +302,12 @@ private actor PresencePairingStub: DevicePairingAPI {
 
 private final class PresenceTransport: ClientTransport, @unchecked Sendable {
     struct Record: Sendable {
+        let method: HTTPRequest.Method
         let path: String?
         let authorization: String?
         let contract: String?
         let cookie: String?
+        let hasBody: Bool
         let body: [String: String]
     }
 
@@ -345,9 +347,9 @@ private final class PresenceTransport: ClientTransport, @unchecked Sendable {
             let data = try await Data(collecting: body, upTo: 4096)
             decoded = try JSONDecoder().decode([String: String].self, from: data)
         }
-        let record = Record(path: request.path, authorization: request.headerFields[.authorization],
+        let record = Record(method: request.method, path: request.path, authorization: request.headerFields[.authorization],
                             contract: request.headerFields[PresenceFixture.contractHeader],
-                            cookie: request.headerFields[.cookie], body: decoded)
+                            cookie: request.headerFields[.cookie], hasBody: body != nil, body: decoded)
         let reply: Reply = lock.withLock {
             recorded.append(record)
             return replies.isEmpty ? fallback : replies.removeFirst()
@@ -356,6 +358,359 @@ private final class PresenceTransport: ClientTransport, @unchecked Sendable {
         response.headerFields[.contentType] = "application/json"
         if let retryAfter = reply.retryAfter { response.headerFields[HTTPField.Name("Retry-After")!] = retryAfter }
         return (response, HTTPBody(reply.json))
+    }
+}
+
+private actor WithdrawalAPIStub: PresenceWithdrawingAPI {
+    private(set) var targets: [PresenceReportTarget] = []
+    private var response: CheckedContinuation<PresenceWithdrawalResult, any Error>?
+
+    var isWaiting: Bool { response != nil }
+
+    func withdrawPresence(from target: PresenceReportTarget) async throws -> PresenceWithdrawalResult {
+        targets.append(target)
+        return try await withCheckedThrowingContinuation { response = $0 }
+    }
+
+    func reply(_ result: Result<PresenceWithdrawalResult, any Error>) {
+        let waiting = response
+        response = nil
+        waiting?.resume(with: result)
+    }
+}
+
+@MainActor
+final class PresenceWithdrawalTests: XCTestCase {
+    private static let credential = ReceiptDeviceToken(
+        token: "hdt1.synthetic-presence", tokenID: "test-phone", expiresAt: .string("test-expiry")
+    )
+    private static let kept = PresenceWithdrawalResult(
+        ok: true, withdrawn: true, tokenRevoked: false, issuedPermissions: ["budget.view"]
+    )
+    private static let revoked = PresenceWithdrawalResult(
+        ok: true, withdrawn: true, tokenRevoked: true, issuedPermissions: []
+    )
+
+    @MainActor
+    private struct Phone {
+        let defaults: UserDefaults
+        let keychain = LockableKeychain()
+        let tokens: MemoryDeviceTokenStore
+        let session: CredentialSessionStore
+        let pairing = PresencePairingStub(issuePresence: true)
+        let reports = PresenceAPIRecorder()
+        let mock = MockHestiaAPI()
+
+        init(token: StoredReceiptDeviceToken, allowsBudget: Bool = false,
+             features: ServerFeatures = PresenceFixture.features) async throws {
+            defaults = try XCTUnwrap(UserDefaults(suiteName: "vesta.withdrawal.\(UUID())"))
+            tokens = MemoryDeviceTokenStore(token)
+            session = CredentialSessionStore(backendURLStore: BackendURLStore(userDefaults: defaults),
+                                             keychain: TestSessionKeychain())
+            try session.commitAuthoritative(origin: PresenceFixture.origin, actor: "owner", token: "v2.test.session")
+            let store = KeychainPresenceHomeStore(defaults: defaults, keychain: keychain)
+            store.isEnabled = true
+            try store.saveHome(PresenceFixture.home)
+            await mock.setFeatures(features)
+            await mock.setCapabilities(allowsBudget ? PresenceFixture.capabilities(presence: true)
+                : Capabilities(user: "owner", installation: [.presenceReport]))
+        }
+
+        var storedPresence: KeychainPresenceHomeStore {
+            KeychainPresenceHomeStore(defaults: defaults, keychain: keychain)
+        }
+
+        func launch(using api: WithdrawalAPIStub, waits: SleepGate = SleepGate()) async -> AppState {
+            let presence = PresenceReporter(api: reports, location: FakePresenceLocation(), store: storedPresence)
+            let app = AppState(api: mock, receiptPairing: ReceiptPairing(api: pairing, store: tokens,
+                                                                       serverURL: { PresenceFixture.origin }),
+                               sessionStore: session, events: { _ in AsyncStream { $0.finish() } }, presence: presence,
+                               presenceWithdrawalAPI: api, presenceWithdrawalSleep: { try await waits.sleep($0) })
+            await app.connect()
+            return app
+        }
+    }
+
+    private func token(_ permissions: [Permission],
+                       credential: ReceiptDeviceToken = PresenceWithdrawalTests.credential) -> StoredReceiptDeviceToken {
+        StoredReceiptDeviceToken(server: PresenceFixture.origin, provenance: .exchanged, actor: "owner",
+                                 owner: "owner", ownerKey: PresenceFixture.ownerKey, issuedPermissions: permissions.map(\.rawValue),
+                                 deviceScope: .device, credential: credential)
+    }
+
+    func testWithdrawUsesOnlyTheBoundBearerAndItsOwnContract() async throws {
+        let reply = #"{"ok":true,"withdrawn":false,"token_revoked":false,"issued_permissions":["budget.view"]}"#
+        let transport = PresenceTransport(json: reply)
+        let target = PresenceReportTarget(origin: PresenceFixture.origin, credential: Self.credential)
+        let result = try await APIClient(transport: transport).withdrawPresence(from: target)
+        XCTAssertFalse(result.withdrawn)
+        let request = try XCTUnwrap(transport.records.first)
+        XCTAssertEqual(request.method, .delete)
+        XCTAssertEqual(request.path, "/api/alarm/presence")
+        XCTAssertEqual(request.authorization, "Bearer \(Self.credential.token)")
+        XCTAssertEqual(request.contract, "0.101.0")
+        XCTAssertNil(request.cookie)
+        XCTAssertFalse(request.hasBody)
+    }
+
+    func testWithdrawMapsOnlyKnownRefusalsAndRetryAfter() async throws {
+        let target = PresenceReportTarget(origin: PresenceFixture.origin, credential: Self.credential)
+        let cases: [(Int, String, PresenceWithdrawalFailure)] = [
+            (401, "device_token_revoked", .revoked), (401, "device_token_expired", .expired),
+            (401, "device_token_invalid", .invalid), (401, "proxy_denied", .retryable(delay: nil)),
+            (400, "contract_version_invalid", .unavailable),
+            (403, "budget_forbidden", .unavailable), (404, "", .unavailable), (405, "", .unavailable),
+            (429, "alarm_rate_limited", .retryable(delay: 23)), (503, "", .retryable(delay: nil)),
+        ]
+        for (status, code, failure) in cases {
+            let transport = PresenceTransport(status: status, json: "{\"error\":\"\(code)\"}", retryAfter: "23")
+            do {
+                _ = try await APIClient(transport: transport).withdrawPresence(from: target)
+                XCTFail("Expected failure for \(status) \(code)")
+            } catch {
+                XCTAssertEqual(error as? PresenceWithdrawalFailure, failure)
+            }
+        }
+    }
+
+    func testLastPermissionRevokesTheToken() async throws {
+        for result: Result<PresenceWithdrawalResult, any Error> in [.success(Self.revoked), .failure(PresenceWithdrawalFailure.revoked)] {
+            let phone = try await Phone(token: token([.presenceReport]))
+            let api = WithdrawalAPIStub()
+            let app = await phone.launch(using: api)
+            app.setPresenceEnabled(false)
+            try await waitUntil("withdrawal sent") { await api.isWaiting }
+            await api.reply(result)
+            try await waitUntil("credential removed") { phone.tokens.load() == nil && app.presence.pendingWithdrawal == nil }
+            XCTAssertEqual(app.receiptPairing.status, .pairAgain)
+            let exchanges = await phone.pairing.optIns
+            let revocations = await phone.pairing.revokedTokens
+            XCTAssertTrue(exchanges.isEmpty)
+            XCTAssertTrue(revocations.isEmpty)
+        }
+    }
+
+    func testRemainingPermissionKeepsTheSameBearer() async throws {
+        let phone = try await Phone(token: token([.presenceReport, .budgetView]))
+        let api = WithdrawalAPIStub()
+        let app = await phone.launch(using: api)
+        app.setPresenceEnabled(false)
+        app.setPresenceEnabled(false)
+        try await waitUntil("withdrawal sent") { await api.isWaiting }
+        await api.reply(.success(Self.kept))
+        try await waitUntil("withdrawal settled") { app.presence.pendingWithdrawal == nil }
+        XCTAssertFalse(app.presence.isEnabled)
+        XCTAssertEqual(phone.tokens.load()?.credential, Self.credential)
+        XCTAssertEqual(phone.tokens.load()?.issuedPermissions, ["budget.view"])
+        XCTAssertEqual(phone.tokens.load()?.lastUsableCeiling, ["budget.view"])
+        let targets = await api.targets
+        XCTAssertEqual(targets.map(\.credential), [Self.credential])
+    }
+
+    func testLostReplySurvivesRelaunchAndRepeatCompletesIt() async throws {
+        let phone = try await Phone(token: token([.presenceReport, .budgetView]))
+        let initial = WithdrawalAPIStub()
+        let waits = SleepGate()
+        var app: AppState? = await phone.launch(using: initial, waits: waits)
+        app?.setPresenceEnabled(false)
+        XCTAssertNil(phone.keychain.item(service: KeychainPresenceHomeStore.service,
+                                         account: KeychainPresenceHomeStore.homeAccount))
+        try await waitUntil("withdrawal sent") { await initial.isWaiting }
+        await initial.reply(.failure(URLError(.networkConnectionLost)))
+        try await waitUntil("retry scheduled") { await waits.pending == 1 }
+        app = nil
+        await waits.releaseAll()
+        XCTAssertFalse(phone.storedPresence.isEnabled)
+        XCTAssertNil(phone.storedPresence.record.consentID)
+        XCTAssertNil(phone.storedPresence.record.account)
+        XCTAssertNotNil(phone.storedPresence.record.pendingWithdrawal)
+
+        let repeatAPI = WithdrawalAPIStub()
+        let relaunched = await phone.launch(using: repeatAPI)
+        XCTAssertNil(phone.storedPresence.loadHome())
+        XCTAssertFalse(relaunched.presence.hasHome)
+        try await waitUntil("repeat sent") { await repeatAPI.isWaiting }
+        await repeatAPI.reply(.success(.init(ok: true, withdrawn: false, tokenRevoked: false,
+                                             issuedPermissions: ["budget.view"])))
+        try await waitUntil("durable withdrawal cleared") { relaunched.presence.pendingWithdrawal == nil }
+        XCTAssertNil(phone.storedPresence.record.pendingWithdrawal)
+        XCTAssertEqual(phone.tokens.load()?.credential, Self.credential)
+        XCTAssertEqual(phone.tokens.load()?.issuedPermissions, ["budget.view"])
+    }
+
+    func testInvalidAfterRotationRetriesWithTheNewBearer() async throws {
+        let phone = try await Phone(token: token([.presenceReport, .budgetView]))
+        let api = WithdrawalAPIStub()
+        let app = await phone.launch(using: api)
+        app.setPresenceEnabled(false)
+        try await waitUntil("original bearer in flight") { await api.isWaiting }
+        let newer = ReceiptDeviceToken(token: "hdt1.synthetic-rotated", tokenID: Self.credential.tokenID,
+                                       expiresAt: .string("test-expiry"))
+        try phone.tokens.save(token([.presenceReport, .budgetView], credential: newer))
+        await api.reply(.failure(PresenceWithdrawalFailure.invalid))
+        try await waitUntil("new bearer in flight") { await api.isWaiting }
+        let targets = await api.targets
+        XCTAssertEqual(targets.map(\.credential), [Self.credential, newer])
+        await api.reply(.success(Self.kept))
+        try await waitUntil("new bearer narrowed") { app.presence.pendingWithdrawal == nil }
+        XCTAssertEqual(phone.tokens.load()?.credential, newer)
+    }
+
+    func testRateLimitPersistsTheRetryWindowAndDefersForegroundRetry() async throws {
+        let phone = try await Phone(token: token([.presenceReport, .budgetView]))
+        let api = WithdrawalAPIStub()
+        let waits = SleepGate()
+        let app = await phone.launch(using: api, waits: waits)
+        app.setPresenceEnabled(false)
+        try await waitUntil("withdrawal sent") { await api.isWaiting }
+        await api.reply(.failure(PresenceWithdrawalFailure.retryable(delay: 23)))
+        try await waitUntil("rate-limit wait") { await waits.pending == 1 }
+        let durations = await waits.waits
+        XCTAssertEqual(durations, [.seconds(23)])
+        XCTAssertNotNil(phone.storedPresence.record.pendingWithdrawal?.retryAfter)
+        await app.refresh()
+        let before = await api.targets
+        XCTAssertEqual(before.count, 1)
+        await waits.releaseAll()
+        try await waitUntil("withdrawal retried") { await api.isWaiting }
+        await api.reply(.success(Self.kept))
+        try await waitUntil("withdrawal settled") { app.presence.pendingWithdrawal == nil }
+    }
+
+    func testOlderServerFallsBackToRotationWithoutOptIn() async throws {
+        let phone = try await Phone(token: PresenceFixture.token(presence: true, credential: Self.credential),
+                                    allowsBudget: true)
+        let api = WithdrawalAPIStub()
+        let app = await phone.launch(using: api)
+        app.setPresenceEnabled(false)
+        try await waitUntil("compatibility request sent") { await api.isWaiting }
+        await api.reply(.failure(PresenceWithdrawalFailure.unavailable))
+        try await waitUntil("legacy rotation settled") {
+            phone.tokens.load()?.issuedPermissions?.contains("presence.report") == false
+        }
+        let exchanges = await phone.pairing.optIns
+        let priors = await phone.pairing.priors
+        XCTAssertEqual(exchanges, [false])
+        XCTAssertEqual(priors, [Self.credential.token])
+        XCTAssertNil(app.presence.pendingWithdrawal)
+        XCTAssertNil(phone.storedPresence.loadHome())
+    }
+
+    func testWithoutNegotiatedDeviceExchangeTheWithdrawalEndpointIsNeverCalled() async throws {
+        let features = ServerFeatures(authContract: 2, features: [.capabilities], qrOrigin: nil, isLegacy: false)
+        let phone = try await Phone(token: token([.presenceReport]), features: features)
+        let api = WithdrawalAPIStub()
+        let app = await phone.launch(using: api)
+        app.setPresenceEnabled(false)
+        await app.refresh()
+        let targets = await api.targets
+        XCTAssertTrue(targets.isEmpty)
+        XCTAssertNil(app.presence.pendingWithdrawal)
+    }
+
+    func testExpiredOrInvalidUnchangedBearerAllowsAReplacementWithoutPresence() async throws {
+        for failure: PresenceWithdrawalFailure in [.expired, .invalid] {
+            let phone = try await Phone(token: PresenceFixture.token(presence: true, credential: Self.credential),
+                                        allowsBudget: true)
+            let api = WithdrawalAPIStub()
+            let app = await phone.launch(using: api)
+            app.setPresenceEnabled(false)
+            try await waitUntil("withdrawal sent") { await api.isWaiting }
+            await phone.pairing.failNext(with: .http(status: 409, code: "device_token_prior_invalid"))
+            await api.reply(.failure(failure))
+            try await waitUntil("a fresh bearer was installed") {
+                app.presence.pendingWithdrawal == nil && phone.tokens.load()?.credential.tokenID == "fresh-token-id"
+            }
+            let optIns = await phone.pairing.optIns
+            let priors = await phone.pairing.priors
+            XCTAssertEqual(optIns, [false, false])
+            XCTAssertEqual(priors, [Self.credential.token, nil])
+        }
+    }
+
+    func testPairCompletesWhileWithdrawalIsInFlight() async throws {
+        let phone = try await Phone(token: PresenceFixture.token(presence: true, credential: Self.credential),
+                                    allowsBudget: true)
+        let api = WithdrawalAPIStub()
+        let app = await phone.launch(using: api)
+        app.setPresenceEnabled(false)
+        try await waitUntil("withdrawal in flight") { await api.isWaiting }
+        let paired = try await app.pairReceiptsByExchange()
+        XCTAssertTrue(paired)
+        XCTAssertNil(app.presence.pendingWithdrawal)
+        XCTAssertEqual(phone.tokens.load()?.issuedPermissions?.contains("presence.report"), false)
+        await api.reply(.success(Self.revoked))
+        let optIns = await phone.pairing.optIns
+        XCTAssertEqual(optIns, [false])
+    }
+
+    func testMissingBearerWithoutJournalEndsWithdrawal() async throws {
+        let phone = try await Phone(token: PresenceFixture.token(presence: true, credential: Self.credential),
+                                    allowsBudget: true)
+        let api = WithdrawalAPIStub()
+        let app = await phone.launch(using: api)
+        app.setPresenceEnabled(false)
+        try await waitUntil("withdrawal in flight") { await api.isWaiting }
+        try phone.tokens.clear()
+        await api.reply(.failure(PresenceWithdrawalFailure.invalid))
+        try await waitUntil("withdrawal cleared") { app.presence.pendingWithdrawal == nil }
+        await app.refresh()
+        XCTAssertEqual(phone.tokens.load()?.credential.tokenID, "fresh-token-id")
+    }
+
+    func testUnpairCompletesWithdrawalWhenRevocationIsQueued() async throws {
+        let phone = try await Phone(token: token([.presenceReport]))
+        let api = WithdrawalAPIStub()
+        let app = await phone.launch(using: api)
+        app.setPresenceEnabled(false)
+        try await waitUntil("withdrawal in flight") { await api.isWaiting }
+        await phone.pairing.failNextRevoke()
+        try await app.unpairReceipts(XCTUnwrap(app.receiptUnpairTarget()))
+        XCTAssertEqual(phone.tokens.pending.map(\.credential), [Self.credential])
+        XCTAssertNil(phone.tokens.load())
+        XCTAssertNil(phone.storedPresence.record.pendingWithdrawal)
+        await api.reply(.success(Self.revoked))
+    }
+
+    func testScopeUpgradeProceedsDuringWithdrawalBackoff() async throws {
+        let phone = try await Phone(token: token([.presenceReport, .budgetView]))
+        let api = WithdrawalAPIStub()
+        let waits = SleepGate()
+        let app = await phone.launch(using: api, waits: waits)
+        app.setPresenceEnabled(false)
+        try await waitUntil("withdrawal sent") { await api.isWaiting }
+        await api.reply(.failure(PresenceWithdrawalFailure.retryable(delay: nil)))
+        try await waitUntil("withdrawal backoff") { await waits.pending == 1 }
+        await phone.mock.setCapabilities(PresenceFixture.capabilities(presence: true))
+        await app.refresh()
+        XCTAssertNil(app.presence.pendingWithdrawal)
+        XCTAssertEqual(phone.tokens.load()?.issuedPermissions?.contains("budget.receipts.add"), true)
+        await waits.releaseAll()
+    }
+
+    func testOptInReplacesThePossiblyWithdrawnBearerAndFencesItsReply() async throws {
+        let phone = try await Phone(token: token([.presenceReport]))
+        let api = WithdrawalAPIStub()
+        let app = await phone.launch(using: api)
+        app.setPresenceEnabled(false)
+        try await waitUntil("withdrawal in flight") { await api.isWaiting }
+        app.setPresenceEnabled(true)
+        XCTAssertFalse(app.presence.hasHome)
+        XCTAssertNotNil(app.presence.reenrollAfterWithdrawal)
+        await app.setPresenceHome()
+        try await waitUntil("new enrollment installed") {
+            app.presence.reenrollAfterWithdrawal == nil && phone.tokens.load()?.credential.tokenID == "fresh-token-id"
+        }
+        await api.reply(.success(Self.revoked))
+        app.presence.handle(.entered)
+        try await waitUntil("report with the new enrollment") { app.presence.lastReported == .home }
+        XCTAssertTrue(app.presence.isEnabled)
+        XCTAssertNil(app.presence.pendingWithdrawal)
+        XCTAssertEqual(phone.tokens.load()?.credential.tokenID, "fresh-token-id")
+        let exchanges = await phone.pairing.optIns
+        let priors = await phone.pairing.priors
+        XCTAssertEqual(exchanges, [true])
+        XCTAssertEqual(priors, [nil])
     }
 }
 
