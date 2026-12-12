@@ -716,7 +716,7 @@ final class AppState {
 
     // MARK: - Away alarm screen and push
 
-    /// The alarm screen needs `alarm.view` and `system.manage_users` from a signed-in actor. Older servers never grant it, so the
+    /// The alarm screen needs `alarm.view` from a signed-in actor. Servers without the alarm never grant it, so the
     /// screen and the push toggle stay hidden there without a request.
     var canViewAlarm: Bool {
         alarmAPI != nil && alarmPushAllowedByCapabilities
@@ -725,6 +725,11 @@ final class AppState {
     /// `alarm.control`: without it the mode and acknowledgements are read-only.
     var canControlAlarm: Bool {
         canViewAlarm && capabilities?.canControlAlarm == true
+    }
+
+    /// The presence devices: `alarm.control` and `system.manage_users`.
+    private var canManageAlarm: Bool {
+        canViewAlarm && capabilities?.canManageAlarm == true
     }
 
     /// **Alarm notifications** in Settings. hestia delivers alarm pushes only to accounts with `alarm.view`.
@@ -812,7 +817,7 @@ final class AppState {
         let session = sessionGeneration
         let store = AlarmDevicesStore(
             api: api, target: target,
-            canManage: { [weak self] in self?.canControlAlarm ?? false },
+            canManage: { [weak self] in self?.canManageAlarm ?? false },
             // While hestia refuses the alarm screen's own reads.
             isPaused: { [weak self] in self?.alarmRefusal.isRefused == true },
             isCurrent: { [weak self] in
@@ -1903,8 +1908,8 @@ final class AppState {
         if !canControlAlarm {
             // A choice waiting for confirmation must not come back with a later grant.
             activeAlarmStore?.cancelPendingMode()
-            alarmDevices?.cancelRemoval()
         }
+        if !canManageAlarm { alarmDevices?.revokeAccess() }
         // Fail closed: without alarm.view (or on an older hestia) the screen closes and push stops locally.
         if !canViewAlarm {
             // An open screen does not just disappear: Home says why.

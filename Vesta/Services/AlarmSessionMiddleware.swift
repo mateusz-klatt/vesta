@@ -2,7 +2,7 @@ import Foundation
 import HTTPTypes
 import OpenAPIRuntime
 
-/// Binds one alarm request to the manager session it was captured with and maps every non-200 status to
+/// Binds one alarm request to the actor's session and maps every non-200 status to
 /// ``AlarmAPIError`` before the generated client decodes the body.
 struct AlarmSessionMiddleware: ClientMiddleware {
     let target: AlarmSessionTarget

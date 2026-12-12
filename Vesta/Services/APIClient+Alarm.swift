@@ -62,8 +62,8 @@ extension APIClient: PresenceWithdrawingAPI {
     }
 }
 
-/// The alarm screen and push registration. Every request carries only the manager-session bearer it was
-/// captured with, never a device token or cookie, and HTTP failures map before generated decoding.
+/// The alarm screen and push registration use the actor's captured session bearer.
+/// HTTP failures map before generated decoding.
 extension APIClient: AlarmAPI, AlarmPushAPI {
     private func alarmClient(_ target: AlarmSessionTarget) -> Client {
         Client(serverURL: target.origin, transport: transport, middlewares: [AlarmSessionMiddleware(target: target)])

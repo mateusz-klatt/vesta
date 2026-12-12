@@ -95,7 +95,7 @@ private final class PollClock: Sendable {
     }
 }
 
-private actor AlarmAPIStub: AlarmAPI, AlarmPushAPI {
+private actor AlarmAPIStub: AlarmAPI, AlarmPushAPI, AlarmDevicesAPI {
     let log: CallLog
     var statusResult: Result<AlarmStatusWire, AlarmAPIError> = .success(AlarmFixture.status())
     var pages: [String?: AlarmEventsPageWire] = [nil: .init(events: [AlarmFixture.event("e1")], nextCursor: nil)]
@@ -158,6 +158,16 @@ private actor AlarmAPIStub: AlarmAPI, AlarmPushAPI {
         await ackGate.passIfArmed()
         if let ackError { throw ackError }
         return AlarmFixture.event(id, acked: true)
+    }
+
+    func alarmDevices(at target: AlarmSessionTarget) async throws -> [AlarmDeviceWire] {
+        log.append("GET devices")
+        return []
+    }
+
+    func unenrollAlarmDevice(id: String, at target: AlarmSessionTarget) async throws -> AlarmDeviceUnenrollResultWire {
+        log.append("POST unenroll \(id)")
+        return .init(effectiveArmed: false)
     }
 
     func registerAlarmPush(_ registration: AlarmPushRegistration, at target: AlarmSessionTarget) async throws {
@@ -1372,24 +1382,55 @@ final class AlarmAppTests: XCTestCase {
         try await waitUntil("registered") { await harness.api.registeredTokens == [AlarmFixture.apnsHex] }
     }
 
-    func testAlarmViewShowsTheScreenAndToggleAndControlIsSeparate() async throws {
-        let harness = try await makeHarness(capabilities: AlarmFixture.capabilities(view: true))
-        let app = harness.app
-        XCTAssertEqual(app.phase, .ready)
-        XCTAssertTrue(app.canViewAlarm)
-        XCTAssertFalse(app.canControlAlarm)
-        XCTAssertTrue(app.showsAlarmPushSettings)
-        XCTAssertTrue(app.showsAwayAlarmSettings)
-        let store = try XCTUnwrap(app.makeAlarmStore())
-        XCTAssertFalse(store.canControl, "Without alarm.control the mode is read-only")
-        await store.load()
-        XCTAssertNotNil(store.status)
-        app.closeAlarm()
-        XCTAssertTrue(store.isCleared)
+    func testAlarmPermissionMatrix() async throws {
+        let cases: [(name: String, grants: Set<Permission>, view: Bool, control: Bool, devices: Bool)] = [
+            ("none", [], false, false, false),
+            ("view only", [.alarmView], true, false, false),
+            ("view and control", [.alarmView, .alarmControl], true, true, false),
+            ("manager without alarm grants", [.systemManageUsers], false, false, false),
+            ("manager with alarm grants", [.alarmView, .alarmControl, .systemManageUsers], true, true, true),
+        ]
+        for (name, grants, canView, canControl, managesDevices) in cases {
+            let harness = try await makeHarness(capabilities: .init(user: "owner", installation: grants))
+            let app = harness.app
+            XCTAssertEqual(app.phase, .ready, name)
+            XCTAssertEqual(app.canViewAlarm, canView, name)
+            XCTAssertEqual(app.canControlAlarm, canControl, name)
+            XCTAssertEqual(app.showsAlarmPushSettings, canView, name)
+            XCTAssertEqual(app.showsAwayAlarmSettings, canView, name)
+            if canView {
+                try await enablePush(harness)
+            } else {
+                await app.setAlarmPushEnabled(true)
+                XCTAssertEqual(harness.seam.permissionRequests, 0, name)
+            }
 
-        let control = try await makeHarness(capabilities: AlarmFixture.capabilities(view: true, control: true))
-        XCTAssertTrue(control.app.canControlAlarm)
-        XCTAssertEqual(control.app.makeAlarmStore()?.canControl, true)
+            let screen = app.makeAlarmStore()
+            XCTAssertEqual(screen != nil, canView, name)
+            if let screen {
+                await screen.load()
+                XCTAssertNotNil(screen.status, name)
+                let event = try XCTUnwrap(screen.events.first)
+                XCTAssertEqual(screen.canControl, canControl, name)
+                await screen.setMode(.armed)
+                await screen.acknowledge(event)
+
+                XCTAssertEqual(screen.showsPresenceDevices, managesDevices, name)
+                let devices = try XCTUnwrap(screen.devices)
+                XCTAssertEqual(devices.canManage, managesDevices, name)
+                await devices.load()
+                let device = AlarmDevicesAPIStub.device("test-phone")
+                devices.requestRemoval(device)
+                XCTAssertEqual(devices.isConfirmingRemoval, managesDevices, name)
+                await devices.confirmRemoval(device)?.value
+            }
+            XCTAssertEqual(harness.log.count("PUT mode"), canControl ? 1 : 0, name)
+            XCTAssertEqual(harness.log.count("POST ack"), canControl ? 1 : 0, name)
+            XCTAssertEqual(harness.log.count("POST push"), canView ? 1 : 0, name)
+            XCTAssertEqual(harness.log.count("GET devices"), managesDevices ? 2 : 0, name)
+            XCTAssertEqual(harness.log.count("POST unenroll"), managesDevices ? 1 : 0, name)
+            app.closeAlarm()
+        }
     }
 
     func testARefusedModeChangeKeepsTheScreenWhileTheGrantsStand() async throws {
@@ -1571,16 +1612,38 @@ final class AlarmAppTests: XCTestCase {
         XCTAssertFalse(app.pendingAlarmScreen)
     }
 
-    func testAlarmGrantsWithoutManageUsersShowNothing() async throws {
+    func testOlderServerRefusesMemberWithoutLoopingOrSigningOut() async throws {
         let harness = try await makeHarness(
             capabilities: AlarmFixture.capabilities(view: true, control: true, manager: false))
         let app = harness.app
-        XCTAssertFalse(app.canViewAlarm)
-        XCTAssertFalse(app.canControlAlarm)
-        XCTAssertFalse(app.showsAlarmPushSettings)
-        XCTAssertNil(app.makeAlarmStore())
+        let screen = try XCTUnwrap(app.makeAlarmStore())
+        await harness.api.setStatus(.failure(.forbidden))
+        await harness.api.setRegisterError(.forbidden)
+        let checks = await harness.mock.capabilityRequests.count
+
+        await screen.load()
+        try await waitUntil("initial refusal and its one retry rechecked") {
+            await harness.mock.capabilityRequests.count >= checks + 2
+        }
         await app.setAlarmPushEnabled(true)
-        XCTAssertEqual(harness.log.all, [], "hestia would refuse every alarm request")
+        app.handleAlarmPush(.registered(AlarmFixture.apnsToken))
+        try await waitUntil("push refused") { app.alarmPush.notice == .unavailable }
+        try await Task.sleep(for: .milliseconds(50))
+
+        XCTAssertEqual(screen.failure?.message.key, APIError.forbidden.message.key)
+        XCTAssertNil(screen.status)
+        XCTAssertTrue(screen.events.isEmpty)
+        XCTAssertFalse(screen.isCleared)
+        XCTAssertTrue(app.showsAlarmPushSettings)
+        XCTAssertFalse(app.alarmPush.isEnabled)
+        XCTAssertEqual(app.alarmPush.notice?.message.key, "Alarm notifications aren’t available on this server.")
+        XCTAssertEqual(harness.log.count("GET status"), 2)
+        XCTAssertEqual(harness.log.count("POST push"), 1)
+        let finalChecks = await harness.mock.capabilityRequests.count
+        XCTAssertEqual(finalChecks, checks + 2)
+        XCTAssertEqual(app.phase, .ready)
+        let logouts = await harness.mock.logoutCredentials
+        XCTAssertTrue(logouts.isEmpty)
     }
 
     func testOlderServerHidesTheAlarmWithoutRequests() async throws {
@@ -2022,7 +2085,7 @@ final class AlarmAppTests: XCTestCase {
         let snapshots = Locked<[SSESessionSnapshot]>([])
         let continuation = Locked<AsyncStream<EventStream.Event>.Continuation?>(nil)
         let harness = try await makeHarness(
-            capabilities: AlarmFixture.capabilities(view: true, ioc: true),
+            capabilities: AlarmFixture.capabilities(view: true, ioc: true, manager: false),
             events: { snapshot in
                 snapshots.withLock { $0.append(snapshot) }
                 let (stream, cont) = AsyncStream.makeStream(of: EventStream.Event.self)

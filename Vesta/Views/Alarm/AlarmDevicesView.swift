@@ -1,7 +1,8 @@
 import SwiftUI
 
-/// Presence devices: the devices enrolled for the away alarm, and removing one (with alarm.control).
+/// The presence devices a manager can list and remove.
 struct AlarmDevicesView: View {
+    @Environment(\.dismiss) private var dismiss
     let store: AlarmDevicesStore
     @Environment(\.locale) private var locale
 
@@ -30,6 +31,9 @@ struct AlarmDevicesView: View {
         .navigationBarTitleDisplayMode(.inline)
         .refreshable { await store.load() }
         .task(id: ObjectIdentifier(store)) { await store.reload() }
+        .onChange(of: store.hasManagementAccess, initial: true) { _, allowed in
+            if !allowed { dismiss() }
+        }
         .onDisappear { store.screenClosed() }
         .alert(
             Text("Remove this device?"),

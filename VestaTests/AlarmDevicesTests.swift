@@ -729,9 +729,10 @@ final class AlarmDevicesAppTests: XCTestCase {
         let mock: MockHestiaAPI
     }
 
-    private static func capabilities(control: Bool) -> Capabilities {
-        var installation: Set<Permission> = [.alarmView, .systemManageUsers]
+    private static func capabilities(control: Bool, manager: Bool = true) -> Capabilities {
+        var installation: Set<Permission> = [.alarmView]
         if control { installation.insert(.alarmControl) }
+        if manager { installation.insert(.systemManageUsers) }
         return Capabilities(user: "test-user", installation: installation)
     }
 
@@ -752,15 +753,16 @@ final class AlarmDevicesAppTests: XCTestCase {
         return Harness(app: app, api: api, mock: mock)
     }
 
-    func testTheDevicesFollowTheControlGateAndUseTheSessionTarget() async throws {
+    func testTheDevicesRequireAlarmControlAndUseTheSessionTarget() async throws {
         let viewer = try await makeHarness(control: false)
         let readOnly = try XCTUnwrap(viewer.app.makeAlarmStore())
-        XCTAssertFalse(readOnly.canControl, "Without alarm.control the screen shows no Presence devices row")
+        XCTAssertFalse(readOnly.showsPresenceDevices)
         XCTAssertEqual(readOnly.devices?.canManage, false)
 
         let manager = try await makeHarness(control: true)
         let alarm = try XCTUnwrap(manager.app.makeAlarmStore())
         XCTAssertTrue(alarm.canControl)
+        XCTAssertTrue(alarm.showsPresenceDevices)
         let devices = try XCTUnwrap(alarm.devices)
         XCTAssertTrue(devices.canManage)
         await manager.api.setList(.success([AlarmDevicesAPIStub.device("test-phone")]))
@@ -884,6 +886,46 @@ final class AlarmDevicesAppTests: XCTestCase {
         XCTAssertTrue(alarm.canControl && devices.canManage)
         XCTAssertNil(alarm.pendingConfirmation)
         XCTAssertNil(devices.pendingRemoval)
+    }
+
+    func testLosingUserManagementClosesTheDeviceListAndDiscardsItsPendingRead() async throws {
+        let harness = try await makeHarness(control: true)
+        let app = harness.app
+        let alarm = try XCTUnwrap(app.makeAlarmStore())
+        let devices = try XCTUnwrap(alarm.devices)
+        let phone = AlarmDevicesAPIStub.device("test-phone")
+        await alarm.load()
+        await harness.api.setList(.success([phone]))
+        await devices.load()
+        XCTAssertEqual(devices.devices, [phone])
+        devices.requestRemoval(phone)
+        XCTAssertTrue(devices.isConfirmingRemoval)
+        await harness.api.holdList()
+        let read = Task { await devices.load() }
+        try await waitUntil("device list in flight") { await harness.api.isListWaiting }
+
+        await harness.mock.setCapabilities(Self.capabilities(control: true, manager: false))
+        await app.refresh()
+        XCTAssertFalse(devices.hasManagementAccess, "The open device screen observes this change and dismisses")
+        XCTAssertFalse(alarm.showsPresenceDevices)
+        XCTAssertFalse(devices.isLoading)
+        XCTAssertNil(devices.devices)
+        XCTAssertNil(devices.pendingRemoval)
+        XCTAssertNil(devices.confirmRemoval(phone))
+        XCTAssertFalse(alarm.isCleared)
+        XCTAssertNotNil(alarm.status)
+        XCTAssertTrue(alarm.canControl)
+        XCTAssertTrue(app.showsAlarmPushSettings)
+
+        await harness.mock.setCapabilities(Self.capabilities(control: true))
+        await app.refresh()
+        await harness.api.releaseList()
+        await read.value
+        XCTAssertTrue(alarm.showsPresenceDevices)
+        XCTAssertNil(devices.devices, "A response from before the withdrawal cannot repopulate the list")
+        XCTAssertNil(devices.pendingRemoval)
+        await devices.load()
+        XCTAssertEqual(devices.devices, [phone])
     }
 
     func testARefusedListSaysSoRefreshesTheGrantsAndKeepsTheAlarmScreen() async throws {
