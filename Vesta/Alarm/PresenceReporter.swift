@@ -100,11 +100,8 @@ final class PresenceReporter {
         isEnabled = store.isEnabled && !withdrawn
         if let currentAccount { reconcile(currentAccount) }
         hasHome = isEnabled && store.loadHome() != nil
-        if isWatching {
+        if isMonitoringReady {
             startMonitoringIfReady()
-        } else if isUnpaired {
-            location.stopMonitoring()
-            scheduler?.cancel()
         } else if !isEnabled, store.legacyAccount == nil {
             // Nothing stays monitored or scheduled from an earlier opt-in that has since been turned off.
             location.stopMonitoring()
@@ -168,18 +165,20 @@ final class PresenceReporter {
     }
 
     /// Saves the current fix as home. The coordinates are stored on this iPhone only.
-    func setHomeHere() async {
-        guard isEnabled, !isSettingHome else { return }
+    /// True when this call saved it.
+    @discardableResult
+    func setHomeHere() async -> Bool {
+        guard isEnabled, !isSettingHome else { return false }
         guard authorization == .whenInUse || authorization == .always else {
             requestPermission()
-            return
+            return false
         }
         isSettingHome = true
         let captured = generation
         defer { if captured == generation { isSettingHome = false } }
         do {
             let home = try await location.currentLocation()
-            guard captured == generation, isEnabled, home.isValid else { return }
+            guard captured == generation, isEnabled, home.isValid else { return false }
             try store.saveHome(home)
             hasHome = true
             notice = nil
@@ -187,9 +186,11 @@ final class PresenceReporter {
             revision += 1
             desired = nil
             startMonitoringIfReady()
+            return true
         } catch {
-            guard captured == generation else { return }
+            guard captured == generation else { return false }
             notice = .locationFailed
+            return false
         }
     }
 
@@ -264,7 +265,7 @@ final class PresenceReporter {
     /// Foreground: ask iOS whether this iPhone is inside the home region and report the answer.
     func refresh() {
         reloadIfNeeded()
-        clearUnpairedMark()
+        settleUnpaired()
         deliverPending()
         guard isWatching, isAllowed() else { return }
         registerHomeIfNeeded()
@@ -286,6 +287,7 @@ final class PresenceReporter {
     /// The periodic refresh. Waits a bounded time for the state and the report, then reschedules.
     func backgroundRefresh() async {
         reloadIfNeeded()
+        settleUnpaired()
         guard isEnabled, isWatching || desired != nil else { return }
         scheduler?.schedule()
         let captured = generation
@@ -316,7 +318,11 @@ final class PresenceReporter {
         scheduler?.cancel()
         isPairedAgain = false
         // Without a durable mark, a relaunch would watch the home of an unpaired iPhone.
-        if clearingOptIn || !isEnabled || !store.update({ $0.isUnpaired = true }) {
+        let keepsHome = !clearingOptIn && isEnabled && store.update {
+            $0.isUnpaired = true
+            $0.enrollmentPending = nil
+        }
+        if !keepsHome {
             store.clearHome()
             hasHome = false
         }
@@ -356,19 +362,21 @@ final class PresenceReporter {
         store.saveWithdrawal(nil)
     }
 
-    /// This iPhone holds a token that reports: one was installed after Unpair, or Unpair didn't finish.
-    /// The place comes from iOS again; none recorded before is sent.
-    func resumeWatching() {
-        guard isUnpaired else { return }
-        isPairedAgain = true
-        clearUnpairedMark()
-        startMonitoringIfReady()
-    }
-
-    /// A write that fails now is tried again on every refresh.
-    private func clearUnpairedMark() {
-        guard isPairedAgain, store.record.isUnpaired == true else { return }
-        store.update { $0.isUnpaired = nil }
+    /// Settles an unpair against the token this iPhone holds now. One that reports means it was paired again,
+    /// or the unpair didn't finish: watch again, with a place from iOS and none recorded before.
+    /// Otherwise nothing is watched. Removing the stored mark is tried again on every refresh.
+    func settleUnpaired() {
+        guard isEnabled, store.record.isUnpaired == true else { return }
+        if isPairedAgain {
+            store.update { $0.isUnpaired = nil }
+        } else if target() != nil {
+            isPairedAgain = true
+            store.update { $0.isUnpaired = nil }
+            startMonitoringIfReady()
+        } else {
+            location.stopMonitoring()
+            scheduler?.cancel()
+        }
     }
 
     // MARK: - Location events

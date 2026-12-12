@@ -72,7 +72,16 @@ private final class FakePresenceLocation: PresenceLocationProviding {
 
     func requestWhenInUse() { whenInUseRequests += 1 }
     func requestAlways() { alwaysRequests += 1 }
-    func currentLocation() async throws -> HomeLocation { try fix.get() }
+    var holdFix = false
+    private(set) var heldFix: CheckedContinuation<Void, Never>?
+    func releaseFix() {
+        heldFix?.resume()
+        heldFix = nil
+    }
+    func currentLocation() async throws -> HomeLocation {
+        if holdFix { await withCheckedContinuation { heldFix = $0 } }
+        return try fix.get()
+    }
     func startMonitoring(home: HomeLocation, radius: Double) {
         startCount += 1
         monitored = (home, radius)
@@ -158,7 +167,6 @@ private actor PresencePairingStub: DevicePairingAPI {
     private var holdNext = false
     private var nextError: DeviceExchangeError?
     private var failsNextRevoke = false
-    private var holdsNextRevoke = false
     private var gate: CheckedContinuation<Void, Never>?
 
     init(issuePresence: Bool) { self.issuePresence = issuePresence }
@@ -167,7 +175,6 @@ private actor PresencePairingStub: DevicePairingAPI {
     func hold() { holdNext = true }
     func failNext(with error: DeviceExchangeError) { nextError = error }
     func failNextRevoke() { failsNextRevoke = true }
-    func holdNextRevoke() { holdsNextRevoke = true }
     func release() {
         gate?.resume()
         gate = nil
@@ -203,10 +210,6 @@ private actor PresencePairingStub: DevicePairingAPI {
     func revoke(_ token: ReceiptDeviceToken, server: URL) async throws {
         revoked.append(token.tokenID)
         revokedTokens.append(token.token)
-        if holdsNextRevoke {
-            holdsNextRevoke = false
-            await withCheckedContinuation { gate = $0 }
-        }
         if failsNextRevoke {
             failsNextRevoke = false
             throw URLError(.notConnectedToInternet)
@@ -833,6 +836,7 @@ final class PresenceReporterTests: XCTestCase {
         let location = FakePresenceLocation()
         let api = PresenceAPIRecorder()
         let (reporter, store) = try makeReporter(location: location, api: api)
+        reporter.target = { nil }
         reporter.stop(clearingOptIn: false)
         XCTAssertTrue(reporter.isEnabled)
         XCTAssertTrue(reporter.hasHome)
@@ -850,11 +854,13 @@ final class PresenceReporterTests: XCTestCase {
         // Nor does a relaunch, even if iOS still monitors the region.
         let left = FakePresenceLocation(alreadyMonitoring: PresenceFixture.home)
         let relaunched = PresenceReporter(api: api, location: left, store: store)
+        relaunched.settleUnpaired()
         XCTAssertTrue(relaunched.hasHome)
         XCTAssertNil(left.monitored)
 
         location.answer = .home
-        reporter.resumeWatching()
+        reporter.target = { PresenceFixture.target }
+        reporter.settleUnpaired()
         XCTAssertEqual(location.monitored?.home, PresenceFixture.home)
         try await waitUntil("the fresh place") { await api.states == [.home] }
     }
@@ -868,9 +874,18 @@ final class PresenceReporterTests: XCTestCase {
         reporter.isAllowed = { true }
         reporter.stop(clearingOptIn: false)
         store.failWrites = true
-        reporter.resumeWatching()
+        reporter.target = { PresenceFixture.target }
+        reporter.settleUnpaired()
         XCTAssertEqual(location.monitored?.home, PresenceFixture.home)
         XCTAssertEqual(store.record.isUnpaired, true)
+
+        // A relaunch before the mark is gone keeps the region iOS monitors.
+        let kept = FakePresenceLocation(alreadyMonitoring: PresenceFixture.home)
+        let relaunched = PresenceReporter(api: PresenceAPIRecorder(), location: kept, store: store)
+        relaunched.target = { PresenceFixture.target }
+        relaunched.settleUnpaired()
+        XCTAssertEqual(kept.stopCount, 0)
+        XCTAssertFalse(relaunched.isUnpaired)
 
         store.failWrites = false
         reporter.refresh()
@@ -1599,21 +1614,22 @@ final class AlarmPresenceAppTests: XCTestCase {
         XCTAssertEqual(harness.location.monitored?.home, PresenceFixture.home)
     }
 
-    func testReportingTurnedOnWhileTheOptOutRevokesEnrollsAgain() async throws {
-        let enrolled = PresenceFixture.token(presence: true)
-        let harness = try await makeHarness(token: enrolled)
+    func testUnpairDropsAnEnrollmentRequestAndALateHomeFix() async throws {
+        let location = FakePresenceLocation()
+        let harness = try await makeHarness(token: PresenceFixture.token(presence: true), location: location)
         let app = harness.app
-        await harness.pairingAPI.failNext(with: .http(status: 403, code: "budget_forbidden"))
-        await harness.pairingAPI.holdNextRevoke()
-        app.setPresenceEnabled(false)
-        try await waitUntil("revoke in flight") { await harness.pairingAPI.isHeld }
-        app.setPresenceEnabled(true)
-        await app.setPresenceHome()
-        await harness.pairingAPI.release()
-        try await waitUntil("enrolled again") {
-            harness.tokens.load()?.issuedPermissions?.contains(Permission.presenceReport.rawValue) == true
-        }
-        XCTAssertNotEqual(harness.tokens.load()?.credential.token, enrolled.credential.token)
+        harness.store.update { $0.enrollmentPending = true }
+        location.holdFix = true
+        let setting = Task { await app.setPresenceHome() }
+        try await waitUntil("waiting for a fix") { location.heldFix != nil }
+        try await app.unpairReceipts(XCTUnwrap(app.receiptUnpairTarget()))
+        XCTAssertNil(harness.store.record.enrollmentPending)
+        location.releaseFix()
+        await setting.value
+        XCTAssertNil(harness.store.record.enrollmentPending, "A late fix asks for nothing")
+        try await Task.sleep(for: .milliseconds(50))
+        let optIns = await harness.pairingAPI.optIns
+        XCTAssertFalse(optIns.contains(true))
     }
 
     func testAnUnpairThatFailsKeepsReporting() async throws {
@@ -1629,15 +1645,6 @@ final class AlarmPresenceAppTests: XCTestCase {
         XCTAssertEqual(harness.location.monitored?.home, PresenceFixture.home)
         harness.app.presence.handle(.exited)
         try await waitUntil("still reporting") { await harness.api.states.contains(.away) }
-    }
-
-    func testAnOptOutHestiaCannotRotateRevokesTheToken() async throws {
-        let enrolled = PresenceFixture.token(presence: true)
-        let harness = try await makeHarness(token: enrolled)
-        // Presence was the token's last permission, so hestia refuses to rotate it away.
-        await harness.pairingAPI.failNext(with: .http(status: 403, code: "budget_forbidden"))
-        harness.app.setPresenceEnabled(false)
-        try await waitUntil("revoked") { await harness.pairingAPI.revokedTokens.contains(enrolled.credential.token) }
     }
 
     func testAnOptOutDuringARefusedRotationIsNotSentAgain() async throws {

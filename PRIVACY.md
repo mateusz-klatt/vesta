@@ -116,8 +116,8 @@ If your hestia server grants your account presence reporting, you can turn on
 - **Turning it off.** Turning the switch off or signing out stops location
   monitoring, deletes the home point, and sends nothing further. Unpairing this
   iPhone also stops monitoring and sending, but keeps the switch and the home
-  point on this device, so pairing again for the same account resumes
-  reporting. If iOS can't save that this iPhone is unpaired, Vesta deletes the
+  point on this device, so reporting resumes when you pair again for the same
+  account and your server adds presence reporting. If iOS can't save that this iPhone is unpaired, Vesta deletes the
   home point instead, and you set it again.
 
 ### Alarm notifications (optional)
