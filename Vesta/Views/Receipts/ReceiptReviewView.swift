@@ -26,7 +26,6 @@ struct ReceiptReviewView: View {
                     }
                 }
                 .task { await store.load() }
-                .task { await diagRun() }
                 .navigationDestination(item: $shownReceipt) { receipt in
                     ReceiptReviewDetailView(store: store, summary: receipt)
                 }
@@ -44,23 +43,6 @@ struct ReceiptReviewView: View {
         .onDisappear {
             onClose()
             store.clear()
-        }
-    }
-
-    private func diagRun() async {
-        guard let step = Diag.step else { return }
-        while store.receipts.isEmpty { try? await Task.sleep(for: .milliseconds(5)) }
-        try? await Task.sleep(for: .milliseconds(Diag.delay))
-        print("DIAG fire \(step) busy=\(store.isBusy)")
-        switch step {
-        case "detail": shownReceipt = store.receipts.first; if let r = store.receipts.first { await store.select(r) }
-        case "detailback":
-            shownReceipt = store.receipts.first; if let r = store.receipts.first { await store.select(r) }
-            try? await Task.sleep(for: .milliseconds(400)); shownReceipt = nil
-        case "groups": showsConfirmedGroups = true
-        case "reload": await store.load()
-        case "done": onClose(); store.clear(); dismiss()
-        default: break
         }
     }
 
@@ -986,6 +968,3 @@ private struct ReceiptReviewErrorView: View {
         }
     }
 }
-
-@MainActor @Observable final class DiagItems { var all = false }
-@MainActor enum Diag { static let shared = DiagItems(); static var step: String?; static var delay = 0; static var open: String? }

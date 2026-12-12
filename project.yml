@@ -220,7 +220,23 @@ targets:
         CODE_SIGN_STYLE: Automatic
         TEST_TARGET_NAME: Vesta
 
+  DiagUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [DiagUITests]
+    dependencies: [{ target: Vesta }]
+    settings:
+      base:
+        PRODUCT_NAME: DiagUITests
+        PRODUCT_MODULE_NAME: DiagUITests
+        PRODUCT_BUNDLE_IDENTIFIER: ie.klatt.vesta.diagtests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: Vesta
+
 schemes:
+  Diag:
+    build: { targets: { Vesta: all, DiagUITests: [test] } }
+    test: { config: Release, targets: [DiagUITests] }
   VestaUAT:
     build:
       targets:

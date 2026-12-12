@@ -5,51 +5,43 @@ on:
 permissions:
   contents: read
 jobs:
-  build:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { runner: xcode-27, tag: sdk27 }
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 40
-    steps:
-      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10  # v6.0.3
-      - run: brew install xcodegen
-      - run: |
-          make setup; xcodebuild -version
-          xcodebuild build-for-testing -project Vesta.xcodeproj -scheme Vesta -destination "generic/platform=iOS Simulator" ARCHS=arm64 ONLY_ACTIVE_ARCH=NO -skipPackagePluginValidation -derivedDataPath dd > b.log 2>&1 || { grep -E "error:" b.log | head -20; exit 1; }
-          tar czf products.tgz -C dd/Build Products
-      - uses: actions/upload-artifact@v4
-        with: { name: "products-${{ matrix.tag }}", path: products.tgz, retention-days: 1 }
-  run:
-    needs: build
-    strategy:
-      fail-fast: false
-      matrix: { tag: [sdk27] }
+  taps:
     runs-on: xcode-27
-    timeout-minutes: 30
+    timeout-minutes: 60
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
     steps:
-      - uses: actions/download-artifact@v4
-        with: { name: "products-${{ matrix.tag }}" }
-      - name: Test
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10  # v6.0.3
+      - run: brew install xcodegen
+      - name: Build Release
         run: |
-          tar xzf products.tgz
+          make setup
           id="$(xcrun simctl list devices available -j | python3 -I -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for k,v in d.items() if k.endswith("iOS-27-2") for x in v if x["name"]=="iPhone 17e"))')"
-          xcrun simctl boot "$id"; xcrun simctl bootstatus "$id" > /dev/null
-          for t in $(ls Products/*.xctestrun | head -1); do
-            xcodebuild test-without-building -xctestrun "$t" -destination "id=$id" -only-testing:VestaTests/TmpHomeNavTests > out.log 2>&1; echo "rc=$?"
-          done
-          grep -E "NAVTEST|NAVBAR|NAVLOG|DIAG|Terminating app|\*\*\* Assert|reason:|error:|Restarting|crash|Test Case .*(passed|failed)|TEST " out.log | cut -c1-900 | head -400
-          sleep 5
+          echo "SIM=$id" >> "$GITHUB_ENV"
+          xcodebuild build-for-testing -project Vesta.xcodeproj -scheme Diag -destination "id=$id" -skipPackagePluginValidation -derivedDataPath dd > b.log 2>&1 || { grep error: b.log | head; exit 1; }
+      - name: Tap
+        run: |
+          mkdir t; cd t
+          openssl req -x509 -newkey rsa:2048 -nodes -days 30 -keyout ca.key -out ca.crt -subj "/CN=Diag CA" -addext "basicConstraints=critical,CA:TRUE" 2>/dev/null
+          openssl req -newkey rsa:2048 -nodes -keyout leaf.key -out leaf.csr -subj "/CN=127.0.0.1" 2>/dev/null
+          printf 'subjectAltName=IP:127.0.0.1\nextendedKeyUsage=serverAuth\nbasicConstraints=CA:FALSE\n' > ext
+          openssl x509 -req -in leaf.csr -CA ca.crt -CAkey ca.key -CAcreateserial -days 30 -extfile ext -out leaf.crt 2>/dev/null
+          cd ..
+          python3 diag/proxy.py replay t/leaf.crt t/leaf.key 8444 diag/answers.json > rec.log 2>&1 &
+          xcrun simctl boot "$SIM"; xcrun simctl bootstatus "$SIM" > /dev/null; xcrun simctl keychain "$SIM" add-root-cert t/ca.crt
+          export TEST_RUNNER_DIAG_URL=https://127.0.0.1:8444 TEST_RUNNER_DIAG_USER=devowner TEST_RUNNER_DIAG_PASS=stub
+          xcodebuild test-without-building -xctestrun dd/Build/Products/*.xctestrun -destination "id=$SIM" -resultBundlePath diag.xcresult > out.log 2>&1; echo "rc=$?"
+          grep -E "DIAGUI|error:|Terminating|passed|failed" out.log | cut -c1-400 | head -150
+          cut -d' ' -f2- rec.log | sort | uniq -c
+          sleep 10
           for f in $(ls ~/Library/Logs/DiagnosticReports/Vesta*.ips 2>/dev/null | head -4); do echo "== $f"; python3 -I -c "
           import json,sys
           t=open(sys.argv[1]).read(); d=json.loads(t[t.index(chr(10))+1:])
           print(d.get('exception'), d.get('asi')); im=d['usedImages']
           for fr in (d.get('lastExceptionBacktrace') or [])[:60]: print(' ', im[fr['imageIndex']].get('name'), fr.get('symbol'))
-          " "$f"; done; true
-          mkdir shots; find ~/Library/Developer/CoreSimulator/Devices/$id/data -name 'navshot-*.png' -exec cp {} shots/ ';'; ls shots | wc -l
+          " "$f"; done
+          xcrun simctl spawn "$SIM" log show --last 30m --style compact --predicate 'process == "Vesta" AND (eventMessage CONTAINS[c] "navigation bar" OR eventMessage CONTAINS "Assertion failure" OR eventMessage CONTAINS "Terminating app")' | tail -20 | cut -c1-1500
+          xcrun xcresulttool export attachments --path diag.xcresult --output-path shots > /dev/null; true
       - uses: actions/upload-artifact@v4
-        with: { name: shots, path: shots, retention-days: 1 }
+        if: always()
+        with: { name: taps, path: shots, retention-days: 1 }

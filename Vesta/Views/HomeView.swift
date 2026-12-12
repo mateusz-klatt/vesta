@@ -51,7 +51,7 @@ struct HomeView: View {
                 }
                 .padding()
             }
-            .background(Theme.background.task { await diagOpen() })
+            .background(Theme.background)
             .navigationTitle("Rooms")
             .toolbar {
                 if app.receiptReviewAPI != nil {
@@ -62,7 +62,7 @@ struct HomeView: View {
                         .accessibilityLabel("Review receipts")
                     }
                 }
-                if Diag.shared.all || app.budgetAPI != nil {
+                if app.budgetAPI != nil {
                     ToolbarItem(placement: .topBarTrailing) {
                         Button { budgetStore = app.makeBudgetStore() } label: {
                             Image(systemName: "chart.pie")
@@ -70,7 +70,7 @@ struct HomeView: View {
                         .accessibilityLabel("Budget")
                     }
                 }
-                if Diag.shared.all || app.receiptsAPI != nil {
+                if app.receiptsAPI != nil {
                     ToolbarItem(placement: .topBarTrailing) {
                         Button {
                             if app.canCaptureReceipt {
@@ -87,7 +87,7 @@ struct HomeView: View {
                         .disabled(app.receiptPairing.isBusy)
                     }
                 }
-                if Diag.shared.all || app.canViewAlarm {
+                if app.canViewAlarm {
                     ToolbarItem(placement: .topBarTrailing) {
                         Button { alarmStore = app.makeAlarmStore() } label: {
                             Image(systemName: "shield.lefthalf.filled")
@@ -96,7 +96,7 @@ struct HomeView: View {
                         .accessibilityIdentifier("home.alarm")
                     }
                 }
-                if Diag.shared.all || app.calendarAPI != nil {
+                if app.calendarAPI != nil {
                     ToolbarItem(placement: .topBarTrailing) {
                         Button { agendaStore = app.makeAgendaStore(calendar: calendar) } label: {
                             Image(systemName: "calendar")
@@ -201,16 +201,6 @@ struct HomeView: View {
         guard let flow = receiptFlow?.flow else { return }
         receiptFlow = nil
         Task { await flow.abandon() }
-    }
-
-    private func diagOpen() async {
-                guard let open = Diag.open else { return }
-                for _ in 0..<400 {
-                    if open == "receipts", app.receiptReviewAPI != nil { reviewStore = app.makeReceiptReviewStore(); break }
-                    if open == "settings" { showSettings = true; break }
-                    try? await Task.sleep(for: .milliseconds(5))
-                }
-                print("DIAG opened \(open)")
     }
 
     private func closeBudget() {
