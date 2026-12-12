@@ -16,7 +16,7 @@ final class DiagUITests: XCTestCase {
     func testTaps() throws {
         continueAfterFailure = true
         let env = ProcessInfo.processInfo.environment
-        app.launchArguments = ["-AppleLanguages", "(pl)", "-AppleLocale", "pl_PL"]
+        app.launchArguments = ["-AppleLanguages", "(pl)", "-AppleLocale", "pl_PL"] + (env["DIAG_LANG"].map { ["-vesta.language", $0] } ?? [])
         app.launch()
         let server = app.textFields["connect.serverURL"]
         if server.waitForExistence(timeout: 20) {

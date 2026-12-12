@@ -6,6 +6,14 @@ permissions:
   contents: read
 jobs:
   taps:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { v: lang, device: "iPhone 18 Pro", lang: pl, rich: 0, delay: 0.12, size: large, motion: 0 }
+          - { v: rich, device: "iPhone 18 Pro", lang: "", rich: 1, delay: 0.12, size: large, motion: 0 }
+          - { v: richslow, device: "iPhone 17", lang: pl, rich: 1, delay: 0.9, size: large, motion: 0 }
+          - { v: access, device: "iPhone 17", lang: pl, rich: 1, delay: 0.3, size: accessibility-large, motion: 1 }
     runs-on: xcode-27
     timeout-minutes: 60
     env:
@@ -16,7 +24,7 @@ jobs:
       - name: Build Release
         run: |
           make setup
-          id="$(xcrun simctl list devices available -j | python3 -I -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for k,v in d.items() if k.endswith("iOS-27-2") for x in v if x["name"]=="iPhone 17e"))')"
+          id="$(xcrun simctl list devices available -j | python3 -I -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for k,v in d.items() if k.endswith("iOS-27-2") for x in v if x["name"]=="${{ matrix.device }}"))')"
           echo "SIM=$id" >> "$GITHUB_ENV"
           xcodebuild build-for-testing -project Vesta.xcodeproj -scheme Diag -destination "id=$id" -skipPackagePluginValidation -derivedDataPath dd > b.log 2>&1 || { grep error: b.log | head; exit 1; }
       - name: Tap
@@ -28,8 +36,11 @@ jobs:
           printf 'subjectAltName=IP:127.0.0.1\nextendedKeyUsage=serverAuth\nbasicConstraints=CA:FALSE\n' > ext
           openssl x509 -req -in leaf.csr -CA ca.crt -CAkey ca.key -CAcreateserial -days 30 -extfile ext -out leaf.crt 2>/dev/null
           cd ..
-          python3 diag/proxy.py replay t/leaf.crt t/leaf.key 8444 diag/answers.json > rec.log 2>&1 &
+          DELAY=${{ matrix.delay }} RICH=${{ matrix.rich }} python3 diag/proxy.py replay t/leaf.crt t/leaf.key 8444 diag/answers.json > rec.log 2>&1 &
           xcrun simctl boot "$SIM"; xcrun simctl bootstatus "$SIM" > /dev/null; xcrun simctl keychain "$SIM" add-root-cert t/ca.crt
+          xcrun simctl ui "$SIM" content_size ${{ matrix.size }}
+          if [ "${{ matrix.motion }}" = 1 ]; then xcrun simctl spawn "$SIM" defaults write com.apple.Accessibility ReduceMotionEnabled -bool true; fi
+          if [ -n "${{ matrix.lang }}" ]; then export TEST_RUNNER_DIAG_LANG="${{ matrix.lang }}"; fi
           export TEST_RUNNER_DIAG_URL=https://127.0.0.1:8444 TEST_RUNNER_DIAG_USER=devowner TEST_RUNNER_DIAG_PASS=stub
           xcodebuild test-without-building -xctestrun dd/Build/Products/*.xctestrun -destination "id=$SIM" -resultBundlePath diag.xcresult > out.log 2>&1; echo "rc=$?"
           grep -E "DIAGUI|error:|Terminating|passed|failed" out.log | cut -c1-400 | head -150
@@ -45,4 +56,11 @@ jobs:
           xcrun xcresulttool export attachments --path diag.xcresult --output-path shots > /dev/null; true
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: taps, path: shots, retention-days: 1 }
+        with: { name: "taps-${{ matrix.v }}", path: shots, retention-days: 1 }
+      - name: UIKit assertion
+        if: always() && matrix.v == 'lang'
+        run: |
+          set +e
+          U="$(find /Library/Developer/CoreSimulator/Volumes -path '*iOS*27.2*' -name UIKitCore -type f 2>/dev/null | head -1)"; echo "UIKIT $U"
+          strings -a "$U" | grep -iE 'navigation bar' | sed 's/^/STR /' | head -60
+          xcrun lldb -b -o "target create \"$U\"" -o "disassemble -n '-[UINavigationBar layoutSubviews]'" 2>&1 | sed 's/^/ASM /' | head -420
