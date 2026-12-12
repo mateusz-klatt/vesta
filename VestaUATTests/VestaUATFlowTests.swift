@@ -588,6 +588,11 @@ final class VestaUATFlowTests: XCTestCase {
         }
         waitForSpinners()
         settle()
+        // The app closes the sheet by itself if hestia refuses the agenda.
+        guard app.navigationBars["Agenda"].exists else {
+            [Screen.calendar, .calendarGroupMenu, .calendarEmpty].forEach { skip($0, "The agenda closed while loading") }
+            return
+        }
         capture(.calendar)
 
         let group = app.navigationBars.buttons["Group"]
@@ -917,7 +922,9 @@ final class VestaUATFlowTests: XCTestCase {
         // A bar's identifier is its title, which can be a shop or a category.
         let fixed: Set = ["Add receipt", "Agenda", "Alarm", "Bank transaction", "Budget", "Group", "Pair again", "Pair iPhone",
                           "Receipt groups", "Receipts", "Rooms", "Settings"]
-        let bars = app.navigationBars.allElementsBoundByIndex.map { "bar:\(fixed.contains($0.identifier) ? $0.identifier : "other")" }
+        // Read once: the title can change between two reads.
+        let titles = app.navigationBars.allElementsBoundByIndex.map(\.identifier)
+        let bars = titles.map { "bar:\(fixed.contains($0) ? $0 : "other")" }
         let system = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.count
         let counts = ["alerts:\(app.alerts.count)", "system alerts:\(system)", "texts:\(app.staticTexts.count)"]
         let buttons = app.buttons.allElementsBoundByIndex.prefix(15).map(\.identifier).filter { !$0.isEmpty }.map { "[\($0)]" }
