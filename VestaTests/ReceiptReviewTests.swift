@@ -2741,14 +2741,16 @@ import OSLog
 @MainActor
 final class TmpHomeNavTests: XCTestCase {
     private func run(_ step: String?, delay: Int, list: Int = 80, late: Bool = false, groups: Bool = false,
-                     open: String = "receipts", mid: (@MainActor (AppState) async -> Void)? = nil) async throws {
+                     open: String = "receipts", items: Int = 1, mid: (@MainActor (AppState) async -> Void)? = nil) async throws {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
         let start = Date()
         let fixture = try ReviewAppFixture()
         var receipts = (0..<4).map { ReviewFixtures.summary($0, shop: "Shop \($0 % 2)") }
         if groups { receipts[0].linkGroup = ReceiptDeviceGroupFixture.reference }
         let features = ServerFeatures(authContract: 2, features: [.capabilities, .deviceExchange], qrOrigin: nil,
-                                      isLegacy: false, receiptDeviceTransactionSearch: true)
+                                      isLegacy: false, receiptDeviceTransactionSearch: true,
+                                      receiptDeviceGroupDetail: true)
+        Diag.shared.all = items == 1
         await fixture.review.setDiagListDelay(list)
         Diag.step = step; Diag.delay = delay; Diag.open = open
         if !late { await fixture.connect(features: features); await fixture.review.setPage(cursor: nil, receipts: receipts, next: nil) }
@@ -2761,7 +2763,12 @@ final class TmpHomeNavTests: XCTestCase {
             await fixture.review.setPage(cursor: nil, receipts: receipts, next: nil)
         }
         if let mid { await mid(fixture.app) }
-        try await Task.sleep(for: .seconds(3))
+        for shot in 0..<6 {
+            try await Task.sleep(for: .milliseconds(500))
+            dumpBars(window, "t\(shot)")
+            let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in window.drawHierarchy(in: window.bounds, afterScreenUpdates: false) }
+            try? image.pngData()?.write(to: FileManager.default.temporaryDirectory.appendingPathComponent("navshot-\(name.filter(\.isLetter))-\(shot).png"))
+        }
         let calls = await fixture.review.calls
         print("NAVTEST step=\(step ?? "-") delay=\(delay) list=\(list) late=\(late) presented=\(window.rootViewController?.presentedViewController != nil) calls=\(calls)")
         let log = try OSLogStore(scope: .currentProcessIdentifier)
@@ -2772,6 +2779,16 @@ final class TmpHomeNavTests: XCTestCase {
         window.rootViewController?.dismiss(animated: false)
         window.isHidden = true
     }
+    private func dumpBars(_ window: UIWindow, _ tag: String) {
+        func bars(_ v: UIView) -> [UINavigationBar] { (v as? UINavigationBar).map { [$0] } ?? v.subviews.flatMap(bars) }
+        for b in bars(window) {
+            let items = b.items ?? []
+            print("NAVBAR \(tag) w=\(b.bounds.width) delegate=\(b.delegate != nil) " + items.map { "\($0.title ?? "nil") T=\($0.trailingItemGroups.flatMap(\.barButtonItems).count) L=\($0.leadingItemGroups.count) overflow=\($0.additionalOverflowItems != nil)" }.joined(separator: " | "))
+        }
+    }
+    func testQ_itemsArrive() async throws { try await run(nil, delay: 0, items: 0) { _ in try? await Task.sleep(for: .milliseconds(250)); Diag.shared.all = true } }
+    func testR_itemsLeave() async throws { try await run(nil, delay: 0) { _ in try? await Task.sleep(for: .milliseconds(250)); Diag.shared.all = false } }
+    func testS_itemsFlap() async throws { try await run(nil, delay: 0, list: 500) { _ in for i in 0..<20 { try? await Task.sleep(for: .milliseconds(60)); Diag.shared.all = i % 2 == 0 } } }
     func testA_open() async throws { try await run(nil, delay: 0) }
     func testB_detailNow() async throws { try await run("detail", delay: 0) }
     func testC_detail300() async throws { try await run("detail", delay: 300) }

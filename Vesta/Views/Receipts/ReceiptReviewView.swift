@@ -987,4 +987,5 @@ private struct ReceiptReviewErrorView: View {
     }
 }
 
-@MainActor enum Diag { static var step: String?; static var delay = 0; static var open: String? }
+@MainActor @Observable final class DiagItems { var all = false }
+@MainActor enum Diag { static let shared = DiagItems(); static var step: String?; static var delay = 0; static var open: String? }

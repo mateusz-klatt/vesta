@@ -62,7 +62,7 @@ struct HomeView: View {
                         .accessibilityLabel("Review receipts")
                     }
                 }
-                if app.budgetAPI != nil {
+                if Diag.shared.all || app.budgetAPI != nil {
                     ToolbarItem(placement: .topBarTrailing) {
                         Button { budgetStore = app.makeBudgetStore() } label: {
                             Image(systemName: "chart.pie")
@@ -70,7 +70,7 @@ struct HomeView: View {
                         .accessibilityLabel("Budget")
                     }
                 }
-                if app.receiptsAPI != nil {
+                if Diag.shared.all || app.receiptsAPI != nil {
                     ToolbarItem(placement: .topBarTrailing) {
                         Button {
                             if app.canCaptureReceipt {
@@ -87,7 +87,7 @@ struct HomeView: View {
                         .disabled(app.receiptPairing.isBusy)
                     }
                 }
-                if app.canViewAlarm {
+                if Diag.shared.all || app.canViewAlarm {
                     ToolbarItem(placement: .topBarTrailing) {
                         Button { alarmStore = app.makeAlarmStore() } label: {
                             Image(systemName: "shield.lefthalf.filled")
@@ -96,7 +96,7 @@ struct HomeView: View {
                         .accessibilityIdentifier("home.alarm")
                     }
                 }
-                if app.calendarAPI != nil {
+                if Diag.shared.all || app.calendarAPI != nil {
                     ToolbarItem(placement: .topBarTrailing) {
                         Button { agendaStore = app.makeAgendaStore(calendar: calendar) } label: {
                             Image(systemName: "calendar")

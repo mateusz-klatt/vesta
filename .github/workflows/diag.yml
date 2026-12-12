@@ -10,7 +10,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { runner: macos-26, tag: sdk26 }
           - { runner: xcode-27, tag: sdk27 }
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 40
@@ -27,7 +26,7 @@ jobs:
     needs: build
     strategy:
       fail-fast: false
-      matrix: { tag: [sdk26, sdk27] }
+      matrix: { tag: [sdk27] }
     runs-on: xcode-27
     timeout-minutes: 30
     env:
@@ -38,12 +37,12 @@ jobs:
       - name: Test
         run: |
           tar xzf products.tgz
-          id="$(xcrun simctl list devices available -j | python3 -I -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for k,v in d.items() if k.endswith("iOS-27-2") for x in v if x["name"]=="iPhone 17"))')"
+          id="$(xcrun simctl list devices available -j | python3 -I -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for k,v in d.items() if k.endswith("iOS-27-2") for x in v if x["name"]=="iPhone 17e"))')"
           xcrun simctl boot "$id"; xcrun simctl bootstatus "$id" > /dev/null
           for t in $(ls Products/*.xctestrun | head -1); do
             xcodebuild test-without-building -xctestrun "$t" -destination "id=$id" -only-testing:VestaTests/TmpHomeNavTests > out.log 2>&1; echo "rc=$?"
           done
-          grep -E "NAVTEST|NAVLOG|DIAG|Terminating app|\*\*\* Assert|reason:|error:|Restarting|crash|Test Case .*(passed|failed)|TEST " out.log | cut -c1-900 | head -150
+          grep -E "NAVTEST|NAVBAR|NAVLOG|DIAG|Terminating app|\*\*\* Assert|reason:|error:|Restarting|crash|Test Case .*(passed|failed)|TEST " out.log | cut -c1-900 | head -400
           sleep 5
           for f in $(ls ~/Library/Logs/DiagnosticReports/Vesta*.ips 2>/dev/null | head -4); do echo "== $f"; python3 -I -c "
           import json,sys
@@ -51,3 +50,6 @@ jobs:
           print(d.get('exception'), d.get('asi')); im=d['usedImages']
           for fr in (d.get('lastExceptionBacktrace') or [])[:60]: print(' ', im[fr['imageIndex']].get('name'), fr.get('symbol'))
           " "$f"; done; true
+          mkdir shots; find ~/Library/Developer/CoreSimulator/Devices/$id/data -name 'navshot-*.png' -exec cp {} shots/ ';'; ls shots | wc -l
+      - uses: actions/upload-artifact@v4
+        with: { name: shots, path: shots, retention-days: 1 }
