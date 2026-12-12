@@ -146,6 +146,8 @@ final class AppState {
     /// The session a 401 or expiry ended. Presence keeps using its still-valid device token until the
     /// next sign-in or an explicit sign-out; neither the token nor the intent is touched.
     private var expiredPresenceSession: BoundSession?
+    /// hestia ended the session, rather than the user: the sign-in screen says so.
+    var sessionEnded: Bool { expiredPresenceSession != nil }
 
     private struct DiscoveryFence: Equatable {
         let session: Int

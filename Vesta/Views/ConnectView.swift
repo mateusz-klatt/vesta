@@ -195,6 +195,11 @@ struct ConnectView: View {
 
     private var signInSection: some View {
         Section {
+            if app.sessionEnded {
+                Label("Your session ended. Sign in again.", systemImage: "exclamationmark.circle")
+                    .foregroundStyle(Theme.textSecondary)
+                    .accessibilityIdentifier("connect.sessionEnded")
+            }
             TextField("Username", text: $user)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()

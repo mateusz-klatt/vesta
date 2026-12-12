@@ -532,6 +532,9 @@ final class AlarmDevicesWireTests: XCTestCase {
         XCTAssertEqual(devices[0].deviceName, "Synthetic Phone")
         XCTAssertEqual(devices[2].username, "other-user")
 
+        let first = try XCTUnwrap(devices.first)
+        let polish = AlarmPresentation.removalMessage(first, locale: Locale(identifier: "pl"))
+        XCTAssertTrue(polish.hasPrefix("\(first.deviceName)\n\nW trybie"), polish)
         XCTAssertEqual(devices.map { AlarmPresentation.deviceOwner($0) },
                        ["test-user · iOS", "test-user", "other-user", "other-user · Android"])
         XCTAssertEqual(devices.map { AlarmPresentation.deviceState($0.state).key },
