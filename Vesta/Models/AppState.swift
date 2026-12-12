@@ -281,8 +281,10 @@ final class AppState {
     /// so an exchange or scope change between confirmation and this call never revokes a newer credential.
     func unpairReceipts(_ target: ReceiptUnpairTarget) async throws {
         guard target.accessGeneration == receiptAccessGeneration else { return }
-        // Stop before the revocation await. The opt-in stays, so pairing again asks hestia for presence.
+        // Stop before the revocation await. The opt-in and home stay, so pairing again enrolls this iPhone.
         presence.stop(clearingOptIn: false)
+        requestPresencePair(false)
+        defer { presence.settleUnpaired() }
         // Unpair also ends alarm push: delete the registration with the session, then unregister from APNs.
         alarmPush.stop(target: alarmTarget())
         try await receiptPairing.unpair(expected: target.token)
@@ -441,8 +443,7 @@ final class AppState {
     /// **Set home here**, which also enrolls this iPhone once reporting can work.
     func setPresenceHome() async {
         let wasRemoved = isPresenceWithdrawn
-        await presence.setHomeHere()
-        guard presence.isEnabled, presence.hasHome, !wasRemoved else { return }
+        guard await presence.setHomeHere(), presence.isEnabled, !wasRemoved else { return }
         requestPresencePair(true)
         pairForPresenceIfNeeded()
     }
@@ -466,6 +467,7 @@ final class AppState {
         if presence.isSuspended(for: binding),
            (try? receiptPairing.keepPresenceCredential(for: binding)) == nil { return }
         presence.bind(binding)
+        presence.settleUnpaired()
         // A request waiting for Always or the home point outlives a relaunch.
         if presence.isEnabled, presence.isEnrollmentPending, !isPresenceWithdrawn {
             presencePairPending = sessionStore.currentSnapshot()
@@ -980,6 +982,8 @@ final class AppState {
         self.presence.isAllowed = { [weak self] in self?.presenceAllowedByCapabilities ?? false }
         self.alarmPush.target = { [weak self] in self?.alarmTarget() }
         self.alarmPush.isAllowed = { [weak self] in self?.alarmPushAllowedByCapabilities ?? false }
+        // A wake on a locked iPhone needs no session to see that it is paired again.
+        self.presence.settleUnpaired()
     }
 
     // MARK: - Session
@@ -1334,6 +1338,8 @@ final class AppState {
             // Reconcile with the current intent once this exchange settles, and send a place that was
             // waiting for the newly installed bearer.
             if session == sessionStore.currentSnapshot() {
+                // Also after an exchange that failed once its token was installed.
+                presence.settleUnpaired()
                 unenrollPresenceIfNeeded()
                 pairForPresenceIfNeeded()
                 presence.deliverPending()
@@ -1348,16 +1354,18 @@ final class AppState {
         // Pairing by hand after Unpair still asks for presence: Unpair deletes the home point, and a later
         // fresh pair would need a device slot that hestia's limit may not have.
         let manual = reason == .manual
+        // After Unpair, only the user's own action enrolls again, never a foreground or a launch.
+        let asked = reason == .presence
         let consents: @MainActor () -> Bool = { [presence] in
-            presence.isEnabled(for: binding) && (manual || presence.isMonitoringReady)
+            presence.isEnabled(for: binding)
+                && (manual || (presence.isMonitoringReady && (asked || !presence.isUnpaired)))
         }
         do {
             let installed = try await receiptPairing.exchange(session: session, capabilities: capabilities, deviceName: ReceiptPairing.deviceName,
                                                      nativeBudgetEnabled: nativeBudgetEnabled,
                                                      receiptReviewEnabled: receiptReviewEnabled, reason: reason,
                                                      deniedCredential: deniedCredential,
-                                                     presenceOptIn: presence.isEnabled(for: binding)
-                                                         && (isEnrolled || manual || presence.isMonitoringReady),
+                                                     presenceOptIn: consents() || (isEnrolled && presence.isEnabled(for: binding)),
                                                      presenceConsent: consents)
             if installed, session == sessionStore.currentSnapshot(), let token = try? receiptPairing.currentActiveToken() {
                 // A removal confirmed during the exchange outlives a response issued before it.

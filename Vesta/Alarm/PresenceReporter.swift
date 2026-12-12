@@ -65,6 +65,8 @@ final class PresenceReporter {
     @ObservationIgnored private var awaitingStore = false
     /// An opt-in was withdrawn but could not be removed from the store.
     @ObservationIgnored private var withdrawn = false
+    /// Paired again after Unpair, while the stored mark may still wait to be removed.
+    @ObservationIgnored private var isPairedAgain = false
     /// The signed-in account, kept to reconcile a record that becomes readable later.
     @ObservationIgnored private var currentAccount: PresenceBinding?
 
@@ -133,6 +135,10 @@ final class PresenceReporter {
     /// Opted in, a home point is set, and iOS lets the region wake Vesta.
     var isMonitoringReady: Bool { isEnabled && hasHome && authorization == .always }
 
+    /// Unpair keeps the home point for the next pairing, but an unpaired iPhone doesn't watch it.
+    var isUnpaired: Bool { store.record.isUnpaired == true && !isPairedAgain }
+    private var isWatching: Bool { isMonitoringReady && !isUnpaired }
+
     // MARK: - Settings
 
     func setEnabled(_ enabled: Bool, for binding: PresenceBinding? = nil) {
@@ -159,18 +165,20 @@ final class PresenceReporter {
     }
 
     /// Saves the current fix as home. The coordinates are stored on this iPhone only.
-    func setHomeHere() async {
-        guard isEnabled, !isSettingHome else { return }
+    /// True when this call saved it.
+    @discardableResult
+    func setHomeHere() async -> Bool {
+        guard isEnabled, !isSettingHome else { return false }
         guard authorization == .whenInUse || authorization == .always else {
             requestPermission()
-            return
+            return false
         }
         isSettingHome = true
         let captured = generation
         defer { if captured == generation { isSettingHome = false } }
         do {
             let home = try await location.currentLocation()
-            guard captured == generation, isEnabled, home.isValid else { return }
+            guard captured == generation, isEnabled, home.isValid else { return false }
             try store.saveHome(home)
             hasHome = true
             notice = nil
@@ -178,9 +186,11 @@ final class PresenceReporter {
             revision += 1
             desired = nil
             startMonitoringIfReady()
+            return true
         } catch {
-            guard captured == generation else { return }
+            guard captured == generation else { return false }
             notice = .locationFailed
+            return false
         }
     }
 
@@ -255,8 +265,9 @@ final class PresenceReporter {
     /// Foreground: ask iOS whether this iPhone is inside the home region and report the answer.
     func refresh() {
         reloadIfNeeded()
+        settleUnpaired()
         deliverPending()
-        guard isMonitoringReady, isAllowed() else { return }
+        guard isWatching, isAllowed() else { return }
         registerHomeIfNeeded()
         awaitingState = true
         location.requestState()
@@ -276,7 +287,8 @@ final class PresenceReporter {
     /// The periodic refresh. Waits a bounded time for the state and the report, then reschedules.
     func backgroundRefresh() async {
         reloadIfNeeded()
-        guard isEnabled, isMonitoringReady || desired != nil else { return }
+        settleUnpaired()
+        guard isEnabled, isWatching || desired != nil else { return }
         scheduler?.schedule()
         let captured = generation
         refresh()
@@ -286,8 +298,9 @@ final class PresenceReporter {
         }
     }
 
-    /// Disable, unpair, logout, or a removed grant: stop monitoring, delete the home point, and send nothing more.
-    /// `clearingOptIn` is false for Unpair, so the next pairing still asks hestia for presence.
+    /// Disable, unpair, logout, or a removed grant: stop monitoring and send nothing more.
+    /// `clearingOptIn` is false for Unpair: the opt-in and home point stay, so pairing again enrolls this iPhone.
+    /// Everything else deletes the home point.
     /// False when the stored opt-in could not be removed.
     @discardableResult
     func stop(clearingOptIn: Bool) -> Bool {
@@ -303,8 +316,16 @@ final class PresenceReporter {
         monitoringRetryPending = false
         location.stopMonitoring()
         scheduler?.cancel()
-        store.clearHome()
-        hasHome = false
+        isPairedAgain = false
+        // Without a durable mark, a relaunch would watch the home of an unpaired iPhone.
+        let keepsHome = !clearingOptIn && isEnabled && store.update {
+            $0.isUnpaired = true
+            $0.enrollmentPending = nil
+        }
+        if !keepsHome {
+            store.clearHome()
+            hasHome = false
+        }
         notice = nil
         reportingRefused = false
         refusedTarget = nil
@@ -339,6 +360,23 @@ final class PresenceReporter {
         guard let withdrawal, enrolledAgain || withdrawal.deviceID != deviceID else { return }
         self.withdrawal = nil
         store.saveWithdrawal(nil)
+    }
+
+    /// Settles an unpair against the token this iPhone holds now. One that reports means it was paired again,
+    /// or the unpair didn't finish: watch again, with a place from iOS and none recorded before.
+    /// Otherwise nothing is watched. Removing the stored mark is tried again on every refresh.
+    func settleUnpaired() {
+        guard isEnabled, store.record.isUnpaired == true else { return }
+        if isPairedAgain {
+            store.update { $0.isUnpaired = nil }
+        } else if target() != nil {
+            isPairedAgain = true
+            store.update { $0.isUnpaired = nil }
+            startMonitoringIfReady()
+        } else {
+            location.stopMonitoring()
+            scheduler?.cancel()
+        }
     }
 
     // MARK: - Location events
@@ -396,9 +434,11 @@ final class PresenceReporter {
 
     private func startMonitoringIfReady() {
         guard isMonitoringReady, store.loadHome() != nil else { return }
-        registerHomeIfNeeded()
-        scheduler?.schedule()
-        refresh()
+        if isWatching {
+            registerHomeIfNeeded()
+            scheduler?.schedule()
+            refresh()
+        }
         onReady()
     }
 
@@ -419,7 +459,7 @@ final class PresenceReporter {
     /// A region that failed to register would leave the last place standing, such as away after coming home.
     /// Tries again at once, so a background wake still gets an answer, then with a backoff, and on every refresh.
     private func retryMonitoring() {
-        guard isMonitoringReady, monitoringFailures < Self.maxRetryAttempts else { return }
+        guard isWatching, monitoringFailures < Self.maxRetryAttempts else { return }
         monitoringFailures += 1
         guard monitoringFailures > 1 else { return refresh() }
         let delay = Self.backoff(monitoringFailures - 1)
@@ -438,7 +478,7 @@ final class PresenceReporter {
 
     private func report(_ state: ReportedPresence) {
         // Opted in is enough to keep the place: a briefly unknown home or credential must not drop it.
-        guard isEnabled, isAllowed() else { return }
+        guard isEnabled, !isUnpaired, isAllowed() else { return }
         revision += 1
         desired = (state, revision)
         scheduler?.schedule()
