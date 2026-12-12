@@ -1811,24 +1811,53 @@ final class PresenceSystemAdapterTests: XCTestCase {
         XCTAssertEqual(BackgroundPresenceRefreshScheduler.identifier, "ie.klatt.vesta.presence-refresh")
     }
 
-    /// iOS ends an app that submits a request before its launch handler is registered.
-    func testARefreshScheduledDuringLaunchIsSubmittedOnceTheLaunchFinished() {
+    /// iOS ends an app that submits a request without a registered launch handler.
+    func testNoRefreshIsSubmittedWithoutARegisteredHandler() {
         var submitted: [String] = []
-        let scheduler = BackgroundPresenceRefreshScheduler { submitted.append($0.identifier) }
+        var registrations = 0
+        var accepts = false
+        let scheduler = BackgroundPresenceRefreshScheduler(
+            registerHandler: { _ in registrations += 1; return accepts },
+            submit: { submitted.append($0.identifier) }
+        )
         scheduler.schedule()
+        scheduler.register()
         scheduler.schedule()
-        XCTAssertEqual(submitted, [])
-        scheduler.appDidFinishLaunching()
+        XCTAssertEqual(submitted, [], "Not registered, or refused")
+        accepts = true
+        scheduler.register()
+        scheduler.register()
+        XCTAssertEqual(registrations, 2)
+        scheduler.schedule()
         XCTAssertEqual(submitted, [BackgroundPresenceRefreshScheduler.identifier])
-        scheduler.schedule()
-        XCTAssertEqual(submitted.count, 2)
-
-        let cancelled = BackgroundPresenceRefreshScheduler { submitted.append($0.identifier) }
-        cancelled.schedule()
-        cancelled.cancel()
-        cancelled.appDidFinishLaunching()
-        XCTAssertEqual(submitted.count, 2)
     }
+
+    func testABackgroundTaskRunsTheRefreshAndCompletesAlsoWhenItExpires() async throws {
+        var handler: BackgroundPresenceRefreshScheduler.Handler?
+        let scheduler = BackgroundPresenceRefreshScheduler(registerHandler: { handler = $0; return true }, submit: { _ in })
+        scheduler.register()
+        let run = try XCTUnwrap(handler)
+        var refreshes = 0
+        scheduler.onRefresh = { refreshes += 1 }
+        let finished = FakeRefreshTask()
+        run(finished)
+        try await waitUntil("completed") { finished.completions == [true] }
+        XCTAssertEqual(refreshes, 1)
+
+        scheduler.onRefresh = { try? await Task.sleep(for: .seconds(600)) }
+        let expired = FakeRefreshTask()
+        run(expired)
+        let expire = try XCTUnwrap(expired.expirationHandler)
+        expire()
+        try await waitUntil("expired") { expired.completions == [false] }
+    }
+}
+
+@MainActor
+private final class FakeRefreshTask: BackgroundRefreshTask {
+    var expirationHandler: (() -> Void)?
+    private(set) var completions: [Bool] = []
+    func setTaskCompleted(success: Bool) { completions.append(success) }
 }
 
 // MARK: - Locked iPhone and device-only consent (#97)

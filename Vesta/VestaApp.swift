@@ -13,7 +13,12 @@ struct VestaApp: App {
         // UAT build configuration only: refuse to start outside scripts/uat.sh (docs/UAT.md).
         UATSeam.enforceHandshake()
         #endif
+        // Before AppState, which may ask for a refresh while it restores the presence opt-in.
+        BackgroundPresenceRefreshScheduler.shared.register()
         let state = AppState()
+        BackgroundPresenceRefreshScheduler.shared.onRefresh = { [presence = state.presence] in
+            await presence.backgroundRefresh()
+        }
         _app = State(initialValue: state)
         AlarmPushInbox.shared.attach { [weak state] event in state?.handleAlarmPush(event) }
     }
@@ -33,9 +38,6 @@ struct VestaApp: App {
             case .background: app.enterBackground()
             default: break
             }
-        }
-        .backgroundTask(.appRefresh(BackgroundPresenceRefreshScheduler.identifier)) { [presence = app.presence] in
-            await presence.backgroundRefresh()
         }
     }
 
@@ -69,7 +71,6 @@ final class VestaAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificatio
     func application(_ application: UIApplication,
                      didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         UNUserNotificationCenter.current().delegate = self
-        BackgroundPresenceRefreshScheduler.shared.appDidFinishLaunching()
         return true
     }
 

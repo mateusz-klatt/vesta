@@ -1,6 +1,15 @@
 import BackgroundTasks
 import Foundation
 
+/// What Vesta uses of a running `BGTask`.
+@MainActor
+protocol BackgroundRefreshTask: AnyObject {
+    var expirationHandler: (() -> Void)? { get set }
+    func setTaskCompleted(success: Bool)
+}
+
+extension BGTask: BackgroundRefreshTask {}
+
 /// BGAppRefreshTask for the presence refresh. iOS decides when it runs; asking for
 /// about every 6 h keeps an enrolled iPhone well inside hestia's 24 h staleness.
 @MainActor
@@ -9,29 +18,39 @@ final class BackgroundPresenceRefreshScheduler: PresenceRefreshScheduling {
     static let interval: TimeInterval = 6 * 60 * 60
     static let shared = BackgroundPresenceRefreshScheduler()
 
+    typealias Handler = @MainActor (any BackgroundRefreshTask) -> Void
+    private let registerHandler: @MainActor (@escaping Handler) -> Bool
     private let submit: @MainActor (BGAppRefreshTaskRequest) throws -> Void
-    private var hasLaunched = false
-    /// A request made before the launch finished.
-    private var isWaiting = false
+    private var isRegistered = false
+    /// The refresh a background task runs.
+    var onRefresh: @MainActor () async -> Void = {}
 
-    init(submit: @escaping @MainActor (BGAppRefreshTaskRequest) throws -> Void = { try BGTaskScheduler.shared.submit($0) }) {
+    init(registerHandler: @escaping @MainActor (@escaping Handler) -> Bool = { handler in
+             BGTaskScheduler.shared.register(forTaskWithIdentifier: identifier, using: .main) { handler($0) }
+         },
+         submit: @escaping @MainActor (BGAppRefreshTaskRequest) throws -> Void = { try BGTaskScheduler.shared.submit($0) }) {
+        self.registerHandler = registerHandler
         self.submit = submit
     }
 
-    /// SwiftUI has registered the `.backgroundTask` handler by now. iOS ends an app that submits a request before
-    /// that, and the opt-in is restored, and scheduled, while `VestaApp` is still being created.
-    func appDidFinishLaunching() {
-        hasLaunched = true
-        guard isWaiting else { return }
-        isWaiting = false
-        schedule()
+    /// Call first in `VestaApp.init`. iOS ends an app that submits a request without a registered handler, and
+    /// the stored opt-in schedules one while `AppState` is created. SwiftUI's `.backgroundTask` registers too late.
+    func register() {
+        guard !isRegistered else { return }
+        isRegistered = registerHandler { [weak self] task in self?.run(task) }
+    }
+
+    private func run(_ task: any BackgroundRefreshTask) {
+        let refresh = Task {
+            await onRefresh()
+            task.setTaskCompleted(success: !Task.isCancelled)
+        }
+        // iOS calls this on a queue of its own.
+        task.expirationHandler = { @Sendable in refresh.cancel() }
     }
 
     func schedule() {
-        guard hasLaunched else {
-            isWaiting = true
-            return
-        }
+        guard isRegistered else { return }
         let request = BGAppRefreshTaskRequest(identifier: Self.identifier)
         request.earliestBeginDate = Date(timeIntervalSinceNow: Self.interval)
         // A refused request (for example Background App Refresh is off) leaves foreground and region wakes.
@@ -39,7 +58,6 @@ final class BackgroundPresenceRefreshScheduler: PresenceRefreshScheduling {
     }
 
     func cancel() {
-        isWaiting = false
         BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: Self.identifier)
     }
 }
