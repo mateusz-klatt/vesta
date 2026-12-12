@@ -60,10 +60,13 @@ final class CoreLocationPresenceProvider: NSObject, PresenceLocationProviding {
     private var awaitingStart = false
     /// requestState() arrived before the registration was confirmed.
     private(set) var hasDeferredStateRequest = false
+    private var stateRequestInFlight = false
+    private var lastAuthorization: PresenceLocationAuthorization
     var onEvent: (@MainActor (PresenceLocationEvent) -> Void)?
 
     init(manager: CLLocationManager = CLLocationManager()) {
         self.manager = manager
+        lastAuthorization = Self.map(manager.authorizationStatus)
         super.init()
         manager.desiredAccuracy = kCLLocationAccuracyNearestTenMeters
         currentIdentifier = manager.monitoredRegions.first { $0.identifier.hasPrefix(Self.regionPrefix) }?.identifier
@@ -144,6 +147,7 @@ final class CoreLocationPresenceProvider: NSObject, PresenceLocationProviding {
         registeredRegion = nil
         awaitingStart = false
         hasDeferredStateRequest = false
+        stateRequestInFlight = false
     }
 
     /// Asks for the current region's state, only once iOS has confirmed its registration.
@@ -154,6 +158,7 @@ final class CoreLocationPresenceProvider: NSObject, PresenceLocationProviding {
             return
         }
         hasDeferredStateRequest = false
+        stateRequestInFlight = true
         manager.requestState(for: region)
     }
 
@@ -185,7 +190,12 @@ extension CoreLocationPresenceProvider: CLLocationManagerDelegate {
     // The manager is created on the main thread, so CoreLocation calls back on it.
     nonisolated func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
         let status = Self.map(manager.authorizationStatus)
-        MainActor.assumeIsolated { onEvent?(.authorizationChanged(status)) }
+        MainActor.assumeIsolated {
+            // The manager announces its initial authorization, which the reporter has already read.
+            guard status != .always || lastAuthorization != .always else { return }
+            lastAuthorization = status
+            onEvent?(.authorizationChanged(status))
+        }
     }
 
     nonisolated func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
@@ -196,7 +206,14 @@ extension CoreLocationPresenceProvider: CLLocationManagerDelegate {
     }
 
     nonisolated func locationManager(_ manager: CLLocationManager, didFailWithError error: any Error) {
-        MainActor.assumeIsolated { finishLocation(.failure(PresenceLocationError.unavailable)) }
+        MainActor.assumeIsolated {
+            if !locationWaiters.isEmpty {
+                finishLocation(.failure(PresenceLocationError.unavailable))
+            } else if stateRequestInFlight {
+                stateRequestInFlight = false
+                onEvent?(.determined(nil))
+            }
+        }
     }
 
     nonisolated func locationManager(_ manager: CLLocationManager, didStartMonitoringFor region: CLRegion) {
@@ -217,16 +234,24 @@ extension CoreLocationPresenceProvider: CLLocationManagerDelegate {
     nonisolated func locationManager(_ manager: CLLocationManager, didDetermineState state: CLRegionState, for region: CLRegion) {
         let identifier = region.identifier
         let presence = Self.presence(for: state)
-        MainActor.assumeIsolated { if isCurrent(identifier) { onEvent?(.determined(presence)) } }
+        MainActor.assumeIsolated {
+            guard isCurrent(identifier) else { return }
+            stateRequestInFlight = false
+            onEvent?(.determined(presence))
+        }
     }
 
     nonisolated func locationManager(_ manager: CLLocationManager, monitoringDidFailFor region: CLRegion?,
                                      withError error: any Error) {
-        // Events for this region still come, only later: replacing it would discard them.
-        if (error as? CLError)?.code == .regionMonitoringResponseDelayed { return }
         let identifier = region?.identifier
+        let isDelayed = (error as? CLError)?.code == .regionMonitoringResponseDelayed
         MainActor.assumeIsolated {
-            guard isCurrent(identifier) else { return }
+            guard let currentIdentifier, identifier == currentIdentifier || (identifier == nil && awaitingStart) else { return }
+            if isDelayed {
+                // iOS still delivers events for this region, even if it never confirms registration separately.
+                didStartMonitoring(currentIdentifier)
+                return
+            }
             // Nothing is monitored now, so the next start registers the region again.
             stopMonitoring()
             onEvent?(.monitoringFailed)

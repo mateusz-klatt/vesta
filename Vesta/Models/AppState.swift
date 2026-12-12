@@ -1472,6 +1472,8 @@ final class AppState {
 
     private func finishInitialAuth(using fence: Fence, refreshSnapshot: RefreshSnapshot? = nil) async {
         guard isCurrent(fence), matchesRefresh(refreshSnapshot) else { return }
+        // The device-token report can proceed even if discovery fails or takes a while.
+        presence.refresh()
         if !canViewIOC {
             phase = .ready
         } else if await loadDiscovery(failingOnTransient: true, refreshSnapshot: refreshSnapshot) == .loaded,
@@ -1483,7 +1485,6 @@ final class AppState {
         if isCurrent(fence) {
             unenrollPresenceIfNeeded()
             pairForPresenceIfNeeded()
-            presence.refresh()
             alarmPush.refresh()
         }
     }
@@ -1787,6 +1788,7 @@ final class AppState {
         } catch {
             if isCurrent(snapshot, phase: expectedPhase), source == .initialAuth, !APIError.isCancellation(error) {
                 phase = .failed(APIError.wrap(error))
+                presence.refresh()
             }
             return nil
         }
@@ -1870,6 +1872,8 @@ final class AppState {
                 narrowPublishedFeatures(probed: features)
                 if phase == .connecting { phase = .failed(failure) }
             }
+            // A failed login check leaves the existing device-token and binding checks in place.
+            if source == .initialAuth { presence.refresh() }
             return nil
         }
     }
@@ -2065,6 +2069,7 @@ final class AppState {
         if !needsSessionRestore { retryPendingLogouts() }
         // An expired session still reports with the device token.
         if phase == .needsAuth { presence.refresh() }
+        if case .failed = phase { presence.deliverPending() }
         guard let refresh = beginCapabilityRefresh(source: .foreground) else { return }
         let lifecycle = lifecycleGeneration
         Task { [weak self] in
