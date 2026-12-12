@@ -1708,6 +1708,24 @@ final class AlarmPresenceAppTests: XCTestCase {
         XCTAssertNil(harness.location.monitored)
     }
 
+    func testAnUnpairDuringARotationIsNotReportedAsDone() async throws {
+        let enrolled = PresenceFixture.token(presence: true)
+        let harness = try await makeHarness(token: enrolled)
+        let app = harness.app
+        let target = try XCTUnwrap(app.receiptUnpairTarget())
+        await harness.pairingAPI.hold()
+        await harness.pairingAPI.failNext(with: .http(status: 503, code: nil))
+        let rotation = Task { try await app.pairReceiptsByExchange() }
+        try await waitUntil("rotation in flight") { await harness.pairingAPI.isHeld }
+        do {
+            try await app.unpairReceipts(target)
+            XCTFail("The rotation still holds the token")
+        } catch {}
+        XCTAssertEqual(harness.tokens.load(), enrolled)
+        await harness.pairingAPI.release()
+        _ = try? await rotation.value
+    }
+
     func testAnOptOutDuringARefusedRotationIsNotSentAgain() async throws {
         let harness = try await makeHarness(token: PresenceFixture.token(presence: true))
         let app = harness.app
@@ -2415,6 +2433,16 @@ final class PresenceLockedKeychainTests: XCTestCase {
         XCTAssertTrue(reporter.isEnabled)
         XCTAssertTrue(reporter.hasHome)
         assertNoLegacyKeys(defaults)
+
+        // Unpair must not take an intent it can't read for an opt-out: that would delete the home point.
+        keychain.lock = .beforeFirstUnlock
+        let unread = PresenceReporter(api: nil, location: FakePresenceLocation(),
+                                      store: KeychainPresenceHomeStore(defaults: defaults, keychain: keychain))
+        XCTAssertFalse(unread.stop(clearingOptIn: false))
+        keychain.lock = .unlocked
+        XCTAssertTrue(unread.stop(clearingOptIn: false))
+        XCTAssertTrue(unread.isUnpaired)
+        XCTAssertTrue(unread.hasHome)
     }
 
     // MARK: A home point belongs to one opt-in

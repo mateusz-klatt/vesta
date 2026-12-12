@@ -301,10 +301,12 @@ final class PresenceReporter {
     /// Disable, unpair, logout, or a removed grant: stop monitoring and send nothing more.
     /// `clearingOptIn` is false for Unpair: the opt-in and home point stay, so pairing again enrolls this iPhone.
     /// Everything else deletes the home point.
-    /// False when the stored opt-in could not be removed, or the unpair could not be recorded. Without that record a
-    /// relaunch would watch the home of an unpaired iPhone, so then nothing changes and the unpair must not go on.
+    /// False when the stored opt-in could not be removed. For Unpair also when the stored intent can't be read, or the
+    /// unpair can't be recorded: a relaunch would then watch the home of an unpaired iPhone, so nothing changes and the
+    /// unpair must not go on.
     @discardableResult
     func stop(clearingOptIn: Bool) -> Bool {
+        guard clearingOptIn || isIntentKnown() else { return false }
         let keepsHome = !clearingOptIn && isEnabled
         if keepsHome, !store.update({
             $0.isUnpaired = true

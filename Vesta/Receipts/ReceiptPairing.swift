@@ -450,6 +450,9 @@ final class ReceiptPairing {
             if occupantLeftActiveSlot(active) { evidenceDetailCooldown.clear() }
             if let detached {
                 try await revokeDetached(detached)
+            } else if let active, try currentActiveToken() == active, try isPairing || !protectsFromUse(active) {
+                // A rotation still reserves the token's slot. The token works, or will again if the exchange fails.
+                throw DevicePairingError.storage
             }
         } catch {
             throw DevicePairingError.storage
