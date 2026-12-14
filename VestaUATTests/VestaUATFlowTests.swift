@@ -557,7 +557,9 @@ final class VestaUATFlowTests: XCTestCase {
         let read = app.buttons["Read receipt"]
         if scrollTo(read) {
             read.tap()
-            if app.buttons["Back to text"].waitForExistence(timeout: 30) {
+            // The form's first field: its last rows exist only once they are scrolled to.
+            let shop = app.textFields.matching(NSPredicate(format: "label == %@ OR placeholderValue == %@", "Shop", "Shop")).firstMatch
+            if shop.waitForExistence(timeout: 30) {
                 waitForSpinners()
                 settle()
                 capture(.addReceiptReview)
@@ -586,6 +588,11 @@ final class VestaUATFlowTests: XCTestCase {
         }
         waitForSpinners()
         settle()
+        // The app closes the sheet by itself if hestia refuses the agenda.
+        guard app.navigationBars["Agenda"].exists else {
+            [Screen.calendar, .calendarGroupMenu, .calendarEmpty].forEach { skip($0, "The agenda closed while loading") }
+            return
+        }
         capture(.calendar)
 
         let group = app.navigationBars.buttons["Group"]
@@ -601,7 +608,14 @@ final class VestaUATFlowTests: XCTestCase {
         if app.staticTexts["No upcoming events"].exists {
             capture(.calendarEmpty)
         } else {
-            skip(.calendarEmpty, "The seed has upcoming events")
+            let failures = ["Calendars are off in hestia", "Calendars are unavailable right now", "Couldn’t load agenda"]
+            if let failure = failures.first(where: { app.staticTexts[$0].exists }) {
+                skip(.calendarEmpty, "The agenda did not load: \(failure)")
+            } else if app.activityIndicators.firstMatch.exists {
+                skip(.calendarEmpty, "The agenda was still loading")
+            } else {
+                skip(.calendarEmpty, "The seed has upcoming events")
+            }
         }
         closeSheet()
     }
@@ -747,8 +761,9 @@ final class VestaUATFlowTests: XCTestCase {
         guard let open = toolbarButton("Settings") else { throw UATFailure(description: "Settings button not found") }
         open.tap()
         let signOut = app.buttons["Sign out"]
-        try require(signOut.waitForExistence(timeout: 10), "Sign out button not found")
-        scrollTo(signOut)
+        try require(app.navigationBars["Settings"].waitForExistence(timeout: 10), "Settings did not open")
+        // The last row of a long form exists only once it is scrolled to.
+        try require(scrollTo(signOut), "Sign out button not found")
         signOut.tap()
     }
 
@@ -885,7 +900,7 @@ final class VestaUATFlowTests: XCTestCase {
             if alert.exists {
                 let button = ["OK", "Not Now", "Cancel"].map { alert.buttons[$0] }.first(where: { $0.exists })
                     ?? alert.buttons.firstMatch
-                log("Dismissing alert: \(alert.label)")
+                log("Dismissing an alert")
                 button.tap()
                 settle(0.5)
                 continue
@@ -901,14 +916,19 @@ final class VestaUATFlowTests: XCTestCase {
         }
     }
 
-    /// Labels of static texts, buttons and alerts only, never text-field values, so no secret can leak.
+    /// The app's own identifiers, fixed titles and counts only, never labels or field values: screens can name the
+    /// household members, and the credential scan rejects output with the account's name.
     private func visibleSummary() -> String {
-        let bars = app.navigationBars.allElementsBoundByIndex.map { "bar:\($0.identifier)" }
-        let alerts = app.alerts.allElementsBoundByIndex.map { "alert:\($0.label)" }
-        let sheets = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.allElementsBoundByIndex.map { "system:\($0.label)" }
-        let texts = app.staticTexts.allElementsBoundByIndex.prefix(25).map(\.label)
-        let buttons = app.buttons.allElementsBoundByIndex.prefix(15).map { "[\($0.identifier.isEmpty ? $0.label : $0.identifier)]" }
-        return (bars + alerts + sheets + texts + buttons).filter { !$0.isEmpty }.joined(separator: " | ")
+        // A bar's identifier is its title, which can be a shop or a category.
+        let fixed: Set = ["Add receipt", "Agenda", "Alarm", "Bank transaction", "Budget", "Group", "Pair again", "Pair iPhone",
+                          "Receipt groups", "Receipts", "Rooms", "Settings"]
+        // Read once: the title can change between two reads.
+        let titles = app.navigationBars.allElementsBoundByIndex.map(\.identifier)
+        let bars = titles.map { "bar:\(fixed.contains($0) ? $0 : "other")" }
+        let system = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.count
+        let counts = ["alerts:\(app.alerts.count)", "system alerts:\(system)", "texts:\(app.staticTexts.count)"]
+        let buttons = app.buttons.allElementsBoundByIndex.prefix(15).map(\.identifier).filter { !$0.isEmpty }.map { "[\($0)]" }
+        return (bars + counts + buttons).joined(separator: " | ")
     }
 
     private func settle(_ seconds: TimeInterval = 1.5) {
