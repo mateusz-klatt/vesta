@@ -9,6 +9,8 @@ enum AlarmPresenceContract {
     static let version = "0.90.0"
     /// Region radius around the device-only home location, in meters.
     static let homeRadius: Double = 150
+    /// Upper bound on server-supplied `Retry-After` delays for presence reports.
+    static let maximumRetryAfter: TimeInterval = 300
 }
 
 /// The only states this iPhone ever reports. Coordinates never leave the device.
@@ -59,5 +61,13 @@ struct PresenceReportTarget: Equatable, Sendable {
 }
 
 protocol PresenceReportingAPI: Sendable {
-    func reportPresence(_ state: ReportedPresence, to target: PresenceReportTarget) async throws -> AlarmPresenceResultWire
+    func reportPresence(
+        _ state: ReportedPresence, to target: PresenceReportTarget, timeout: TimeInterval
+    ) async throws -> AlarmPresenceResultWire
+}
+
+extension PresenceReportingAPI {
+    func reportPresence(_ state: ReportedPresence, to target: PresenceReportTarget) async throws -> AlarmPresenceResultWire {
+        try await reportPresence(state, to: target, timeout: HTTPSession.presenceReportTimeout(forAttempt: 0))
+    }
 }

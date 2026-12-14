@@ -17,7 +17,6 @@ extension BGTask: BackgroundRefreshTask {}
 final class BackgroundPresenceRefreshScheduler: PresenceRefreshScheduling {
     static let identifier = "ie.klatt.vesta.presence-refresh"
     static let interval: TimeInterval = 6 * 60 * 60
-    static let pendingInterval: TimeInterval = 5 * 60
     static let shared = BackgroundPresenceRefreshScheduler()
 
     typealias Handler = @MainActor (any BackgroundRefreshTask) -> Void
@@ -61,10 +60,10 @@ final class BackgroundPresenceRefreshScheduler: PresenceRefreshScheduling {
         }
     }
 
-    func schedule(hasPendingReport: Bool = false) {
+    func schedule(retryInterval: TimeInterval? = nil) {
         guard isRegistered else { return }
         let request = BGAppRefreshTaskRequest(identifier: Self.identifier)
-        request.earliestBeginDate = Date(timeIntervalSinceNow: hasPendingReport ? Self.pendingInterval : Self.interval)
+        request.earliestBeginDate = Date(timeIntervalSinceNow: retryInterval ?? Self.interval)
         // A refused request (for example Background App Refresh is off) leaves foreground and region wakes.
         try? submit(request)
     }
