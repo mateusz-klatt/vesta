@@ -283,6 +283,7 @@ final class CredentialSessionStoreTests: XCTestCase {
             await app.bootstrap()
 
             XCTAssertEqual(app.phase, .needsAuth)
+            XCTAssertTrue(app.sessionEnded, "The sign-in screen says why")
             XCTAssertEqual(fixture.keychain.storedData(for: .legacy), Data(legacyToken.utf8))
             XCTAssertTrue(fixture.keychain.mutations.isEmpty)
             if let fault { fixture.keychain.failNext(fault) }
@@ -291,6 +292,7 @@ final class CredentialSessionStoreTests: XCTestCase {
 
             XCTAssertEqual(app.phase, .ready)
             let session = try XCTUnwrap(fixture.store.currentSnapshot())
+            XCTAssertFalse(app.sessionEnded)
             XCTAssertEqual(session.token, "replacement-token")
             XCTAssertEqual(session.actor, "replacement")
             XCTAssertEqual(fixture.keychain.mutations.first, .write(.authoritative))

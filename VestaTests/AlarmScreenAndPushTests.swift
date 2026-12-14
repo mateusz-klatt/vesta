@@ -1843,9 +1843,18 @@ final class AlarmAppTests: XCTestCase {
         await harness.api.setStatus(.failure(.unauthorized))
         await store.load()
         try await waitUntil("session ended") { harness.app.phase == .needsAuth }
+        XCTAssertTrue(harness.app.sessionEnded, "The sign-in screen says why")
         XCTAssertTrue(harness.app.alarmPush.isEnabled)
         XCTAssertEqual(harness.log.count("unregister"), 0)
         XCTAssertEqual(harness.log.count("DELETE"), 0)
+    }
+
+    func testOnlyASessionTheServerEndedIsExplained() async throws {
+        let harness = try await makeHarness(capabilities: AlarmFixture.capabilities(view: true))
+        XCTAssertFalse(harness.app.sessionEnded)
+        _ = await harness.app.signOut()
+        XCTAssertEqual(harness.app.phase, .needsAuth)
+        XCTAssertFalse(harness.app.sessionEnded, "The user chose to sign out")
     }
 
     private func makeEnrolledPresence() throws -> (PresenceReporter, WritablePresenceStore, CountingPresenceLocation) {

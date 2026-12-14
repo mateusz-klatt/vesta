@@ -3,16 +3,13 @@ import SwiftUI
 /// Presence devices: the devices enrolled for the away alarm, and removing one (with alarm.control).
 struct AlarmDevicesView: View {
     let store: AlarmDevicesStore
+    @Environment(\.locale) private var locale
 
     var body: some View {
         List {
             if store.armedByRemoval {
                 Label { Text("The alarm is now armed.") } icon: { Image(systemName: "lock.shield.fill") }
                     .accessibilityIdentifier("alarm.devices.armed")
-            }
-            if let failure = store.notice {
-                Label { Text(failure.message) } icon: { Image(systemName: "exclamationmark.circle") }
-                    .foregroundStyle(Theme.textSecondary)
             }
             if store.canManage, let devices = store.devices {
                 if devices.isEmpty {
@@ -26,22 +23,24 @@ struct AlarmDevicesView: View {
         }
         .scrollContentBackground(.hidden)
         .background(Theme.background)
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if let failure = store.notice { AlarmNotice(message: failure.message) }
+        }
         .navigationTitle("Presence devices")
         .navigationBarTitleDisplayMode(.inline)
         .refreshable { await store.load() }
         .task(id: ObjectIdentifier(store)) { await store.reload() }
         .onDisappear { store.screenClosed() }
-        .confirmationDialog(
+        .alert(
             Text("Remove this device?"),
             isPresented: Binding(get: { store.isConfirmingRemoval },
                                  set: { if !$0 { store.cancelRemoval() } }),
-            titleVisibility: .visible,
             presenting: store.pendingRemoval
         ) { device in
             Button("Remove", role: .destructive) { store.confirmRemoval(device) }
             Button("Cancel", role: .cancel) { store.cancelRemoval() }
-        } message: { _ in
-            Text("In automatic mode, the alarm may arm right away. To report presence again, reporting must be turned on again on the device.")
+        } message: { device in
+            Text(verbatim: AlarmPresentation.removalMessage(device, locale: locale))
         }
     }
 
@@ -60,12 +59,9 @@ struct AlarmDevicesView: View {
                 }
                 Group {
                     Text(verbatim: AlarmPresentation.deviceOwner(device))
-                    HStack(spacing: 4) {
-                        Text(AlarmPresentation.deviceState(device.state))
-                        if let seen = device.lastSeenDate {
-                            Text(verbatim: "·")
-                            Text("Last seen \(seen, format: .dateTime.day().month().hour().minute())")
-                        }
+                    Text(AlarmPresentation.deviceState(device.state))
+                    if let seen = device.lastSeenDate {
+                        Text("Last seen \(seen, format: .dateTime.day().month().hour().minute())")
                     }
                 }
                 .font(.footnote)

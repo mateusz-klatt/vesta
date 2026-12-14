@@ -47,6 +47,14 @@ enum AlarmPresentation {
         [device.username, platform(device.platform)].compactMap { $0 }.joined(separator: " · ")
     }
 
+    /// Names the device that would be removed, then says what that does.
+    static func removalMessage(_ device: AlarmDeviceWire, locale: Locale) -> String {
+        var consequence: LocalizedStringResource =
+            "In automatic mode, the alarm may arm right away. To report presence again, reporting must be turned on again on the device."
+        consequence.locale = locale
+        return "\(device.deviceName)\n\n\(String(localized: consequence))"
+    }
+
     static func kind(_ kind: AlarmEventKind) -> LocalizedStringResource {
         switch kind {
         case .door: "Door opened"

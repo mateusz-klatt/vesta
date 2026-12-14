@@ -8,10 +8,6 @@ struct AlarmView: View {
     var body: some View {
         NavigationStack {
             List {
-                if let failure = store.failure {
-                    Label { Text(failure.message) } icon: { Image(systemName: "exclamationmark.circle") }
-                        .foregroundStyle(Theme.textSecondary)
-                }
                 if let status = store.status {
                     statusSection(status)
                     modeSection(status)
@@ -25,6 +21,10 @@ struct AlarmView: View {
             }
             .scrollContentBackground(.hidden)
             .background(Theme.background)
+            // Above the list, not in it: a refused tap on an event further down must be seen.
+            .safeAreaInset(edge: .top, spacing: 0) {
+                if let failure = store.failure { AlarmNotice(message: failure.message) }
+            }
             .navigationTitle("Alarm")
             // By value, so an open device list stays to say why when a recheck removes its row.
             .navigationDestination(for: Destination.self) { _ in
@@ -39,11 +39,10 @@ struct AlarmView: View {
                 await store.load()
                 await store.refreshWhileVisible()
             }
-            .confirmationDialog(
+            .alert(
                 confirmationTitle,
                 isPresented: Binding(get: { store.isConfirming },
                                      set: { if !$0 { store.cancelPendingMode() } }),
-                titleVisibility: .visible,
                 presenting: store.pendingConfirmation
             ) { mode in
                 if mode == .armed {
@@ -148,5 +147,31 @@ struct AlarmView: View {
                     .disabled(store.isLoadingMore)
             }
         }
+    }
+}
+
+/// What went wrong, kept in view above a scrolling list.
+struct AlarmNotice: View {
+    @Environment(\.locale) private var locale
+    let message: LocalizedStringResource
+
+    private var text: String {
+        var message = message
+        message.locale = locale
+        return String(localized: message)
+    }
+
+    var body: some View {
+        Label { Text(message) } icon: { Image(systemName: "exclamationmark.circle") }
+            .font(.subheadline)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal)
+            .padding(.vertical, 10)
+            .background(.bar)
+            .accessibilityIdentifier("alarm.notice")
+            // It can appear far from the button that caused it. VoiceOver reads it without moving its focus.
+            .onChange(of: text, initial: true) { _, text in
+                AccessibilityNotification.Announcement(text).post()
+            }
     }
 }
