@@ -449,6 +449,7 @@ final class KeychainPresenceHomeStore: PresenceHomeStoring {
     func clearConsent() -> Bool {
         // Marked first, so a Keychain that fails now cannot bring the opt-in back in a later launch.
         defaults.set(true, forKey: Self.optedOutKey)
+        record.pendingWithdrawal = nil
         return finishOptOut()
     }
 

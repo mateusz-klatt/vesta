@@ -35,9 +35,9 @@ extension APIClient: PresenceWithdrawingAPI {
         let status = response.status.code
         if status == 404 || status == 405 { throw PresenceWithdrawalFailure.unavailable }
         if status == 429 {
-            throw PresenceWithdrawalFailure.retryable(delay: HTTPRetryAfter.delay(
-                response.headerFields[HTTPField.Name("Retry-After")!], now: Date(), maximum: TimeInterval(Int32.max)
-            ))
+            let delay = HTTPRetryAfter.delay(response.headerFields[HTTPField.Name("Retry-After")!],
+                                             now: Date(), maximum: PresenceWithdrawalContract.maximumRetryDelay)
+            throw PresenceWithdrawalFailure.retryable(delay: PresenceWithdrawalContract.retryDelay(delay))
         }
         guard let body else { throw PresenceWithdrawalFailure.retryable(delay: nil) }
         let data = try await Data(collecting: body, upTo: 16 * 1024)

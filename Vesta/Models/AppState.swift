@@ -142,7 +142,7 @@ final class AppState {
     private var handledReceiptReviewDenialGeneration: Int?
     private weak var activeAgendaStore: AgendaStore?
     private var presenceUnenrollPending = false
-    @ObservationIgnored private var presenceWithdrawalTask: Task<Void, Never>?
+    @ObservationIgnored private(set) var presenceWithdrawalTask: Task<Void, Never>?
     private let presenceWithdrawalAPI: (any PresenceWithdrawingAPI)?
     private let presenceWithdrawalSleep: @Sendable (Duration) async throws -> Void
     /// The session whose user turned reporting on, until its device token has been replaced for it.
@@ -535,7 +535,7 @@ final class AppState {
     }
 
     private func withdrawPresenceIfNeeded() {
-        guard presenceWithdrawalTask == nil, !receiptPairing.isBusy, let api = presenceWithdrawalAPI,
+        guard serverFeatures != nil, presenceWithdrawalTask == nil, !receiptPairing.isBusy, let api = presenceWithdrawalAPI,
               let pending = presence.pendingWithdrawal else { return }
         let session = sessionGeneration
         guard isCurrentWithdrawal(pending, session: session) else { return }
@@ -547,12 +547,12 @@ final class AppState {
                 }
             }
             do {
-                if let date = pending.retryAfter, date > Date() {
-                    try await presenceWithdrawalSleep(.seconds(max(0, date.timeIntervalSinceNow)))
+                if let delay = PresenceWithdrawalContract.retryDelay(pending.retryAfter?.timeIntervalSinceNow) {
+                    try await presenceWithdrawalSleep(.seconds(delay))
                 }
                 var attempt = 1
                 while let delay = await self?.withdrawOnce(pending, session: session, api: api, attempt: attempt) {
-                    if delay > 0 { try await presenceWithdrawalSleep(.seconds(delay)) }
+                    try await presenceWithdrawalSleep(.seconds(delay))
                     attempt = min(attempt + 1, PresenceReporter.maxRetryAttempts)
                 }
             } catch { }
@@ -572,18 +572,25 @@ final class AppState {
         let backoff = PresenceReporter.backoff(attempt)
         guard !receiptPairing.isBusy else { return backoff }
         do {
+            guard receiptsUseExchange else { return fallBackFromWithdrawal() ? nil : backoff }
+            if try receiptPairing.hasWithdrawalRotation(for: pending.binding) {
+                do {
+                    try await exchangeDeviceToken(reason: .refresh, refreshOnDenial: false)
+                } catch DevicePairingError.receipts(.forbidden) {
+                    guard isCurrentWithdrawal(pending, session: session) else { return nil }
+                    try await receiptPairing.revokePresenceOnlyWithdrawalRotation(for: pending.binding)
+                } catch { }
+                guard isCurrentWithdrawal(pending, session: session) else { return nil }
+                guard receiptsUseExchange else { return fallBackFromWithdrawal() ? nil : backoff }
+                guard !receiptPairing.isBusy, try !receiptPairing.hasWithdrawalRotation(for: pending.binding) else { return backoff }
+            }
             guard let token = try receiptPairing.currentActiveToken() else {
-                if try receiptPairing.hasWithdrawalRotation(for: pending.binding) {
-                    try? await exchangeDeviceToken(reason: .refresh)
-                    return backoff
-                }
                 return presence.updateWithdrawal(nil) ? nil : backoff
             }
             if token.issuedPermissions?.contains(Permission.presenceReport.rawValue) == false {
                 return presence.updateWithdrawal(nil) ? nil : backoff
             }
-            guard receiptsUseExchange || serverFeatures == nil,
-                  isWithdrawalCredential(token, for: pending.binding) else {
+            guard isWithdrawalCredential(token, for: pending.binding) else {
                 return fallBackFromWithdrawal() ? nil : backoff
             }
             let target = PresenceReportTarget(origin: pending.binding.origin, credential: token.credential)
@@ -591,31 +598,35 @@ final class AppState {
             do { result = .success(try await api.withdrawPresence(from: target)) }
             catch { result = .failure((error as? PresenceWithdrawalFailure) ?? .retryable(delay: nil)) }
             guard isCurrentWithdrawal(pending, session: session) else { return nil }
-            if case .failure(.retryable(let delay?)) = result {
+            guard receiptsUseExchange else { return fallBackFromWithdrawal() ? nil : backoff }
+            if case .failure(.retryable(let delay)) = result {
+                guard let delay = PresenceWithdrawalContract.retryDelay(delay) else { return backoff }
+                let wait = max(backoff, delay)
                 var delayed = pending
-                delayed.retryAfter = Date(timeIntervalSinceNow: delay)
+                delayed.retryAfter = Date(timeIntervalSinceNow: wait)
                 presence.updateWithdrawal(delayed)
-                return delay
+                return wait
             }
-            guard try receiptPairing.currentActiveToken() == token else { return 0 }
+            guard !receiptPairing.isBusy, try receiptPairing.currentActiveToken() == token,
+                  try !receiptPairing.hasWithdrawalRotation(for: pending.binding) else { return backoff }
             switch result {
             case .success(let response):
                 let remaining = response.tokenRevoked ? nil : response.issuedPermissions
                 return completePresenceWithdrawal(token, remaining: remaining) ? nil : backoff
             case .failure(.revoked):
                 return completePresenceWithdrawal(token, remaining: nil) ? nil : backoff
-            case .failure(.unavailable), .failure(.expired):
-                return fallBackFromWithdrawal() ? nil : backoff
-            case .failure(.invalid):
-                if try receiptPairing.hasWithdrawalRotation(for: pending.binding) {
-                    try? await exchangeDeviceToken(reason: .refresh)
-                    return backoff
-                }
+            case .failure(.unavailable) where token.issuedPermissions == [Permission.presenceReport.rawValue]:
+                try await receiptPairing.unpair(expected: token)
+                guard isCurrentWithdrawal(pending, session: session) else { return nil }
+                return presence.updateWithdrawal(nil) ? nil : backoff
+            case .failure(.unavailable), .failure(.expired), .failure(.invalid):
                 return fallBackFromWithdrawal() ? nil : backoff
             default:
                 return backoff
             }
-        } catch { return backoff }
+        } catch {
+            return isCurrentWithdrawal(pending, session: session) ? backoff : nil
+        }
     }
 
     private func fallBackFromWithdrawal() -> Bool {

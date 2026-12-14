@@ -349,6 +349,24 @@ final class ReceiptPairing {
         return try matchingRotation(for: account, active: store.load()) != nil
     }
 
+    /// When the slot or the current grants leave no budget scope to rotate into, give up the
+    /// exact bearer using the same durable revocation queue as Unpair.
+    func revokePresenceOnlyWithdrawalRotation(for binding: PresenceBinding) async throws {
+        guard !isBusy else { return }
+        let account = BoundSession(origin: binding.origin, actor: binding.actor, token: "")
+        let active = try store.load()
+        guard let record = try matchingRotation(for: account, active: active), record.replacement == nil else { return }
+        let prior = record.priorToken
+        guard Self.carriesPresence(prior),
+              prior.issuedPermissions == [Permission.presenceReport.rawValue]
+                || publishedCapabilities?.effectiveDeviceEligiblePermissions.isEmpty == true else { return }
+        try store.addPendingRevocation(prior, preservingExisting: true)
+        if active?.matchesBearer(prior) == true { try store.clear() }
+        try removeRollbackToken(prior)
+        try removeRotation(record)
+        try await revokeDetached(prior, onlyIfPending: true)
+    }
+
     /// Save the full issuing credential for exact revocation before clearing
     /// the active slot. A crash after either operation leaves a copy for cleanup.
     func detachActive(_ expected: StoredReceiptDeviceToken?) throws -> StoredReceiptDeviceToken? {
@@ -747,6 +765,7 @@ extension ReceiptPairing {
                     // The server has explicitly rejected the proof. Keep its full
                     // bearer in hand for exact cleanup after a distinct fresh success.
                     try discardInvalidPrior(record)
+                    guard mayExchange else { return false }
                     try await issueFresh(session: session, actor: actor, deviceName: deviceName, isOwner: knownOwner,
                                          invalidPrior: prior, revision: revision, startingActive: store.load(),
                                          presenceOptIn: freshOptIn && presenceConsent(), didInstall: didInstall)

@@ -75,6 +75,12 @@ extension PresenceReportingAPI {
 enum PresenceWithdrawalContract {
     static let version = "0.101.0"
     static let operationID = "withdrawAlarmPresence"
+    static let maximumRetryDelay: TimeInterval = 300
+
+    static func retryDelay(_ delay: TimeInterval?) -> TimeInterval? {
+        guard let delay, delay.isFinite, delay > 0 else { return nil }
+        return min(delay, maximumRetryDelay)
+    }
 }
 
 struct PresenceWithdrawalResult: Decodable, Sendable {

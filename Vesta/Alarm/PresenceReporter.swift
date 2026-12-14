@@ -195,7 +195,7 @@ final class PresenceReporter {
     }
 
     var pendingWithdrawal: PendingPresenceWithdrawal? {
-        reloadIfNeeded() ? store.record.pendingWithdrawal : nil
+        !withdrawn && reloadIfNeeded() ? store.record.pendingWithdrawal : nil
     }
 
     var reenrollAfterWithdrawal: UUID? { store.record.reenrollAfterWithdrawal }
@@ -268,7 +268,10 @@ final class PresenceReporter {
 
     private func reconcile(_ binding: PresenceBinding) {
         guard isEnabled, !withdrawn else {
-            if let pending = store.record.pendingWithdrawal, pending.binding != binding { updateWithdrawal(nil) }
+            if let pending = pendingWithdrawal, pending.binding != binding {
+                stop(clearingOptIn: true)
+                return
+            }
             // Retries an opt-out whose write failed.
             if store.isEnabled || withdrawn, store.clearConsent() {
                 withdrawn = false
