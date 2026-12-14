@@ -43,6 +43,8 @@ final class AlarmStore {
     @ObservationIgnored private var loadRevision = 0
     @ObservationIgnored private var resetRequested = false
     @ObservationIgnored private var refreshAgain = false
+    /// A refresh was started from a callback but its read hasn't begun; that read covers later callbacks too.
+    @ObservationIgnored private var refreshScheduled = false
     @ObservationIgnored private var loadMoreWaiter: CheckedContinuation<Void, Never>?
     @ObservationIgnored private let needsPolling: @MainActor () -> Bool
     @ObservationIgnored private let sleep: @Sendable (Duration) async throws -> Void
@@ -51,7 +53,6 @@ final class AlarmStore {
     @ObservationIgnored let devices: AlarmDevicesStore?
 
     static let pollInterval = Duration.seconds(30)
-    private static let maxReloadPages = 5
 
     init(api: any AlarmAPI,
          target: AlarmSessionTarget,
@@ -115,8 +116,14 @@ final class AlarmStore {
 
     /// A live `alarm` frame or a push received in the foreground.
     func liveEventReceived() {
-        guard !isCleared else { return }
-        Task { [weak self] in await self?.refreshLive() }
+        guard !isCleared, !refreshScheduled else { return }
+        refreshScheduled = true
+        Task { [weak self] in
+            // Another reload that began meanwhile has read everything this one was asked for.
+            guard let self, refreshScheduled else { return }
+            refreshScheduled = false
+            await refreshLive()
+        }
     }
 
     /// Refreshes every 30 s while no live stream reaches this screen, for example without `ioc.view`.
@@ -133,17 +140,22 @@ final class AlarmStore {
         }
     }
 
+    /// A cursor whose page brought nothing new. A live refresh doesn't offer it again; a pull does.
+    @ObservationIgnored private var exhaustedCursor: String?
+
     /// Reads the status and the events from page one until they cover the rows loaded now, or page one
     /// alone for a reset. The list and its cursor change in one step; if any read fails, the old ones stay.
     /// A newer reload or a clear discards this one's result.
     private func reload() async {
         guard !isCleared else { return }
         refreshAgain = false
+        refreshScheduled = false
         loadRevision += 1
         let revision = loadRevision
         let captured = generation
         // A reset cancelled by a write is carried out by the reload that follows it.
-        let wanted = resetRequested ? 0 : events.count
+        let startsOver = resetRequested
+        let wanted = startsOver ? 0 : events.count
         isLoading = true
         defer {
             if revision == loadRevision, captured == generation {
@@ -168,7 +180,8 @@ final class AlarmStore {
             }
             status = loadedStatus
             events = page.events
-            nextCursor = page.nextCursor
+            if startsOver { exhaustedCursor = nil }
+            nextCursor = page.nextCursor == exhaustedCursor ? nil : page.nextCursor
             if [.load, .unavailable, .rateLimited, .forbidden].contains(failure) { failure = nil }
         } catch {
             guard isLive(captured), revision == loadRevision else { return }
@@ -180,14 +193,16 @@ final class AlarmStore {
         var rows: [AlarmEventRecordWire] = []
         var known: Set<String> = []
         var cursor: String?
-        var pages = 0
+        var hasNewRows: Bool
+        // No page limit, so a refresh never drops a loaded page. One without a new row ends it.
         repeat {
             let page = try await api.alarmEvents(cursor: cursor, limit: pageSize, at: target)
             guard revision == loadRevision, !isCleared else { throw CancellationError() }
-            rows += page.events.filter { known.insert($0.id).inserted }
+            let newRows = page.events.filter { known.insert($0.id).inserted }
+            rows += newRows
+            hasNewRows = !newRows.isEmpty
             cursor = page.nextCursor
-            pages += 1
-        } while cursor != nil && rows.count < wanted && pages < Self.maxReloadPages
+        } while cursor != nil && hasNewRows && rows.count < wanted
         return AlarmEventsPageWire(events: rows, nextCursor: cursor)
     }
 
@@ -222,8 +237,13 @@ final class AlarmStore {
                 // A reload since this page was requested replaced the list and its cursor: ask again.
                 guard revision == loadRevision else { continue }
                 let known = Set(events.map(\.id))
-                events += page.events.filter { !known.contains($0.id) }
-                nextCursor = page.nextCursor
+                let newRows = page.events.filter { !known.contains($0.id) }
+                events += newRows
+                // A page without a new row ends the list, so a repeating cursor cannot keep Load more there.
+                if newRows.isEmpty { exhaustedCursor = cursor }
+                nextCursor = newRows.isEmpty ? nil : page.nextCursor
+                // A pull that a write cancelled before this page was asked for must not drop it again.
+                resetRequested = false
                 return
             } catch {
                 guard isLive(captured), !(error is CancellationError) else { return }
@@ -367,6 +387,8 @@ final class AlarmStore {
         nextCursor = nil
         devices?.cancelRemoval()
         invalidateReads()
+        // Asked for while the refused read ran. It is one more read, not a loop: only a new trigger asks again.
+        startQueuedRefresh()
     }
 
     /// A permission check sent after the last refusal still grants the alarm: what was hidden may be read again.

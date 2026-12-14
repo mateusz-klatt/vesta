@@ -627,6 +627,21 @@ final class AlarmStoreTests: XCTestCase {
         XCTAssertNotNil(store.status, "A later read shows it again")
     }
 
+    func testALiveEventDuringARefusedReadIsStillRead() async throws {
+        let store = makeStore()
+        await api.setStatus(.failure(.forbidden))
+        await store.load()
+        await api.statusGate.arm()
+        store.accessConfirmed()
+        try await waitUntil("the retry in flight") { await self.api.statusGate.isWaiting }
+        await store.refreshLive()
+        await api.statusGate.release()
+        try await waitUntil("refused, then read once more") { await self.api.statusLoads == 3 }
+        try await settle(store)
+        let loads = await api.statusLoads
+        XCTAssertEqual(loads, 3, "No loop")
+    }
+
     func testAnAcknowledgementKeepsTheMessageOfARefusedModeChange() async throws {
         let store = makeStore()
         await store.load()
@@ -855,7 +870,7 @@ final class AlarmStoreTests: XCTestCase {
         XCTAssertEqual(store.events.map(\.id), ["e1", "e2", "e3", "e4"])
     }
 
-    func testALiveRefreshReadsAtMostFivePages() async throws {
+    func testALiveRefreshKeepsEveryLoadedPage() async throws {
         for page in 0..<7 {
             await api.setPage(.init(events: ids("a\(page)", "b\(page)"), nextCursor: "p\(page + 1)"),
                               cursor: page == 0 ? nil : "p\(page)")
@@ -865,8 +880,78 @@ final class AlarmStoreTests: XCTestCase {
         for _ in 0..<5 { await store.loadMore() }
         XCTAssertEqual(store.events.count, 12)
         await store.refreshLive()
-        XCTAssertEqual(store.events.count, 10)
-        XCTAssertEqual(store.nextCursor, "p5")
+        XCTAssertEqual(store.events.count, 12)
+        XCTAssertEqual(store.nextCursor, "p6")
+    }
+
+    func testARefreshThatOnlyGetsRepeatedRowsEnds() async throws {
+        let store = await makeTwoPageStore()
+        await api.setPage(.init(events: ids("e0", "e1"), nextCursor: "n1"), cursor: "n1")
+        let before = log.count("GET events n1")
+        await store.refreshLive()
+        XCTAssertEqual(store.events.map(\.id), ["e0", "e1"])
+        XCTAssertEqual(log.count("GET events n1") - before, 1)
+        await store.loadMore()
+        XCTAssertEqual(store.events.map(\.id), ["e0", "e1"])
+        XCTAssertFalse(store.hasMoreEvents, "Load more cannot repeat the same page")
+        await store.refreshLive()
+        XCTAssertFalse(store.hasMoreEvents, "A live refresh does not bring it back")
+        await api.setStatus(.failure(.forbidden))
+        await store.refreshLive()
+        XCTAssertEqual(store.events, [])
+        await api.setStatus(.success(AlarmFixture.status()))
+        store.accessConfirmed()
+        try await waitUntil("read again") { store.status != nil }
+        XCTAssertFalse(store.hasMoreEvents, "Nor does the read after a refusal")
+        await store.load()
+        XCTAssertTrue(store.hasMoreEvents, "A pull starts over")
+    }
+
+    func testAnAckDuringAPullKeepsThePageLoadedAfterIt() async throws {
+        let store = await makeTwoPageStore()
+        await api.setPage(.init(events: ids("e5"), nextCursor: nil), cursor: "c2")
+        await api.setPage(.init(events: ids("e1", "e2"), nextCursor: "c1"), cursor: nil)
+        await api.statusGate.arm()
+        let pull = Task { await store.load() }
+        try await waitUntil("pull in flight") { await self.api.statusGate.isWaiting }
+        let more = Task { await store.loadMore() }
+        try await waitUntil("load more waiting") { store.isLoadingMore }
+        await store.acknowledge(try XCTUnwrap(store.events.first))
+        await more.value
+        XCTAssertEqual(store.events.map(\.id), ["e1", "e2", "e3", "e4", "e5"])
+        try await waitUntil("refreshed after it") { self.log.count("GET status") == 3 && !store.isLoading }
+        await api.statusGate.release()
+        await pull.value
+        XCTAssertEqual(store.events.map(\.id), ["e1", "e2", "e3", "e4", "e5"])
+    }
+
+    /// Lets the main-actor tasks created so far start, then waits for the reads they began.
+    private func settle(_ store: AlarmStore) async throws {
+        for _ in 0..<3 {
+            await Task { @MainActor in }.value
+            try await waitUntil("idle") { !store.isLoading }
+        }
+    }
+
+    func testABurstOfLiveCallbacksReloadsOnce() async throws {
+        let store = await makeTwoPageStore()
+        await api.holdEvents(at: "n1")
+        for _ in 0..<4 { store.liveEventReceived() }
+        try await waitUntil("reload in flight") { await self.api.eventsGate.isWaiting }
+        await Task { @MainActor in }.value
+        await api.eventsGate.release()
+        try await settle(store)
+        XCTAssertEqual(log.count("GET status"), 2, "One read covers callbacks from before it began")
+
+        // Those that arrive during the read get one more.
+        await api.holdEvents(at: "n1")
+        store.liveEventReceived()
+        try await waitUntil("reload in flight") { await self.api.eventsGate.isWaiting }
+        for _ in 0..<4 { store.liveEventReceived() }
+        await Task { @MainActor in }.value
+        await api.eventsGate.release()
+        try await settle(store)
+        XCTAssertEqual(log.count("GET status"), 4)
     }
 
     func testAWriteDuringAPullReloadsFromPageOne() async throws {
