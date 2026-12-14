@@ -1323,12 +1323,13 @@ final class AppState {
         }
         // An unreadable opt-in is not an opt-out: exchanging now would drop presence.report from the token.
         guard presence.isIntentKnown() else { throw DevicePairingError.storage }
+        let capturedSession = sessionGeneration
         let previous = currentReceiptScope
         let reviewToken = receiptPairing.receiptReviewCredential(
             for: session.origin, session: session, enabled: receiptReviewEnabled
         )
         defer {
-            if session == sessionStore.currentSnapshot() {
+            if capturedSession == sessionGeneration, session == sessionStore.currentSnapshot() {
                 if previous != currentReceiptScope { receiptAccessGeneration += 1 }
                 syncOpenBudgetBinding()
                 if reviewToken != receiptPairing.receiptReviewCredential(
@@ -1338,19 +1339,27 @@ final class AppState {
                 }
             }
         }
+        let withdrawal = presence.withdrawal
+        let binding = presenceBinding
+        var installedToken: StoredReceiptDeviceToken?
         defer {
             // Reconcile with the current intent once this exchange settles, and send a place that was
             // waiting for the newly installed bearer.
-            if session == sessionStore.currentSnapshot() {
-                // Also after an exchange that failed once its token was installed.
+            if capturedSession == sessionGeneration, session == sessionStore.currentSnapshot() {
+                // A cleanup error can leave the replacement installed and its journal ready for recovery.
+                if let installedToken, let token = try? receiptPairing.currentActiveToken(),
+                   installedToken.matchesBearer(token) {
+                    // A removal confirmed during the exchange outlives a response issued before it.
+                    let enrolledAgain = withdrawal == presence.withdrawal
+                        && token.issuedPermissions?.contains(Permission.presenceReport.rawValue) == true
+                    presence.tokenInstalled(token.credential.tokenID, enrolledAgain: enrolledAgain)
+                }
                 presence.settleUnpaired()
                 unenrollPresenceIfNeeded()
                 pairForPresenceIfNeeded()
                 presence.deliverPending()
             }
         }
-        let withdrawal = presence.withdrawal
-        let binding = presenceBinding
         // A fresh pair joins the alarm only once this iPhone can report: a silent one blocks auto-arm. A token
         // already enrolled stays so without Always, or Auto could arm with its user at home.
         let isEnrolled = (try? receiptPairing.currentActiveToken())?.issuedPermissions?
@@ -1365,21 +1374,15 @@ final class AppState {
                 && (manual || (presence.isMonitoringReady && (asked || !presence.isUnpaired)))
         }
         do {
-            let installed = try await receiptPairing.exchange(session: session, capabilities: capabilities, deviceName: ReceiptPairing.deviceName,
-                                                     nativeBudgetEnabled: nativeBudgetEnabled,
-                                                     receiptReviewEnabled: receiptReviewEnabled, reason: reason,
-                                                     deniedCredential: deniedCredential,
-                                                     presenceOptIn: consents() || (isEnrolled && presence.isEnabled(for: binding)),
-                                                     presenceConsent: consents)
-            if installed, session == sessionStore.currentSnapshot(), let token = try? receiptPairing.currentActiveToken() {
-                // A removal confirmed during the exchange outlives a response issued before it.
-                let enrolledAgain = withdrawal == presence.withdrawal
-                    && token.issuedPermissions?.contains(Permission.presenceReport.rawValue) == true
-                presence.tokenInstalled(token.credential.tokenID, enrolledAgain: enrolledAgain)
-            }
-            return installed
+            return try await receiptPairing.exchange(
+                session: session, capabilities: capabilities, deviceName: ReceiptPairing.deviceName,
+                nativeBudgetEnabled: nativeBudgetEnabled, receiptReviewEnabled: receiptReviewEnabled, reason: reason,
+                deniedCredential: deniedCredential, presenceOptIn: consents() || (isEnrolled && presence.isEnabled(for: binding)),
+                presenceConsent: consents, didInstall: { installedToken = $0 }
+            )
         } catch DeviceExchangeError.http(403, "budget_forbidden") {
-            guard session == sessionStore.currentSnapshot(), !Task.isCancelled else { throw CancellationError() }
+            guard capturedSession == sessionGeneration, session == sessionStore.currentSnapshot(),
+                  !Task.isCancelled else { throw CancellationError() }
             if refreshOnDenial { reportDenial() }
             throw DevicePairingError.receipts(.forbidden)
         }
@@ -1818,7 +1821,7 @@ final class AppState {
     func enterForeground() {
         isInForeground = true
         lifecycleGeneration += 1
-        presence.allowRefusedRetry()
+        presence.enterForeground()
         receiptPairing.migrateStorageAccessibility()
         if didBootstrap, needsSessionRestore {
             Task { [weak self] in await self?.connect(configuredOnly: true) }
@@ -1836,7 +1839,7 @@ final class AppState {
                   lifecycle == lifecycleGeneration else { return }
             if canViewIOC { startEvents() }
             try? await exchangeDeviceToken(reason: .refresh)
-            if isCurrent(fence) {
+            if isCurrent(fence), lifecycle == lifecycleGeneration {
                 presence.refresh()
                 alarmPush.refresh()
             }
@@ -1848,6 +1851,7 @@ final class AppState {
     func enterBackground() {
         isInForeground = false
         lifecycleGeneration += 1
+        presence.enterBackground()
         stopEvents()
     }
 
