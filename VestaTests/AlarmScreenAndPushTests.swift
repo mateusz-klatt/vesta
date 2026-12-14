@@ -1386,8 +1386,10 @@ final class AlarmAppTests: XCTestCase {
         let cases: [(name: String, grants: Set<Permission>, view: Bool, control: Bool, devices: Bool)] = [
             ("none", [], false, false, false),
             ("view only", [.alarmView], true, false, false),
+            ("control without view", [.alarmControl], false, false, false),
             ("view and control", [.alarmView, .alarmControl], true, true, false),
             ("manager without alarm grants", [.systemManageUsers], false, false, false),
+            ("manager with view only", [.alarmView, .systemManageUsers], true, false, false),
             ("manager with alarm grants", [.alarmView, .alarmControl, .systemManageUsers], true, true, true),
         ]
         for (name, grants, canView, canControl, managesDevices) in cases {
@@ -1738,18 +1740,40 @@ final class AlarmAppTests: XCTestCase {
     }
 
     func testAViewerWithoutIOCPollsTheOpenScreen() async throws {
-        let harness = try await makeHarness(capabilities: AlarmFixture.capabilities(view: true))
+        let streamOpens = Locked(0)
+        let harness = try await makeHarness(
+            capabilities: AlarmFixture.capabilities(view: true, manager: false),
+            events: { _ in
+                streamOpens.withLock { $0 += 1 }
+                return AsyncStream { $0.finish() }
+            },
+            discovery: true
+        )
+        XCTAssertFalse(harness.app.canViewIOC)
         let clock = PollClock()
         let store = try XCTUnwrap(harness.app.makeAlarmStore(pollSleep: clock.sleep))
+        await store.load()
+        XCTAssertEqual(store.status?.mode, .auto)
+        XCTAssertEqual(store.events.map(\.id), ["e1"])
         let visible = Task { await store.refreshWhileVisible() }
+        defer { visible.cancel() }
         try await waitUntil("sleeping") { clock.sleeps.count == 1 }
+        XCTAssertEqual(clock.sleeps, [.seconds(30)])
+        let newEvent = AlarmFixture.event("e2")
+        await harness.api.setStatus(.success(AlarmFixture.status(mode: .armed, lastEvent: newEvent)))
+        await harness.api.setPage(.init(events: [newEvent], nextCursor: nil), cursor: nil)
         clock.tick()
         try await waitUntil("polled") { clock.sleeps.count == 2 }
-        XCTAssertEqual(harness.log.count("GET status"), 1)
+        XCTAssertEqual(store.status?.mode, .armed)
+        XCTAssertEqual(store.events.map(\.id), ["e2"])
+        XCTAssertEqual(harness.log.count("GET status"), 2)
+        XCTAssertEqual(harness.log.count("GET events"), 2)
+        XCTAssertEqual(streamOpens.withLock { $0 }, 0)
         harness.app.enterBackground()
         clock.tick()
         try await waitUntil("skipped in the background") { clock.sleeps.count == 3 }
-        XCTAssertEqual(harness.log.count("GET status"), 1)
+        XCTAssertEqual(harness.log.count("GET status"), 2)
+        XCTAssertEqual(harness.log.count("GET events"), 2)
         visible.cancel()
         await visible.value
     }

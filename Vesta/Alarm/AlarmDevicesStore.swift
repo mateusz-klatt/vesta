@@ -165,6 +165,7 @@ final class AlarmDevicesStore {
     func revokeAccess() {
         generation += 1
         hideList()
+        failure = nil
         armedByRemoval = false
     }
 

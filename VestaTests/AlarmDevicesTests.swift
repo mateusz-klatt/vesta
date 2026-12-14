@@ -928,7 +928,40 @@ final class AlarmDevicesAppTests: XCTestCase {
         XCTAssertEqual(devices.devices, [phone])
     }
 
-    func testARefusedListSaysSoRefreshesTheGrantsAndKeepsTheAlarmScreen() async throws {
+    func testLosingUserManagementDiscardsTheResultOfAnInFlightRemoval() async throws {
+        let harness = try await makeHarness(control: true)
+        let app = harness.app
+        let alarm = try XCTUnwrap(app.makeAlarmStore())
+        let devices = try XCTUnwrap(alarm.devices)
+        let phone = AlarmDevicesAPIStub.device("test-phone")
+        await harness.api.setList(.success([phone]))
+        await devices.reload()
+        await harness.api.setUnenroll(.success(true))
+        await harness.api.holdUnenroll()
+        let removal = try XCTUnwrap(devices.confirmRemoval(phone))
+        try await waitUntil("unenroll in flight") { await harness.api.isUnenrollWaiting }
+
+        await harness.mock.setCapabilities(Self.capabilities(control: true, manager: false))
+        await app.refresh()
+        XCTAssertFalse(devices.canManage)
+        XCTAssertNil(devices.devices)
+        XCTAssertFalse(devices.armedByRemoval)
+
+        await harness.mock.setCapabilities(Self.capabilities(control: true))
+        await app.refresh()
+        XCTAssertTrue(devices.canManage)
+        XCTAssertNil(devices.confirmRemoval(phone), "The first removal is still in flight")
+        await harness.api.releaseUnenroll()
+        await removal.value
+
+        XCTAssertNil(devices.removing)
+        XCTAssertNil(devices.devices)
+        XCTAssertFalse(devices.armedByRemoval)
+        let calls = await harness.api.calls
+        XCTAssertEqual(calls, ["GET devices", "POST unenroll test-phone"])
+    }
+
+    func testARefusedListRechecksAccessAndTheNoticeClearsOnRegrant() async throws {
         let harness = try await makeHarness(control: true)
         let app = harness.app
         let alarm = try XCTUnwrap(app.makeAlarmStore())
@@ -936,18 +969,52 @@ final class AlarmDevicesAppTests: XCTestCase {
         await alarm.load()
         await harness.api.setList(.failure(.forbidden))
         await harness.mock.setCapabilities(Self.capabilities(control: false))
-        let before = await harness.mock.capabilityRequests.count
+        await harness.mock.setHoldCapabilities()
         await devices.load()
         XCTAssertEqual(devices.failure, .forbidden)
         XCTAssertNil(devices.devices)
         XCTAssertEqual(devices.failure?.message.key, "You don’t have access to presence devices.")
-        try await waitUntil("capabilities asked again") { await harness.mock.capabilityRequests.count > before }
+        try await waitUntil("capability recheck in flight") { await harness.mock.isCapabilitiesHeld }
+        await harness.mock.releaseCapabilities()
         try await waitUntil("control removed") { !app.canControlAlarm }
         XCTAssertFalse(devices.canManage)
+        XCTAssertEqual(devices.notice, .forbidden)
         XCTAssertFalse(alarm.isCleared, "The rest of the alarm screen stays")
         XCTAssertNotNil(alarm.status)
         XCTAssertTrue(app.canViewAlarm)
         XCTAssertEqual(app.phase, .ready)
+
+        await harness.mock.setCapabilities(Self.capabilities(control: true))
+        await app.refresh()
+        XCTAssertTrue(devices.canManage, "The re-grant takes effect before the next list request")
+        XCTAssertNil(devices.notice)
+        XCTAssertNil(devices.devices)
+    }
+
+    func testAFailedRemovalNoticeDoesNotReturnOnRegrant() async throws {
+        let harness = try await makeHarness(control: true)
+        let app = harness.app
+        let alarm = try XCTUnwrap(app.makeAlarmStore())
+        let devices = try XCTUnwrap(alarm.devices)
+        let phone = AlarmDevicesAPIStub.device("test-phone")
+        await harness.api.setList(.success([phone]))
+        await devices.reload()
+        await harness.api.setUnenroll(.failure(.transient))
+        await devices.confirmRemoval(phone)?.value
+        XCTAssertEqual(devices.notice, .remove)
+
+        await harness.mock.setCapabilities(Self.capabilities(control: true, manager: false))
+        await app.refresh()
+        XCTAssertFalse(devices.canManage)
+        XCTAssertEqual(devices.notice, .forbidden)
+
+        await harness.mock.setCapabilities(Self.capabilities(control: true))
+        await app.refresh()
+        XCTAssertTrue(devices.canManage)
+        XCTAssertNil(devices.notice)
+        await devices.reload()
+        XCTAssertEqual(devices.devices, [phone])
+        XCTAssertNil(devices.notice)
     }
 
     func testAnEndedSessionTakesTheUsualPathAndNeverSignsOut() async throws {
