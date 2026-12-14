@@ -1918,6 +1918,13 @@ extension DevicePairingTests {
         XCTAssertNotEqual(legacy.credential.tokenID, rolledBackSlot.credential.tokenID)
         XCTAssertEqual(legacy.credential.tokenID, superseded.credential.tokenID)
 
+        // Another bearer's record reserves the slot, so the token can't be removed yet. Unpair must say so.
+        do {
+            try await pairing.unpair(expected: legacy)
+            XCTFail("An unpair that kept a working token is not a success")
+        } catch DevicePairingError.storage {}
+        XCTAssertEqual(f.store.load(), legacy)
+
         pairing.setServerFeatures(ExchangeFixture.supported, capabilities: grants)
         let response = ExchangeFixture.reply(tokenID: legacy.credential.tokenID)
         await f.api.setExchangeResults([.success(response)])

@@ -62,8 +62,8 @@ final class CoreLocationPresenceProvider: NSObject, PresenceLocationProviding {
     private(set) var hasDeferredStateRequest = false
     var onEvent: (@MainActor (PresenceLocationEvent) -> Void)?
 
-    override init() {
-        manager = CLLocationManager()
+    init(manager: CLLocationManager = CLLocationManager()) {
+        self.manager = manager
         super.init()
         manager.desiredAccuracy = kCLLocationAccuracyNearestTenMeters
         currentIdentifier = manager.monitoredRegions.first { $0.identifier.hasPrefix(Self.regionPrefix) }?.identifier
@@ -138,6 +138,8 @@ final class CoreLocationPresenceProvider: NSObject, PresenceLocationProviding {
         for region in manager.monitoredRegions {
             manager.stopMonitoring(for: region)
         }
+        // iOS lists a region only once it has registered it.
+        if let registeredRegion { manager.stopMonitoring(for: registeredRegion) }
         currentIdentifier = nil
         registeredRegion = nil
         awaitingStart = false
@@ -161,7 +163,13 @@ final class CoreLocationPresenceProvider: NSObject, PresenceLocationProviding {
     }
 
     func didStartMonitoring(_ identifier: String) {
-        guard isCurrent(identifier) else { return }
+        guard isCurrent(identifier) else {
+            // Monitoring was stopped or moved while iOS was still registering this region.
+            for region in manager.monitoredRegions where region.identifier == identifier {
+                manager.stopMonitoring(for: region)
+            }
+            return
+        }
         awaitingStart = false
         if hasDeferredStateRequest { requestState() }
     }
@@ -322,6 +330,8 @@ struct PresenceDeviceRecord: Codable, Equatable, Sendable {
     var consentID: UUID?
     /// The user asked to join the alarm, and this iPhone enrolls once it can report. It outlives a relaunch.
     var enrollmentPending: Bool?
+    /// The user unpaired this iPhone: the home point stays, but nothing watches it until a token is installed.
+    var isUnpaired: Bool?
 }
 
 /// Everything lives in the Keychain as this-device-only items readable after the first unlock, so a
