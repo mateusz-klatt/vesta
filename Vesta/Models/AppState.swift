@@ -1248,6 +1248,7 @@ final class AppState {
             case .signedOut(let retryCleanup):
                 finishSessionRestore(retryCleanup: retryCleanup)
                 phase = .needsAuth
+                presence.refresh()
                 _ = await refreshCapabilities(source: .foreground)
                 return .deferred
             case .verifyLegacy(let candidate):
@@ -1472,18 +1473,19 @@ final class AppState {
 
     private func finishInitialAuth(using fence: Fence, refreshSnapshot: RefreshSnapshot? = nil) async {
         guard isCurrent(fence), matchesRefresh(refreshSnapshot) else { return }
+        // The device-token report can proceed even if discovery fails or takes a while.
+        presence.refresh()
         if !canViewIOC {
             phase = .ready
         } else if await loadDiscovery(failingOnTransient: true, refreshSnapshot: refreshSnapshot) == .loaded,
-                  isCurrentDiscovery(fence.discovery), matchesRefresh(refreshSnapshot) {
+                  isCurrent(fence), matchesRefresh(refreshSnapshot) {
             startEvents()
         }
         guard isCurrent(fence), matchesRefresh(refreshSnapshot) else { return }
-        try? await exchangeDeviceToken(reason: .automatic)
-        if isCurrent(fence) {
+        try? await exchangeDeviceToken(reason: .automatic, refreshPresenceOnInstall: true)
+        if isCurrent(fence), matchesRefresh(refreshSnapshot) {
             unenrollPresenceIfNeeded()
             pairForPresenceIfNeeded()
-            presence.refresh()
             alarmPush.refresh()
         }
     }
@@ -1505,7 +1507,8 @@ final class AppState {
     /// True when the exchange installed or replaced the device token.
     @discardableResult
     private func exchangeDeviceToken(reason: ReceiptPairing.ExchangeReason, refreshOnDenial: Bool = true,
-                                     deniedCredential: StoredReceiptDeviceToken? = nil) async throws -> Bool {
+                                     deniedCredential: StoredReceiptDeviceToken? = nil,
+                                     refreshPresenceOnInstall: Bool = false) async throws -> Bool {
         guard phase == .ready, receiptsUseExchange, let session = sessionStore.currentSnapshot(), let capabilities
         else { return false }
         let pendingWithdrawal = presence.pendingWithdrawal
@@ -1560,6 +1563,14 @@ final class AppState {
                     }
                     if let pendingWithdrawal, carriesPresence == false {
                         endPresenceWithdrawal(pendingWithdrawal)
+                    }
+                    // Launch or re-enrollment may have left no place to deliver. Check current consent
+                    // and the reporting target even if authorization refreshed while the exchange settled.
+                    if replacing || (refreshPresenceOnInstall && enrolledAgain),
+                       !Task.isCancelled, presence.isEnabled(for: binding),
+                       presence.pendingWithdrawal == nil, presence.reenrollAfterWithdrawal == nil,
+                       presence.unsentState == nil, !presence.isUnpaired, presenceTarget() != nil {
+                        presence.refresh()
                     }
                 }
                 presence.settleUnpaired()
@@ -1787,6 +1798,7 @@ final class AppState {
         } catch {
             if isCurrent(snapshot, phase: expectedPhase), source == .initialAuth, !APIError.isCancellation(error) {
                 phase = .failed(APIError.wrap(error))
+                presence.refresh()
             }
             return nil
         }
@@ -1870,6 +1882,8 @@ final class AppState {
                 narrowPublishedFeatures(probed: features)
                 if phase == .connecting { phase = .failed(failure) }
             }
+            // A failed login check leaves the existing device-token and binding checks in place.
+            if source == .initialAuth { presence.refresh() }
             return nil
         }
     }
@@ -2054,25 +2068,28 @@ final class AppState {
         isInForeground = true
         lifecycleGeneration += 1
         receiptPairing.migrateStorageAccessibility()
-        presence.enterForeground()
         withdrawPresenceIfNeeded()
         if didBootstrap, needsSessionRestore {
+            presence.enterForeground()
             Task { [weak self] in await self?.connect(configuredOnly: true) }
             return
         }
         retrySessionPersistence()
         if !needsSessionRestore, !retryInvalidation { receiptPairing.retryInterruptedDetach() }
         if !needsSessionRestore { retryPendingLogouts() }
-        // An expired session still reports with the device token.
-        if phase == .needsAuth { presence.refresh() }
+        // These phases may never reach the capability refresh's follow-up sample.
+        switch phase {
+        case .needsAuth, .failed: presence.enterForeground(refreshLocation: true)
+        default: presence.enterForeground()
+        }
         guard let refresh = beginCapabilityRefresh(source: .foreground) else { return }
         let lifecycle = lifecycleGeneration
         Task { [weak self] in
-            guard let fence = await refresh.task.value, let self, isCurrent(fence),
+            guard let fence = await refresh.task.value, let self, isCurrent(fence), matchesRefresh(refresh.snapshot),
                   lifecycle == lifecycleGeneration else { return }
             if canViewIOC { startEvents() }
             try? await exchangeDeviceToken(reason: .refresh)
-            if isCurrent(fence), lifecycle == lifecycleGeneration {
+            if isCurrent(fence), matchesRefresh(refresh.snapshot), lifecycle == lifecycleGeneration {
                 presence.refresh()
                 alarmPush.refresh()
             }

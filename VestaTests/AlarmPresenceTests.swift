@@ -114,7 +114,7 @@ private final class FakeScheduler: PresenceRefreshScheduling {
 }
 
 @MainActor
-private final class FakeBackgroundTasks: PresenceBackgroundTaskRunning {
+final class FakeBackgroundTasks: PresenceBackgroundTaskRunning {
     enum Event: Equatable {
         case begin(UIBackgroundTaskIdentifier)
         case end(UIBackgroundTaskIdentifier)
@@ -124,6 +124,7 @@ private final class FakeBackgroundTasks: PresenceBackgroundTaskRunning {
     private(set) var ended: [UIBackgroundTaskIdentifier] = []
     private(set) var events: [Event] = []
     private(set) var handlers: [UIBackgroundTaskIdentifier: @MainActor @Sendable () -> Void] = [:]
+    var isInBackground = false
     var failNextBegin = false
     var expire: (@MainActor @Sendable () -> Void)? { began.last.flatMap { handlers[$0] } }
 
@@ -195,7 +196,7 @@ private actor PresenceAPIRecorder: PresenceReportingAPI {
 }
 
 /// A retry wait the test releases explicitly. Like `Task.sleep`, cancelling the waiting task throws `CancellationError`.
-private actor SleepGate {
+actor SleepGate {
     private(set) var waits: [Duration] = []
     private var gates: [UUID: CheckedContinuation<Void, any Error>] = [:]
     private var cancelled: Set<UUID> = []
@@ -248,19 +249,29 @@ private actor PresencePairingStub: DevicePairingAPI {
     private(set) var revokedTokens: [String] = []
     private let issuePresence: Bool
     private var holdNext = false
+    private var holdNextRevoke = false
     private var nextError: DeviceExchangeError?
     private var failsNextRevoke = false
     private var gate: CheckedContinuation<Void, Never>?
+    private var revokeGate: CheckedContinuation<Void, Never>?
 
     init(issuePresence: Bool) { self.issuePresence = issuePresence }
 
     var isHeld: Bool { gate != nil }
+    var isRevokeHeld: Bool { revokeGate != nil }
     func hold() { holdNext = true }
+    func holdRevoke() { holdNextRevoke = true }
     func failNext(with error: DeviceExchangeError) { nextError = error }
     func failNextRevoke() { failsNextRevoke = true }
     func release() {
+        holdNext = false
         gate?.resume()
         gate = nil
+    }
+    func releaseRevoke() {
+        holdNextRevoke = false
+        revokeGate?.resume()
+        revokeGate = nil
     }
 
     func exchange(session: BoundSession, deviceName: String, priorToken: ReceiptDeviceToken?) async throws -> ExchangedDeviceToken {
@@ -293,6 +304,10 @@ private actor PresencePairingStub: DevicePairingAPI {
     func revoke(_ token: ReceiptDeviceToken, server: URL) async throws {
         revoked.append(token.tokenID)
         revokedTokens.append(token.token)
+        if holdNextRevoke {
+            holdNextRevoke = false
+            await withCheckedContinuation { revokeGate = $0 }
+        }
         if failsNextRevoke {
             failsNextRevoke = false
             throw URLError(.notConnectedToInternet)
@@ -423,10 +438,11 @@ final class PresenceWithdrawalTests: XCTestCase {
 
         func makeApp(using api: any PresenceWithdrawingAPI, waits: SleepGate = SleepGate(),
                      store: KeychainPresenceHomeStore? = nil,
+                     backgroundTasks: (any PresenceBackgroundTaskRunning)? = nil,
                      reportSleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
                      now: @escaping @Sendable () -> ContinuousClock.Instant = { ContinuousClock.now }) -> AppState {
             let presence = PresenceReporter(api: reports, location: location, store: store ?? storedPresence,
-                                            sleep: reportSleep, now: now)
+                                            backgroundTasks: backgroundTasks, sleep: reportSleep, now: now)
             return AppState(api: mock, receiptPairing: ReceiptPairing(api: pairing, store: tokens,
                                                                      serverURL: { PresenceFixture.origin }),
                             sessionStore: session, events: { _ in AsyncStream { $0.finish() } }, presence: presence,
@@ -1356,14 +1372,21 @@ final class PresenceWithdrawalTests: XCTestCase {
         XCTAssertFalse(app.presence.hasHome)
         XCTAssertNotNil(app.presence.reenrollAfterWithdrawal)
         await phone.pairing.hold()
+        let previousRequests = phone.location.stateRequests
+        phone.location.answer = .away
         await app.setPresenceHome()
         try await waitUntil("the fresh enrollment to be in flight") { await phone.pairing.isHeld }
+        app.presence.enterForeground(refreshLocation: true)
+        XCTAssertEqual(phone.location.stateRequests, previousRequests)
+        let reportsBeforeEnrollment = await phone.reports.states
+        XCTAssertTrue(reportsBeforeEnrollment.isEmpty)
         let binding = PresenceBinding(origin: PresenceFixture.origin, actor: "owner")
         app.presence.recordWithdrawal(of: Self.credential.tokenID, for: binding)
         await phone.pairing.release()
         try await waitUntil("new enrollment installed") {
             app.presence.reenrollAfterWithdrawal == nil && phone.tokens.load()?.credential.tokenID == "fresh-token-id"
         }
+        try await waitUntil("fresh sample reported after re-enrollment") { app.presence.lastReported == .away }
         await api.reply(.success(Self.revoked))
         app.presence.enterForeground()
         app.presence.handle(.entered)
@@ -1371,10 +1394,91 @@ final class PresenceWithdrawalTests: XCTestCase {
         XCTAssertTrue(app.presence.isEnabled)
         XCTAssertNil(app.presence.pendingWithdrawal)
         XCTAssertEqual(phone.tokens.load()?.credential.tokenID, "fresh-token-id")
+        let reports = await phone.reports.targets
+        XCTAssertEqual(reports.map(\.credential.tokenID), ["fresh-token-id", "fresh-token-id"])
         let exchanges = await phone.pairing.optIns
         let priors = await phone.pairing.priors
         XCTAssertEqual(exchanges, [true])
         XCTAssertEqual(priors, [nil])
+    }
+
+    func testReenrollmentReportsAfterAnOverlappingUserRefresh() async throws {
+        try await assertReenrollmentReports { _, app in
+            await app.refresh()
+        }
+    }
+
+    func testReenrollmentReportsAfterAnOverlappingForegroundRefresh() async throws {
+        try await assertReenrollmentReports { phone, app in
+            await phone.mock.setHoldCapabilities()
+            app.enterForeground()
+            try await waitUntil("the foreground capability check") { await phone.mock.isCapabilitiesHeld }
+            // End this foreground visit so its follow-up sample cannot satisfy the assertion.
+            app.enterBackground()
+            await phone.mock.releaseCapabilities()
+        }
+    }
+
+    func testReenrollmentReportsWhenCapabilitiesChangeDuringBearerCleanup() async throws {
+        try await assertReenrollmentReports { phone, app in
+            await phone.pairing.holdRevoke()
+            await phone.pairing.release()
+            try await waitUntil("revocation of the previous bearer") { await phone.pairing.isRevokeHeld }
+            XCTAssertEqual(phone.tokens.load()?.credential.tokenID, "fresh-token-id")
+            // The replacement is installed while the exchange still awaits cleanup of the previous bearer.
+            let changed = Capabilities(user: "owner", installation: [.presenceReport, .calendarView])
+            XCTAssertNotEqual(app.capabilities, changed)
+            await phone.mock.setCapabilities(changed)
+            await app.refresh()
+            XCTAssertEqual(app.capabilities, changed)
+        }
+    }
+
+    private func assertReenrollmentReports(overlap: (Phone, AppState) async throws -> Void) async throws {
+        let phone = try await Phone(token: token([.presenceReport]))
+        let api = WithdrawalAPIStub()
+        let app = phone.makeApp(using: api, backgroundTasks: FakeBackgroundTasks())
+        await app.connect()
+        app.setPresenceEnabled(false)
+        do {
+            try await waitUntil("withdrawal in flight") { await api.isWaiting }
+            let withdrawal = try XCTUnwrap(app.presenceWithdrawalTask)
+            app.setPresenceEnabled(true)
+            await api.reply(.success(Self.revoked))
+            try await waitForWithdrawalToFinish(withdrawal)
+
+            await phone.pairing.hold()
+            let previousRequests = phone.location.stateRequests
+            phone.location.answer = .away
+            await app.setPresenceHome()
+            try await waitUntil("re-enrollment exchange in flight") { await phone.pairing.isHeld }
+            XCTAssertEqual(phone.tokens.load()?.credential, Self.credential)
+            let reportsBeforeInstall = await phone.reports.targets
+            XCTAssertTrue(reportsBeforeInstall.isEmpty)
+
+            try await overlap(phone, app)
+            XCTAssertNotNil(app.presence.reenrollAfterWithdrawal)
+            XCTAssertNil(app.presence.unsentState)
+            XCTAssertEqual(phone.location.stateRequests, previousRequests)
+            let reportsDuringExchange = await phone.reports.targets
+            XCTAssertTrue(reportsDuringExchange.isEmpty)
+
+            await phone.pairing.release()
+            await phone.pairing.releaseRevoke()
+            try await waitUntil("one report accepted on the replacement bearer") { app.presence.lastReported == .away }
+            let replacement = try XCTUnwrap(phone.tokens.load()?.credential)
+            XCTAssertNotEqual(replacement, Self.credential)
+            XCTAssertNil(app.presence.reenrollAfterWithdrawal)
+            XCTAssertEqual(phone.location.stateRequests, previousRequests + 1)
+            let targets = await phone.reports.targets
+            XCTAssertEqual(targets.map(\.credential), [replacement])
+        } catch {
+            await api.reply(.success(Self.revoked))
+            await phone.mock.releaseCapabilities()
+            await phone.pairing.release()
+            await phone.pairing.releaseRevoke()
+            throw error
+        }
     }
 }
 
@@ -1913,6 +2017,39 @@ final class AlarmPresenceTests: XCTestCase {
         let waits = await gate.waits
         XCTAssertEqual(calls, [.home, .home])
         XCTAssertEqual(waits, [.seconds(300)])
+    }
+
+    func testFreshForegroundSampleDoesNotInterruptRetryAfter() async throws {
+        let clock = FakeClock()
+        let gate = SleepGate()
+        let location = FakePresenceLocation()
+        let assertions = FakeBackgroundTasks()
+        let api = PresenceAPIRecorder()
+        await api.fail(with: [.retryable(delay: 3)])
+        let (reporter, _) = try makeReporter(location: location, api: api, backgroundTasks: assertions, sleep: { duration in
+            try await gate.sleep(duration)
+            clock.advance(by: duration)
+        }, now: { clock.now })
+        reporter.handle(.entered)
+        do {
+            try await waitUntil("server retry pause held") { await gate.pending == 1 }
+            location.answer = .away
+            reporter.enterForeground(refreshLocation: true)
+            let before = await api.states
+            XCTAssertEqual(before, [.home])
+            XCTAssertEqual(reporter.unsentState, .away)
+            XCTAssertEqual(assertions.began.count, 2, "Only the new revision extends the preceding drain")
+            await gate.releaseAll()
+            try await waitUntil("fresh place accepted after Retry-After") { reporter.lastReported == .away }
+            let after = await api.states
+            let waits = await gate.waits
+            XCTAssertEqual(after, [.home, .away])
+            XCTAssertEqual(waits, [.seconds(3)])
+        } catch {
+            reporter.stop(clearingOptIn: true)
+            await gate.releaseAll()
+            throw error
+        }
     }
 
     private func assertForegroundRetry(api: PresenceAPIRecorder, clock: FakeClock, drainPauses: [Duration],
