@@ -76,8 +76,16 @@ final class UnpairConfirmationTests: XCTestCase {
     }
 
     func testConsequenceIsShownUnlessTheCredentialOpensTheBudget() {
-        XCTAssertEqual(UnpairConfirmation.message(includesBudget: false)?.key, "This iPhone will lose access to receipts.")
+        XCTAssertEqual(UnpairConfirmation.message(includesBudget: false)?.key, "This phone will lose access to receipts.")
         XCTAssertNil(UnpairConfirmation.message(includesBudget: true))
+    }
+
+    func testUnpairPhoneStringsInPolish() {
+        let polish = Locale(identifier: "pl")
+        XCTAssertEqual(String(localized: LocalizedStringResource("Unpair phone", locale: polish)), "Rozparuj telefon")
+        var consequence = UnpairConfirmation.consequence
+        consequence.locale = polish
+        XCTAssertEqual(String(localized: consequence), "Ten telefon straci dostęp do paragonów.")
     }
 
     @MainActor

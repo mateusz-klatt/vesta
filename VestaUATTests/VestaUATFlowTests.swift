@@ -646,7 +646,7 @@ final class VestaUATFlowTests: XCTestCase {
             skip(.settingsLanguage, "No Language picker")
         }
 
-        let unpair = app.buttons["Unpair iPhone"]
+        let unpair = app.buttons["Unpair phone"]
         if scrollTo(unpair) {
             settle()
             // Never unpair from UAT: the paired Receipts section is the shot.

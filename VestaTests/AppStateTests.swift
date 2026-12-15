@@ -478,7 +478,24 @@ final class AppStateTests: XCTestCase {
         XCTAssertNotNil(app.klima)
         XCTAssertTrue(app.hasLights)
         XCTAssertTrue(app.hasBlinds)
-        XCTAssertEqual(app.homeOverview, HomeOverview(devices: 3, confirmed: 0, unknown: 0, mode: "standalone"))
+        XCTAssertEqual(app.homeOverview, HomeOverview(devices: 3, confirmed: 0, unknown: 0,
+                                                      mode: "standalone", accountLabel: "u"))
+    }
+
+    func testOverviewUsesCurrentCapabilitiesAndDropsTheLabelWhenAuthenticationIsOff() async throws {
+        let mock = MockHestiaAPI()
+        await mock.setFeatures([.capabilities])
+        await mock.setCapabilities(.init(user: "  demo user  ", installation: [.iocView]))
+        await mock.setDiscovery(makeDiscovery([:]))
+        let app = AppState(api: mock, events: Self.openForever)
+        defer { app.enterBackground() }
+        await connectAndWaitForEventSnapshot(app, mock: mock)
+        XCTAssertEqual(app.homeOverview?.accountLabel, "demo user")
+
+        await mock.setAuthOff()
+        await app.refresh()
+        let overview = try XCTUnwrap(app.homeOverview)
+        XCTAssertNil(overview.accountLabel)
     }
 
     func testEmptyHomeShowsTheOverviewInsteadOfAnEmptyCard() async {
@@ -491,7 +508,8 @@ final class AppStateTests: XCTestCase {
         XCTAssertTrue(app.rooms.isEmpty)
         XCTAssertFalse(app.hasLights || app.hasBlinds)
         XCTAssertEqual(app.globals?.hasHeaderContent, false)
-        XCTAssertEqual(app.homeOverview, HomeOverview(devices: 0, confirmed: 0, unknown: 0, mode: "standalone"))
+        XCTAssertEqual(app.homeOverview, HomeOverview(devices: 0, confirmed: 0, unknown: 0,
+                                                      mode: "standalone", accountLabel: "u"))
     }
 
     func testOverviewCarriesNonZeroCountersAndModeFromDiscovery() async {
@@ -506,7 +524,8 @@ final class AppStateTests: XCTestCase {
         defer { app.enterBackground() }
         await connectAndWaitForEventSnapshot(app, mock: mock)
         XCTAssertEqual(app.homeMode, "home")
-        XCTAssertEqual(app.homeOverview, HomeOverview(devices: 4, confirmed: 3, unknown: 1, mode: "home"))
+        XCTAssertEqual(app.homeOverview, HomeOverview(devices: 4, confirmed: 3, unknown: 1,
+                                                      mode: "home", accountLabel: "u"))
     }
 
     func testSupersededRefreshCannotOverwriteNewerDiscoveryOrClearTheRefreshFlag() async throws {

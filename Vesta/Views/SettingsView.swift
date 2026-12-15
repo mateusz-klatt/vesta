@@ -67,7 +67,7 @@ struct SettingsView: View {
                             if app.offersRotatingDevicePair {
                                 Button("Pair again") { pairingPresentation.present(in: app) }
                             }
-                            Button("Unpair iPhone", role: .destructive) {
+                            Button("Unpair phone", role: .destructive) {
                                 unpairConfirmation.request(
                                     accessGeneration: app.receiptAccessGeneration,
                                     isPaired: app.hasBoundDeviceForSettings,
@@ -163,7 +163,7 @@ struct SettingsView: View {
                 ),
                 presenting: unpairRequest
             ) { request in
-                Button("Unpair iPhone", role: .destructive) { unpair(request) }
+                Button("Unpair phone", role: .destructive) { unpair(request) }
                     .disabled(app.receiptPairing.isBusy)
                 Button("Cancel", role: .cancel) { unpairConfirmation.dismiss() }
             } message: { _ in

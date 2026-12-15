@@ -1,6 +1,6 @@
 import Foundation
 
-/// The destructive confirmation shown before **Unpair iPhone**, mirroring Vesta Android's
+/// The destructive confirmation shown before **Unpair phone**, mirroring Vesta Android's
 /// `HestiaUnpairConfirmation`: unpairing revokes this iPhone's credential on Hestia, so it is always confirmed.
 ///
 /// A request belongs to the receipt access generation it was made in. A newer account or permission set, or a
@@ -13,7 +13,7 @@ struct UnpairConfirmation: Equatable, Sendable {
     }
 
     /// Shown under the title unless the credential also opens the budget, as on Android.
-    static let consequence: LocalizedStringResource = "This iPhone will lose access to receipts."
+    static let consequence: LocalizedStringResource = "This phone will lose access to receipts."
 
     private var pending: Request?
     private var lastID = 0
