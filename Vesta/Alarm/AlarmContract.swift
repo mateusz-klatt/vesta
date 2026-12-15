@@ -1,12 +1,13 @@
 import Foundation
 
 /// hestia's away-alarm screen and push registration (#436, #441, contract 0.91.0).
-/// Status, events, mode, and ack take the manager session and no contract header.
+/// Status, events, mode, and ack take the actor's session and no contract header.
 /// `POST`/`DELETE /api/alarm/push-token` require `X-Hestia-Contract-Version` ≥ 0.91.0.
 /// The live `alarm` SSE frame is sent only to clients that negotiate ≥ 0.90.0.
 enum AlarmContract {
     static let pushVersion = "0.91.0"
     static let liveEventVersion = "0.90.0"
+    static let memberAccessProbeVersion = "0.103.0"
     static let eventsPageSize = 50
 }
 
@@ -146,7 +147,7 @@ enum AlarmAPIError: Error, Equatable {
     case unavailable
     /// The session ended (401).
     case unauthorized
-    /// The account lacks alarm.view or alarm.control (403).
+    /// hestia refused the operation (403).
     case forbidden
     /// The acknowledged event no longer exists (404 on ack).
     case notFound
@@ -159,7 +160,7 @@ enum AlarmAPIError: Error, Equatable {
     case transient
 }
 
-/// The origin and manager-session bearer one alarm request is bound to.
+/// The origin and session bearer one alarm request is bound to.
 struct AlarmSessionTarget: Equatable, Sendable {
     let origin: URL
     let token: String

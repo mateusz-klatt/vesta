@@ -13,7 +13,7 @@ struct AlarmView: View {
                     modeSection(status)
                     if !status.members.isEmpty { membersSection(status) }
                 }
-                if store.canControl, store.devices != nil { devicesSection }
+                if store.showsPresenceDevices { devicesSection }
                 eventsSection
             }
             .overlay {
@@ -26,7 +26,6 @@ struct AlarmView: View {
                 if let failure = store.failure { AlarmNotice(message: failure.message) }
             }
             .navigationTitle("Alarm")
-            // By value, so an open device list stays to say why when a recheck removes its row.
             .navigationDestination(for: Destination.self) { _ in
                 if let devices = store.devices { AlarmDevicesView(store: devices) }
             }

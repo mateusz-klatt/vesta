@@ -1319,7 +1319,7 @@ final class DelegatedBudgetTests: XCTestCase {
         let transport = DelegatedProbeTransport { request, _ in
             guard request.path == "/api/auth/features" else { return (404, nil) }
             let version = request.headerFields[DelegatedFixture.contractHeader]
-            if version == "0.87.0" {
+            if version == "0.87.0" || version == AlarmContract.memberAccessProbeVersion {
                 return (200, #"{"auth_contract":2,"features":["capabilities","device_exchange","budget_native_read"],"qr_origin":null}"#)
             }
             return (200, """
@@ -1332,7 +1332,8 @@ final class DelegatedBudgetTests: XCTestCase {
         XCTAssertTrue(probed.supports(.budgetNativeRead))
         XCTAssertFalse(probed.budgetDelegatedRead)
         XCTAssertFalse(probed.supportsDelegatedBudget)
-        XCTAssertEqual(transport.records.compactMap(\.contractVersion), ["0.76.0", "0.87.0"])
+        XCTAssertEqual(probed.supportsAlarmMemberAccess, false)
+        XCTAssertEqual(transport.records.compactMap(\.contractVersion), ["0.76.0", "0.87.0", "0.103.0"])
 
         // When 0.87.0 probe is unavailable (500 -> .legacy) or fails, base features survive cleanly without delegated budget.
         let failing087Transport = DelegatedProbeTransport { request, _ in

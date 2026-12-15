@@ -278,9 +278,11 @@ final class ReceiptDeviceEvidenceClientTests: XCTestCase {
             XCTAssertEqual(request.method, .get)
             XCTAssertNil(request.headerFields[.authorization])
             XCTAssertNil(request.headerFields[.cookie])
-            if request.headerFields[Self.contractHeader] == "0.76.0" { return (200, unsupportedFeaturesData) }
-            if request.headerFields[Self.contractHeader] == "0.81.0" { return (200, unsupportedFeaturesData) }
-            XCTAssertEqual(request.headerFields[Self.contractHeader], "0.74.0")
+            let version = request.headerFields[Self.contractHeader]
+            if version == "0.76.0" || version == "0.81.0" || version == AlarmContract.memberAccessProbeVersion {
+                return (200, unsupportedFeaturesData)
+            }
+            XCTAssertEqual(version, "0.74.0")
             return (200, featuresData)
         }, sessionStore: session)
         let features = try await probe.probeFeatures(on: origin)

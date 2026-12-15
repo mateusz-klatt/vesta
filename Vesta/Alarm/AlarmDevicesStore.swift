@@ -57,8 +57,10 @@ final class AlarmDevicesStore {
         self.onRemoved = onRemoved
     }
 
-    /// `alarm.control` with the alarm screen's own grants, until hestia refuses: without it nothing is listed or removed.
-    var canManage: Bool { !isCleared && failure != .forbidden && !isPaused() && canManageNow() }
+    /// Listing and removal require `alarm.view`, `alarm.control`, and `system.manage_users`.
+    var hasManagementAccess: Bool { !isCleared && canManageNow() }
+
+    var canManage: Bool { hasManagementAccess && failure != .forbidden && !isPaused() }
 
     /// The message to show. Without access it says why nothing is listed.
     var notice: Failure? { canManage ? failure : .forbidden }
@@ -85,7 +87,7 @@ final class AlarmDevicesStore {
     /// The screen opened, or a removal finished. Reads the list. A newer reload or a clear discards this
     /// one's result; if the read fails, the old list stays.
     func reload() async {
-        guard !isCleared else { return }
+        guard hasManagementAccess, isCurrent() else { return }
         loadRevision += 1
         let revision = loadRevision
         let captured = generation
@@ -136,8 +138,8 @@ final class AlarmDevicesStore {
 
     /// Sends one removal. True when the device is no longer enrolled.
     private func sendRemoval(_ id: String, generation captured: Int) async -> Bool {
-        defer { if captured == generation { removing = nil } }
-        guard isLive(captured) else { return false }
+        defer { removing = nil }
+        guard isLive(captured), canManage else { return false }
         let armed: Bool
         do {
             armed = try await api.unenrollAlarmDevice(id: id, at: target).effectiveArmed
@@ -159,6 +161,14 @@ final class AlarmDevicesStore {
 
     // MARK: - Lifecycle
 
+    /// A grant was withdrawn. Discard its list, confirmation, and any pending responses.
+    func revokeAccess() {
+        generation += 1
+        hideList()
+        failure = nil
+        armedByRemoval = false
+    }
+
     /// The session changed: nothing loads or changes any more.
     func clear() {
         generation += 1
@@ -170,11 +180,15 @@ final class AlarmDevicesStore {
 
     /// Nothing is listed any more, and a read already under way cannot bring the rows back.
     private func accessLost() {
+        hideList()
+        failure = .forbidden
+    }
+
+    private func hideList() {
         loadRevision += 1
         isLoading = false
         devices = nil
         pendingRemoval = nil
-        failure = .forbidden
     }
 
     private func isLive(_ captured: Int) -> Bool {
