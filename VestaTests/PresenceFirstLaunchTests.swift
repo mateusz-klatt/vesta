@@ -579,7 +579,9 @@ private actor LaunchPresenceAPI: PresenceReportingAPI {
         gate = nil
     }
 
-    func reportPresence(_ state: ReportedPresence, to target: PresenceReportTarget) async throws -> AlarmPresenceResultWire {
+    func reportPresence(
+        _ state: ReportedPresence, to target: PresenceReportTarget, timeout: TimeInterval
+    ) async throws -> AlarmPresenceResultWire {
         calls.append((state, target))
         if holdNext {
             holdNext = false
