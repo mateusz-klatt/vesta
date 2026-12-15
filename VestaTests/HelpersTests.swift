@@ -297,6 +297,14 @@ final class HomeOverviewTests: XCTestCase {
         XCTAssertEqual(HomeOverview(devices: 1, confirmed: 1, unknown: 0, mode: " home ").mode, "home")
     }
 
+    func testOverviewOmitsMissingOrBlankAccountLabels() throws {
+        let summary = Summary(confirmed: 1, total: 1, unknown: 0)
+        for label in [nil, "", " \t\n"] {
+            let overview = try XCTUnwrap(HomeOverview(summary: summary, mode: nil, accountLabel: label))
+            XCTAssertNil(overview.accountLabel)
+        }
+    }
+
     func testOverviewStringsAreLocalized() {
         let polish = Locale(identifier: "pl")
         XCTAssertEqual(String(localized: LocalizedStringResource("Home overview", locale: polish)), "Stan domu")
@@ -305,6 +313,8 @@ final class HomeOverviewTests: XCTestCase {
         XCTAssertEqual(String(localized: LocalizedStringResource("Unknown: \(1)", locale: polish)), "Nieznane: 1")
         XCTAssertEqual(String(localized: LocalizedStringResource("Mode: \("standalone")", locale: polish)),
                        "Tryb: standalone")
+        XCTAssertEqual(String(localized: LocalizedStringResource("Signed in as \("demo")", locale: polish)),
+                       "Zalogowano jako demo")
         XCTAssertEqual(String(localized: LocalizedStringResource("Refresh", locale: polish)), "Odśwież")
     }
 }

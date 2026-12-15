@@ -40,27 +40,33 @@ struct RoomGroup: Identifiable, Sendable {
     }
 }
 
-/// The "Home overview" counters from `GET /api/discovery`, mirroring vesta-android's
-/// Home overview card (devices, confirmed, unknown and Hestia's mode).
+/// The Home overview combines discovery counters and mode with the signed-in account.
 struct HomeOverview: Equatable, Sendable {
     let devices: Int
     let confirmed: Int
     let unknown: Int
     /// Hestia's mode (e.g. "standalone"), shown verbatim; nil when the server sends a blank one.
     let mode: String?
+    let accountLabel: String?
 
-    init(devices: Int, confirmed: Int, unknown: Int, mode: String?) {
+    init(devices: Int, confirmed: Int, unknown: Int, mode: String?, accountLabel: String? = nil) {
         self.devices = devices
         self.confirmed = confirmed
         self.unknown = unknown
-        let trimmed = mode?.trimmingCharacters(in: .whitespacesAndNewlines)
-        self.mode = trimmed?.isEmpty == false ? trimmed : nil
+        self.mode = Self.nonBlank(mode)
+        self.accountLabel = Self.nonBlank(accountLabel)
     }
 
     /// nil until a discovery snapshot has supplied the counters.
-    init?(summary: Summary?, mode: String?) {
+    init?(summary: Summary?, mode: String?, accountLabel: String? = nil) {
         guard let summary else { return nil }
-        self.init(devices: summary.total, confirmed: summary.confirmed, unknown: summary.unknown, mode: mode)
+        self.init(devices: summary.total, confirmed: summary.confirmed, unknown: summary.unknown,
+                  mode: mode, accountLabel: accountLabel)
+    }
+
+    private static func nonBlank(_ value: String?) -> String? {
+        guard let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else { return nil }
+        return trimmed
     }
 }
 

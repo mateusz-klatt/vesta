@@ -43,7 +43,10 @@ final class AppState {
     /// The user refresh's own permission check was superseded by a foreground or denial
     /// check, and the refresh is waiting for that newer check before loading discovery.
     private(set) var isRefreshFollowingNewerCheck = false
-    var homeOverview: HomeOverview? { HomeOverview(summary: summary, mode: homeMode) }
+    var homeOverview: HomeOverview? {
+        // Both capabilities and legacy whoami supply the current session's user.
+        HomeOverview(summary: summary, mode: homeMode, accountLabel: capabilities?.user)
+    }
     private(set) var globals: Globals?
     private(set) var klima: Components.Schemas.Klima?
     private(set) var klimaState: Components.Schemas.KlimaState?
@@ -271,7 +274,7 @@ final class AppState {
 
     static let updateServerToPairNotice: LocalizedStringResource = "Update Hestia to pair this iPhone."
 
-    /// What a confirmed **Unpair iPhone** removes: the credential stored when the user confirmed, in the
+    /// What a confirmed **Unpair phone** removes: the credential stored when the user confirmed, in the
     /// receipt access generation of that moment.
     struct ReceiptUnpairTarget: Equatable {
         let accessGeneration: Int

@@ -44847,270 +44847,276 @@
         }
       }
     },
-    "Unpair iPhone": {
+    "Unpair phone": {
       "localizations": {
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "إلغاء إقران iPhone"
+            "value": "إلغاء إقران الهاتف"
           }
         },
         "bn": {
           "stringUnit": {
             "state": "translated",
-            "value": "iPhone আনপেয়ার করুন"
+            "value": "ফোন আনপেয়ার করুন"
           }
         },
         "bs": {
           "stringUnit": {
             "state": "translated",
-            "value": "Raspari iPhone"
+            "value": "Raspari telefon"
           }
         },
         "cs": {
           "stringUnit": {
             "state": "translated",
-            "value": "Zrušit spárování iPhone"
+            "value": "Zrušit spárování telefonu"
           }
         },
         "da": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ophæv pardannelse med iPhone"
+            "value": "Ophæv pardannelse med telefonen"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "iPhone entkoppeln"
+            "value": "Telefon entkoppeln"
           }
         },
         "el": {
           "stringUnit": {
             "state": "translated",
-            "value": "Αποζευγοποίηση iPhone"
+            "value": "Κατάργηση ζεύξης τηλεφώνου"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unpair phone"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Desenlazar iPhone"
+            "value": "Desenlazar teléfono"
           }
         },
         "fa": {
           "stringUnit": {
             "state": "translated",
-            "value": "لغو جفت‌سازی iPhone"
+            "value": "لغو جفت‌سازی تلفن"
           }
         },
         "fi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Poista iPhonen laitepari"
+            "value": "Poista puhelimen laitepari"
           }
         },
         "fil": {
           "stringUnit": {
             "state": "translated",
-            "value": "I-unpair ang iPhone"
+            "value": "I-unpair ang telepono"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Déjumeler l’iPhone"
+            "value": "Déjumeler le téléphone"
           }
         },
         "ga": {
           "stringUnit": {
             "state": "translated",
-            "value": "Díphéireáil iPhone"
+            "value": "Díphéireáil an fón"
           }
         },
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "בטל קישור ל-iPhone"
+            "value": "ביטול הקישור לטלפון"
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "iPhone को अनपेयर करें"
+            "value": "फ़ोन को अनपेयर करें"
           }
         },
         "hr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Raspari iPhone"
+            "value": "Raspari telefon"
           }
         },
         "hu": {
           "stringUnit": {
             "state": "translated",
-            "value": "iPhone párosításának törlése"
+            "value": "Telefon párosításának törlése"
           }
         },
         "hy": {
           "stringUnit": {
             "state": "translated",
-            "value": "Չեղարկել iPhone-ի զուգակցումը"
+            "value": "Չեղարկել հեռախոսի զուգակցումը"
           }
         },
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "Lepas pemasangan iPhone"
+            "value": "Lepas pemasangan ponsel"
           }
         },
         "is": {
           "stringUnit": {
             "state": "translated",
-            "value": "Afpara iPhone"
+            "value": "Afpara síma"
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Annulla abbinamento iPhone"
+            "value": "Annulla abbinamento del telefono"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "iPhoneのペアリングを解除"
+            "value": "スマートフォンのペアリングを解除"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "iPhone 페어링 해제"
+            "value": "휴대폰 페어링 해제"
           }
         },
         "lt": {
           "stringUnit": {
             "state": "translated",
-            "value": "Atsieti iPhone"
+            "value": "Atsieti telefoną"
           }
         },
         "lv": {
           "stringUnit": {
             "state": "translated",
-            "value": "Atvienot iPhone no pāra"
+            "value": "Atvienot tālruni no pāra"
           }
         },
         "ms": {
           "stringUnit": {
             "state": "translated",
-            "value": "Nyahpasangkan iPhone"
+            "value": "Nyahpasangkan telefon"
           }
         },
         "my": {
           "stringUnit": {
             "state": "translated",
-            "value": "iPhone တွဲချိတ်မှု ဖြုတ်ရန်"
+            "value": "ဖုန်းတွဲချိတ်မှု ဖြုတ်ရန်"
           }
         },
         "nb": {
           "stringUnit": {
             "state": "translated",
-            "value": "Fjern sammenkobling av iPhone"
+            "value": "Fjern sammenkoblingen med telefonen"
           }
         },
         "nl": {
           "stringUnit": {
             "state": "translated",
-            "value": "iPhone ontkoppelen"
+            "value": "Telefoon ontkoppelen"
           }
         },
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Rozparuj iPhone’a"
+            "value": "Rozparuj telefon"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Desemparelhar iPhone"
+            "value": "Desemparelhar telefone"
           }
         },
         "ro": {
           "stringUnit": {
             "state": "translated",
-            "value": "Disasociază iPhone"
+            "value": "Disociază telefonul"
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Разорвать пару с iPhone"
+            "value": "Разорвать пару с телефоном"
           }
         },
         "sk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Zrušiť spárovanie iPhone"
+            "value": "Zrušiť spárovanie telefónu"
           }
         },
         "sq": {
           "stringUnit": {
             "state": "translated",
-            "value": "Hiq çiftimin e iPhone"
+            "value": "Hiq çiftimin e telefonit"
           }
         },
         "sr-Latn": {
           "stringUnit": {
             "state": "translated",
-            "value": "Raspari iPhone"
+            "value": "Raspari telefon"
           }
         },
         "sv": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ta bort parkoppling för iPhone"
+            "value": "Ta bort parkopplingen med telefonen"
           }
         },
         "sw": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ondoa uoanishaji wa iPhone"
+            "value": "Ondoa uoanishaji wa simu"
           }
         },
         "th": {
           "stringUnit": {
             "state": "translated",
-            "value": "เลิกจับคู่ iPhone"
+            "value": "เลิกจับคู่โทรศัพท์"
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "iPhone eşlemesini kaldır"
+            "value": "Telefonun eşlemesini kaldır"
           }
         },
         "uk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Розірвати пару з iPhone"
+            "value": "Розірвати пару з телефоном"
           }
         },
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Hủy ghép đôi iPhone"
+            "value": "Hủy ghép đôi điện thoại"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "取消配对iPhone"
+            "value": "取消手机配对"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "取消配對iPhone"
+            "value": "取消手機配對"
           }
         }
       }
@@ -79043,270 +79049,276 @@
         }
       }
     },
-    "This iPhone will lose access to receipts.": {
+    "This phone will lose access to receipts.": {
       "localizations": {
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "سيفقد هاتف iPhone هذا إمكانية الوصول إلى الإيصالات."
+            "value": "سيفقد هذا الهاتف إمكانية الوصول إلى الإيصالات."
           }
         },
         "bn": {
           "stringUnit": {
             "state": "translated",
-            "value": "এই iPhone থেকে আর রসিদ দেখা যাবে না।"
+            "value": "এই ফোন থেকে আর রসিদ দেখা যাবে না।"
           }
         },
         "bs": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ovaj iPhone više neće imati pristup računima."
+            "value": "Ovaj telefon više neće imati pristup računima."
           }
         },
         "cs": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tento iPhone už nebude mít přístup k účtenkám."
+            "value": "Tento telefon už nebude mít přístup k účtenkám."
           }
         },
         "da": {
           "stringUnit": {
             "state": "translated",
-            "value": "Denne iPhone mister adgangen til kvitteringer."
+            "value": "Denne telefon mister adgangen til kvitteringer."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dieses iPhone verliert den Zugriff auf Belege."
+            "value": "Dieses Telefon verliert den Zugriff auf Belege."
           }
         },
         "el": {
           "stringUnit": {
             "state": "translated",
-            "value": "Αυτό το iPhone δεν θα έχει πλέον πρόσβαση στις αποδείξεις."
+            "value": "Αυτό το τηλέφωνο δεν θα έχει πλέον πρόσβαση στις αποδείξεις."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This phone will lose access to receipts."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Este iPhone perderá el acceso a los tickets."
+            "value": "Este teléfono perderá el acceso a los tickets."
           }
         },
         "fa": {
           "stringUnit": {
             "state": "translated",
-            "value": "این iPhone دیگر به رسیدها دسترسی نخواهد داشت."
+            "value": "این تلفن دیگر به رسیدها دسترسی نخواهد داشت."
           }
         },
         "fi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tällä iPhonella ei enää pääse katsomaan kuitteja."
+            "value": "Tällä puhelimella ei enää pääse katsomaan kuitteja."
           }
         },
         "fil": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mawawalan ng access sa mga resibo ang iPhone na ito."
+            "value": "Mawawalan ng access sa mga resibo ang teleponong ito."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Cet iPhone n’aura plus accès aux tickets."
+            "value": "Ce téléphone n’aura plus accès aux tickets."
           }
         },
         "ga": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ní bheidh rochtain ag an iPhone seo ar admhálacha a thuilleadh."
+            "value": "Ní bheidh rochtain ag an bhfón seo ar admhálacha a thuilleadh."
           }
         },
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "ל‑iPhone הזה לא תהיה יותר גישה לקבלות."
+            "value": "לטלפון הזה לא תהיה יותר גישה לקבלות."
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "इस iPhone से अब रसीदें नहीं देखी जा सकेंगी।"
+            "value": "इस फ़ोन से अब रसीदें नहीं देखी जा सकेंगी।"
           }
         },
         "hr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ovaj iPhone više neće imati pristup računima."
+            "value": "Ovaj telefon više neće imati pristup računima."
           }
         },
         "hu": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ez az iPhone többé nem fér hozzá a nyugtákhoz."
+            "value": "Ez a telefon többé nem fér hozzá a nyugtákhoz."
           }
         },
         "hy": {
           "stringUnit": {
             "state": "translated",
-            "value": "Այս iPhone-ը այլևս մուտք չի ունենա անդորրագրերին։"
+            "value": "Այս հեռախոսից այլևս հնարավոր չի լինի դիտել անդորրագրերը։"
           }
         },
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "iPhone ini tidak akan lagi dapat mengakses struk."
+            "value": "Ponsel ini tidak akan lagi dapat mengakses struk."
           }
         },
         "is": {
           "stringUnit": {
             "state": "translated",
-            "value": "Þessi iPhone mun ekki lengur hafa aðgang að kvittunum."
+            "value": "Þessi sími mun ekki lengur hafa aðgang að kvittunum."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Questo iPhone perderà l’accesso agli scontrini."
+            "value": "Questo telefono perderà l’accesso agli scontrini."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "このiPhoneからレシートにアクセスできなくなります。"
+            "value": "このスマートフォンからレシートにアクセスできなくなります。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "이 iPhone에서 더 이상 영수증에 접근할 수 없습니다."
+            "value": "이 휴대폰에서 더 이상 영수증에 접근할 수 없습니다."
           }
         },
         "lt": {
           "stringUnit": {
             "state": "translated",
-            "value": "Šis „iPhone“ nebegalės pasiekti kvitų."
+            "value": "Šis telefonas nebegalės pasiekti kvitų."
           }
         },
         "lv": {
           "stringUnit": {
             "state": "translated",
-            "value": "Šim iPhone vairs nebūs piekļuves čekiem."
+            "value": "Šim tālrunim vairs nebūs piekļuves čekiem."
           }
         },
         "ms": {
           "stringUnit": {
             "state": "translated",
-            "value": "iPhone ini tidak lagi dapat mengakses resit."
+            "value": "Telefon ini tidak lagi dapat mengakses resit."
           }
         },
         "my": {
           "stringUnit": {
             "state": "translated",
-            "value": "ဤ iPhone တွင် ပြေစာများကို ကြည့်ရှုနိုင်တော့မည် မဟုတ်ပါ။"
+            "value": "ဤဖုန်းတွင် ပြေစာများကို ကြည့်ရှုနိုင်တော့မည် မဟုတ်ပါ။"
           }
         },
         "nb": {
           "stringUnit": {
             "state": "translated",
-            "value": "Denne iPhonen mister tilgang til kvitteringene."
+            "value": "Denne telefonen mister tilgangen til kvitteringene."
           }
         },
         "nl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Deze iPhone heeft hierna geen toegang meer tot bonnen."
+            "value": "Deze telefoon heeft hierna geen toegang meer tot bonnen."
           }
         },
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ten iPhone straci dostęp do paragonów."
+            "value": "Ten telefon straci dostęp do paragonów."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Este iPhone perderá o acesso aos recibos."
+            "value": "Este telefone perderá o acesso aos recibos."
           }
         },
         "ro": {
           "stringUnit": {
             "state": "translated",
-            "value": "Acest iPhone va pierde accesul la bonuri."
+            "value": "Acest telefon va pierde accesul la bonuri."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Этот iPhone потеряет доступ к чекам."
+            "value": "Этот телефон потеряет доступ к чекам."
           }
         },
         "sk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tento iPhone už nebude mať prístup k účtenkám."
+            "value": "Tento telefón už nebude mať prístup k účtenkám."
           }
         },
         "sq": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ky iPhone nuk do të ketë më qasje te faturat."
+            "value": "Ky telefon nuk do të ketë më qasje te faturat."
           }
         },
         "sr-Latn": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ovaj iPhone više neće imati pristup računima."
+            "value": "Ovaj telefon više neće imati pristup računima."
           }
         },
         "sv": {
           "stringUnit": {
             "state": "translated",
-            "value": "Den här iPhonen förlorar åtkomst till kvitton."
+            "value": "Den här telefonen förlorar åtkomst till kvitton."
           }
         },
         "sw": {
           "stringUnit": {
             "state": "translated",
-            "value": "iPhone hii haitaweza tena kufikia risiti."
+            "value": "Simu hii haitaweza tena kufikia risiti."
           }
         },
         "th": {
           "stringUnit": {
             "state": "translated",
-            "value": "iPhone เครื่องนี้จะไม่สามารถเข้าถึงใบเสร็จได้อีก"
+            "value": "โทรศัพท์เครื่องนี้จะไม่สามารถเข้าถึงใบเสร็จได้อีก"
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Bu iPhone artık fişlere erişemeyecek."
+            "value": "Bu telefon artık fişlere erişemeyecek."
           }
         },
         "uk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Цей iPhone втратить доступ до чеків."
+            "value": "Цей телефон втратить доступ до чеків."
           }
         },
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "iPhone này sẽ không còn truy cập được vào hóa đơn."
+            "value": "Điện thoại này sẽ không còn truy cập được vào hóa đơn."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "此 iPhone 将无法再访问收据。"
+            "value": "此手机将无法再访问收据。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "這部 iPhone 將無法再存取收據。"
+            "value": "這部手機將無法再存取收據。"
           }
         }
       }
@@ -97939,6 +97951,280 @@
           "stringUnit": {
             "state": "translated",
             "value": "你的工作階段已結束。請重新登入。"
+          }
+        }
+      }
+    },
+    "Signed in as %@": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تم تسجيل الدخول باسم %@"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ হিসেবে সাইন ইন করেছেন"
+          }
+        },
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prijavljeni ste kao %@"
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Přihlášeno jako %@"
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Logget ind som %@"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Angemeldet als %@"
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Έχετε συνδεθεί ως %@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Signed in as %@"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sesión iniciada como %@"
+          }
+        },
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "با نام %@ وارد شده‌اید"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kirjautuneena käyttäjänä %@"
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Naka-login bilang %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connecté en tant que %@"
+          }
+        },
+        "ga": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sínithe isteach mar %@"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "נכנסת בתור %@"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ के रूप में साइन इन किया है"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prijavljeni ste kao %@"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bejelentkezve mint %@"
+          }
+        },
+        "hy": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Մուտք եք գործել որպես %@"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Masuk sebagai %@"
+          }
+        },
+        "is": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Skráð inn sem %@"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Accesso effettuato come %@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ としてサインイン中"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 계정으로 로그인됨"
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prisijungta kaip %@"
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esat pieteicies kā %@"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anda log masuk sebagai %@"
+          }
+        },
+        "my": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ အဖြစ် အကောင့်ဝင်ထားသည်"
+          }
+        },
+        "nb": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Logget inn som %@"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ingelogd als %@"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zalogowano jako %@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sessão iniciada como %@"
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Autentificat ca %@"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Вы вошли как %@"
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prihlásili ste sa ako %@"
+          }
+        },
+        "sq": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keni hyrë si %@"
+          }
+        },
+        "sr-Latn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prijavljeni ste kao %@"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inloggad som %@"
+          }
+        },
+        "sw": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Umeingia kama %@"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "เข้าสู่ระบบในชื่อ %@"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ olarak giriş yapıldı"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ви ввійшли як %@"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã đăng nhập với tên %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已登录为 %@"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已登入為 %@"
           }
         }
       }

@@ -290,7 +290,7 @@ private struct GlobalsHeader: View {
 
 // MARK: - Home overview
 
-/// Discovery counters and Hestia's mode, matching vesta-android's Home overview card.
+/// Discovery counters, Hestia's mode and the signed-in account.
 private struct HomeOverviewCard: View {
     @Environment(AppState.self) private var app
     let overview: HomeOverview
@@ -303,6 +303,11 @@ private struct HomeOverviewCard: View {
             Text("Unknown: \(overview.unknown)")
             if let mode = overview.mode {
                 Text("Mode: \(mode)")
+            }
+            if let accountLabel = overview.accountLabel {
+                Text("Signed in as \(accountLabel)")
+                    .lineLimit(1)
+                    .privacySensitive()
             }
             // AppState keeps refreshes single-flight (shared with pull-to-refresh).
             Button("Refresh") { Task { await app.refresh() } }
