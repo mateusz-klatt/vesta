@@ -344,22 +344,23 @@ final class ReceiptPairing {
         try store.load()
     }
 
-    func hasWithdrawalRotation(for binding: PresenceBinding) throws -> Bool {
+    func withdrawalRotationPrior(for binding: PresenceBinding) throws -> StoredReceiptDeviceToken? {
         let account = BoundSession(origin: binding.origin, actor: binding.actor, token: "")
-        return try matchingRotation(for: account, active: store.load()) != nil
+        return try matchingRotation(for: account, active: store.load())?.priorToken
     }
 
     /// When the slot or the current grants leave no budget scope to rotate into, give up the
     /// exact bearer using the same durable revocation queue as Unpair.
-    func revokePresenceOnlyWithdrawalRotation(for binding: PresenceBinding) async throws {
+    func revokeUnrotatablePresenceWithdrawal(for binding: PresenceBinding, prior: StoredReceiptDeviceToken) async throws {
         guard !isBusy else { return }
         let account = BoundSession(origin: binding.origin, actor: binding.actor, token: "")
         let active = try store.load()
-        guard let record = try matchingRotation(for: account, active: active), record.replacement == nil else { return }
-        let prior = record.priorToken
+        guard let record = try matchingRotation(for: account, active: active),
+              record.priorToken == prior, record.replacement == nil else { return }
+        let grants = publishedCapabilities.map { sameLedgerDeviceGrants(for: prior, capabilities: $0) }
         guard Self.carriesPresence(prior),
               prior.issuedPermissions == [Permission.presenceReport.rawValue]
-                || publishedCapabilities?.effectiveDeviceEligiblePermissions.isEmpty == true else { return }
+                || grants?.isEmpty == true else { return }
         try store.addPendingRevocation(prior, preservingExisting: true)
         if active?.matchesBearer(prior) == true { try store.clear() }
         try removeRollbackToken(prior)
@@ -633,7 +634,7 @@ final class ReceiptPairing {
 
 extension ReceiptPairing {
     /// True when this call installed or replaced the device token.
-    /// `didInstall` runs after the active token is saved, even when later cleanup throws.
+    /// `didInstall` runs after an exchange result is saved, even when later cleanup throws.
     @discardableResult
     func exchange(session: BoundSession, capabilities: Capabilities, deviceName: String,
                   nativeBudgetEnabled: Bool = false, receiptReviewEnabled: Bool = false,
@@ -661,7 +662,12 @@ extension ReceiptPairing {
         if retryingRejectedRequest, reason != .manual, reason != .refresh { return false }
 
         try persistPendingExchangeWrites()
-        try reconcileRotation(for: session, didInstall: didInstall)
+        do {
+            // A journaled token can predate a withdrawal. Notify after reconciling its local status.
+            var recoveredToken: StoredReceiptDeviceToken?
+            defer { if let recoveredToken { onRecoveredTokenInstall(recoveredToken) } }
+            try reconcileRotation(for: session) { recoveredToken = $0 }
+        }
         try restoreDeviceLimit(for: session)
         guard deviceLimit == nil || reason == .manual || reason == .retired || reason == .presence else { return false }
 
@@ -945,14 +951,17 @@ extension ReceiptPairing {
         return false
     }
 
-    /// Device scopes hestia can put on this token's ledger. `budget.view` exists
-    /// only on the actor's own ledger, so the other ledger cannot expand the ceiling.
+    /// Device scopes hestia can put on this token's ledger.
     private func sameLedgerDeviceGrants(for token: StoredReceiptDeviceToken, capabilities: Capabilities) -> Set<Permission> {
         var grants = receiptPermissions(for: token, capabilities: capabilities)
             .intersection(Permission.deviceEligibleReceiptIDs)
         if token.owner == token.actor, let budget = capabilities.ownBudget,
            budget.canView, budget.permissions.contains(.budgetView) {
             grants.insert(.budgetView)
+        }
+        if token.owner != token.actor, let budget = capabilities.delegatedBudget {
+            if budget.canView, budget.permissions.contains(.budgetView) { grants.insert(.budgetView) }
+            if budget.canUseReceipts { grants.formUnion(budget.permissions.intersection(Permission.deviceEligibleReceiptIDs)) }
         }
         return grants
     }

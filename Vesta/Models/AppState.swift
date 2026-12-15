@@ -438,34 +438,39 @@ final class AppState {
 
     /// The **Report when I’m away** toggle.
     func setPresenceEnabled(_ enabled: Bool) {
-        if !enabled, presence.pendingWithdrawal != nil {
-            withdrawPresenceIfNeeded()
-            return
-        }
         let binding = presenceBinding
-        if !enabled, let binding, presenceWithdrawalAPI != nil, receiptsUseExchange,
-           (receiptPairing.isBusy && receiptPairing.mayReportPresence) || (try? receiptPairing.currentActiveToken()).map({
-               isWithdrawalCredential($0, for: binding)
-                   && $0.issuedPermissions?.contains(Permission.presenceReport.rawValue) == true
-           }) == true {
-            presence.beginWithdrawal(for: binding)
-            if !presence.isEnabled {
-                requestPresencePair(false)
+        guard enabled else {
+            if presence.pendingWithdrawal != nil {
                 withdrawPresenceIfNeeded()
+                return
+            }
+            let savedWithdrawal: Bool
+            if let binding, presenceWithdrawalAPI != nil, receiptsUseExchange,
+               (receiptPairing.isBusy && receiptPairing.mayReportPresence) || (try? receiptPairing.currentActiveToken()).map({
+                   isWithdrawalCredential($0, for: binding)
+                       && $0.issuedPermissions?.contains(Permission.presenceReport.rawValue) == true
+               }) == true {
+                savedWithdrawal = presence.beginWithdrawal(for: binding)
+            } else {
+                presence.setEnabled(false)
+                savedWithdrawal = false
+            }
+            requestPresencePair(false)
+            presenceUnenrollPending = !savedWithdrawal
+            if savedWithdrawal {
+                withdrawPresenceIfNeeded()
+            } else {
+                unenrollPresenceIfNeeded()
             }
             return
         }
         // A manager removed this iPhone: joining again takes an explicit Unpair and Pair.
         let wasRemoved = isPresenceWithdrawn
-        if enabled { presence.bind(binding) }
-        presence.setEnabled(enabled, for: binding)
-        if enabled, presence.isEnabled { cancelPresenceWithdrawal() }
-        requestPresencePair(enabled && !wasRemoved)
+        presence.bind(binding)
+        presence.setEnabled(true, for: binding)
+        if presence.isEnabled { cancelPresenceWithdrawal() }
+        requestPresencePair(!wasRemoved)
         pairForPresenceIfNeeded()
-        if !enabled {
-            presenceUnenrollPending = true
-            unenrollPresenceIfNeeded()
-        }
     }
 
     /// **Set home here**, which also enrolls this iPhone once reporting can work.
@@ -513,7 +518,8 @@ final class AppState {
               token.issuedPermissions?.contains(Permission.presenceReport.rawValue) == true else { return }
         let generation = sessionGeneration
         Task { [weak self] in
-            guard let self, generation == sessionGeneration, session == sessionStore.currentSnapshot() else { return }
+            guard let self, generation == sessionGeneration, session == sessionStore.currentSnapshot(),
+                  !presence.isEnabled, presence.pendingWithdrawal == nil else { return }
             try? await exchangeDeviceToken(reason: .refresh)
         }
     }
@@ -573,16 +579,25 @@ final class AppState {
         guard !receiptPairing.isBusy else { return backoff }
         do {
             guard receiptsUseExchange else { return fallBackFromWithdrawal() ? nil : backoff }
-            if try receiptPairing.hasWithdrawalRotation(for: pending.binding) {
+            if let prior = try receiptPairing.withdrawalRotationPrior(for: pending.binding) {
                 do {
                     try await exchangeDeviceToken(reason: .refresh, refreshOnDenial: false)
                 } catch DevicePairingError.receipts(.forbidden) {
                     guard isCurrentWithdrawal(pending, session: session) else { return nil }
-                    try await receiptPairing.revokePresenceOnlyWithdrawalRotation(for: pending.binding)
+                    // A denial can be the first indication that this ledger's remaining grants were removed.
+                    if prior.issuedPermissions != [Permission.presenceReport.rawValue] {
+                        guard let refresh = beginCapabilityRefresh(source: .denial) else { return backoff }
+                        let fence = await refresh.task.value
+                        guard isCurrentWithdrawal(pending, session: session) else { return nil }
+                        guard receiptsUseExchange else { return fallBackFromWithdrawal() ? nil : backoff }
+                        guard let fence, isCurrent(fence), matchesRefresh(refresh.snapshot) else { return backoff }
+                    }
+                    try await receiptPairing.revokeUnrotatablePresenceWithdrawal(for: pending.binding, prior: prior)
                 } catch { }
                 guard isCurrentWithdrawal(pending, session: session) else { return nil }
                 guard receiptsUseExchange else { return fallBackFromWithdrawal() ? nil : backoff }
-                guard !receiptPairing.isBusy, try !receiptPairing.hasWithdrawalRotation(for: pending.binding) else { return backoff }
+                guard !receiptPairing.isBusy, try receiptPairing.withdrawalRotationPrior(for: pending.binding) == nil
+                else { return backoff }
             }
             guard let token = try receiptPairing.currentActiveToken() else {
                 return presence.updateWithdrawal(nil) ? nil : backoff
@@ -608,7 +623,7 @@ final class AppState {
                 return wait
             }
             guard !receiptPairing.isBusy, try receiptPairing.currentActiveToken() == token,
-                  try !receiptPairing.hasWithdrawalRotation(for: pending.binding) else { return backoff }
+                  try receiptPairing.withdrawalRotationPrior(for: pending.binding) == nil else { return backoff }
             switch result {
             case .success(let response):
                 let remaining = response.tokenRevoked ? nil : response.issuedPermissions
@@ -637,10 +652,11 @@ final class AppState {
 
     private func completePresenceWithdrawal(_ token: StoredReceiptDeviceToken, remaining: [String]?) -> Bool {
         let scope = currentReceiptScope
+        let reviewToken = currentReceiptReviewCredential
         guard (try? receiptPairing.applyPresenceWithdrawal(token, remaining: remaining)) == true else { return false }
         if scope != currentReceiptScope { receiptAccessGeneration += 1 }
         syncOpenBudgetBinding()
-        if receiptReviewAPI == nil { closeReceiptReview() }
+        if reviewToken != currentReceiptReviewCredential || receiptReviewAPI == nil { closeReceiptReview() }
         else { activeReceiptReviewStore?.updateMatchAccess() }
         return presence.updateWithdrawal(nil)
     }
@@ -955,6 +971,13 @@ final class AppState {
         didSet {
             if receiptReviewEnabled != oldValue { closeReceiptReview() }
         }
+    }
+
+    private var currentReceiptReviewCredential: StoredReceiptDeviceToken? {
+        guard let session = sessionStore.currentSnapshot() else { return nil }
+        return receiptPairing.receiptReviewCredential(
+            for: session.origin, session: session, enabled: receiptReviewEnabled
+        )
     }
 
     var receiptReviewAPI: (any ReceiptReviewAPI)? {
@@ -1499,16 +1522,12 @@ final class AppState {
         let capturedSession = sessionGeneration
         let startingToken = try? receiptPairing.currentActiveToken()
         let previous = currentReceiptScope
-        let reviewToken = receiptPairing.receiptReviewCredential(
-            for: session.origin, session: session, enabled: receiptReviewEnabled
-        )
+        let reviewToken = currentReceiptReviewCredential
         defer {
             if capturedSession == sessionGeneration, session == sessionStore.currentSnapshot() {
                 if previous != currentReceiptScope { receiptAccessGeneration += 1 }
                 syncOpenBudgetBinding()
-                if reviewToken != receiptPairing.receiptReviewCredential(
-                    for: session.origin, session: session, enabled: receiptReviewEnabled
-                ) {
+                if reviewToken != currentReceiptReviewCredential {
                     closeReceiptReview()
                 }
             }
@@ -1523,15 +1542,17 @@ final class AppState {
                 // A cleanup error can leave the replacement installed and its journal ready for recovery.
                 if let installedToken, let token = try? receiptPairing.currentActiveToken(),
                    installedToken.matchesBearer(token) {
+                    let carriesPresence = token.issuedPermissions?.contains(Permission.presenceReport.rawValue)
                     // A removal confirmed during the exchange outlives a response issued before it.
                     let enrolledAgain = !suppressPresence && presence.isEnabled(for: binding)
                         && withdrawal == presence.withdrawal && reenrollment == presence.reenrollAfterWithdrawal
-                        && token.issuedPermissions?.contains(Permission.presenceReport.rawValue) == true
+                        && carriesPresence == true
                     presence.tokenInstalled(token.credential.tokenID, enrolledAgain: enrolledAgain)
-                    if enrolledAgain, replacing, let reenrollment, token.credential.tokenID != startingToken?.credential.tokenID {
+                    if replacing, let reenrollment, carriesPresence == true,
+                       token.credential.tokenID != startingToken?.credential.tokenID {
                         presence.finishReenrollment(reenrollment)
                     }
-                    if let pendingWithdrawal, token.issuedPermissions?.contains(Permission.presenceReport.rawValue) == false {
+                    if let pendingWithdrawal, carriesPresence == false {
                         endPresenceWithdrawal(pendingWithdrawal)
                     }
                 }

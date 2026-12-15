@@ -42,8 +42,8 @@ extension APIClient: PresenceWithdrawingAPI {
         guard let body else { throw PresenceWithdrawalFailure.retryable(delay: nil) }
         let data = try await Data(collecting: body, upTo: 16 * 1024)
         if status == 200 {
-            let result = try JSONDecoder().decode(PresenceWithdrawalResult.self, from: data)
-            guard result.ok, result.tokenRevoked == result.issuedPermissions.isEmpty,
+            guard let result = try? JSONDecoder().decode(PresenceWithdrawalResult.self, from: data),
+                  result.ok, result.tokenRevoked == result.issuedPermissions.isEmpty,
                   !result.issuedPermissions.contains(Permission.presenceReport.rawValue) else {
                 throw PresenceWithdrawalFailure.retryable(delay: nil)
             }

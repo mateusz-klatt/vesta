@@ -450,6 +450,7 @@ final class KeychainPresenceHomeStore: PresenceHomeStoring {
         // Marked first, so a Keychain that fails now cannot bring the opt-in back in a later launch.
         defaults.set(true, forKey: Self.optedOutKey)
         record.pendingWithdrawal = nil
+        record.reenrollAfterWithdrawal = nil
         return finishOptOut()
     }
 

@@ -198,22 +198,27 @@ final class PresenceReporter {
         !withdrawn && reloadIfNeeded() ? store.record.pendingWithdrawal : nil
     }
 
-    var reenrollAfterWithdrawal: UUID? { store.record.reenrollAfterWithdrawal }
+    var reenrollAfterWithdrawal: UUID? { withdrawn ? nil : store.record.reenrollAfterWithdrawal }
 
     func finishReenrollment(_ id: UUID) {
         guard reenrollAfterWithdrawal == id else { return }
         store.update { $0.reenrollAfterWithdrawal = nil }
     }
 
-    func beginWithdrawal(for binding: PresenceBinding) {
-        guard reloadIfNeeded(), store.record.pendingWithdrawal == nil else { return }
+    /// False when the withdrawal could not be saved and the caller should use legacy unenrollment.
+    @discardableResult
+    func beginWithdrawal(for binding: PresenceBinding) -> Bool {
+        let isReadable = reloadIfNeeded()
+        if isReadable, !withdrawn, store.record.pendingWithdrawal != nil { return true }
         let pending = PendingPresenceWithdrawal(id: UUID(), binding: binding)
-        guard store.update({ $0 = PresenceDeviceRecord(pendingWithdrawal: pending) }) else {
-            notice = .optOutFailed
-            return
+        guard isReadable, store.update({ $0 = PresenceDeviceRecord(pendingWithdrawal: pending) }) else {
+            if !stop(clearingOptIn: true) { notice = .optOutFailed }
+            return false
         }
+        withdrawn = false
         isEnabled = false
         stopMonitoring(keepingHome: false)
+        return true
     }
 
     @discardableResult
