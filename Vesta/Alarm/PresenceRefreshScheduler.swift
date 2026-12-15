@@ -76,6 +76,7 @@ final class BackgroundPresenceRefreshScheduler: PresenceRefreshScheduling {
 /// `UIApplication` background task assertions, behind a seam so expiration and single-end are testable.
 @MainActor
 protocol PresenceBackgroundTaskRunning: AnyObject {
+    var isInBackground: Bool { get }
     func beginBackgroundTask(expirationHandler: @escaping @MainActor @Sendable () -> Void) -> UIBackgroundTaskIdentifier
     func endBackgroundTask(_ identifier: UIBackgroundTaskIdentifier)
 }
@@ -83,6 +84,7 @@ protocol PresenceBackgroundTaskRunning: AnyObject {
 @MainActor
 final class SystemPresenceBackgroundTasks: PresenceBackgroundTaskRunning {
     static let name = "ie.klatt.vesta.presence-report"
+    var isInBackground: Bool { UIApplication.shared.applicationState == .background }
 
     func beginBackgroundTask(expirationHandler: @escaping @MainActor @Sendable () -> Void) -> UIBackgroundTaskIdentifier {
         UIApplication.shared.beginBackgroundTask(withName: Self.name, expirationHandler: expirationHandler)

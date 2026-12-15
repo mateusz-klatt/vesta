@@ -67,7 +67,8 @@ final class PresenceReporter {
     @ObservationIgnored private var retryPause: Task<Void, Error>?
     @ObservationIgnored private var retryAfterPause: Task<Void, Error>?
     @ObservationIgnored private var retryAfter: (target: PresenceReportTarget, until: ContinuousClock.Instant)?
-    @ObservationIgnored private var isInForeground = false
+    @ObservationIgnored private var applicationState: UIApplication.State = .inactive
+    private var isInForeground: Bool { applicationState == .active }
     @ObservationIgnored private var foregroundRetry: (task: Task<Void, Never>, target: PresenceReportTarget)?
     @ObservationIgnored private var foregroundRetryAttempt = 0
     private struct BackgroundRefreshRun {
@@ -77,6 +78,8 @@ final class PresenceReporter {
     /// Consecutive background wakes that did not deliver the same retryable pending place.
     @ObservationIgnored private var failedBackgroundWakes = 0
     @ObservationIgnored private var awaitingState = false
+    @ObservationIgnored private var awaitingForegroundState = false
+    @ObservationIgnored private var stateAssertion: (id: UIBackgroundTaskIdentifier, token: UUID)?
     @ObservationIgnored private var requestedAlways = false
     /// Consecutive failed registrations of the home region.
     @ObservationIgnored private var monitoringFailures = 0
@@ -165,6 +168,9 @@ final class PresenceReporter {
     /// Unpair keeps the home point for the next pairing, but an unpaired iPhone doesn't watch it.
     var isUnpaired: Bool { store.record.isUnpaired == true && !isPairedAgain }
     private var isWatching: Bool { isMonitoringReady && !isUnpaired }
+    private var isReportingAllowed: Bool {
+        isEnabled && !withdrawn && pendingWithdrawal == nil && !isUnpaired && isAllowed()
+    }
 
     // MARK: - Settings
 
@@ -178,10 +184,13 @@ final class PresenceReporter {
             }
             return
         }
-        let consent = PresenceDeviceRecord(isEnabled: true, account: binding?.accountDigest, binding: binding,
-                                           consentID: UUID())
         // An opt-in that cannot be stored stays off.
-        guard reloadIfNeeded(), !isEnabled, store.update({ $0 = consent }) else { return }
+        guard reloadIfNeeded(), !isEnabled else { return }
+        let pending = store.record.pendingWithdrawal
+        let consent = PresenceDeviceRecord(isEnabled: true, account: binding?.accountDigest, binding: binding,
+                                           consentID: UUID(),
+                                           reenrollAfterWithdrawal: pending?.binding == binding ? pending?.id : nil)
+        guard store.update({ $0 = consent }) else { return }
         withdrawn = false
         isEnabled = true
         reportingRefused = false
@@ -189,6 +198,38 @@ final class PresenceReporter {
         notice = nil
         requestedAlways = false
         requestPermission()
+    }
+
+    var pendingWithdrawal: PendingPresenceWithdrawal? {
+        !withdrawn && reloadIfNeeded() ? store.record.pendingWithdrawal : nil
+    }
+
+    var reenrollAfterWithdrawal: UUID? { withdrawn ? nil : store.record.reenrollAfterWithdrawal }
+
+    func finishReenrollment(_ id: UUID) {
+        guard reenrollAfterWithdrawal == id else { return }
+        store.update { $0.reenrollAfterWithdrawal = nil }
+    }
+
+    /// False when the withdrawal could not be saved and the caller should use legacy unenrollment.
+    @discardableResult
+    func beginWithdrawal(for binding: PresenceBinding) -> Bool {
+        let isReadable = reloadIfNeeded()
+        if isReadable, !withdrawn, store.record.pendingWithdrawal != nil { return true }
+        let pending = PendingPresenceWithdrawal(id: UUID(), binding: binding)
+        guard isReadable, store.update({ $0 = PresenceDeviceRecord(pendingWithdrawal: pending) }) else {
+            if !stop(clearingOptIn: true) { notice = .optOutFailed }
+            return false
+        }
+        withdrawn = false
+        isEnabled = false
+        stopMonitoring(keepingHome: false)
+        return true
+    }
+
+    @discardableResult
+    func updateWithdrawal(_ pending: PendingPresenceWithdrawal?) -> Bool {
+        store.update { $0.pendingWithdrawal = pending }
     }
 
     /// Saves the current fix as home. The coordinates are stored on this iPhone only.
@@ -238,6 +279,10 @@ final class PresenceReporter {
 
     private func reconcile(_ binding: PresenceBinding) {
         guard isEnabled, !withdrawn else {
+            if let pending = pendingWithdrawal, pending.binding != binding {
+                stop(clearingOptIn: true)
+                return
+            }
             // Retries an opt-out whose write failed.
             if store.isEnabled || withdrawn, store.clearConsent() {
                 withdrawn = false
@@ -290,30 +335,79 @@ final class PresenceReporter {
     // MARK: - Lifecycle
 
     /// Ask iOS whether this iPhone is inside the home region and report the answer.
-    func refresh() {
+    /// A recovery sample can take priority over a place recorded before reconnecting.
+    func refresh(preferringCurrentState: Bool = false) {
         reloadIfNeeded()
         settleUnpaired()
-        deliverPending()
-        guard isWatching, isAllowed() else { return }
+        if !preferringCurrentState { deliverPending() }
+        guard isWatching, isReportingAllowed, reenrollAfterWithdrawal == nil else {
+            finishStateRequest()
+            if preferringCurrentState { deliverPending() }
+            return
+        }
         registerHomeIfNeeded()
+        guard location.monitoredHome != nil else {
+            finishStateRequest()
+            if preferringCurrentState { deliverPending() }
+            return
+        }
         awaitingState = true
+        if preferringCurrentState { awaitingForegroundState = true }
         location.requestState()
+        protectStateRequest()
     }
 
-    func enterForeground() {
-        isInForeground = true
+    func enterForeground(refreshLocation: Bool = false) {
+        applicationState = .active
+        endStateAssertion()
         allowRefusedRetry()
-        deliverPending()
+        cancelForegroundRetry()
+        // A local retry pause can be replaced by a fresh drain. A POST or a server pause stays in flight.
+        if retryPause != nil {
+            cancelDrain()
+            backgroundRefreshRun?.attempted = nil
+        }
+        if refreshLocation { refresh(preferringCurrentState: true) } else { deliverPending() }
     }
 
     func enterBackground() {
-        isInForeground = false
+        applicationState = .background
         cancelForegroundRetry()
+        protectStateRequest()
         // A drain that started without an assertion in the foreground needs one now.
         if let id = drainID, backgroundAssertion == .invalid, !takeBackgroundAssertion(for: id) {
             cancelDrain()
         }
         if hasRetryablePendingReport { scheduleRefresh() }
+    }
+
+    private func protectStateRequest() {
+        guard awaitingState, backgroundRefreshRun == nil, stateAssertion == nil, let backgroundTasks,
+              applicationState == .background || (applicationState == .inactive && backgroundTasks.isInBackground)
+        else { return }
+        let token = UUID()
+        stateAssertion = (.invalid, token)
+        let id = backgroundTasks.beginBackgroundTask { [weak self] in
+            guard let self, stateAssertion?.token == token else { return }
+            finishStateRequest()
+        }
+        guard stateAssertion?.token == token else {
+            if id != .invalid { backgroundTasks.endBackgroundTask(id) }
+            return
+        }
+        if id == .invalid { finishStateRequest() } else { stateAssertion = (id, token) }
+    }
+
+    private func endStateAssertion() {
+        let assertion = stateAssertion
+        stateAssertion = nil
+        if let assertion, assertion.id != .invalid { backgroundTasks?.endBackgroundTask(assertion.id) }
+    }
+
+    private func finishStateRequest() {
+        awaitingState = false
+        awaitingForegroundState = false
+        endStateAssertion()
     }
 
     /// A refused credential gets another try in the foreground. The refusal stays shown until a report is accepted.
@@ -404,30 +498,34 @@ final class PresenceReporter {
             $0.isUnpaired = true
             $0.enrollmentPending = nil
         }) { return false }
+        stopMonitoring(keepingHome: keepsHome)
+        guard clearingOptIn else { return true }
+        isEnabled = false
+        withdrawn = !store.clearConsent()
+        return !withdrawn
+    }
+
+    private func stopMonitoring(keepingHome: Bool) {
         generation += 1
         revision += 1
         dropPending()
         cancelDrain()
         retryAfter = nil
         backgroundRefreshRun = nil
-        awaitingState = false
+        finishStateRequest()
         isSettingHome = false
         monitoringFailures = 0
         monitoringRetryPending = false
         location.stopMonitoring()
         scheduler?.cancel()
         isPairedAgain = false
-        if !keepsHome {
+        if !keepingHome {
             store.clearHome()
             hasHome = false
         }
         notice = nil
         reportingRefused = false
         refusedTarget = nil
-        guard clearingOptIn else { return true }
-        isEnabled = false
-        withdrawn = !store.clearConsent()
-        return !withdrawn
     }
 
     /// A manager removed this iPhone's enrollment, so hestia withdrew `presence.report` from its token.
@@ -487,7 +585,10 @@ final class PresenceReporter {
             guard isEnabled else { return }
             // Without Always, iOS stops reporting crossings: a place not sent by now may be stale when access
             // comes back, so the fresh state answers instead.
-            if status != .always { dropPending() }
+            if status != .always {
+                finishStateRequest()
+                dropPending()
+            }
             switch status {
             case .whenInUse:
                 notice = .needsAlways
@@ -503,19 +604,26 @@ final class PresenceReporter {
             }
         case .entered:
             reloadIfNeeded()
+            awaitingForegroundState = false
             report(.home)
         case .exited:
             reloadIfNeeded()
+            awaitingForegroundState = false
             report(.away)
         case .determined(let state):
-            awaitingState = false
+            let shouldDeliverPending = awaitingForegroundState
+            awaitingForegroundState = false
+            // Take the POST's assertion before releasing the one that protects the sample.
+            defer { finishStateRequest() }
             monitoringFailures = 0
             if notice == .monitoringFailed { notice = nil }
-            if let state { report(state) }
+            if let state { report(state) } else if shouldDeliverPending { deliverPending() }
         case .monitoringFailed:
-            awaitingState = false
+            let shouldDeliverPending = awaitingForegroundState
+            finishStateRequest()
             if isEnabled { notice = .monitoringFailed }
             retryMonitoring()
+            if shouldDeliverPending { deliverPending() }
         }
     }
 
@@ -582,7 +690,7 @@ final class PresenceReporter {
     }
 
     private var usableTarget: PresenceReportTarget? {
-        guard isEnabled, !isUnpaired, isAllowed(), api != nil,
+        guard isReportingAllowed, reenrollAfterWithdrawal == nil, api != nil,
               let current = target(), current != refusedTarget else { return nil }
         return current
     }
@@ -595,7 +703,7 @@ final class PresenceReporter {
 
     private func report(_ state: ReportedPresence) {
         // Opted in is enough to keep the place: a briefly unknown home or credential must not drop it.
-        guard isEnabled, !isUnpaired, isAllowed() else { return }
+        guard isReportingAllowed else { return }
         // A refresh may have finished its drain before Core Location answered with the same place.
         if let attempted = backgroundRefreshRun?.attempted,
            attempted.state == state, attempted.revision == revision { return }
@@ -625,7 +733,7 @@ final class PresenceReporter {
         guard let current = usableTarget else { return }
         discardRetryAfter(forOtherTargetThan: current)
         if let foregroundRetry, foregroundRetry.target != current { cancelForegroundRetry() }
-        guard drainTask == nil, foregroundRetry == nil, let desired,
+        guard !awaitingForegroundState, drainTask == nil, foregroundRetry == nil, let desired,
               backgroundRefreshRun?.attempted?.revision != desired.revision else { return }
         let id = UUID()
         drainID = id
@@ -710,7 +818,7 @@ final class PresenceReporter {
     private func drain(_ started: DrainRun) async {
         defer { finishDrainIfCurrent(id: started.id) }
         var run = started
-        while isDrainCurrent(run), let next = desired {
+        while isDrainCurrent(run), !awaitingForegroundState, let next = desired {
             // Without a usable credential the newest state waits for the next foreground or refresh.
             guard let api, let target = usableTarget else { return }
             discardRetryAfter(forOtherTargetThan: target)
@@ -741,7 +849,7 @@ final class PresenceReporter {
     }
 
     private func scheduleForegroundRetry() {
-        guard isInForeground, backgroundRefreshRun == nil, drainTask == nil, foregroundRetry == nil,
+        guard isInForeground, !awaitingForegroundState, backgroundRefreshRun == nil, drainTask == nil, foregroundRetry == nil,
               let next = desired, let current = usableTarget else { return }
         discardRetryAfter(forOtherTargetThan: current)
         foregroundRetryAttempt = min(foregroundRetryAttempt + 1, Self.maxRetryAttempts)

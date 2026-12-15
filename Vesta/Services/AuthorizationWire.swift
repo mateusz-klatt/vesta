@@ -3,23 +3,40 @@ import HTTPTypes
 import OpenAPIRuntime
 
 /// Preserve feature fields outside of the generated payload.
-actor AuthFeaturesQROrigin: ClientMiddleware {
+actor AuthFeaturesMetadata: ClientMiddleware {
     private(set) var origin: URL?
-    private(set) var receiptDeviceGroupDetail = false
+    private(set) var receiptDeviceGroupDetail: Bool?
+    private(set) var hasAlarmContractFlags: Bool?
 
     private struct Payload: Decodable {
         let qrOrigin: String?
-        let receiptDeviceGroupDetail: Bool
+        let receiptDeviceGroupDetail: Bool?
+        let hasAlarmContractFlags: Bool?
 
         private enum CodingKeys: String, CodingKey {
             case qrOrigin = "qr_origin"
+            case receiptDeviceTransactionSearch = "receipt_device_transaction_search"
+            case receiptDeviceEvidence = "receipt_device_evidence"
             case receiptDeviceGroupDetail = "receipt_device_group_detail"
+            case budgetDelegatedRead = "budget_delegated_read"
+            case budgetNativeEdit = "budget_native_edit"
         }
 
         init(from decoder: any Decoder) throws {
             let values = try decoder.container(keyedBy: CodingKeys.self)
             qrOrigin = try values.decode(String?.self, forKey: .qrOrigin)
-            receiptDeviceGroupDetail = (try? values.decode(Bool.self, forKey: .receiptDeviceGroupDetail)) == true
+            receiptDeviceGroupDetail = try? values.decode(Bool.self, forKey: .receiptDeviceGroupDetail)
+            let versionedFlags: [CodingKeys] = [
+                .receiptDeviceTransactionSearch, .receiptDeviceEvidence, .receiptDeviceGroupDetail,
+                .budgetDelegatedRead, .budgetNativeEdit,
+            ]
+            if versionedFlags.allSatisfy({ !values.contains($0) }) {
+                hasAlarmContractFlags = false
+            } else if versionedFlags.allSatisfy({ (try? values.decode(Bool.self, forKey: $0)) != nil }) {
+                hasAlarmContractFlags = true
+            } else {
+                hasAlarmContractFlags = nil
+            }
         }
     }
 
@@ -33,6 +50,7 @@ actor AuthFeaturesQROrigin: ClientMiddleware {
         let payload = try JSONDecoder().decode(Payload.self, from: data)
         origin = payload.qrOrigin.flatMap { QRLoginPayload.canonicalOrigin($0[...]) }
         receiptDeviceGroupDetail = payload.receiptDeviceGroupDetail
+        hasAlarmContractFlags = payload.hasAlarmContractFlags
         return (response, HTTPBody(data))
     }
 }

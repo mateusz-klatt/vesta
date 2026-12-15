@@ -79,6 +79,92 @@ private final class LegacyFeaturesURLProtocol: URLProtocol, @unchecked Sendable 
 }
 
 final class FeaturesProbeTests: XCTestCase {
+    private static let baseAuthFeatures = #"{"auth_contract":2,"features":["capabilities"],"qr_origin":null}"#
+    private static let alarmContractFlags = [
+        "receipt_device_transaction_search", "receipt_device_evidence", "receipt_device_group_detail",
+        "budget_delegated_read", "budget_native_edit",
+    ]
+
+    private func featureReply(flags: [String: String], nativeFeatures: Bool = false) -> AuthContractTransport.Reply {
+        let names = nativeFeatures ? #"["capabilities","device_exchange","budget_native_read"]"# : #"["capabilities"]"#
+        let fields = flags.map { ",\"\($0.key)\":\($0.value)" }.joined()
+        return .init(200, """
+        {"auth_contract":2,"features":\(names),"qr_origin":null\(fields)}
+        """)
+    }
+
+    func testAlarmProbeConfirmsMemberAccessWithDisabledVersionedFlags() async throws {
+        let transport = AuthContractTransport([:], featureReplies: [
+            "0.76.0": featureReply(flags: ["receipt_device_transaction_search": "true", "receipt_device_evidence": "true"],
+                                   nativeFeatures: true),
+            "0.81.0": featureReply(flags: ["receipt_device_group_detail": "true"], nativeFeatures: true),
+            "0.87.0": featureReply(flags: ["budget_delegated_read": "true"], nativeFeatures: true),
+            "0.103.0": featureReply(flags: Dictionary(uniqueKeysWithValues: Self.alarmContractFlags.map { ($0, "false") })),
+        ])
+        let session = try await testCredentialSessionStore(origin: probeOrigin, token: "fake-session-token")
+        let api = APIClient(transport: transport, sessionStore: session, budgetEnabled: { true }, receiptReviewEnabled: { true })
+        let features = try await api.probeFeatures(on: probeOrigin)
+
+        XCTAssertEqual(features.supportsAlarmMemberAccess, true)
+        XCTAssertTrue(Capabilities(user: "member", installation: [.alarmView]).canViewAlarm(on: features))
+        XCTAssertTrue(features.receiptDeviceTransactionSearch)
+        XCTAssertTrue(features.receiptDeviceEvidence)
+        XCTAssertTrue(features.receiptDeviceTransactionPickerV2)
+        XCTAssertTrue(features.receiptDeviceGroupDetail)
+        XCTAssertTrue(features.supportsDelegatedBudget)
+        let requested = await transport.probedVersions
+        XCTAssertEqual(requested, ["0.76.0", "0.81.0", "0.87.0", "0.103.0"])
+        let calls = await transport.calls
+        XCTAssertEqual(calls, Array(repeating: .init(path: featuresPath, origin: probeOrigin, authorization: nil), count: 4))
+    }
+
+    func testOlderServerReturnsBaseFeaturesToAlarmProbe() async throws {
+        let transport = AuthContractTransport([featuresPath: .init(200, Self.baseAuthFeatures)])
+        let features = try await APIClient(transport: transport).probeFeatures(on: probeOrigin)
+
+        XCTAssertTrue(features.supports(.capabilities))
+        XCTAssertEqual(features.supportsAlarmMemberAccess, false)
+        XCTAssertFalse(Capabilities(user: "member", installation: [.alarmView]).canViewAlarm(on: features))
+        let requested = await transport.probedVersions
+        XCTAssertEqual(requested, ["0.76.0", "0.103.0"])
+    }
+
+    func testAlarmProbeRejectsMissingOrMalformedVersionedFlags() async throws {
+        let valid = Dictionary(uniqueKeysWithValues: Self.alarmContractFlags.map { ($0, "true") })
+        var replies: [AuthContractTransport.Reply] = [
+            .init(200, #"{"auth_contract":2,"features":false,"qr_origin":null}"#),
+        ]
+        for key in Self.alarmContractFlags {
+            replies.append(featureReply(flags: valid.filter { $0.key != key }))
+            replies.append(featureReply(flags: valid.merging([key: #""true""#]) { _, malformed in malformed }))
+        }
+        for reply in replies {
+            let transport = AuthContractTransport([featuresPath: .init(200, Self.baseAuthFeatures)],
+                                                  featureReplies: ["0.103.0": reply])
+            let features = try await APIClient(transport: transport).probeFeatures(on: probeOrigin)
+            XCTAssertTrue(features.supports(.capabilities))
+            XCTAssertNil(features.supportsAlarmMemberAccess, reply.body ?? "empty response")
+        }
+    }
+
+    func testUnknownAlarmContractUsesLegacyPermissionRule() async throws {
+        let failures: [(status: Int, error: URLError?)] = [(502, nil), (503, nil), (503, URLError(.timedOut))]
+        for (status, error) in failures {
+            let api = APIClient(transport: StubTransport { request in
+                if request.headerFields[contractHeader] == "0.103.0" {
+                    if let error { throw error }
+                    return (status, nil)
+                }
+                return (200, Data(Self.baseAuthFeatures.utf8))
+            })
+            let features = try await api.probeFeatures(on: probeOrigin)
+            XCTAssertTrue(features.supports(.capabilities))
+            XCTAssertNil(features.supportsAlarmMemberAccess)
+            XCTAssertFalse(Capabilities(user: "member", installation: [.alarmView]).canViewAlarm(on: features))
+            XCTAssertTrue(Capabilities(user: "admin", installation: [.alarmView, .systemManageUsers]).canViewAlarm(on: features))
+        }
+    }
+
     func testReceiptPickerNegotiatesNewestSupportedVersionOnlyWhenFlagsAreOmitted() async throws {
         let unadvertised = AuthContractTransport.Reply(
             200, #"{"auth_contract":2,"features":["capabilities","device_exchange"],"qr_origin":null}"#
@@ -96,10 +182,11 @@ final class FeaturesProbeTests: XCTestCase {
                 XCTAssertEqual(features.receiptDeviceTransactionSearch, enabled)
                 XCTAssertEqual(features.receiptDeviceEvidence, enabled && version != "0.71.0")
                 XCTAssertEqual(features.receiptDeviceTransactionPickerV2, enabled && version == "0.76.0")
+                XCTAssertEqual(features.supportsAlarmMemberAccess, false)
                 let requested = await transport.probedVersions
                 let orderedVersions = ["0.76.0", "0.74.0", "0.71.0"]
                 let lastIndex = try XCTUnwrap(orderedVersions.firstIndex(of: version))
-                let expected = Array(orderedVersions[...lastIndex]) + (enabled ? ["0.81.0"] : [])
+                let expected = Array(orderedVersions[...lastIndex]) + (enabled ? ["0.81.0"] : []) + ["0.103.0"]
                 XCTAssertEqual(requested, expected.map(Optional.some))
             }
         }
@@ -121,7 +208,7 @@ final class FeaturesProbeTests: XCTestCase {
             XCTAssertEqual(features.receiptDeviceGroupDetail, expected)
             XCTAssertTrue(features.receiptDeviceTransactionPickerV2)
             let calls = await transport.calls
-            XCTAssertEqual(calls.map(\.authorization), [nil, nil])
+            XCTAssertEqual(calls.map(\.authorization), [nil, nil, nil])
         }
     }
 
@@ -180,6 +267,7 @@ final class FeaturesProbeTests: XCTestCase {
             let calls = await transport.calls
             XCTAssertEqual(calls, [
                 .init(path: featuresPath, origin: probeOrigin, authorization: nil),
+                .init(path: featuresPath, origin: probeOrigin, authorization: nil),
                 .init(path: capabilitiesPath, origin: probeOrigin, authorization: "Bearer fake-session-token"),
             ])
         }
@@ -198,12 +286,12 @@ final class FeaturesProbeTests: XCTestCase {
 
         let withoutOrigin = try await decodeFeatures(fixtureWithNull)
         XCTAssertEqual(withoutOrigin, ServerFeatures(
-            authContract: 2, features: [.capabilities], qrOrigin: nil, isLegacy: false
+            authContract: 2, features: [.capabilities], qrOrigin: nil, isLegacy: false, supportsAlarmMemberAccess: false
         ))
         let withOrigin = try await decodeFeatures(fixtureWithOrigin)
         XCTAssertEqual(withOrigin, ServerFeatures(
             authContract: 3, features: [.capabilities, .qrLogin, .deviceExchange, .calendarInstances, .budgetNativeRead],
-            qrOrigin: probeOrigin, isLegacy: false
+            qrOrigin: probeOrigin, isLegacy: false, supportsAlarmMemberAccess: false
         ))
     }
 

@@ -48,7 +48,7 @@ final class AlarmStore {
     @ObservationIgnored private var loadMoreWaiter: CheckedContinuation<Void, Never>?
     @ObservationIgnored private let needsPolling: @MainActor () -> Bool
     @ObservationIgnored private let sleep: @Sendable (Duration) async throws -> Void
-    /// Presence devices, when this build has their client. The screen offers them with `canControl`.
+    /// Presence devices, when this build has their client.
     /// They belong to the session, so closing this screen does not clear them.
     @ObservationIgnored let devices: AlarmDevicesStore?
 
@@ -82,6 +82,7 @@ final class AlarmStore {
 
     /// `alarm.control`: without it the mode and acknowledgements are read-only.
     var canControl: Bool { !isCleared && !isRefused && canControlNow() }
+    var showsPresenceDevices: Bool { !isCleared && !isRefused && devices?.hasManagementAccess == true }
     /// The arm or disarm dialog. It goes away with the grant.
     var isConfirming: Bool { pendingConfirmation != nil && canControl }
 
@@ -129,13 +130,13 @@ final class AlarmStore {
     /// Refreshes every 30 s while no live stream reaches this screen, for example without `ioc.view`.
     /// The view runs it while it is visible and cancels it when it closes.
     func refreshWhileVisible() async {
-        while !Task.isCancelled, !isCleared {
+        while !Task.isCancelled, !isCleared, isCurrent() {
             do {
                 try await sleep(Self.pollInterval)
             } catch {
                 return
             }
-            guard !Task.isCancelled, !isCleared else { return }
+            guard !Task.isCancelled, !isCleared, isCurrent() else { return }
             if needsPolling() { await refreshLive() }
         }
     }
@@ -293,7 +294,7 @@ final class AlarmStore {
 
     private func sendMode(_ mode: AlarmSettableMode, generation captured: Int) async {
         defer { if captured == generation { changingMode = nil } }
-        guard isLive(captured) else { return }
+        guard isLive(captured), canControl else { return }
         do {
             let result = try await api.setAlarmMode(mode, at: target)
             guard isLive(captured) else { return }

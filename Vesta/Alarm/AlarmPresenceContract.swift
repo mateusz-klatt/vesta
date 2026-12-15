@@ -71,3 +71,39 @@ extension PresenceReportingAPI {
         try await reportPresence(state, to: target, timeout: HTTPSession.presenceReportTimeout(forAttempt: 0))
     }
 }
+
+enum PresenceWithdrawalContract {
+    static let version = "0.101.0"
+    static let operationID = "withdrawAlarmPresence"
+    static let maximumRetryDelay: TimeInterval = 300
+
+    static func retryDelay(_ delay: TimeInterval?) -> TimeInterval? {
+        guard let delay, delay.isFinite, delay > 0 else { return nil }
+        return min(delay, maximumRetryDelay)
+    }
+}
+
+struct PresenceWithdrawalResult: Decodable, Sendable {
+    let ok: Bool
+    let withdrawn: Bool
+    let tokenRevoked: Bool
+    let issuedPermissions: [String]
+
+    enum CodingKeys: String, CodingKey {
+        case ok, withdrawn
+        case tokenRevoked = "token_revoked"
+        case issuedPermissions = "issued_permissions"
+    }
+}
+
+enum PresenceWithdrawalFailure: Error, Equatable {
+    case unavailable
+    case revoked
+    case expired
+    case invalid
+    case retryable(delay: TimeInterval?)
+}
+
+protocol PresenceWithdrawingAPI: Sendable {
+    func withdrawPresence(from target: PresenceReportTarget) async throws -> PresenceWithdrawalResult
+}

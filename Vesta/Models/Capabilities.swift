@@ -96,12 +96,20 @@ struct Capabilities: Equatable, Sendable {
     var canMatchReceipts: Bool { effectiveDeviceReceiptPermissions.contains(.budgetReceiptsMatch) }
     var canViewIOC: Bool { isAuthOff || installation.contains(.iocView) }
     var canControlIOC: Bool { isAuthOff || installation.contains(.iocControl) }
-    /// hestia gates status, events, push, and the live frame on both grants, while capabilities list each alone.
-    var canViewAlarm: Bool {
-        !isAuthOff && installation.isSuperset(of: [.alarmView, .systemManageUsers])
+    /// The alarm screen, status, events, live frame, and this phone's alarm notifications.
+    /// Older servers also require `system.manage_users` for these operations.
+    func canViewAlarm(on features: ServerFeatures?) -> Bool {
+        !isAuthOff && installation.contains(.alarmView)
+            && (features?.supportsAlarmMemberAccess == true || installation.contains(.systemManageUsers))
     }
     /// The mode and acknowledgements.
-    var canControlAlarm: Bool { canViewAlarm && installation.contains(.alarmControl) }
+    func canControlAlarm(on features: ServerFeatures?) -> Bool {
+        canViewAlarm(on: features) && installation.contains(.alarmControl)
+    }
+    /// Alarm settings and listing or removing presence devices.
+    func canManageAlarm(on features: ServerFeatures?) -> Bool {
+        canControlAlarm(on: features) && installation.contains(.systemManageUsers)
+    }
     var canViewCalendar: Bool { isAuthOff || installation.contains(.calendarView) }
 
     static func fromLegacyRole(role: String?, user: String?) -> Capabilities {

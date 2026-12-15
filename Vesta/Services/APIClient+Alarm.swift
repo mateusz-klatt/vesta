@@ -22,8 +22,48 @@ extension APIClient: PresenceReportingAPI {
     }
 }
 
-/// The alarm screen and push registration. Every request carries only the manager-session bearer it was
-/// captured with, never a device token or cookie, and HTTP failures map before generated decoding.
+extension APIClient: PresenceWithdrawingAPI {
+    func withdrawPresence(from target: PresenceReportTarget) async throws -> PresenceWithdrawalResult {
+        guard target.credential.token.hasPrefix("hdt1.") else { throw PresenceWithdrawalFailure.unavailable }
+        var request = HTTPRequest(method: .delete, scheme: nil, authority: nil, path: AlarmPresenceContract.path)
+        request.headerFields[.accept] = "application/json"
+        request.headerFields[.authorization] = "Bearer \(target.credential.token)"
+        request.headerFields[HTTPField.Name("X-Hestia-Contract-Version")!] = PresenceWithdrawalContract.version
+        let (response, body) = try await transport.send(
+            request, body: nil, baseURL: target.origin, operationID: PresenceWithdrawalContract.operationID
+        )
+        let status = response.status.code
+        if status == 404 || status == 405 { throw PresenceWithdrawalFailure.unavailable }
+        if status == 429 {
+            let delay = HTTPRetryAfter.delay(response.headerFields[HTTPField.Name("Retry-After")!],
+                                             now: Date(), maximum: PresenceWithdrawalContract.maximumRetryDelay)
+            throw PresenceWithdrawalFailure.retryable(delay: PresenceWithdrawalContract.retryDelay(delay))
+        }
+        guard let body else { throw PresenceWithdrawalFailure.retryable(delay: nil) }
+        let data = try await Data(collecting: body, upTo: 16 * 1024)
+        if status == 200 {
+            guard let result = try? JSONDecoder().decode(PresenceWithdrawalResult.self, from: data),
+                  result.ok, result.tokenRevoked == result.issuedPermissions.isEmpty,
+                  !result.issuedPermissions.contains(Permission.presenceReport.rawValue) else {
+                throw PresenceWithdrawalFailure.retryable(delay: nil)
+            }
+            return result
+        }
+        let code = (try? JSONDecoder().decode(BudgetErrorEnvelope.self, from: data))?.code
+        switch (status, code) {
+        case (401, "device_token_revoked"): throw PresenceWithdrawalFailure.revoked
+        case (401, "device_token_expired"): throw PresenceWithdrawalFailure.expired
+        case (401, "device_token_invalid"): throw PresenceWithdrawalFailure.invalid
+        case (400, "contract_version_invalid"): throw PresenceWithdrawalFailure.unavailable
+        // Older Hestia builds reject this method in the device allowlist before routing.
+        case (403, "budget_forbidden"): throw PresenceWithdrawalFailure.unavailable
+        default: throw PresenceWithdrawalFailure.retryable(delay: nil)
+        }
+    }
+}
+
+/// The alarm screen and push registration use the actor's captured session bearer.
+/// HTTP failures map before generated decoding.
 extension APIClient: AlarmAPI, AlarmPushAPI {
     private func alarmClient(_ target: AlarmSessionTarget) -> Client {
         Client(serverURL: target.origin, transport: transport, middlewares: [AlarmSessionMiddleware(target: target)])
