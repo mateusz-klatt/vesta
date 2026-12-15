@@ -178,10 +178,13 @@ final class PresenceReporter {
             }
             return
         }
-        let consent = PresenceDeviceRecord(isEnabled: true, account: binding?.accountDigest, binding: binding,
-                                           consentID: UUID())
         // An opt-in that cannot be stored stays off.
-        guard reloadIfNeeded(), !isEnabled, store.update({ $0 = consent }) else { return }
+        guard reloadIfNeeded(), !isEnabled else { return }
+        let pending = store.record.pendingWithdrawal
+        let consent = PresenceDeviceRecord(isEnabled: true, account: binding?.accountDigest, binding: binding,
+                                           consentID: UUID(),
+                                           reenrollAfterWithdrawal: pending?.binding == binding ? pending?.id : nil)
+        guard store.update({ $0 = consent }) else { return }
         withdrawn = false
         isEnabled = true
         reportingRefused = false
@@ -189,6 +192,38 @@ final class PresenceReporter {
         notice = nil
         requestedAlways = false
         requestPermission()
+    }
+
+    var pendingWithdrawal: PendingPresenceWithdrawal? {
+        !withdrawn && reloadIfNeeded() ? store.record.pendingWithdrawal : nil
+    }
+
+    var reenrollAfterWithdrawal: UUID? { withdrawn ? nil : store.record.reenrollAfterWithdrawal }
+
+    func finishReenrollment(_ id: UUID) {
+        guard reenrollAfterWithdrawal == id else { return }
+        store.update { $0.reenrollAfterWithdrawal = nil }
+    }
+
+    /// False when the withdrawal could not be saved and the caller should use legacy unenrollment.
+    @discardableResult
+    func beginWithdrawal(for binding: PresenceBinding) -> Bool {
+        let isReadable = reloadIfNeeded()
+        if isReadable, !withdrawn, store.record.pendingWithdrawal != nil { return true }
+        let pending = PendingPresenceWithdrawal(id: UUID(), binding: binding)
+        guard isReadable, store.update({ $0 = PresenceDeviceRecord(pendingWithdrawal: pending) }) else {
+            if !stop(clearingOptIn: true) { notice = .optOutFailed }
+            return false
+        }
+        withdrawn = false
+        isEnabled = false
+        stopMonitoring(keepingHome: false)
+        return true
+    }
+
+    @discardableResult
+    func updateWithdrawal(_ pending: PendingPresenceWithdrawal?) -> Bool {
+        store.update { $0.pendingWithdrawal = pending }
     }
 
     /// Saves the current fix as home. The coordinates are stored on this iPhone only.
@@ -238,6 +273,10 @@ final class PresenceReporter {
 
     private func reconcile(_ binding: PresenceBinding) {
         guard isEnabled, !withdrawn else {
+            if let pending = pendingWithdrawal, pending.binding != binding {
+                stop(clearingOptIn: true)
+                return
+            }
             // Retries an opt-out whose write failed.
             if store.isEnabled || withdrawn, store.clearConsent() {
                 withdrawn = false
@@ -404,6 +443,14 @@ final class PresenceReporter {
             $0.isUnpaired = true
             $0.enrollmentPending = nil
         }) { return false }
+        stopMonitoring(keepingHome: keepsHome)
+        guard clearingOptIn else { return true }
+        isEnabled = false
+        withdrawn = !store.clearConsent()
+        return !withdrawn
+    }
+
+    private func stopMonitoring(keepingHome: Bool) {
         generation += 1
         revision += 1
         dropPending()
@@ -417,17 +464,13 @@ final class PresenceReporter {
         location.stopMonitoring()
         scheduler?.cancel()
         isPairedAgain = false
-        if !keepsHome {
+        if !keepingHome {
             store.clearHome()
             hasHome = false
         }
         notice = nil
         reportingRefused = false
         refusedTarget = nil
-        guard clearingOptIn else { return true }
-        isEnabled = false
-        withdrawn = !store.clearConsent()
-        return !withdrawn
     }
 
     /// A manager removed this iPhone's enrollment, so hestia withdrew `presence.report` from its token.

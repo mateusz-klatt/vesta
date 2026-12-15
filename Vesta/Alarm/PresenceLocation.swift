@@ -264,6 +264,12 @@ struct PresenceWithdrawal: Codable, Equatable, Sendable {
     let deviceID: String
 }
 
+struct PendingPresenceWithdrawal: Codable, Equatable, Sendable {
+    let id: UUID
+    let binding: PresenceBinding
+    var retryAfter: Date?
+}
+
 /// Device-only storage for the away-alarm opt-in and home point.
 @MainActor
 protocol PresenceHomeStoring: AnyObject {
@@ -332,6 +338,9 @@ struct PresenceDeviceRecord: Codable, Equatable, Sendable {
     var enrollmentPending: Bool?
     /// The user unpaired this iPhone: the home point stays, but nothing watches it until a token is installed.
     var isUnpaired: Bool?
+    var pendingWithdrawal: PendingPresenceWithdrawal?
+    /// An earlier DELETE may have withdrawn the grant from the previous bearer.
+    var reenrollAfterWithdrawal: UUID?
 }
 
 /// Everything lives in the Keychain as this-device-only items readable after the first unlock, so a
@@ -440,6 +449,8 @@ final class KeychainPresenceHomeStore: PresenceHomeStoring {
     func clearConsent() -> Bool {
         // Marked first, so a Keychain that fails now cannot bring the opt-in back in a later launch.
         defaults.set(true, forKey: Self.optedOutKey)
+        record.pendingWithdrawal = nil
+        record.reenrollAfterWithdrawal = nil
         return finishOptOut()
     }
 

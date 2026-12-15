@@ -110,6 +110,7 @@ final class AppState {
     /// can't pair against the new session.
     private var sessionGeneration = 0 {
         didSet {
+            cancelPresenceWithdrawal()
             alarmDevices?.clear()
             alarmDevices = nil
             alarmRefusal = AlarmReadRefusal()
@@ -141,6 +142,9 @@ final class AppState {
     private var handledReceiptReviewDenialGeneration: Int?
     private weak var activeAgendaStore: AgendaStore?
     private var presenceUnenrollPending = false
+    @ObservationIgnored private(set) var presenceWithdrawalTask: Task<Void, Never>?
+    private let presenceWithdrawalAPI: (any PresenceWithdrawingAPI)?
+    private let presenceWithdrawalSleep: @Sendable (Duration) async throws -> Void
     /// The session whose user turned reporting on, until its device token has been replaced for it.
     private var presencePairPending: BoundSession?
     /// The session a 401 or expiry ended. Presence keeps using its still-valid device token until the
@@ -283,6 +287,7 @@ final class AppState {
     /// so an exchange or scope change between confirmation and this call never revokes a newer credential.
     func unpairReceipts(_ target: ReceiptUnpairTarget) async throws {
         guard target.accessGeneration == receiptAccessGeneration else { return }
+        let pending = presence.pendingWithdrawal
         // Stop before the revocation await. The opt-in and home stay, so pairing again enrolls this iPhone.
         guard presence.stop(clearingOptIn: false) else { throw DevicePairingError.storage }
         requestPresencePair(false)
@@ -290,7 +295,10 @@ final class AppState {
         // Unpair also ends alarm push: delete the registration with the session, then unregister from APNs.
         // Only once the credential is gone: an unpair that fails leaves the alerts on.
         let pushTarget = alarmTarget()
-        try await receiptPairing.unpair(expected: target.token) { alarmPush.stop(target: pushTarget) }
+        try await receiptPairing.unpair(expected: target.token) {
+            if let pending { endPresenceWithdrawal(pending) }
+            alarmPush.stop(target: pushTarget)
+        }
     }
 
     private var currentReceiptScope: ReceiptSessionScope {
@@ -421,26 +429,48 @@ final class AppState {
         guard showsPresenceSettings, presence.isEnabled else { return nil }
         let session = sessionStore.currentSnapshot()
         if hasBoundDeviceForSettings {
-            guard presence.reportingRefused || isPresenceWithdrawn
+            guard presence.reportingRefused || isPresenceWithdrawn || presence.reenrollAfterWithdrawal != nil
                     || (presence.isMonitoringReady && receiptPairing.boundTokenLacksPresence(for: session)) else { return nil }
             return "To report when you’re away, unpair this device and then pair it again in Settings."
         }
         return "To report when you’re away, pair this device in Settings."
     }
 
-    /// The **Report when I’m away** toggle. Turning it off stops reporting at once, then rotates the device
-    /// token without `presence_opt_in` so hestia unenrolls this iPhone. A failed rotation retries on foreground.
+    /// The **Report when I’m away** toggle.
     func setPresenceEnabled(_ enabled: Bool) {
+        let binding = presenceBinding
+        guard enabled else {
+            if presence.pendingWithdrawal != nil {
+                withdrawPresenceIfNeeded()
+                return
+            }
+            let savedWithdrawal: Bool
+            if let binding, presenceWithdrawalAPI != nil, receiptsUseExchange,
+               (receiptPairing.isBusy && receiptPairing.mayReportPresence) || (try? receiptPairing.currentActiveToken()).map({
+                   isWithdrawalCredential($0, for: binding)
+                       && $0.issuedPermissions?.contains(Permission.presenceReport.rawValue) == true
+               }) == true {
+                savedWithdrawal = presence.beginWithdrawal(for: binding)
+            } else {
+                presence.setEnabled(false)
+                savedWithdrawal = false
+            }
+            requestPresencePair(false)
+            presenceUnenrollPending = !savedWithdrawal
+            if savedWithdrawal {
+                withdrawPresenceIfNeeded()
+            } else {
+                unenrollPresenceIfNeeded()
+            }
+            return
+        }
         // A manager removed this iPhone: joining again takes an explicit Unpair and Pair.
         let wasRemoved = isPresenceWithdrawn
-        if enabled { presence.bind(presenceBinding) }
-        presence.setEnabled(enabled, for: presenceBinding)
-        requestPresencePair(enabled && !wasRemoved)
+        presence.bind(binding)
+        presence.setEnabled(true, for: binding)
+        if presence.isEnabled { cancelPresenceWithdrawal() }
+        requestPresencePair(!wasRemoved)
         pairForPresenceIfNeeded()
-        if !enabled {
-            presenceUnenrollPending = true
-            unenrollPresenceIfNeeded()
-        }
     }
 
     /// **Set home here**, which also enrolls this iPhone once reporting can work.
@@ -472,7 +502,8 @@ final class AppState {
         presence.bind(binding)
         presence.settleUnpaired()
         // A request waiting for Always or the home point outlives a relaunch.
-        if presence.isEnabled, presence.isEnrollmentPending, !isPresenceWithdrawn {
+        if presence.isEnabled, presence.isEnrollmentPending || presence.reenrollAfterWithdrawal != nil,
+           !isPresenceWithdrawn {
             presencePairPending = sessionStore.currentSnapshot()
         }
     }
@@ -480,27 +511,166 @@ final class AppState {
     /// With the intent off, a token still carrying presence.report rotates once without the opt-in.
     /// A busy exchange defers this until it settles; a failed rotation retries on foreground.
     private func unenrollPresenceIfNeeded() {
-        guard presenceUnenrollPending, !presence.isEnabled, !receiptPairing.isBusy else { return }
+        guard phase == .ready, presenceUnenrollPending, !presence.isEnabled, !receiptPairing.isBusy else { return }
         presenceUnenrollPending = false
         guard let session = sessionStore.currentSnapshot(),
               let token = try? receiptPairing.currentActiveToken(),
               token.issuedPermissions?.contains(Permission.presenceReport.rawValue) == true else { return }
         let generation = sessionGeneration
         Task { [weak self] in
-            guard let self, generation == sessionGeneration, session == sessionStore.currentSnapshot() else { return }
+            guard let self, generation == sessionGeneration, session == sessionStore.currentSnapshot(),
+                  !presence.isEnabled, presence.pendingWithdrawal == nil else { return }
             try? await exchangeDeviceToken(reason: .refresh)
         }
+    }
+
+    private func isWithdrawalCredential(_ token: StoredReceiptDeviceToken, for binding: PresenceBinding) -> Bool {
+        token.provenance == .exchanged && token.credential.token.hasPrefix("hdt1.")
+            && token.actor == binding.actor && OriginMatcher.matches(token.server, binding.origin)
+    }
+
+    private func cancelPresenceWithdrawal() {
+        presenceWithdrawalTask?.cancel()
+        presenceWithdrawalTask = nil
+    }
+
+    private func endPresenceWithdrawal(_ pending: PendingPresenceWithdrawal) {
+        if presence.pendingWithdrawal?.id == pending.id, presence.updateWithdrawal(nil) {
+            cancelPresenceWithdrawal()
+        }
+    }
+
+    private func withdrawPresenceIfNeeded() {
+        guard serverFeatures != nil, presenceWithdrawalTask == nil, !receiptPairing.isBusy, let api = presenceWithdrawalAPI,
+              let pending = presence.pendingWithdrawal else { return }
+        let session = sessionGeneration
+        guard isCurrentWithdrawal(pending, session: session) else { return }
+        presenceWithdrawalTask = Task { [weak self, presenceWithdrawalSleep] in
+            defer {
+                if let self, !Task.isCancelled {
+                    presenceWithdrawalTask = nil
+                    unenrollPresenceIfNeeded()
+                }
+            }
+            do {
+                if let delay = PresenceWithdrawalContract.retryDelay(pending.retryAfter?.timeIntervalSinceNow) {
+                    try await presenceWithdrawalSleep(.seconds(delay))
+                }
+                var attempt = 1
+                while let delay = await self?.withdrawOnce(pending, session: session, api: api, attempt: attempt) {
+                    try await presenceWithdrawalSleep(.seconds(delay))
+                    attempt = min(attempt + 1, PresenceReporter.maxRetryAttempts)
+                }
+            } catch { }
+        }
+    }
+
+    private func isCurrentWithdrawal(_ pending: PendingPresenceWithdrawal, session: Int) -> Bool {
+        !Task.isCancelled && sessionGeneration == session && !presence.isEnabled
+            && presence.pendingWithdrawal?.id == pending.id
+            && OriginMatcher.matches(activeOrigin, pending.binding.origin)
+            && (presenceBinding == nil || presenceBinding == pending.binding)
+    }
+
+    private func withdrawOnce(_ pending: PendingPresenceWithdrawal, session: Int,
+                              api: any PresenceWithdrawingAPI, attempt: Int) async -> TimeInterval? {
+        guard isCurrentWithdrawal(pending, session: session) else { return nil }
+        let backoff = PresenceReporter.backoff(attempt)
+        guard !receiptPairing.isBusy else { return backoff }
+        do {
+            guard receiptsUseExchange else { return fallBackFromWithdrawal() ? nil : backoff }
+            if let prior = try receiptPairing.withdrawalRotationPrior(for: pending.binding) {
+                do {
+                    try await exchangeDeviceToken(reason: .refresh, refreshOnDenial: false)
+                } catch DevicePairingError.receipts(.forbidden) {
+                    guard isCurrentWithdrawal(pending, session: session) else { return nil }
+                    // A denial can be the first indication that this ledger's remaining grants were removed.
+                    if prior.issuedPermissions != [Permission.presenceReport.rawValue] {
+                        guard let refresh = beginCapabilityRefresh(source: .denial) else { return backoff }
+                        let fence = await refresh.task.value
+                        guard isCurrentWithdrawal(pending, session: session) else { return nil }
+                        guard receiptsUseExchange else { return fallBackFromWithdrawal() ? nil : backoff }
+                        guard let fence, isCurrent(fence), matchesRefresh(refresh.snapshot) else { return backoff }
+                    }
+                    try await receiptPairing.revokeUnrotatablePresenceWithdrawal(for: pending.binding, prior: prior)
+                } catch { }
+                guard isCurrentWithdrawal(pending, session: session) else { return nil }
+                guard receiptsUseExchange else { return fallBackFromWithdrawal() ? nil : backoff }
+                guard !receiptPairing.isBusy, try receiptPairing.withdrawalRotationPrior(for: pending.binding) == nil
+                else { return backoff }
+            }
+            guard let token = try receiptPairing.currentActiveToken() else {
+                return presence.updateWithdrawal(nil) ? nil : backoff
+            }
+            if token.issuedPermissions?.contains(Permission.presenceReport.rawValue) == false {
+                return presence.updateWithdrawal(nil) ? nil : backoff
+            }
+            guard isWithdrawalCredential(token, for: pending.binding) else {
+                return fallBackFromWithdrawal() ? nil : backoff
+            }
+            let target = PresenceReportTarget(origin: pending.binding.origin, credential: token.credential)
+            let result: Result<PresenceWithdrawalResult, PresenceWithdrawalFailure>
+            do { result = .success(try await api.withdrawPresence(from: target)) }
+            catch { result = .failure((error as? PresenceWithdrawalFailure) ?? .retryable(delay: nil)) }
+            guard isCurrentWithdrawal(pending, session: session) else { return nil }
+            guard receiptsUseExchange else { return fallBackFromWithdrawal() ? nil : backoff }
+            if case .failure(.retryable(let delay)) = result {
+                guard let delay = PresenceWithdrawalContract.retryDelay(delay) else { return backoff }
+                let wait = max(backoff, delay)
+                var delayed = pending
+                delayed.retryAfter = Date(timeIntervalSinceNow: wait)
+                presence.updateWithdrawal(delayed)
+                return wait
+            }
+            guard !receiptPairing.isBusy, try receiptPairing.currentActiveToken() == token,
+                  try receiptPairing.withdrawalRotationPrior(for: pending.binding) == nil else { return backoff }
+            switch result {
+            case .success(let response):
+                let remaining = response.tokenRevoked ? nil : response.issuedPermissions
+                return completePresenceWithdrawal(token, remaining: remaining) ? nil : backoff
+            case .failure(.revoked):
+                return completePresenceWithdrawal(token, remaining: nil) ? nil : backoff
+            case .failure(.unavailable) where token.issuedPermissions == [Permission.presenceReport.rawValue]:
+                try await receiptPairing.unpair(expected: token)
+                guard isCurrentWithdrawal(pending, session: session) else { return nil }
+                return presence.updateWithdrawal(nil) ? nil : backoff
+            case .failure(.unavailable), .failure(.expired), .failure(.invalid):
+                return fallBackFromWithdrawal() ? nil : backoff
+            default:
+                return backoff
+            }
+        } catch {
+            return isCurrentWithdrawal(pending, session: session) ? backoff : nil
+        }
+    }
+
+    private func fallBackFromWithdrawal() -> Bool {
+        guard presence.updateWithdrawal(nil) else { return false }
+        presenceUnenrollPending = true
+        return true
+    }
+
+    private func completePresenceWithdrawal(_ token: StoredReceiptDeviceToken, remaining: [String]?) -> Bool {
+        let scope = currentReceiptScope
+        let reviewToken = currentReceiptReviewCredential
+        guard (try? receiptPairing.applyPresenceWithdrawal(token, remaining: remaining)) == true else { return false }
+        if scope != currentReceiptScope { receiptAccessGeneration += 1 }
+        syncOpenBudgetBinding()
+        if reviewToken != currentReceiptReviewCredential || receiptReviewAPI == nil { closeReceiptReview() }
+        else { activeReceiptReviewStore?.updateMatchAccess() }
+        return presence.updateWithdrawal(nil)
     }
 
     /// Replaces a device token issued without presence.report, so the user does not have to unpair and pair
     /// again. If that fails, the old token stays and `presenceOptInNotice` says what to do.
     /// Waits for an exchange or a rotation already in flight.
     private func pairForPresenceIfNeeded() {
-        if !receiptPairing.isBusy, let token = try? receiptPairing.currentActiveToken(),
+        if presence.reenrollAfterWithdrawal == nil, !receiptPairing.isBusy,
+           let token = try? receiptPairing.currentActiveToken(),
            token.issuedPermissions?.contains(Permission.presenceReport.rawValue) == true { requestPresencePair(false) }
         guard let session = presencePairPending, session == sessionStore.currentSnapshot(), presence.isMonitoringReady,
               !isPresenceWithdrawn, showsPresenceSettings, !receiptPairing.isBusy,
-              receiptPairing.boundTokenLacksPresence(for: session) else { return }
+              presence.reenrollAfterWithdrawal != nil || receiptPairing.boundTokenLacksPresence(for: session) else { return }
         let generation = sessionGeneration
         Task { [weak self] in
             // Another exchange that got in first keeps the request; it runs when that one settles.
@@ -518,6 +688,7 @@ final class AppState {
     }
 
     private func presenceTarget() -> PresenceReportTarget? {
+        guard presence.reenrollAfterWithdrawal == nil else { return nil }
         if let session = sessionStore.currentSnapshot() {
             guard let token = receiptPairing.presenceCredential(for: session) else { return nil }
             return presenceTarget(token, origin: session.origin)
@@ -802,6 +973,13 @@ final class AppState {
         }
     }
 
+    private var currentReceiptReviewCredential: StoredReceiptDeviceToken? {
+        guard let session = sessionStore.currentSnapshot() else { return nil }
+        return receiptPairing.receiptReviewCredential(
+            for: session.origin, session: session, enabled: receiptReviewEnabled
+        )
+    }
+
     var receiptReviewAPI: (any ReceiptReviewAPI)? {
         guard phase == .ready, let api = api as? any ReceiptReviewAPI,
               let session = sessionStore.currentSnapshot(),
@@ -948,6 +1126,8 @@ final class AppState {
          events: @escaping @Sendable (SSESessionSnapshot) -> AsyncStream<EventStream.Event> = { EventStream.changes(snapshot: $0) },
          eventRetryDelay: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
          presence: PresenceReporter? = nil,
+         presenceWithdrawalAPI: (any PresenceWithdrawingAPI)? = nil,
+         presenceWithdrawalSleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
          alarmAPI: (any AlarmAPI)? = nil,
          alarmPush: AlarmPushRegistrar? = nil) {
         let backendURLStore = sessionStore.backendURLStore
@@ -956,6 +1136,8 @@ final class AppState {
         self.receiptPairing = receiptPairing
         let resolvedAPI = api ?? APIClient(receiptPairing: receiptPairing, sessionStore: sessionStore)
         self.api = resolvedAPI
+        self.presenceWithdrawalAPI = presenceWithdrawalAPI ?? (resolvedAPI as? any PresenceWithdrawingAPI)
+        self.presenceWithdrawalSleep = presenceWithdrawalSleep
         // The app's own client persists the queue in the Keychain. An injected API brings its own queue, if any.
         self.logoutQueue = logoutQueue ?? (api != nil ? nil : LogoutRetryQueue(
             send: { await resolvedAPI.remoteLogout(token: $0, origin: $1) },
@@ -1117,6 +1299,7 @@ final class AppState {
         // Record the restored account's device-only binding for a later locked wake.
         resumePresence(presenceBinding)
         if sessionStore.currentSnapshot() == nil { presence.finishInterruptedSignOut() }
+        withdrawPresenceIfNeeded()
     }
 
     private func isCurrentRestore(_ snapshot: RefreshSnapshot, attempt: Int) -> Bool {
@@ -1292,6 +1475,8 @@ final class AppState {
         guard isCurrent(fence), matchesRefresh(refreshSnapshot) else { return }
         try? await exchangeDeviceToken(reason: .automatic)
         if isCurrent(fence) {
+            unenrollPresenceIfNeeded()
+            pairForPresenceIfNeeded()
             presence.refresh()
             alarmPush.refresh()
         }
@@ -1317,7 +1502,13 @@ final class AppState {
                                      deniedCredential: StoredReceiptDeviceToken? = nil) async throws -> Bool {
         guard phase == .ready, receiptsUseExchange, let session = sessionStore.currentSnapshot(), let capabilities
         else { return false }
-        guard capabilities.canUseReceipts || NativeBudgetGate.isEligible(enabled: nativeBudgetEnabled,
+        let pendingWithdrawal = presence.pendingWithdrawal
+        let reenrollment = presence.reenrollAfterWithdrawal
+        let replacing = reenrollment != nil && (reason == .presence || (reason == .manual && presence.isMonitoringReady))
+        let withdrawing = pendingWithdrawal != nil
+        let suppressPresence = withdrawing || (reenrollment != nil && !replacing)
+        guard withdrawing || replacing || capabilities.canUseReceipts
+                || NativeBudgetGate.isEligible(enabled: nativeBudgetEnabled,
                                                                          features: serverFeatures, capabilities: capabilities)
         else {
             // hestia exchanges nothing for this account, so an opt-out cannot rotate presence away: revoke the token.
@@ -1329,17 +1520,14 @@ final class AppState {
         // An unreadable opt-in is not an opt-out: exchanging now would drop presence.report from the token.
         guard presence.isIntentKnown() else { throw DevicePairingError.storage }
         let capturedSession = sessionGeneration
+        let startingToken = try? receiptPairing.currentActiveToken()
         let previous = currentReceiptScope
-        let reviewToken = receiptPairing.receiptReviewCredential(
-            for: session.origin, session: session, enabled: receiptReviewEnabled
-        )
+        let reviewToken = currentReceiptReviewCredential
         defer {
             if capturedSession == sessionGeneration, session == sessionStore.currentSnapshot() {
                 if previous != currentReceiptScope { receiptAccessGeneration += 1 }
                 syncOpenBudgetBinding()
-                if reviewToken != receiptPairing.receiptReviewCredential(
-                    for: session.origin, session: session, enabled: receiptReviewEnabled
-                ) {
+                if reviewToken != currentReceiptReviewCredential {
                     closeReceiptReview()
                 }
             }
@@ -1354,35 +1542,46 @@ final class AppState {
                 // A cleanup error can leave the replacement installed and its journal ready for recovery.
                 if let installedToken, let token = try? receiptPairing.currentActiveToken(),
                    installedToken.matchesBearer(token) {
+                    let carriesPresence = token.issuedPermissions?.contains(Permission.presenceReport.rawValue)
                     // A removal confirmed during the exchange outlives a response issued before it.
-                    let enrolledAgain = withdrawal == presence.withdrawal
-                        && token.issuedPermissions?.contains(Permission.presenceReport.rawValue) == true
+                    let enrolledAgain = !suppressPresence && presence.isEnabled(for: binding)
+                        && withdrawal == presence.withdrawal && reenrollment == presence.reenrollAfterWithdrawal
+                        && carriesPresence == true
                     presence.tokenInstalled(token.credential.tokenID, enrolledAgain: enrolledAgain)
+                    if replacing, let reenrollment, carriesPresence == true,
+                       token.credential.tokenID != startingToken?.credential.tokenID {
+                        presence.finishReenrollment(reenrollment)
+                    }
+                    if let pendingWithdrawal, carriesPresence == false {
+                        endPresenceWithdrawal(pendingWithdrawal)
+                    }
                 }
                 presence.settleUnpaired()
                 unenrollPresenceIfNeeded()
+                withdrawPresenceIfNeeded()
                 pairForPresenceIfNeeded()
                 presence.deliverPending()
             }
         }
         // A fresh pair joins the alarm only once this iPhone can report: a silent one blocks auto-arm. A token
         // already enrolled stays so without Always, or Auto could arm with its user at home.
-        let isEnrolled = (try? receiptPairing.currentActiveToken())?.issuedPermissions?
+        let isEnrolled = startingToken?.issuedPermissions?
             .contains(Permission.presenceReport.rawValue) == true
-        // Pairing by hand after Unpair still asks for presence: Unpair deletes the home point, and a later
-        // fresh pair would need a device slot that hestia's limit may not have.
+        // Pairing by hand after Unpair can reuse the saved home.
         let manual = reason == .manual
         // After Unpair, only the user's own action enrolls again, never a foreground or a launch.
         let asked = reason == .presence
         let consents: @MainActor () -> Bool = { [presence] in
-            presence.isEnabled(for: binding)
+            !suppressPresence && presence.isEnabled(for: binding)
                 && (manual || (presence.isMonitoringReady && (asked || !presence.isUnpaired)))
         }
         do {
             return try await receiptPairing.exchange(
                 session: session, capabilities: capabilities, deviceName: ReceiptPairing.deviceName,
                 nativeBudgetEnabled: nativeBudgetEnabled, receiptReviewEnabled: receiptReviewEnabled, reason: reason,
-                deniedCredential: deniedCredential, presenceOptIn: consents() || (isEnrolled && presence.isEnabled(for: binding)),
+                deniedCredential: deniedCredential,
+                presenceOptIn: consents() || (!suppressPresence && isEnrolled && presence.isEnabled(for: binding)),
+                withdrawingPresence: suppressPresence, replacePresence: replacing,
                 presenceConsent: consents, didInstall: { installedToken = $0 }
             )
         } catch DeviceExchangeError.http(403, "budget_forbidden") {
@@ -1700,6 +1899,7 @@ final class AppState {
             resumePresence(presenceBinding)
             presence.deliverPending()
         }
+        withdrawPresenceIfNeeded()
         if !canControlAlarm {
             // A choice waiting for confirmation must not come back with a later grant.
             activeAlarmStore?.cancelPendingMode()
@@ -1828,6 +2028,7 @@ final class AppState {
         lifecycleGeneration += 1
         receiptPairing.migrateStorageAccessibility()
         presence.enterForeground()
+        withdrawPresenceIfNeeded()
         if didBootstrap, needsSessionRestore {
             Task { [weak self] in await self?.connect(configuredOnly: true) }
             return
