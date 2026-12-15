@@ -1478,7 +1478,7 @@ final class AppState {
         if !canViewIOC {
             phase = .ready
         } else if await loadDiscovery(failingOnTransient: true, refreshSnapshot: refreshSnapshot) == .loaded,
-                  isCurrentDiscovery(fence.discovery), matchesRefresh(refreshSnapshot) {
+                  isCurrent(fence), matchesRefresh(refreshSnapshot) {
             startEvents()
         }
         guard isCurrent(fence), matchesRefresh(refreshSnapshot) else { return }
@@ -1566,9 +1566,10 @@ final class AppState {
                     if let pendingWithdrawal, carriesPresence == false {
                         endPresenceWithdrawal(pendingWithdrawal)
                     }
-                    // A refused bearer or an unknown region state may have left no place to deliver.
-                    if refreshPresenceOnInstall, isCurrent(fence), matchesRefresh(refreshSnapshot),
-                       enrolledAgain, presence.pendingWithdrawal == nil, presence.reenrollAfterWithdrawal == nil,
+                    // Launch or explicit re-enrollment may have left no place to deliver.
+                    if replacing || (refreshPresenceOnInstall && enrolledAgain),
+                       isCurrent(fence), matchesRefresh(refreshSnapshot), presence.isEnabled(for: binding),
+                       presence.pendingWithdrawal == nil, presence.reenrollAfterWithdrawal == nil,
                        presence.unsentState == nil, !presence.isUnpaired, presenceTarget() != nil {
                         presence.refresh()
                     }

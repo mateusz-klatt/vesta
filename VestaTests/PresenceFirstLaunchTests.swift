@@ -267,6 +267,29 @@ final class PresenceFirstLaunchTests: XCTestCase {
         }
     }
 
+    func testColdLaunchAndExpiredSessionForegroundRespectPendingWithdrawal() async throws {
+        let binding = PresenceBinding(origin: ColdLaunchPresenceFixture.origin, actor: "owner")
+        let pending = PendingPresenceWithdrawal(id: UUID(), binding: binding)
+        let harness = try await makeHarness(configurePresence: { record in
+            record = PresenceDeviceRecord(pendingWithdrawal: pending)
+        })
+        harness.location.answer = .away
+
+        await harness.app.bootstrap()
+        XCTAssertEqual(harness.app.phase, .ready)
+        await harness.mock.setCapabilitiesError(.unauthorized)
+        await harness.app.refresh()
+        XCTAssertEqual(harness.app.phase, .needsAuth)
+        harness.app.enterForeground()
+        harness.location.onEvent?(.determined(.away))
+
+        XCTAssertEqual(harness.app.presence.pendingWithdrawal, pending)
+        XCTAssertEqual(harness.location.stateRequests, 0)
+        XCTAssertNil(harness.app.presence.unsentState)
+        let reports = await harness.api.states
+        XCTAssertTrue(reports.isEmpty)
+    }
+
     func testSignOutWhileLoginCheckIsHeldPreventsTheLateFailureFromSampling() async throws {
         let harness = try await makeHarness(pairingAPI: HeldLaunchPairingAPI())
         harness.location.answer = .away

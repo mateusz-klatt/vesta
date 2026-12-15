@@ -168,6 +168,9 @@ final class PresenceReporter {
     /// Unpair keeps the home point for the next pairing, but an unpaired iPhone doesn't watch it.
     var isUnpaired: Bool { store.record.isUnpaired == true && !isPairedAgain }
     private var isWatching: Bool { isMonitoringReady && !isUnpaired }
+    private var isReportingAllowed: Bool {
+        isEnabled && !withdrawn && pendingWithdrawal == nil && !isUnpaired && isAllowed()
+    }
 
     // MARK: - Settings
 
@@ -337,7 +340,8 @@ final class PresenceReporter {
         reloadIfNeeded()
         settleUnpaired()
         if !preferringCurrentState { deliverPending() }
-        guard isWatching, isAllowed() else {
+        guard isWatching, isReportingAllowed, reenrollAfterWithdrawal == nil else {
+            finishStateRequest()
             if preferringCurrentState { deliverPending() }
             return
         }
@@ -686,7 +690,7 @@ final class PresenceReporter {
     }
 
     private var usableTarget: PresenceReportTarget? {
-        guard isEnabled, !isUnpaired, isAllowed(), api != nil,
+        guard isReportingAllowed, reenrollAfterWithdrawal == nil, api != nil,
               let current = target(), current != refusedTarget else { return nil }
         return current
     }
@@ -699,7 +703,7 @@ final class PresenceReporter {
 
     private func report(_ state: ReportedPresence) {
         // Opted in is enough to keep the place: a briefly unknown home or credential must not drop it.
-        guard isEnabled, !isUnpaired, isAllowed() else { return }
+        guard isReportingAllowed else { return }
         // A refresh may have finished its drain before Core Location answered with the same place.
         if let attempted = backgroundRefreshRun?.attempted,
            attempted.state == state, attempted.revision == revision { return }

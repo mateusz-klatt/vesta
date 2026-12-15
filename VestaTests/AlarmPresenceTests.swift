@@ -1357,14 +1357,21 @@ final class PresenceWithdrawalTests: XCTestCase {
         XCTAssertFalse(app.presence.hasHome)
         XCTAssertNotNil(app.presence.reenrollAfterWithdrawal)
         await phone.pairing.hold()
+        let previousRequests = phone.location.stateRequests
+        phone.location.answer = .away
         await app.setPresenceHome()
         try await waitUntil("the fresh enrollment to be in flight") { await phone.pairing.isHeld }
+        app.presence.enterForeground(refreshLocation: true)
+        XCTAssertEqual(phone.location.stateRequests, previousRequests)
+        let reportsBeforeEnrollment = await phone.reports.states
+        XCTAssertTrue(reportsBeforeEnrollment.isEmpty)
         let binding = PresenceBinding(origin: PresenceFixture.origin, actor: "owner")
         app.presence.recordWithdrawal(of: Self.credential.tokenID, for: binding)
         await phone.pairing.release()
         try await waitUntil("new enrollment installed") {
             app.presence.reenrollAfterWithdrawal == nil && phone.tokens.load()?.credential.tokenID == "fresh-token-id"
         }
+        try await waitUntil("fresh sample reported after re-enrollment") { app.presence.lastReported == .away }
         await api.reply(.success(Self.revoked))
         app.presence.enterForeground()
         app.presence.handle(.entered)
@@ -1372,6 +1379,8 @@ final class PresenceWithdrawalTests: XCTestCase {
         XCTAssertTrue(app.presence.isEnabled)
         XCTAssertNil(app.presence.pendingWithdrawal)
         XCTAssertEqual(phone.tokens.load()?.credential.tokenID, "fresh-token-id")
+        let reports = await phone.reports.targets
+        XCTAssertEqual(reports.map(\.credential.tokenID), ["fresh-token-id", "fresh-token-id"])
         let exchanges = await phone.pairing.optIns
         let priors = await phone.pairing.priors
         XCTAssertEqual(exchanges, [true])
