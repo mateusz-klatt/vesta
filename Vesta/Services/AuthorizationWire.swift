@@ -3,23 +3,27 @@ import HTTPTypes
 import OpenAPIRuntime
 
 /// Preserve feature fields outside of the generated payload.
-actor AuthFeaturesQROrigin: ClientMiddleware {
+actor AuthFeaturesMetadata: ClientMiddleware {
     private(set) var origin: URL?
-    private(set) var receiptDeviceGroupDetail = false
+    private(set) var receiptDeviceGroupDetail: Bool?
+    private(set) var budgetNativeEdit: Bool?
 
     private struct Payload: Decodable {
         let qrOrigin: String?
-        let receiptDeviceGroupDetail: Bool
+        let receiptDeviceGroupDetail: Bool?
+        let budgetNativeEdit: Bool?
 
         private enum CodingKeys: String, CodingKey {
             case qrOrigin = "qr_origin"
             case receiptDeviceGroupDetail = "receipt_device_group_detail"
+            case budgetNativeEdit = "budget_native_edit"
         }
 
         init(from decoder: any Decoder) throws {
             let values = try decoder.container(keyedBy: CodingKeys.self)
             qrOrigin = try values.decode(String?.self, forKey: .qrOrigin)
-            receiptDeviceGroupDetail = (try? values.decode(Bool.self, forKey: .receiptDeviceGroupDetail)) == true
+            receiptDeviceGroupDetail = try? values.decode(Bool.self, forKey: .receiptDeviceGroupDetail)
+            budgetNativeEdit = try? values.decode(Bool.self, forKey: .budgetNativeEdit)
         }
     }
 
@@ -33,6 +37,7 @@ actor AuthFeaturesQROrigin: ClientMiddleware {
         let payload = try JSONDecoder().decode(Payload.self, from: data)
         origin = payload.qrOrigin.flatMap { QRLoginPayload.canonicalOrigin($0[...]) }
         receiptDeviceGroupDetail = payload.receiptDeviceGroupDetail
+        budgetNativeEdit = payload.budgetNativeEdit
         return (response, HTTPBody(data))
     }
 }

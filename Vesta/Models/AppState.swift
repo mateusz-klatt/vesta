@@ -716,30 +716,30 @@ final class AppState {
 
     // MARK: - Away alarm screen and push
 
-    /// The alarm screen needs `alarm.view` from a signed-in actor. Servers without the alarm never grant it, so the
-    /// screen and the push toggle stay hidden there without a request.
+    /// The alarm screen and push settings share the server's alarm access rule for the signed-in actor.
     var canViewAlarm: Bool {
-        alarmAPI != nil && alarmPushAllowedByCapabilities
+        alarmAPI != nil && hasAlarmAccess
     }
 
     /// `alarm.control`: without it the mode and acknowledgements are read-only.
     var canControlAlarm: Bool {
-        canViewAlarm && capabilities?.canControlAlarm == true
+        canViewAlarm && capabilities?.canControlAlarm(on: serverFeatures) == true
     }
 
     /// The presence devices: `alarm.control` and `system.manage_users`.
     private var canManageAlarm: Bool {
-        canViewAlarm && capabilities?.canManageAlarm == true
+        canViewAlarm && capabilities?.canManageAlarm(on: serverFeatures) == true
     }
 
-    /// **Alarm notifications** in Settings. hestia delivers alarm pushes only to accounts with `alarm.view`.
-    var showsAlarmPushSettings: Bool { phase == .ready && alarmPushAllowedByCapabilities }
+    /// **Alarm notifications** in Settings.
+    var showsAlarmPushSettings: Bool { phase == .ready && hasAlarmAccess }
 
     /// Settings shows the **Away alarm** section for either presence reporting or alarm notifications.
     var showsAwayAlarmSettings: Bool { showsPresenceSettings || showsAlarmPushSettings }
 
-    private var alarmPushAllowedByCapabilities: Bool {
-        capabilities?.canViewAlarm == true && sessionStore.currentSnapshot()?.actor?.isEmpty == false
+    private var hasAlarmAccess: Bool {
+        capabilities?.canViewAlarm(on: serverFeatures) == true
+            && sessionStore.currentSnapshot()?.actor?.isEmpty == false
     }
 
     private func alarmTarget() -> AlarmSessionTarget? {
@@ -754,7 +754,7 @@ final class AppState {
         await alarmPush.setEnabled(enabled)
     }
 
-    /// Opens the alarm screen bound to the current session, or nil without `alarm.view`.
+    /// Opens the alarm screen bound to the current session when access is granted.
     func makeAlarmStore(
         pollSleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
     ) -> AlarmStore? {
@@ -870,7 +870,7 @@ final class AppState {
     /// Home opens the alarm screen for a notification tap once the session is ready and grants are known.
     var alarmScreenRequestReady: Bool { pendingAlarmScreen && phase == .ready && capabilities != nil }
 
-    /// Whether Home may open the alarm screen for a pending tap now. Without `alarm.view` the tap is
+    /// Whether Home may open the alarm screen for a pending tap now. Without alarm access the tap is
     /// dropped, even behind a sheet; otherwise it waits until a covering or pairing sheet is gone.
     func canOpenPendingAlarmScreen(isCovered: Bool = false) -> Bool {
         guard alarmScreenRequestReady else { return false }
@@ -1177,7 +1177,7 @@ final class AppState {
         self.presence.onReady = { [weak self] in self?.pairForPresenceIfNeeded() }
         self.presence.isAllowed = { [weak self] in self?.presenceAllowedByCapabilities ?? false }
         self.alarmPush.target = { [weak self] in self?.alarmTarget() }
-        self.alarmPush.isAllowed = { [weak self] in self?.alarmPushAllowedByCapabilities ?? false }
+        self.alarmPush.isAllowed = { [weak self] in self?.hasAlarmAccess ?? false }
         // A wake on a locked iPhone needs no session to see that it is paired again.
         self.presence.settleUnpaired()
     }
@@ -1788,6 +1788,12 @@ final class AppState {
             return nil
         }
         guard isCurrent(snapshot, phase: expectedPhase) else { return nil }
+        // A server rollback withdraws member access even while the new capability request is in flight.
+        if var published = serverFeatures, published.supportsAlarmMemberAccess, !features.supportsAlarmMemberAccess {
+            published.supportsAlarmMemberAccess = false
+            setAuthorization(features: published, capabilities: capabilities)
+            updateAlarmAccess()
+        }
         // A confirmed feature rollback is enough to stop sending exchanged bearers,
         // even if the capability request fails or stays in flight.
         if !features.supports(.deviceExchange) {
@@ -1814,7 +1820,8 @@ final class AppState {
                 receiptDeviceTransactionPickerV2: published.receiptDeviceTransactionPickerV2
                     && features.receiptDeviceTransactionPickerV2,
                 receiptDeviceGroupDetail: published.receiptDeviceGroupDetail && features.receiptDeviceGroupDetail,
-                budgetDelegatedRead: published.budgetDelegatedRead && features.budgetDelegatedRead
+                budgetDelegatedRead: published.budgetDelegatedRead && features.budgetDelegatedRead,
+                supportsAlarmMemberAccess: published.supportsAlarmMemberAccess
             )
             let grants = capabilities
             setAuthorization(features: published, capabilities: grants)
@@ -1828,7 +1835,8 @@ final class AppState {
             let resolved = try await api.capabilities(on: snapshot.origin, features: features)
             guard isCurrent(snapshot, phase: expectedPhase) else { return nil }
             // A foreground check that confirms the loss keeps the explanation.
-            let keepsNotice = source == .foreground && showsAlarmLoss && notice == .forbidden && !resolved.canViewAlarm
+            let keepsNotice = source == .foreground && showsAlarmLoss && notice == .forbidden
+                && !resolved.canViewAlarm(on: features)
             if !keepsNotice, source == .foreground || source == .userPull {
                 notice = nil
                 showsAlarmLoss = false
@@ -1873,7 +1881,8 @@ final class AppState {
             receiptDeviceEvidence: published.receiptDeviceEvidence && probed.receiptDeviceEvidence,
             receiptDeviceTransactionPickerV2: published.receiptDeviceTransactionPickerV2 && probed.receiptDeviceTransactionPickerV2,
             receiptDeviceGroupDetail: published.receiptDeviceGroupDetail && probed.receiptDeviceGroupDetail,
-            budgetDelegatedRead: published.budgetDelegatedRead && probed.budgetDelegatedRead
+            budgetDelegatedRead: published.budgetDelegatedRead && probed.budgetDelegatedRead,
+            supportsAlarmMemberAccess: published.supportsAlarmMemberAccess && probed.supportsAlarmMemberAccess
         )
         setAuthorization(features: narrowed, capabilities: capabilities)
         receiptPairing.narrowServerFeatures(narrowed)
@@ -1905,26 +1914,31 @@ final class AppState {
             presence.deliverPending()
         }
         withdrawPresenceIfNeeded()
+        updateAlarmAccess()
+    }
+
+    private func updateAlarmAccess() {
         if !canControlAlarm {
             // A choice waiting for confirmation must not come back with a later grant.
             activeAlarmStore?.cancelPendingMode()
         }
         if !canManageAlarm { alarmDevices?.revokeAccess() }
-        // Fail closed: without alarm.view (or on an older hestia) the screen closes and push stops locally.
         if !canViewAlarm {
             // An open screen does not just disappear: Home says why.
-            if published != nil, activeAlarmStore?.isCleared == false {
+            if capabilities != nil, activeAlarmStore?.isCleared == false {
                 notice = .forbidden
                 showsAlarmLoss = true
             }
             closeAlarm()
             // A tap still waiting behind a sheet must not open the screen after a later grant.
-            if published != nil { pendingAlarmScreen = false }
+            if capabilities != nil { pendingAlarmScreen = false }
         }
-        if let published, !published.canViewAlarm, alarmPush.isEnabled {
-            alarmPush.stop(target: nil)
-        } else if published != nil {
-            alarmPush.bind(account: presenceBinding?.accountDigest)
+        if capabilities != nil {
+            if !hasAlarmAccess, alarmPush.isEnabled || alarmPush.isBusy {
+                alarmPush.stop(target: nil)
+            } else {
+                alarmPush.bind(account: presenceBinding?.accountDigest)
+            }
         }
         // A stream that is already open keeps the contract it was opened with.
         if let openEventContract, openEventContract.version != desiredEventContract { startEvents() }
@@ -2360,7 +2374,7 @@ final class AppState {
         if case .connected = eventStage { true } else { false }
     }
 
-    /// Only a hestia that grants alarm.view (0.90.0+) is asked for the live alarm frame.
+    /// Request the live alarm frame only when the session has access to the alarm.
     private var desiredEventContract: String? { canViewAlarm ? AlarmContract.liveEventVersion : nil }
 
     private func startEvents(after snapshot: DiscoveryFence? = nil) {

@@ -744,7 +744,8 @@ final class AlarmDevicesAppTests: XCTestCase {
                                         token: AlarmDevicesAPIStub.target.token)
         let api = AlarmDevicesAPIStub()
         let mock = MockHestiaAPI()
-        await mock.setFeatures(ServerFeatures(authContract: 2, features: [.capabilities], qrOrigin: nil, isLegacy: false))
+        await mock.setFeatures(ServerFeatures(authContract: 2, features: [.capabilities], qrOrigin: nil, isLegacy: false,
+                                              supportsAlarmMemberAccess: true))
         await mock.setCapabilities(Self.capabilities(control: control))
         let pairing = ReceiptPairing(store: MemoryDeviceTokenStore(nil), serverURL: { AlarmDevicesAPIStub.origin })
         let app = AppState(api: mock, receiptPairing: pairing, sessionStore: session,

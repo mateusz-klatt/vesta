@@ -18,6 +18,8 @@ struct ServerFeatures: Equatable, Sendable {
     var receiptDeviceTransactionPickerV2: Bool = false
     var receiptDeviceGroupDetail: Bool = false
     var budgetDelegatedRead: Bool = false
+    /// The server has confirmed Hestia contract 0.103.0 or later.
+    var supportsAlarmMemberAccess: Bool = false
 
     static let legacy = ServerFeatures(authContract: 0, features: [], qrOrigin: nil, isLegacy: true)
 

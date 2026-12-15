@@ -7,6 +7,7 @@ import Foundation
 enum AlarmContract {
     static let pushVersion = "0.91.0"
     static let liveEventVersion = "0.90.0"
+    static let memberAccessProbeVersion = "0.103.0"
     static let eventsPageSize = 50
 }
 

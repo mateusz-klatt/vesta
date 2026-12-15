@@ -54,7 +54,7 @@ final class AlarmPushRegistrar {
     @ObservationIgnored private let environment: AlarmPushRegistration.Environment
     /// The actor's session a registration may use now, or nil when none may be sent.
     @ObservationIgnored var target: @MainActor () -> AlarmSessionTarget? = { nil }
-    /// False once this session's capabilities are known to lack `alarm.view`.
+    /// Whether this session meets the server's alarm access rule.
     @ObservationIgnored var isAllowed: @MainActor () -> Bool = { false }
 
     @ObservationIgnored private var generation = 0

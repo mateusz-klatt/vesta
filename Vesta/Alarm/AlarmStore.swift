@@ -130,13 +130,13 @@ final class AlarmStore {
     /// Refreshes every 30 s while no live stream reaches this screen, for example without `ioc.view`.
     /// The view runs it while it is visible and cancels it when it closes.
     func refreshWhileVisible() async {
-        while !Task.isCancelled, !isCleared {
+        while !Task.isCancelled, !isCleared, isCurrent() {
             do {
                 try await sleep(Self.pollInterval)
             } catch {
                 return
             }
-            guard !Task.isCancelled, !isCleared else { return }
+            guard !Task.isCancelled, !isCleared, isCurrent() else { return }
             if needsPolling() { await refreshLive() }
         }
     }
