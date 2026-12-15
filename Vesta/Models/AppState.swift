@@ -894,7 +894,7 @@ final class AppState {
     /// dropped, even behind a sheet; otherwise it waits until a covering or pairing sheet is gone.
     func canOpenPendingAlarmScreen(isCovered: Bool = false) -> Bool {
         guard alarmScreenRequestReady, let tap = pendingAlarmTap else { return false }
-        guard canViewAlarm, alarmPush.acceptsAlert(registrationID: tap.registrationID) else {
+        guard canViewAlarm, alarmPush.acceptsAlert(registrationID: tap.registrationID, at: activeOrigin) else {
             pendingAlarmTap = nil
             return false
         }
@@ -934,12 +934,18 @@ final class AppState {
         case .registered(let token): alarmPush.didRegister(deviceToken: token)
         case .registrationFailed: alarmPush.didFailToRegister()
         case .opened(let id):
-            guard alarmPush.acceptsAlert(registrationID: id) || (needsSessionRestore && alarmPush.isEnabled) else {
+            guard needsSessionRestore || alarmTarget() != nil,
+                  alarmPush.acceptsAlert(registrationID: id, at: activeOrigin) else {
                 return false
             }
             pendingAlarmTap = AlarmTap(registrationID: id)
         case .received(let id):
-            guard canViewAlarm, alarmPush.acceptsAlert(registrationID: id) else { return false }
+            // Until restore, re-authentication or initial hydration resolves the account's grants, show alerts
+            // for the registration hestia still has after a 401. Explicit sign-out clears the local opt-in.
+            let awaitingAccess = needsSessionRestore || (phase == .connecting && capabilities == nil)
+                || (alarmTarget() == nil && capabilities?.isAuthOff != true)
+            guard canViewAlarm || awaitingAccess,
+                  alarmPush.acceptsAlert(registrationID: id, at: activeOrigin) else { return false }
             activeAlarmStore?.liveEventReceived()
             return true
         }
@@ -1333,6 +1339,7 @@ final class AppState {
         retryPendingLogouts()
         // Record the restored account's device-only binding for a later locked wake.
         resumePresence(presenceBinding)
+        alarmPush.bind(account: presenceBinding?.accountDigest)
         if sessionStore.currentSnapshot() == nil { presence.finishInterruptedSignOut() }
         withdrawPresenceIfNeeded()
     }
@@ -1981,8 +1988,9 @@ final class AppState {
             // A tap still waiting behind a sheet must not open the screen after a later grant.
             if capabilities != nil { pendingAlarmTap = nil }
         }
-        if let capabilities {
+        if let capabilities, alarmTarget() != nil {
             // An unresolved contract keeps a saved opt-in while the alarm grant still stands.
+            // Anonymous capabilities during same-origin re-authentication say nothing about the previous actor.
             let alarmAccessIsKnown = serverFeatures?.supportsAlarmMemberAccess != nil
                 || !capabilities.installation.contains(.alarmView)
             if alarmAccessIsKnown, !hasAlarmAccess, alarmPush.isEnabled || alarmPush.isBusy {
@@ -2006,7 +2014,13 @@ final class AppState {
         authorization = (features, nextCapabilities)
         let contractChanged = supportedMemberContract != supportsAlarmMemberContract
         if controlled != canControlAlarm || contractChanged { alarmControlGeneration += 1 }
-        if contractChanged { activeAlarmStore?.memberContractDidChange() }
+        if contractChanged {
+            if let activeAlarmStore {
+                activeAlarmStore.memberContractDidChange()
+            } else if supportsAlarmMemberContract {
+                alarmAckAll.isUnsupported = false
+            }
+        }
     }
 
     private func homeControlCapabilities(_ capabilities: Capabilities?) -> Capabilities? {

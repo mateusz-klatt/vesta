@@ -65,10 +65,9 @@ extension APIClient: PresenceWithdrawingAPI {
 /// The alarm screen and push registration use the actor's captured session bearer.
 /// HTTP failures map before generated decoding.
 extension APIClient: AlarmAPI, AlarmPushAPI {
-    private func alarmClient(_ target: AlarmSessionTarget, legacyPush: Bool = false,
-                             includeFireTime: Bool = false) -> Client {
+    private func alarmClient(_ target: AlarmSessionTarget, legacyPush: Bool = false) -> Client {
         Client(serverURL: target.origin, transport: transport, middlewares: [
-            AlarmSessionMiddleware(target: target, legacyPush: legacyPush, includeFireTime: includeFireTime)
+            AlarmSessionMiddleware(target: target, legacyPush: legacyPush)
         ])
     }
 
@@ -91,14 +90,9 @@ extension APIClient: AlarmAPI, AlarmPushAPI {
     }
 
     func alarmEvents(cursor: String?, limit: Int, at target: AlarmSessionTarget) async throws -> AlarmEventsPageWire {
-        try await alarmEvents(cursor: cursor, limit: limit, includeFireTime: false, at: target)
-    }
-
-    func alarmEvents(cursor: String?, limit: Int, includeFireTime: Bool,
-                     at target: AlarmSessionTarget) async throws -> AlarmEventsPageWire {
+        // The list and the bulk-ack boundary use occurred_at. Keep pages readable across server rollbacks.
         try await alarmCall {
-            try await alarmClient(target, includeFireTime: includeFireTime)
-                .listAlarmEvents(query: .init(limit: limit, cursor: cursor)).ok.body.json
+            try await alarmClient(target).listAlarmEvents(query: .init(limit: limit, cursor: cursor)).ok.body.json
         }
     }
 

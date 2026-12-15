@@ -7,7 +7,6 @@ import OpenAPIRuntime
 struct AlarmSessionMiddleware: ClientMiddleware {
     let target: AlarmSessionTarget
     var legacyPush = false
-    var includeFireTime = false
 
     private static let retryAfterHeader = HTTPField.Name("Retry-After")!
     static let maximumRetryAfter: TimeInterval = 60
@@ -29,8 +28,7 @@ struct AlarmSessionMiddleware: ClientMiddleware {
         var request = request
         request.headerFields[.cookie] = nil
         request.headerFields[.authorization] = "Bearer \(target.token)"
-        BearerAuthMiddleware.applyAlarmContract(to: &request, operationID: operationID,
-                                                legacyPush: legacyPush, includeFireTime: includeFireTime)
+        BearerAuthMiddleware.applyAlarmContract(to: &request, operationID: operationID, legacyPush: legacyPush)
         let (response, responseBody) = try await next(request, body, baseURL)
         let status = response.status.code
         guard status != 200 else { return (response, responseBody) }
@@ -43,6 +41,7 @@ struct AlarmSessionMiddleware: ClientMiddleware {
                 throw AlarmAPIError.ackAllUnsupported
             case 400: throw AlarmAPIError.rejected
             case 404:
+                // hestia reports an unknown or expired boundary as alarm_event_missing.
                 throw await Self.errorCode(in: responseBody) == "alarm_event_missing"
                     ? AlarmAPIError.notFound : AlarmAPIError.ackAllUnsupported
             case 405: throw AlarmAPIError.ackAllUnsupported

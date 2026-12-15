@@ -207,19 +207,12 @@ struct AlarmPushRegistration: Equatable, Sendable {
 protocol AlarmAPI: Sendable {
     func alarmStatus(at target: AlarmSessionTarget) async throws -> AlarmStatusWire
     func alarmEvents(cursor: String?, limit: Int, at target: AlarmSessionTarget) async throws -> AlarmEventsPageWire
-    func alarmEvents(cursor: String?, limit: Int, includeFireTime: Bool,
-                     at target: AlarmSessionTarget) async throws -> AlarmEventsPageWire
     func setAlarmMode(_ mode: AlarmSettableMode, at target: AlarmSessionTarget) async throws -> AlarmModeResultWire
     func acknowledgeAlarmEvent(id: String, at target: AlarmSessionTarget) async throws -> AlarmEventRecordWire
     func acknowledgeAllAlarmEvents(through id: String, at target: AlarmSessionTarget) async throws
 }
 
 extension AlarmAPI {
-    func alarmEvents(cursor: String?, limit: Int, includeFireTime: Bool,
-                     at target: AlarmSessionTarget) async throws -> AlarmEventsPageWire {
-        try await alarmEvents(cursor: cursor, limit: limit, at: target)
-    }
-
     func acknowledgeAllAlarmEvents(through id: String, at target: AlarmSessionTarget) async throws {
         throw AlarmAPIError.ackAllUnsupported
     }

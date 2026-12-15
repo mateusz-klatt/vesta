@@ -114,7 +114,7 @@ final class AlarmStore {
     var canAcknowledgeAll: Bool { canControl && supportsAckAll && events.contains(where: \.canAcknowledge) }
     var isConfirmingAckAll: Bool { pendingAckAll != nil && canControl && supportsAckAll }
     var isAcknowledgingAll: Bool { ackAll.isInFlight }
-    var canStartAckAll: Bool { !isAcknowledgingAll && acknowledging.isEmpty }
+    var canStartAckAll: Bool { !isAcknowledgingAll && acknowledging.isEmpty && !ackAll.isWaitingToRetry }
 
     var hasMoreEvents: Bool { nextCursor != nil }
 
@@ -198,9 +198,7 @@ final class AlarmStore {
         }
         do {
             async let statusRequest = api.alarmStatus(at: target)
-            let includeFireTime = supportsAckAll
-            async let pageRequest = readRows(covering: wanted, revision: revision, generation: captured,
-                                             includeFireTime: includeFireTime)
+            async let pageRequest = readRows(covering: wanted, revision: revision, generation: captured)
             let (loadedStatus, page) = try await (statusRequest, pageRequest)
             guard isLive(captured), revision == loadRevision else { return }
             if isRefused {
@@ -223,15 +221,14 @@ final class AlarmStore {
         }
     }
 
-    private func readRows(covering wanted: Int, revision: Int, generation captured: Int,
-                          includeFireTime: Bool) async throws -> AlarmEventsPageWire {
+    private func readRows(covering wanted: Int, revision: Int, generation captured: Int) async throws -> AlarmEventsPageWire {
         var rows: [AlarmEventRecordWire] = []
         var known: Set<String> = []
         var cursor: String?
         var hasNewRows: Bool
         // No page limit, so a refresh never drops a loaded page. One without a new row ends it.
         repeat {
-            let page = try await api.alarmEvents(cursor: cursor, limit: pageSize, includeFireTime: includeFireTime, at: target)
+            let page = try await api.alarmEvents(cursor: cursor, limit: pageSize, at: target)
             guard revision == loadRevision, isLive(captured) else { throw CancellationError() }
             let newRows = page.events.filter { known.insert($0.id).inserted }
             rows += newRows
@@ -267,8 +264,7 @@ final class AlarmStore {
             guard let cursor = nextCursor else { return }
             let revision = loadRevision
             do {
-                let page = try await api.alarmEvents(cursor: cursor, limit: pageSize,
-                                                     includeFireTime: supportsAckAll, at: target)
+                let page = try await api.alarmEvents(cursor: cursor, limit: pageSize, at: target)
                 guard isLive(captured) else { return }
                 // A reload since this page was requested replaced the list and its cursor: ask again.
                 guard revision == loadRevision else { continue }
@@ -394,6 +390,7 @@ final class AlarmStore {
     }
 
     func memberContractDidChange() {
+        if supportsMemberContract() { ackAll.isUnsupported = false }
         invalidateEventContract()
         let revision = loadRevision
         let captured = generation
@@ -445,6 +442,7 @@ final class AlarmStore {
             case .ackAllUnsupported:
                 ackAll.isUnsupported = true
                 invalidateEventContract()
+                resetRequested = true
                 await reload()
             case .unauthorized:
                 onUnauthorized()
@@ -456,7 +454,9 @@ final class AlarmStore {
                 resetRequested = true
                 await reload()
             case .rateLimited(let retryAfter):
-                ackAllNotice = .rateLimited(seconds: retryAfter.map { max(1, Int($0.rounded(.up))) })
+                let seconds = retryAfter.map { max(1, Int($0.rounded(.up))) }
+                ackAllNotice = .rateLimited(seconds: seconds)
+                if let seconds { ackAll.delayRetry(for: .seconds(seconds), sleep: sleep) }
             default:
                 ackAllNotice = .failed
             }
@@ -502,7 +502,6 @@ final class AlarmStore {
     private func hideRefusedData() {
         refusal.record()
         failure = .forbidden
-        ackAllNotice = nil
         status = nil
         events = []
         nextCursor = nil
@@ -524,6 +523,7 @@ final class AlarmStore {
 
     private func handle(_ error: any Error, as kind: Failure) {
         if error is CancellationError { return }
+        ackAllNotice = nil
         switch error as? AlarmAPIError {
         case .unauthorized:
             onUnauthorized()
@@ -546,12 +546,24 @@ final class AlarmStore {
     }
 }
 
-/// One reservation and a remembered missing route per signed-in session.
+/// The reservation, rate limit, and remembered missing route are shared across alarm screens in a session.
 @MainActor
 @Observable
 final class AlarmAckAllState {
     var isInFlight = false
     var isUnsupported = false
+    private var retryUntil: ContinuousClock.Instant?
+    var isWaitingToRetry: Bool { retryUntil.map { ContinuousClock.now < $0 } ?? false }
+
+    func delayRetry(for duration: Duration, sleep: @escaping @Sendable (Duration) async throws -> Void) {
+        let deadline = ContinuousClock.now + duration
+        retryUntil = deadline
+        Task { [weak self] in
+            try? await sleep(duration)
+            guard let self, retryUntil == deadline else { return }
+            retryUntil = nil
+        }
+    }
 }
 
 /// hestia's refusal of an alarm read. One lives as long as the session, so it outlasts a closed alarm screen.

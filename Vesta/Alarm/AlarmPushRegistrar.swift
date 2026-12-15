@@ -35,11 +35,28 @@ struct AlarmPushBinding: Codable, Equatable {
         case pending, registered, legacyPending, legacy
     }
 
+    enum Confirmation: Codable, Equatable {
+        case scoped(String)
+        case legacy
+    }
+
     let sessionKey: String
     let id: String
     var state: State
+    var origin: URL? = nil
+    var confirmed: Confirmation? = nil
 
     var scopedID: String? { state == .legacyPending || state == .legacy ? nil : id }
+
+    // Older persisted bindings inferred confirmation from the upload state.
+    var lastConfirmed: Confirmation? {
+        if let confirmed { return confirmed }
+        switch state {
+        case .registered: return .scoped(id)
+        case .legacy: return .legacy
+        case .pending, .legacyPending: return nil
+        }
+    }
 }
 
 /// Registers this iPhone for hestia's alarm push (#441) once the user opts in.
@@ -92,7 +109,7 @@ final class AlarmPushRegistrar {
         self.store = store
         self.environment = environment
         isEnabled = store.isEnabled
-        mayBeRegistered = store.registeredFingerprint != nil || store.registration != nil
+        mayBeRegistered = store.isEnabled || store.registeredFingerprint != nil || store.registration != nil
     }
 
     /// Debug and UAT builds sign with the development `aps-environment`; Release (TestFlight, App Store) with production.
@@ -140,20 +157,30 @@ final class AlarmPushRegistrar {
     func bind(account: String?) {
         guard let account else { return }
         let key = Self.fingerprint(account)
-        if let bound = store.account, bound != key, isEnabled || store.registeredFingerprint != nil {
+        if let bound = store.account, bound != key, isEnabled || mayBeRegistered {
             // The old account's session is gone; the APNs unregistration invalidates its token on hestia's next send.
             stop(target: nil)
         }
         store.account = key
     }
 
-    /// APNs can deliver a queued alert after logout or after the same account signs in again.
-    func acceptsAlert(registrationID: String?) -> Bool {
-        guard isEnabled, let target = target(), let binding = store.registration,
-              binding.sessionKey == sessionKey(for: target) else { return false }
-        if binding.state == .legacy { return registrationID == nil }
-        guard let registrationID else { return false }
-        return registrationID == binding.scopedID
+    /// A replacement may fail. Keep accepting alerts for the last registration hestia confirmed.
+    func acceptsAlert(registrationID: String?, at origin: URL) -> Bool {
+        guard isEnabled else { return false }
+        let binding = store.registration
+        if let boundOrigin = binding?.origin, !OriginMatcher.matches(boundOrigin, origin) { return false }
+        switch lastConfirmedRegistration(binding) {
+        case .scoped(let id): return registrationID == id
+        case .legacy: return registrationID == nil
+        case nil: return false
+        }
+    }
+
+    private func lastConfirmedRegistration(_ binding: AlarmPushBinding?) -> AlarmPushBinding.Confirmation? {
+        if let confirmed = binding?.lastConfirmed { return confirmed }
+        // Before scoped push, only the legacy registration's fingerprint was saved.
+        if binding == nil, store.registeredFingerprint != nil { return .legacy }
+        return nil
     }
 
     func sessionDidChange() {
@@ -210,18 +237,26 @@ final class AlarmPushRegistrar {
         // registers again.
         registering.unregisterForRemoteNotifications()
         guard deleting, let api, let stopTarget else { return lastWrite }
-        guard binding == nil || binding?.sessionKey == sessionKey(for: stopTarget) else { return lastWrite }
+        if let origin = binding?.origin, !OriginMatcher.matches(origin, stopTarget.origin) { return lastWrite }
+        let sameSignIn = binding?.sessionKey == sessionKey(for: stopTarget)
+        let registrationID = sameSignIn ? binding?.scopedID : nil
+        let needsUnscopedDelete = !sameSignIn || binding?.state != .registered
         let installID = store.installID
         return enqueueWrite {
-            let registrationID = binding?.scopedID
-            do {
-                try await api.unregisterAlarmPush(installID: installID, registrationID: registrationID, at: stopTarget)
-            } catch AlarmAPIError.pushRegistrationUnsupported where registrationID != nil {
-                // This delete still precedes every later registration in the write queue.
-                try? await api.unregisterAlarmPush(installID: installID, registrationID: nil, at: stopTarget)
-            } catch {
-                // Local notifications were already disabled.
+            if let registrationID {
+                do {
+                    try await api.unregisterAlarmPush(installID: installID, registrationID: registrationID, at: stopTarget)
+                } catch AlarmAPIError.pushRegistrationUnsupported {
+                    // A rolled-back server can still delete by install ID.
+                    try? await api.unregisterAlarmPush(installID: installID, registrationID: nil, at: stopTarget)
+                    return
+                } catch {
+                    // If the binding was uncertain, still try the delete by install ID below.
+                }
             }
+            guard needsUnscopedDelete else { return }
+            // This also removes the confirmed or unreplaced registration. Every later POST waits for this delete.
+            try? await api.unregisterAlarmPush(installID: installID, registrationID: nil, at: stopTarget)
         }
     }
 
@@ -269,15 +304,19 @@ final class AlarmPushRegistrar {
         defer { if captured == generation { uploadTask = nil } }
         while canFinishUpload(captured, target: target), let api, let token = desiredToken {
             let key = sessionKey(for: target)
-            var binding = store.registration ?? AlarmPushBinding(sessionKey: key, id: Self.newRegistrationID(), state: .pending)
-            if binding.sessionKey != key {
-                binding = AlarmPushBinding(sessionKey: key, id: Self.newRegistrationID(), state: .pending)
-            }
+            let previous = store.registration
+            let sameOrigin = previous?.origin.map { OriginMatcher.matches($0, target.origin) } ?? true
+            var binding = (sameOrigin && previous?.sessionKey == key ? previous : nil)
+                ?? AlarmPushBinding(sessionKey: key, id: Self.newRegistrationID(), state: .pending)
+            binding.confirmed = sameOrigin ? lastConfirmedRegistration(previous) : nil
+            binding.origin = target.origin
             let fingerprint = registrationFingerprint(token: token, target: target, registrationID: binding.id)
             if store.registeredFingerprint == fingerprint, binding.state == .registered || binding.state == .legacy {
+                if previous != binding { store.registration = binding }
                 if desiredToken == token { desiredToken = nil }
                 continue
             }
+            binding.state = binding.scopedID == nil ? .legacyPending : .pending
             store.registration = binding
             var registration = AlarmPushRegistration(installID: store.installID, token: token, environment: environment,
                                                      registrationID: binding.scopedID)
@@ -295,6 +334,7 @@ final class AlarmPushRegistrar {
                 guard canFinishUpload(captured, target: target) else { return }
                 // hestia confirms with ok:true and only echoes the ID in alerts.
                 binding.state = registration.registrationID == nil ? .legacy : .registered
+                binding.confirmed = registration.registrationID.map { .scoped($0) } ?? .legacy
                 store.registration = binding
                 store.registeredFingerprint = fingerprint
                 notice = nil
@@ -305,7 +345,7 @@ final class AlarmPushRegistrar {
                 switch error as? AlarmAPIError {
                 case .unavailable, .forbidden:
                     // This server does not allow registration for this session.
-                    stop(target: nil)
+                    stop(target: target)
                     notice = .unavailable
                 case .unauthorized:
                     // The session ended; the next sign-in's refresh posts again.
