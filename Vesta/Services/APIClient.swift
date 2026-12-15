@@ -321,15 +321,9 @@ actor APIClient: HestiaAPI {
             let groupAdvertised = await metadata.receiptDeviceGroupDetail
             features.receiptDeviceGroupDetail = version == ReceiptDeviceGroupContract.version
                 && features.supports(.deviceExchange) && groupAdvertised == true
-            if version == AlarmContract.memberAccessProbeVersion {
-                let budgetEditAdvertised = await metadata.budgetNativeEdit
-                // Hestia emits these booleans only when it accepts the requested contract. False still confirms it.
-                features.supportsAlarmMemberAccess = features.supports(.capabilities)
-                    && payload.receiptDeviceTransactionSearch != nil
-                    && payload.receiptDeviceEvidence != nil
-                    && groupAdvertised != nil
-                    && payload.budgetDelegatedRead != nil
-                    && budgetEditAdvertised != nil
+            if version == AlarmContract.memberAccessProbeVersion, features.supports(.capabilities) {
+                // Hestia omits every versioned flag when it rejects the requested contract.
+                features.supportsAlarmMemberAccess = await metadata.hasAlarmContractFlags
             }
             try Task.checkCancellation()
             return (features, payload.receiptDeviceEvidence != nil || payload.receiptDeviceTransactionSearch != nil)

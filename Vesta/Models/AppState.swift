@@ -111,6 +111,7 @@ final class AppState {
     private var sessionGeneration = 0 {
         didSet {
             cancelPresenceWithdrawal()
+            authorization.features?.supportsAlarmMemberAccess = nil
             alarmDevices?.clear()
             alarmDevices = nil
             alarmRefusal = AlarmReadRefusal()
@@ -1699,7 +1700,9 @@ final class AppState {
         needsSessionRestore = false
         retryMigrationCleanup = false
         sessionGeneration += 1
-        clearAuthorization(keeping: features ?? serverFeatures)
+        var featuresToKeep = features ?? serverFeatures
+        featuresToKeep?.supportsAlarmMemberAccess = nil
+        clearAuthorization(keeping: featuresToKeep)
         phase = .needsAuth
         closeAlarm()
         if !retryInvalidation { receiptPairing.retryInterruptedDetach() }
@@ -1774,7 +1777,7 @@ final class AppState {
             if activeCapabilitiesRefresh?.snapshot == snapshot { activeCapabilitiesRefresh = nil }
         }
         guard isCurrent(snapshot, phase: expectedPhase) else { return nil }
-        let features: ServerFeatures
+        var features: ServerFeatures
         do {
             if let preloadedProbe {
                 features = preloadedProbe
@@ -1788,8 +1791,10 @@ final class AppState {
             return nil
         }
         guard isCurrent(snapshot, phase: expectedPhase) else { return nil }
+        features.supportsAlarmMemberAccess = features.supportsAlarmMemberAccess ?? serverFeatures?.supportsAlarmMemberAccess
         // A server rollback withdraws member access even while the new capability request is in flight.
-        if var published = serverFeatures, published.supportsAlarmMemberAccess, !features.supportsAlarmMemberAccess {
+        if var published = serverFeatures, published.supportsAlarmMemberAccess == true,
+           features.supportsAlarmMemberAccess == false {
             published.supportsAlarmMemberAccess = false
             setAuthorization(features: published, capabilities: capabilities)
             updateAlarmAccess()
@@ -1882,7 +1887,7 @@ final class AppState {
             receiptDeviceTransactionPickerV2: published.receiptDeviceTransactionPickerV2 && probed.receiptDeviceTransactionPickerV2,
             receiptDeviceGroupDetail: published.receiptDeviceGroupDetail && probed.receiptDeviceGroupDetail,
             budgetDelegatedRead: published.budgetDelegatedRead && probed.budgetDelegatedRead,
-            supportsAlarmMemberAccess: published.supportsAlarmMemberAccess && probed.supportsAlarmMemberAccess
+            supportsAlarmMemberAccess: probed.supportsAlarmMemberAccess == false ? false : published.supportsAlarmMemberAccess
         )
         setAuthorization(features: narrowed, capabilities: capabilities)
         receiptPairing.narrowServerFeatures(narrowed)
@@ -1933,8 +1938,11 @@ final class AppState {
             // A tap still waiting behind a sheet must not open the screen after a later grant.
             if capabilities != nil { pendingAlarmScreen = false }
         }
-        if capabilities != nil {
-            if !hasAlarmAccess, alarmPush.isEnabled || alarmPush.isBusy {
+        if let capabilities {
+            // An unresolved contract keeps a saved opt-in while the alarm grant still stands.
+            let alarmAccessIsKnown = serverFeatures?.supportsAlarmMemberAccess != nil
+                || !capabilities.installation.contains(.alarmView)
+            if alarmAccessIsKnown, !hasAlarmAccess, alarmPush.isEnabled || alarmPush.isBusy {
                 alarmPush.stop(target: nil)
             } else {
                 alarmPush.bind(account: presenceBinding?.accountDigest)

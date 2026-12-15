@@ -16,8 +16,11 @@ private enum AlarmFixture {
     static let otherToken = Data(repeating: 0x0c, count: 32)
     static let contractHeader = HTTPField.Name("X-Hestia-Contract-Version")!
 
-    static let olderServerFeatures = ServerFeatures(
+    static let unknownServerFeatures = ServerFeatures(
         authContract: 2, features: [.capabilities], qrOrigin: nil, isLegacy: false
+    )
+    static let olderServerFeatures = ServerFeatures(
+        authContract: 2, features: [.capabilities], qrOrigin: nil, isLegacy: false, supportsAlarmMemberAccess: false
     )
     static let memberAccessFeatures = ServerFeatures(
         authContract: 2, features: [.capabilities], qrOrigin: nil, isLegacy: false, supportsAlarmMemberAccess: true
@@ -1002,6 +1005,30 @@ final class AlarmStoreTests: XCTestCase {
         XCTAssertEqual(log.count("GET status"), 1, "Closing the screen ends polling")
     }
 
+    func testPollingExitsWhenTheStoreIsNoLongerCurrent() async throws {
+        let clock = PollClock()
+        let store = AlarmStore(api: api, target: AlarmFixture.target, canControl: { true },
+                               isCurrent: { [unowned self] in current }, needsPolling: { true }, sleep: clock.sleep)
+        let finished = Locked(false)
+        let visible = Task {
+            await store.refreshWhileVisible()
+            finished.withLock { $0 = true }
+        }
+        defer { visible.cancel() }
+        try await waitUntil("the first poll sleep") { clock.sleeps.count == 1 }
+        clock.tick()
+        try await waitUntil("the second poll sleep") { clock.sleeps.count == 2 }
+        XCTAssertEqual(log.count("GET status"), 1)
+
+        current = false
+        clock.tick()
+        try await waitUntil("the stale store's polling loop exiting") { finished.withLock { $0 } }
+
+        XCTAssertFalse(store.isCleared)
+        XCTAssertEqual(log.count("GET status"), 1)
+        XCTAssertEqual(clock.sleeps, [.seconds(30), .seconds(30)])
+    }
+
     func testModeDoubleTapSendsOnce() async throws {
         let store = makeStore()
         await store.load()
@@ -1345,6 +1372,7 @@ final class AlarmAppTests: XCTestCase {
                              events: @escaping @Sendable (SSESessionSnapshot) -> AsyncStream<EventStream.Event> = { _ in
                                  AsyncStream { $0.finish() } },
                              discovery: Bool = false,
+                             pushStore: MemoryAlarmPushStore? = nil,
                              pushSleep: @escaping @Sendable (Duration) async throws -> Void = {
                                  try await Task.sleep(for: $0) }) async throws -> Harness {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: "vesta.alarm.\(UUID())"))
@@ -1356,7 +1384,7 @@ final class AlarmAppTests: XCTestCase {
         let api = AlarmAPIStub(log: log)
         let seam = FakeNotificationSeam(log: log)
         let push = AlarmPushRegistrar(api: api, permission: seam, registering: seam,
-                                      store: MemoryAlarmPushStore(installID: AlarmFixture.installID), environment: .sandbox,
+                                      store: pushStore ?? MemoryAlarmPushStore(installID: AlarmFixture.installID), environment: .sandbox,
                                       sleep: pushSleep)
         let mock = MockHestiaAPI()
         await mock.setFeatures(features)
@@ -1724,6 +1752,74 @@ final class AlarmAppTests: XCTestCase {
         XCTAssertTrue(screen.canControl)
         XCTAssertFalse(screen.showsPresenceDevices)
         XCTAssertTrue(app.showsAlarmPushSettings)
+        XCTAssertTrue(app.alarmPush.isEnabled)
+        XCTAssertEqual(harness.log.count("unregister"), 0)
+    }
+
+    func testFailedAlarmProbeKeepsMemberScreenAndPush() async throws {
+        let pushStore = MemoryAlarmPushStore(installID: AlarmFixture.installID)
+        let harness = try await makeHarness(
+            capabilities: AlarmFixture.capabilities(view: true, manager: false, user: "member"), pushStore: pushStore
+        )
+        let app = harness.app
+        let screen = try XCTUnwrap(app.makeAlarmStore())
+        await screen.load()
+        try await enablePush(harness)
+        await app.alarmPush.joinPendingWrites()?.value
+        let fingerprint = try XCTUnwrap(pushStore.registeredFingerprint)
+        let api = APIClient(transport: StubTransport { request in
+            if request.headerFields[AlarmFixture.contractHeader] == AlarmContract.memberAccessProbeVersion {
+                return (503, nil)
+            }
+            return (200, Data(#"{"auth_contract":2,"features":["capabilities"],"qr_origin":null}"#.utf8))
+        })
+        let probed = try await api.probeFeatures(on: AlarmFixture.origin)
+        XCTAssertNil(probed.supportsAlarmMemberAccess)
+        await harness.mock.setFeatures(probed)
+        await app.refresh()
+
+        XCTAssertEqual(app.serverFeatures?.supportsAlarmMemberAccess, true)
+        XCTAssertFalse(screen.isCleared)
+        XCTAssertNotNil(screen.status)
+        XCTAssertTrue(app.showsAlarmPushSettings)
+        XCTAssertTrue(app.alarmPush.isEnabled)
+        XCTAssertTrue(pushStore.isEnabled)
+        XCTAssertEqual(pushStore.registeredFingerprint, fingerprint)
+        XCTAssertEqual(harness.log.count("unregister"), 0)
+        XCTAssertEqual(harness.log.count("DELETE push"), 0)
+    }
+
+    func testUnknownAlarmContractOnLaunchPreservesStoredPushOptIn() async throws {
+        let pushStore = MemoryAlarmPushStore(installID: AlarmFixture.installID)
+        pushStore.isEnabled = true
+        pushStore.registeredFingerprint = "fixture-fingerprint"
+        let harness = try await makeHarness(
+            capabilities: AlarmFixture.capabilities(view: true, manager: false, user: "member"),
+            features: AlarmFixture.unknownServerFeatures, pushStore: pushStore
+        )
+        let app = harness.app
+        XCTAssertFalse(app.canViewAlarm)
+        XCTAssertNil(app.makeAlarmStore())
+        XCTAssertFalse(app.showsAlarmPushSettings)
+        XCTAssertTrue(pushStore.isEnabled)
+        XCTAssertEqual(pushStore.registeredFingerprint, "fixture-fingerprint")
+        XCTAssertTrue(harness.log.all.isEmpty)
+    }
+
+    func testReplacementSessionDoesNotInheritAlarmContractConfirmation() async throws {
+        let harness = try await makeHarness(
+            capabilities: AlarmFixture.capabilities(view: true, manager: false, user: "member")
+        )
+        let app = harness.app
+        XCTAssertTrue(app.canViewAlarm)
+        try await enablePush(harness)
+        await harness.mock.setFeatures(AlarmFixture.unknownServerFeatures)
+        await app.login(user: "member", password: "fake-password")
+
+        XCTAssertEqual(app.phase, .ready)
+        XCTAssertNil(app.serverFeatures?.supportsAlarmMemberAccess)
+        XCTAssertFalse(app.canViewAlarm)
+        XCTAssertFalse(app.showsAlarmPushSettings)
         XCTAssertTrue(app.alarmPush.isEnabled)
         XCTAssertEqual(harness.log.count("unregister"), 0)
     }

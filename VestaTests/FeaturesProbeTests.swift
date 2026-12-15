@@ -105,7 +105,7 @@ final class FeaturesProbeTests: XCTestCase {
         let api = APIClient(transport: transport, sessionStore: session, budgetEnabled: { true }, receiptReviewEnabled: { true })
         let features = try await api.probeFeatures(on: probeOrigin)
 
-        XCTAssertTrue(features.supportsAlarmMemberAccess)
+        XCTAssertEqual(features.supportsAlarmMemberAccess, true)
         XCTAssertTrue(Capabilities(user: "member", installation: [.alarmView]).canViewAlarm(on: features))
         XCTAssertTrue(features.receiptDeviceTransactionSearch)
         XCTAssertTrue(features.receiptDeviceEvidence)
@@ -123,7 +123,7 @@ final class FeaturesProbeTests: XCTestCase {
         let features = try await APIClient(transport: transport).probeFeatures(on: probeOrigin)
 
         XCTAssertTrue(features.supports(.capabilities))
-        XCTAssertFalse(features.supportsAlarmMemberAccess)
+        XCTAssertEqual(features.supportsAlarmMemberAccess, false)
         XCTAssertFalse(Capabilities(user: "member", installation: [.alarmView]).canViewAlarm(on: features))
         let requested = await transport.probedVersions
         XCTAssertEqual(requested, ["0.76.0", "0.103.0"])
@@ -143,22 +143,23 @@ final class FeaturesProbeTests: XCTestCase {
                                                   featureReplies: ["0.103.0": reply])
             let features = try await APIClient(transport: transport).probeFeatures(on: probeOrigin)
             XCTAssertTrue(features.supports(.capabilities))
-            XCTAssertFalse(features.supportsAlarmMemberAccess, reply.body ?? "empty response")
+            XCTAssertNil(features.supportsAlarmMemberAccess, reply.body ?? "empty response")
         }
     }
 
     func testUnknownAlarmContractUsesLegacyPermissionRule() async throws {
-        for error in [nil, URLError(.timedOut)] {
+        let failures: [(status: Int, error: URLError?)] = [(502, nil), (503, nil), (503, URLError(.timedOut))]
+        for (status, error) in failures {
             let api = APIClient(transport: StubTransport { request in
                 if request.headerFields[contractHeader] == "0.103.0" {
                     if let error { throw error }
-                    return (503, nil)
+                    return (status, nil)
                 }
                 return (200, Data(Self.baseAuthFeatures.utf8))
             })
             let features = try await api.probeFeatures(on: probeOrigin)
             XCTAssertTrue(features.supports(.capabilities))
-            XCTAssertFalse(features.supportsAlarmMemberAccess)
+            XCTAssertNil(features.supportsAlarmMemberAccess)
             XCTAssertFalse(Capabilities(user: "member", installation: [.alarmView]).canViewAlarm(on: features))
             XCTAssertTrue(Capabilities(user: "admin", installation: [.alarmView, .systemManageUsers]).canViewAlarm(on: features))
         }
@@ -181,7 +182,7 @@ final class FeaturesProbeTests: XCTestCase {
                 XCTAssertEqual(features.receiptDeviceTransactionSearch, enabled)
                 XCTAssertEqual(features.receiptDeviceEvidence, enabled && version != "0.71.0")
                 XCTAssertEqual(features.receiptDeviceTransactionPickerV2, enabled && version == "0.76.0")
-                XCTAssertFalse(features.supportsAlarmMemberAccess)
+                XCTAssertEqual(features.supportsAlarmMemberAccess, false)
                 let requested = await transport.probedVersions
                 let orderedVersions = ["0.76.0", "0.74.0", "0.71.0"]
                 let lastIndex = try XCTUnwrap(orderedVersions.firstIndex(of: version))
@@ -285,12 +286,12 @@ final class FeaturesProbeTests: XCTestCase {
 
         let withoutOrigin = try await decodeFeatures(fixtureWithNull)
         XCTAssertEqual(withoutOrigin, ServerFeatures(
-            authContract: 2, features: [.capabilities], qrOrigin: nil, isLegacy: false
+            authContract: 2, features: [.capabilities], qrOrigin: nil, isLegacy: false, supportsAlarmMemberAccess: false
         ))
         let withOrigin = try await decodeFeatures(fixtureWithOrigin)
         XCTAssertEqual(withOrigin, ServerFeatures(
             authContract: 3, features: [.capabilities, .qrLogin, .deviceExchange, .calendarInstances, .budgetNativeRead],
-            qrOrigin: probeOrigin, isLegacy: false
+            qrOrigin: probeOrigin, isLegacy: false, supportsAlarmMemberAccess: false
         ))
     }
 

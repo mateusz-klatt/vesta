@@ -1332,7 +1332,7 @@ final class DelegatedBudgetTests: XCTestCase {
         XCTAssertTrue(probed.supports(.budgetNativeRead))
         XCTAssertFalse(probed.budgetDelegatedRead)
         XCTAssertFalse(probed.supportsDelegatedBudget)
-        XCTAssertFalse(probed.supportsAlarmMemberAccess)
+        XCTAssertEqual(probed.supportsAlarmMemberAccess, false)
         XCTAssertEqual(transport.records.compactMap(\.contractVersion), ["0.76.0", "0.87.0", "0.103.0"])
 
         // When 0.87.0 probe is unavailable (500 -> .legacy) or fails, base features survive cleanly without delegated budget.
