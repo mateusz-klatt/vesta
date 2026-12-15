@@ -1,5 +1,6 @@
 import BackgroundTasks
 import Foundation
+import UIKit
 
 /// What Vesta uses of a running `BGTask`.
 @MainActor
@@ -23,7 +24,7 @@ final class BackgroundPresenceRefreshScheduler: PresenceRefreshScheduling {
     private let submit: @MainActor (BGAppRefreshTaskRequest) throws -> Void
     private var isRegistered = false
     /// The refresh a background task runs.
-    var onRefresh: @MainActor () async -> Void = {}
+    var onRefresh: @MainActor () async -> Bool = { true }
 
     init(registerHandler: @escaping @MainActor (@escaping Handler) -> Bool = { handler in
              BGTaskScheduler.shared.register(forTaskWithIdentifier: identifier, using: .main) { handler($0) }
@@ -41,24 +42,54 @@ final class BackgroundPresenceRefreshScheduler: PresenceRefreshScheduling {
     }
 
     private func run(_ task: any BackgroundRefreshTask) {
-        let refresh = Task {
-            await onRefresh()
-            task.setTaskCompleted(success: !Task.isCancelled)
+        var completed = false
+        let finish: @MainActor (Bool) -> Void = { success in
+            guard !completed else { return }
+            completed = true
+            task.expirationHandler = nil
+            task.setTaskCompleted(success: success)
         }
-        // iOS calls this on a queue of its own.
-        task.expirationHandler = { @Sendable in refresh.cancel() }
+        let refresh = Task {
+            let success = await onRefresh()
+            finish(success && !Task.isCancelled)
+        }
+        // Expiration can arrive on another queue. Only the refresh's wait is cancelled.
+        task.expirationHandler = { @Sendable in
+            refresh.cancel()
+            Task { @MainActor in finish(false) }
+        }
     }
 
-    func schedule() {
+    func schedule(retryInterval: TimeInterval? = nil) {
         guard isRegistered else { return }
         let request = BGAppRefreshTaskRequest(identifier: Self.identifier)
-        request.earliestBeginDate = Date(timeIntervalSinceNow: Self.interval)
+        request.earliestBeginDate = Date(timeIntervalSinceNow: retryInterval ?? Self.interval)
         // A refused request (for example Background App Refresh is off) leaves foreground and region wakes.
         try? submit(request)
     }
 
     func cancel() {
         BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: Self.identifier)
+    }
+}
+
+/// `UIApplication` background task assertions, behind a seam so expiration and single-end are testable.
+@MainActor
+protocol PresenceBackgroundTaskRunning: AnyObject {
+    func beginBackgroundTask(expirationHandler: @escaping @MainActor @Sendable () -> Void) -> UIBackgroundTaskIdentifier
+    func endBackgroundTask(_ identifier: UIBackgroundTaskIdentifier)
+}
+
+@MainActor
+final class SystemPresenceBackgroundTasks: PresenceBackgroundTaskRunning {
+    static let name = "ie.klatt.vesta.presence-report"
+
+    func beginBackgroundTask(expirationHandler: @escaping @MainActor @Sendable () -> Void) -> UIBackgroundTaskIdentifier {
+        UIApplication.shared.beginBackgroundTask(withName: Self.name, expirationHandler: expirationHandler)
+    }
+
+    func endBackgroundTask(_ identifier: UIBackgroundTaskIdentifier) {
+        UIApplication.shared.endBackgroundTask(identifier)
     }
 }
 

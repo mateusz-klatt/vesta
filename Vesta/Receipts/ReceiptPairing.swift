@@ -51,6 +51,8 @@ final class ReceiptPairing {
     private var endedSessions: [BoundSession] = []
     /// Set once every device-token item uses the after-first-unlock class (#97).
     private var migratedAccessibility = false
+    /// Runs once status refresh finishes if it installed a bearer from the rotation journal.
+    @ObservationIgnored var onRecoveredTokenInstall: @MainActor (StoredReceiptDeviceToken) -> Void = { _ in }
     /// Hestia's 0.74 receipt detail cooldowns, one per device session.
     @ObservationIgnored let evidenceDetailCooldown: ReceiptEvidenceDetailCooldown
 
@@ -67,11 +69,12 @@ final class ReceiptPairing {
     }
 
     func refreshStatus() {
+        var installedToken: StoredReceiptDeviceToken?
         if !isBusy {
             do {
                 try persistPendingExchangeWrites()
                 if let session = sessionStore?.currentSnapshot(), supportsExchange(in: session) {
-                    try reconcileRotation(for: session)
+                    try reconcileRotation(for: session) { installedToken = $0 }
                     try restoreDeviceLimit(for: session)
                 }
             } catch {
@@ -80,6 +83,7 @@ final class ReceiptPairing {
         }
         schedulePendingRevocationRetry()
         refreshDisplayedStatus()
+        if let installedToken { onRecoveredTokenInstall(installedToken) }
     }
 
     /// Re-classes device-token items written before #97, so a locked iPhone can still report presence.
@@ -591,13 +595,15 @@ final class ReceiptPairing {
 
 extension ReceiptPairing {
     /// True when this call installed or replaced the device token.
+    /// `didInstall` runs after the active token is saved, even when later cleanup throws.
     @discardableResult
     func exchange(session: BoundSession, capabilities: Capabilities, deviceName: String,
                   nativeBudgetEnabled: Bool = false, receiptReviewEnabled: Bool = false,
                   reason: ExchangeReason = .automatic,
                   deniedCredential: StoredReceiptDeviceToken? = nil,
                   presenceOptIn: Bool = false,
-                  presenceConsent: @MainActor () -> Bool = { true }) async throws -> Bool {
+                  presenceConsent: @MainActor () -> Bool = { true },
+                  didInstall: @MainActor (StoredReceiptDeviceToken) -> Void = { _ in }) async throws -> Bool {
         guard !isBusy, let actor = session.actor, !actor.isEmpty,
               sessionStore?.currentSnapshot() == session, supportsExchange(in: session),
               capabilities.user == nil || capabilities.user == actor,
@@ -614,7 +620,7 @@ extension ReceiptPairing {
         if retryingRejectedRequest, reason != .manual, reason != .refresh { return false }
 
         try persistPendingExchangeWrites()
-        try reconcileRotation(for: session)
+        try reconcileRotation(for: session, didInstall: didInstall)
         try restoreDeviceLimit(for: session)
         guard deviceLimit == nil || reason == .manual || reason == .retired || reason == .presence else { return false }
 
@@ -719,7 +725,7 @@ extension ReceiptPairing {
                     try discardInvalidPrior(record)
                     try await issueFresh(session: session, actor: actor, deviceName: deviceName, isOwner: knownOwner,
                                          invalidPrior: prior, revision: revision, startingActive: store.load(),
-                                         presenceOptIn: freshOptIn && presenceConsent())
+                                         presenceOptIn: freshOptIn && presenceConsent(), didInstall: didInstall)
                     return true
                 }
                 recordRequestRejection(error, session: session)
@@ -756,11 +762,11 @@ extension ReceiptPairing {
             let replaced = record.transitioning(to: .replaced, replacement: replacement)
             pendingExchangeWrites.append(.replacement(replaced))
             try persistPendingExchangeWrites()
-            try promoteRotation(replaced)
+            try promoteRotation(replaced, didInstall: didInstall)
         } else {
             try await issueFresh(session: session, actor: actor, deviceName: deviceName, isOwner: knownOwner,
                                  invalidPrior: nil, revision: revision, startingActive: active, presenceOptIn: freshOptIn,
-                                 upgradesPresence: replacesForPresence)
+                                 upgradesPresence: replacesForPresence, didInstall: didInstall)
         }
         return true
     }
@@ -768,7 +774,8 @@ extension ReceiptPairing {
     private func issueFresh(session: BoundSession, actor: String, deviceName: String, isOwner: Bool,
                             invalidPrior: StoredReceiptDeviceToken?, revision: Int,
                             startingActive: StoredReceiptDeviceToken?, presenceOptIn: Bool,
-                            upgradesPresence: Bool = false) async throws {
+                            upgradesPresence: Bool = false,
+                            didInstall: @MainActor (StoredReceiptDeviceToken) -> Void) async throws {
         let result: ExchangedDeviceToken
         rejectedRequestSession = nil
         do {
@@ -799,6 +806,7 @@ extension ReceiptPairing {
             }
             throw error
         }
+        didInstall(replacement)
         status = .paired
         pairingNotice = invalidPrior == nil ? nil : Self.newDeviceNotice
         showNewDeviceAlert = invalidPrior != nil
@@ -1031,8 +1039,10 @@ extension ReceiptPairing {
         }
     }
 
-    private func reconcileRotation(for session: BoundSession) throws {
-        guard let record = try matchingRotation(for: session, active: store.load()),
+    private func reconcileRotation(for session: BoundSession,
+                                   didInstall: @MainActor (StoredReceiptDeviceToken) -> Void = { _ in }) throws {
+        let active = try store.load()
+        guard let record = try matchingRotation(for: session, active: active),
               !hasInFlightRevoke(for: record.priorToken) else { return }
         switch record.state {
         case .intent:
@@ -1043,7 +1053,10 @@ extension ReceiptPairing {
         case .outcomeUnknown:
             status = .pairAgain
         case .replaced:
-            try promoteRotation(record)
+            try promoteRotation(record) { replacement in
+                // Replaying cleanup for the already installed bearer does not install a new one.
+                if active?.matchesBearer(replacement) != true { didInstall(replacement) }
+            }
         }
     }
 
@@ -1073,11 +1086,13 @@ extension ReceiptPairing {
         try store.saveRotationJournal(records)
     }
 
-    private func promoteRotation(_ record: RotationJournalRecord) throws {
+    private func promoteRotation(_ record: RotationJournalRecord,
+                                 didInstall: @MainActor (StoredReceiptDeviceToken) -> Void) throws {
         guard let replacement = record.replacement, validReplacement(replacement, for: record) else {
             throw DevicePairingError.storage
         }
         try store.save(replacement)
+        didInstall(replacement)
         status = .paired
         pairingNotice = nil
         requiresExchangeSignIn = false

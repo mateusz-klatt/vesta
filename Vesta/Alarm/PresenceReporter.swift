@@ -1,10 +1,13 @@
 import Foundation
 import Observation
+import UIKit
 
 /// Schedules the periodic presence refresh so hestia's 24 h staleness never marks an enrolled iPhone unknown.
 @MainActor
 protocol PresenceRefreshScheduling: AnyObject {
-    func schedule()
+    /// Schedules the next background refresh. `retryInterval` is non-nil only while a report can be
+    /// retried in the background; nil uses the normal periodic interval.
+    func schedule(retryInterval: TimeInterval?)
     func cancel()
 }
 
@@ -21,8 +24,11 @@ final class PresenceReporter {
         case locationDenied, needsAlways, locationFailed, monitoringFailed, optOutFailed
     }
 
-    static let maxRetryAttempts = 3
-    static let backgroundPolls = 25
+    nonisolated static let maxRetryAttempts = 3
+    nonisolated static let maxReportRetryAttempts = HTTPSession.presenceReportTimeouts.count - 1
+    nonisolated static let drainBudget: Duration = .seconds(27)
+    nonisolated static let pendingRefreshIntervals: [TimeInterval] = [5 * 60, 15 * 60, 30 * 60, 60 * 60]
+    nonisolated static let backgroundPolls = 25
 
     private(set) var isEnabled: Bool
     private(set) var hasHome: Bool
@@ -42,7 +48,9 @@ final class PresenceReporter {
     @ObservationIgnored private let location: any PresenceLocationProviding
     @ObservationIgnored private let store: any PresenceHomeStoring
     @ObservationIgnored private let scheduler: (any PresenceRefreshScheduling)?
+    @ObservationIgnored private let backgroundTasks: (any PresenceBackgroundTaskRunning)?
     @ObservationIgnored private let sleep: @Sendable (Duration) async throws -> Void
+    @ObservationIgnored private let now: @Sendable () -> ContinuousClock.Instant
     /// The origin and credential a report may use now, or nil when none may be sent.
     @ObservationIgnored var target: @MainActor () -> PresenceReportTarget? = { nil }
     /// False once this session's capabilities are known to lack `presence.report`.
@@ -53,6 +61,21 @@ final class PresenceReporter {
     @ObservationIgnored private var desired: (state: ReportedPresence, revision: Int)?
     @ObservationIgnored private var drainID: UUID?
     @ObservationIgnored private var drainTask: Task<Void, Never>?
+    @ObservationIgnored private var drainDeadline: ContinuousClock.Instant?
+    @ObservationIgnored private var backgroundAssertion = UIBackgroundTaskIdentifier.invalid
+    @ObservationIgnored private var backgroundAssertionToken: UUID?
+    @ObservationIgnored private var retryPause: Task<Void, Error>?
+    @ObservationIgnored private var retryAfterPause: Task<Void, Error>?
+    @ObservationIgnored private var retryAfter: (target: PresenceReportTarget, until: ContinuousClock.Instant)?
+    @ObservationIgnored private var isInForeground = false
+    @ObservationIgnored private var foregroundRetry: (task: Task<Void, Never>, target: PresenceReportTarget)?
+    @ObservationIgnored private var foregroundRetryAttempt = 0
+    private struct BackgroundRefreshRun {
+        var attempted: (state: ReportedPresence, revision: Int)?
+    }
+    @ObservationIgnored private var backgroundRefreshRun: BackgroundRefreshRun?
+    /// Consecutive background wakes that did not deliver the same retryable pending place.
+    @ObservationIgnored private var failedBackgroundWakes = 0
     @ObservationIgnored private var awaitingState = false
     @ObservationIgnored private var requestedAlways = false
     /// Consecutive failed registrations of the home region.
@@ -74,12 +97,16 @@ final class PresenceReporter {
          location: any PresenceLocationProviding,
          store: any PresenceHomeStoring,
          scheduler: (any PresenceRefreshScheduling)? = nil,
-         sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }) {
+         backgroundTasks: (any PresenceBackgroundTaskRunning)? = nil,
+         sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
+         now: @escaping @Sendable () -> ContinuousClock.Instant = { ContinuousClock.now }) {
         self.api = api
         self.location = location
         self.store = store
         self.scheduler = scheduler
+        self.backgroundTasks = backgroundTasks
         self.sleep = sleep
+        self.now = now
         isEnabled = false
         hasHome = false
         authorization = location.authorization
@@ -184,7 +211,7 @@ final class PresenceReporter {
             notice = nil
             // A place recorded for the previous home must not be sent for the new one.
             revision += 1
-            desired = nil
+            dropPending()
             startMonitoringIfReady()
             return true
         } catch {
@@ -262,7 +289,7 @@ final class PresenceReporter {
 
     // MARK: - Lifecycle
 
-    /// Foreground: ask iOS whether this iPhone is inside the home region and report the answer.
+    /// Ask iOS whether this iPhone is inside the home region and report the answer.
     func refresh() {
         reloadIfNeeded()
         settleUnpaired()
@@ -273,29 +300,94 @@ final class PresenceReporter {
         location.requestState()
     }
 
-    /// The app came to the foreground: a refused credential gets another try, since a misconfigured hestia
-    /// refuses every token. The refusal itself stays shown until a report is accepted.
-    func allowRefusedRetry() { refusedTarget = nil }
+    func enterForeground() {
+        isInForeground = true
+        allowRefusedRetry()
+        deliverPending()
+    }
+
+    func enterBackground() {
+        isInForeground = false
+        cancelForegroundRetry()
+        // A drain that started without an assertion in the foreground needs one now.
+        if let id = drainID, backgroundAssertion == .invalid, !takeBackgroundAssertion(for: id) {
+            cancelDrain()
+        }
+        if hasRetryablePendingReport { scheduleRefresh() }
+    }
+
+    /// A refused credential gets another try in the foreground. The refusal stays shown until a report is accepted.
+    func allowRefusedRetry() {
+        refusedTarget = nil
+        failedBackgroundWakes = 0
+    }
 
     /// Sends a place recorded while access or the credential was not yet usable, as soon as it is.
     /// Called whenever authorization resolves, independent of any screen.
     func deliverPending() {
         reloadIfNeeded()
-        if isEnabled, desired != nil { startDrain() }
+        if isEnabled, desired != nil {
+            startDrain()
+            if isWatching || hasRetryablePendingReport { scheduleRefresh() }
+        }
     }
 
     /// The periodic refresh. Waits a bounded time for the state and the report, then reschedules.
-    func backgroundRefresh() async {
+    @discardableResult
+    func backgroundRefresh() async -> Bool {
+        guard backgroundRefreshRun == nil else { return false }
         reloadIfNeeded()
         settleUnpaired()
-        guard isEnabled, isWatching || desired != nil else { return }
-        scheduler?.schedule()
+        guard isEnabled, isWatching || hasRetryablePendingReport else { return true }
+        scheduleRefresh()
+        guard !Task.isCancelled else { return false }
         let captured = generation
-        refresh()
-        for _ in 0..<Self.backgroundPolls {
-            guard captured == generation, awaitingState || drainTask != nil || monitoringRetryPending else { return }
-            do { try await sleep(.seconds(1)) } catch { return }
+        let startingRevision = desired?.revision
+        backgroundRefreshRun = BackgroundRefreshRun(attempted: drainTask == nil ? nil : desired)
+        defer {
+            if captured == generation {
+                backgroundRefreshRun = nil
+                scheduleForegroundRetry()
+            }
         }
+        refresh()
+        let completedWait = await waitForBackgroundRefresh(captured: captured)
+        guard captured == generation else { return true }
+        guard completedWait else {
+            recordFailedBackgroundWake(startingRevision: startingRevision)
+            return false
+        }
+        return finishBackgroundRefresh(startingRevision: startingRevision)
+    }
+
+    private func waitForBackgroundRefresh(captured: Int) async -> Bool {
+        for _ in 0..<Self.backgroundPolls {
+            guard captured == generation else { return true }
+            guard isBackgroundRefreshActive else { return true }
+            do { try await sleep(.seconds(1)) } catch { return false }
+            guard !Task.isCancelled else { return false }
+        }
+        return true
+    }
+
+    private var isBackgroundRefreshActive: Bool {
+        awaitingState || drainTask != nil || monitoringRetryPending
+    }
+
+    private func finishBackgroundRefresh(startingRevision: Int?) -> Bool {
+        let succeeded = !isBackgroundRefreshActive && !hasRetryablePendingReport
+        if !succeeded {
+            recordFailedBackgroundWake(startingRevision: startingRevision)
+        }
+        return succeeded
+    }
+
+    private func recordFailedBackgroundWake(startingRevision: Int?) {
+        guard hasRetryablePendingReport, desired?.revision == startingRevision else { return }
+        if failedBackgroundWakes < Self.pendingRefreshIntervals.count - 1 {
+            failedBackgroundWakes += 1
+        }
+        scheduleRefresh()
     }
 
     /// Disable, unpair, logout, or a removed grant: stop monitoring and send nothing more.
@@ -314,10 +406,10 @@ final class PresenceReporter {
         }) { return false }
         generation += 1
         revision += 1
-        desired = nil
-        drainID = nil
-        drainTask?.cancel()
-        drainTask = nil
+        dropPending()
+        cancelDrain()
+        retryAfter = nil
+        backgroundRefreshRun = nil
         awaitingState = false
         isSettingHome = false
         monitoringFailures = 0
@@ -341,13 +433,13 @@ final class PresenceReporter {
     /// A manager removed this iPhone's enrollment, so hestia withdrew `presence.report` from its token.
     /// It is kept across launches; a report still in flight cannot clear it.
     func recordWithdrawal(of deviceID: String, for binding: PresenceBinding) {
-        drainID = nil
-        drainTask?.cancel()
-        drainTask = nil
-        desired = nil
+        cancelDrain()
+        dropPending()
+        retryAfter = nil
         let removed = PresenceWithdrawal(account: binding.accountDigest, deviceID: deviceID)
         withdrawal = removed
         store.saveWithdrawal(removed)
+        if isWatching { scheduleRefresh() }
     }
 
     func isWithdrawn(_ deviceID: String, for binding: PresenceBinding) -> Bool {
@@ -357,9 +449,13 @@ final class PresenceReporter {
 
     /// A pairing installed this device's token: another device, or the same one enrolled again.
     func tokenInstalled(_ deviceID: String, enrolledAgain: Bool) {
-        // A refusal of the previous bearer says nothing about this one.
+        // A refusal or rate limit of the previous bearer says nothing about this one.
         reportingRefused = false
         refusedTarget = nil
+        retryAfter = nil
+        retryAfterPause?.cancel()
+        cancelForegroundRetry()
+        failedBackgroundWakes = 0
         guard let withdrawal, enrolledAgain || withdrawal.deviceID != deviceID else { return }
         self.withdrawal = nil
         store.saveWithdrawal(nil)
@@ -439,7 +535,7 @@ final class PresenceReporter {
         guard isMonitoringReady, store.loadHome() != nil else { return }
         if isWatching {
             registerHomeIfNeeded()
-            scheduler?.schedule()
+            scheduleRefresh()
             refresh()
         }
         onReady()
@@ -479,79 +575,318 @@ final class PresenceReporter {
 
     // MARK: - Reporting
 
+    /// Whether a pending report can actually be sent in the background now.
+    /// Missing credentials, a refused credential, or disallowed capabilities can only be resolved in the foreground.
+    private var hasRetryablePendingReport: Bool {
+        desired != nil && usableTarget != nil
+    }
+
+    private var usableTarget: PresenceReportTarget? {
+        guard isEnabled, !isUnpaired, isAllowed(), api != nil,
+              let current = target(), current != refusedTarget else { return nil }
+        return current
+    }
+
+    private var pendingRefreshInterval: TimeInterval? {
+        guard hasRetryablePendingReport else { return nil }
+        let index = min(failedBackgroundWakes, Self.pendingRefreshIntervals.count - 1)
+        return Self.pendingRefreshIntervals[index]
+    }
+
     private func report(_ state: ReportedPresence) {
         // Opted in is enough to keep the place: a briefly unknown home or credential must not drop it.
         guard isEnabled, !isUnpaired, isAllowed() else { return }
-        revision += 1
-        desired = (state, revision)
-        scheduler?.schedule()
-        startDrain()
+        // A refresh may have finished its drain before Core Location answered with the same place.
+        if let attempted = backgroundRefreshRun?.attempted,
+           attempted.state == state, attempted.revision == revision { return }
+        let runningDrain = drainTask != nil ? drainID : nil
+        if desired?.state != state {
+            revision += 1
+            desired = (state, revision)
+            failedBackgroundWakes = 0
+            cancelForegroundRetry()
+            retryPause?.cancel()
+            if let id = runningDrain, hasRetryablePendingReport {
+                backgroundRefreshRun?.attempted = desired
+                drainDeadline = now() + Self.drainBudget
+                _ = takeBackgroundAssertion(for: id)
+            }
+        }
+        if runningDrain == nil { startDrain() }
+        scheduleRefresh()
+    }
+
+    private func scheduleRefresh() {
+        scheduler?.schedule(retryInterval: pendingRefreshInterval)
     }
 
     private func startDrain() {
-        guard drainTask == nil else { return }
+        // Keep retry state while the credential is temporarily unreadable.
+        guard let current = usableTarget else { return }
+        discardRetryAfter(forOtherTargetThan: current)
+        if let foregroundRetry, foregroundRetry.target != current { cancelForegroundRetry() }
+        guard drainTask == nil, foregroundRetry == nil, let desired,
+              backgroundRefreshRun?.attempted?.revision != desired.revision else { return }
         let id = UUID()
         drainID = id
-        drainTask = Task { [weak self] in await self?.drain(id: id) }
+        drainDeadline = now() + Self.drainBudget
+        // Take the assertion before returning from CoreLocation's callback.
+        let hasAssertion = takeBackgroundAssertion(for: id)
+        guard drainID == id else { return }
+        guard hasAssertion || isInForeground else {
+            finishDrain()
+            return
+        }
+        backgroundRefreshRun?.attempted = desired
+        let run = DrainRun(id: id, captured: generation)
+        drainTask = Task { await drain(run) }
     }
 
-    private func drain(id: UUID) async {
-        defer {
-            if drainID == id {
-                drainID = nil
-                drainTask = nil
-            }
+    private func takeBackgroundAssertion(for id: UUID) -> Bool {
+        let previous = backgroundAssertion
+        let previousToken = backgroundAssertionToken
+        let token = UUID()
+        backgroundAssertionToken = token
+        let next = backgroundTasks?.beginBackgroundTask { [weak self] in
+            guard let self, drainID == id, backgroundAssertionToken == token else { return }
+            cancelDrain()
+        } ?? .invalid
+        guard drainID == id, backgroundAssertionToken == token else {
+            if next != .invalid { backgroundTasks?.endBackgroundTask(next) }
+            return false
         }
+        if next == .invalid {
+            backgroundAssertion = previous
+            backgroundAssertionToken = previousToken
+            return previous != .invalid
+        }
+        backgroundAssertion = next
+        if previous != .invalid, previous != next {
+            backgroundTasks?.endBackgroundTask(previous)
+        }
+        return true
+    }
+
+    private func finishDrain() {
+        drainID = nil
+        drainTask = nil
+        drainDeadline = nil
+        retryPause?.cancel()
+        retryPause = nil
+        retryAfterPause?.cancel()
+        retryAfterPause = nil
+        backgroundAssertionToken = nil
+        let assertion = backgroundAssertion
+        backgroundAssertion = .invalid
+        if assertion != .invalid { backgroundTasks?.endBackgroundTask(assertion) }
+    }
+
+    private func cancelDrain() {
+        drainTask?.cancel()
+        finishDrain()
+    }
+
+    private struct DrainRun {
+        let id: UUID
+        let captured: Int
+        var revision: Int?
+        var target: PresenceReportTarget?
         var attempt = 0
-        while drainID == id, let next = desired {
-            // Without a usable credential the newest state waits for the next foreground or refresh.
-            guard isEnabled, isAllowed(), let api, let target = target(), target != refusedTarget else { return }
-            let captured = generation
-            do {
-                _ = try await api.reportPresence(next.state, to: target)
-                guard captured == generation, drainID == id else { return }
+
+        func nextAttempt(revision: Int, target: PresenceReportTarget) -> Int {
+            (self.revision == revision && self.target == target) ? attempt : 0
+        }
+
+        mutating func prepareAttempt(revision: Int, target: PresenceReportTarget) -> TimeInterval {
+            if self.revision != revision || self.target != target {
+                self.revision = revision
+                self.target = target
                 attempt = 0
-                reportingRefused = false
-                refusedTarget = nil
-                lastReported = next.state
-                if desired?.revision == next.revision {
-                    desired = nil
-                }
-            } catch {
-                guard captured == generation, drainID == id else { return }
-                let failure = error as? PresenceReportFailure
-                if failure == .unauthorized, self.target() == target {
-                    // Every state would be refused alike. A newer place waits for another credential or try.
-                    reportingRefused = true
-                    refusedTarget = target
-                    if desired?.revision == next.revision { dropPending() }
-                    return
-                }
-                // Fence by credential and revision: a failure for an old bearer or a superseded state
-                // must not drop a newer place or ask for a new pairing. Try the newest state again.
-                let superseded = desired?.revision != next.revision || self.target() != target
-                switch failure {
-                case .unauthorized, .unavailable, .rejected:
-                    if superseded {
-                        attempt += 1
-                        guard attempt <= Self.maxRetryAttempts else { return }
-                        continue
-                    }
-                    dropPending()
-                    return
-                case .retryable, nil:
-                    attempt += 1
-                    guard attempt <= Self.maxRetryAttempts else { return }
-                    let delay: TimeInterval
-                    if case .retryable(let retryAfter?) = failure { delay = retryAfter } else { delay = Self.backoff(attempt) }
-                    do { try await sleep(.seconds(delay)) } catch { return }
-                }
+            }
+            return HTTPSession.presenceReportTimeout(forAttempt: attempt)
+        }
+    }
+
+    private func drain(_ started: DrainRun) async {
+        defer { finishDrainIfCurrent(id: started.id) }
+        var run = started
+        while isDrainCurrent(run), let next = desired {
+            // Without a usable credential the newest state waits for the next foreground or refresh.
+            guard let api, let target = usableTarget else { return }
+            discardRetryAfter(forOtherTargetThan: target)
+            if let retryAfter {
+                let nextAttempt = run.nextAttempt(revision: next.revision, target: target)
+                guard await waitForRetryAfter(retryAfter.until, run: run, nextAttempt: nextAttempt) else { return }
+                continue
+            }
+            let attemptTimeout = run.prepareAttempt(revision: next.revision, target: target)
+            guard fitsDrainDeadline(timeout: attemptTimeout, startingAt: now()) else { return }
+            backgroundRefreshRun?.attempted = next
+            guard await sendReportAttempt(api: api, next: next, target: target, timeout: attemptTimeout, run: &run) else {
+                return
             }
         }
+    }
+
+    private func finishDrainIfCurrent(id: UUID) {
+        guard drainID == id else { return }
+        finishDrain()
+        scheduleForegroundRetry()
+        if isEnabled, isWatching || hasRetryablePendingReport { scheduleRefresh() }
+    }
+
+    private func fitsDrainDeadline(timeout: TimeInterval, startingAt: ContinuousClock.Instant) -> Bool {
+        guard let drainDeadline else { return false }
+        return startingAt + .seconds(timeout) <= drainDeadline
+    }
+
+    private func scheduleForegroundRetry() {
+        guard isInForeground, backgroundRefreshRun == nil, drainTask == nil, foregroundRetry == nil,
+              let next = desired, let current = usableTarget else { return }
+        discardRetryAfter(forOtherTargetThan: current)
+        foregroundRetryAttempt = min(foregroundRetryAttempt + 1, Self.maxRetryAttempts)
+        let delay = retryAfter.map { max(.zero, now().duration(to: $0.until)) }
+            ?? .seconds(Self.backoff(foregroundRetryAttempt))
+        let captured = generation
+        let task = Task { [weak self, sleep] in
+            // Task cancellation also fences a wait that returns after a new timer replaces it.
+            let completed = (try? await sleep(delay)) != nil
+            guard let self, !Task.isCancelled, captured == generation, isInForeground,
+                  desired?.revision == next.revision else { return }
+            foregroundRetry = nil
+            guard completed else { return }
+            if usableTarget != current { foregroundRetryAttempt = 0 }
+            deliverPending()
+        }
+        foregroundRetry = (task, current)
+    }
+
+    private func cancelForegroundRetry() {
+        foregroundRetry?.task.cancel()
+        foregroundRetry = nil
+        foregroundRetryAttempt = 0
+    }
+
+    private func discardRetryAfter(forOtherTargetThan current: PresenceReportTarget) {
+        guard let retryAfter, retryAfter.target != current else { return }
+        self.retryAfter = nil
+        retryAfterPause?.cancel()
+    }
+
+    private func isDrainCurrent(_ run: DrainRun) -> Bool {
+        run.captured == generation && drainID == run.id && !Task.isCancelled
+    }
+
+    private func sendReportAttempt(
+        api: any PresenceReportingAPI, next: (state: ReportedPresence, revision: Int),
+        target: PresenceReportTarget, timeout: TimeInterval, run: inout DrainRun
+    ) async -> Bool {
+        do {
+            _ = try await api.reportPresence(next.state, to: target, timeout: timeout)
+            guard isDrainCurrent(run) else { return false }
+            if self.target() == target { recordAccepted(next) }
+            return true
+        } catch {
+            guard isDrainCurrent(run) else { return false }
+            return await handleReportFailure(error, next: next, target: target, run: &run)
+        }
+    }
+
+    private func recordAccepted(_ sent: (state: ReportedPresence, revision: Int)) {
+        reportingRefused = false
+        refusedTarget = nil
+        failedBackgroundWakes = 0
+        lastReported = sent.state
+        if desired?.revision == sent.revision {
+            dropPending()
+        }
+    }
+
+    private func waitForRetryAfter(_ until: ContinuousClock.Instant, run: DrainRun, nextAttempt: Int) async -> Bool {
+        let delay = now().duration(to: until)
+        if delay > .zero {
+            let nextTimeout = HTTPSession.presenceReportTimeout(forAttempt: nextAttempt)
+            // A long server pause survives this drain and is checked again on the next wake.
+            guard fitsDrainDeadline(timeout: nextTimeout, startingAt: until) else { return false }
+            let result = await runDrainPause(delay, storing: { self.retryAfterPause = $0 })
+            guard isDrainCurrent(run) else { return false }
+            retryAfterPause = nil
+            if case .failure = result, retryAfter != nil { return false }
+        }
+        retryAfter = nil
+        return true
+    }
+
+    private func handleReportFailure(
+        _ error: any Error, next: (state: ReportedPresence, revision: Int),
+        target: PresenceReportTarget, run: inout DrainRun
+    ) async -> Bool {
+        let failure = (error as? PresenceReportFailure) ?? .retryable(delay: nil)
+        if failure == .unauthorized, self.target() == target {
+            // Every state would be refused alike. A newer place waits for another credential or try.
+            reportingRefused = true
+            refusedTarget = target
+            if desired?.revision == next.revision { dropPending() }
+            return false
+        }
+        // Fence by credential and revision: a failure for an old bearer or a superseded state
+        // must not drop a newer place or ask for a new pairing. Try the newest state again.
+        let superseded = desired?.revision != next.revision || self.target() != target
+        switch failure {
+        case .unauthorized, .unavailable, .rejected:
+            if superseded { return true }
+            dropPending()
+            return false
+        case .retryable(let serverDelay):
+            return await handleRetryableFailure(
+                serverDelay: serverDelay, nextRevision: next.revision, target: target, superseded: superseded, run: &run
+            )
+        }
+    }
+
+    private func handleRetryableFailure(
+        serverDelay: TimeInterval?, nextRevision: Int, target: PresenceReportTarget,
+        superseded: Bool, run: inout DrainRun
+    ) async -> Bool {
+        let retryDelay = Self.normalizedRetryAfter(serverDelay)
+        if let retryDelay, self.target() == target {
+            retryAfter = (target, now() + .seconds(retryDelay))
+        }
+        if superseded { return true }
+        run.attempt += 1
+        guard run.attempt <= Self.maxReportRetryAttempts else { return false }
+        if retryDelay != nil { return true }
+        let delay = Duration.seconds(run.attempt)
+        let nextTimeout = HTTPSession.presenceReportTimeout(forAttempt: run.attempt)
+        guard fitsDrainDeadline(timeout: nextTimeout, startingAt: now() + delay) else { return false }
+        let result = await runDrainPause(delay, storing: { self.retryPause = $0 })
+        guard isDrainCurrent(run) else { return false }
+        retryPause = nil
+        if case .failure = result, desired?.revision == nextRevision { return false }
+        return true
+    }
+
+    private func runDrainPause(
+        _ delay: Duration, storing store: (Task<Void, Error>) -> Void
+    ) async -> Result<Void, Error> {
+        let pause = Task { [sleep] in try await sleep(delay) }
+        store(pause)
+        return await withTaskCancellationHandler {
+            await pause.result
+        } onCancel: {
+            pause.cancel()
+        }
+    }
+
+    private static func normalizedRetryAfter(_ delay: TimeInterval?) -> TimeInterval? {
+        guard let delay, delay.isFinite, delay > 0 else { return nil }
+        return min(delay, AlarmPresenceContract.maximumRetryAfter)
     }
 
     private func dropPending() {
         desired = nil
+        cancelForegroundRetry()
+        failedBackgroundWakes = 0
     }
 
     static func backoff(_ attempt: Int) -> TimeInterval {

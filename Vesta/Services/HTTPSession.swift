@@ -10,6 +10,25 @@ import Foundation
 /// Ephemeral also keeps responses (home state, receipts) out of the disk cache.
 enum HTTPSession {
     static let shared = URLSession(configuration: configuration, delegate: HestiaRedirectDelegate(), delegateQueue: nil)
+    /// Growing per-attempt timeouts for presence reports (6 + 1 + 7 + 2 + 10 = 26 s inside the 27 s wake budget),
+    /// giving slow mobile links (6–9 s) progressively more room without overflowing a background wake.
+    static let presenceReportTimeouts: [TimeInterval] = [6, 7, 10]
+    static let presenceReportSessions: [URLSession] = presenceReportTimeouts.map {
+        URLSession(
+            configuration: presenceReportConfiguration(timeout: $0), delegate: HestiaRedirectDelegate(), delegateQueue: nil
+        )
+    }
+
+    static func presenceReportTimeout(forAttempt attempt: Int) -> TimeInterval {
+        presenceReportTimeouts[min(max(attempt, 0), presenceReportTimeouts.count - 1)]
+    }
+
+    static func presenceReportSession(for timeout: TimeInterval) -> URLSession {
+        if let index = presenceReportTimeouts.firstIndex(where: { $0 >= timeout }) {
+            return presenceReportSessions[index]
+        }
+        return presenceReportSessions[presenceReportSessions.count - 1]
+    }
     // A feature probe stays on the public route and uses no HTTP credentials.
     static let featuresProbe = URLSession(
         configuration: featuresProbeConfiguration,
@@ -26,6 +45,13 @@ enum HTTPSession {
         probeConfiguration.urlCredentialStorage = nil
         probeConfiguration.httpAdditionalHeaders = ["Cache-Control": "no-store"]
         return probeConfiguration
+    }
+
+    static func presenceReportConfiguration(timeout: TimeInterval) -> URLSessionConfiguration {
+        let reportConfiguration = configuration
+        reportConfiguration.timeoutIntervalForRequest = timeout
+        reportConfiguration.timeoutIntervalForResource = timeout
+        return reportConfiguration
     }
 
     static var configuration: URLSessionConfiguration {

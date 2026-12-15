@@ -310,7 +310,7 @@ struct BearerAuthMiddleware: ClientMiddleware {
         case 400, 413, 415: throw PresenceReportFailure.rejected
         case 429:
             throw PresenceReportFailure.retryable(delay: HTTPRetryAfter.delay(
-                response.headerFields[Self.retryAfterHeader], now: Date(), maximum: 300
+                response.headerFields[Self.retryAfterHeader], now: Date(), maximum: AlarmPresenceContract.maximumRetryAfter
             ))
         default: throw PresenceReportFailure.retryable(delay: nil)
         }

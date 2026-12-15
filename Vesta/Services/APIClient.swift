@@ -88,6 +88,7 @@ actor APIClient: HestiaAPI {
     private let sessionStore: CredentialSessionStore?
     private let receiptPairing: ReceiptPairing?
     let transport: any ClientTransport
+    let presenceTransport: @Sendable (TimeInterval) -> any ClientTransport
     private let probeTransport: any ClientTransport
     private let budgetScopeOverride: ReceiptSessionScope?
     let budgetEnabled: @Sendable () -> Bool
@@ -96,6 +97,7 @@ actor APIClient: HestiaAPI {
     // The streaming transport installs its own task delegate. Use the session's
     // redirect delegate for generated REST requests.
     init(transport: (any ClientTransport)? = nil,
+         presenceTransport: (@Sendable (TimeInterval) -> any ClientTransport)? = nil,
          receiptPairing: ReceiptPairing? = nil,
          sessionStore: CredentialSessionStore? = nil,
          budgetEnabled: @escaping @Sendable () -> Bool = { AppConfig.nativeBudgetEnabledForBuild },
@@ -103,6 +105,17 @@ actor APIClient: HestiaAPI {
          budgetScopeOverride: ReceiptSessionScope? = nil) {
         self.transport = transport ?? URLSessionTransport(
             configuration: .init(session: HTTPSession.shared, httpBodyProcessingMode: .buffered))
+        if let presenceTransport {
+            self.presenceTransport = presenceTransport
+        } else if let transport {
+            self.presenceTransport = { _ in transport }
+        } else {
+            self.presenceTransport = { timeout in
+                URLSessionTransport(
+                    configuration: .init(session: HTTPSession.presenceReportSession(for: timeout),
+                                         httpBodyProcessingMode: .buffered))
+            }
+        }
         probeTransport = transport ?? URLSessionTransport(
             configuration: .init(session: HTTPSession.featuresProbe, httpBodyProcessingMode: .buffered))
         backendURLStore = sessionStore?.backendURLStore ?? .shared
@@ -142,7 +155,7 @@ actor APIClient: HestiaAPI {
 
     func bindBudgetScope(_ scope: ReceiptSessionScope) -> any BudgetAPI {
         APIClient(
-            transport: transport, receiptPairing: receiptPairing, sessionStore: sessionStore,
+            transport: transport, presenceTransport: presenceTransport, receiptPairing: receiptPairing, sessionStore: sessionStore,
             budgetEnabled: budgetEnabled, receiptReviewEnabled: receiptReviewEnabled, budgetScopeOverride: scope
         )
     }

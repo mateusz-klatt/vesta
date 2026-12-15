@@ -5,10 +5,12 @@ import OpenAPIRuntime
 /// The away-alarm presence report. The bearer middleware binds the captured device
 /// credential, sends no contract header, and maps HTTP failures before decoding.
 extension APIClient: PresenceReportingAPI {
-    func reportPresence(_ state: ReportedPresence, to target: PresenceReportTarget) async throws -> AlarmPresenceResultWire {
+    func reportPresence(
+        _ state: ReportedPresence, to target: PresenceReportTarget, timeout: TimeInterval
+    ) async throws -> AlarmPresenceResultWire {
         let client = Client(
             serverURL: target.origin,
-            transport: transport,
+            transport: presenceTransport(timeout),
             middlewares: [BearerAuthMiddleware(presence: target)]
         )
         do {
