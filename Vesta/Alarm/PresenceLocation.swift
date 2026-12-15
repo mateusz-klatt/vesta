@@ -207,9 +207,8 @@ extension CoreLocationPresenceProvider: CLLocationManagerDelegate {
 
     nonisolated func locationManager(_ manager: CLLocationManager, didFailWithError error: any Error) {
         MainActor.assumeIsolated {
-            if !locationWaiters.isEmpty {
-                finishLocation(.failure(PresenceLocationError.unavailable))
-            } else if stateRequestInFlight {
+            finishLocation(.failure(PresenceLocationError.unavailable))
+            if stateRequestInFlight {
                 stateRequestInFlight = false
                 onEvent?(.determined(nil))
             }
@@ -246,8 +245,9 @@ extension CoreLocationPresenceProvider: CLLocationManagerDelegate {
         let identifier = region?.identifier
         let isDelayed = (error as? CLError)?.code == .regionMonitoringResponseDelayed
         MainActor.assumeIsolated {
-            guard let currentIdentifier, identifier == currentIdentifier || (identifier == nil && awaitingStart) else { return }
+            guard let currentIdentifier, identifier == nil || identifier == currentIdentifier else { return }
             if isDelayed {
+                guard identifier != nil || awaitingStart else { return }
                 // iOS still delivers events for this region, even if it never confirms registration separately.
                 didStartMonitoring(currentIdentifier)
                 return

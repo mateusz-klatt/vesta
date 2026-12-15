@@ -1248,6 +1248,7 @@ final class AppState {
             case .signedOut(let retryCleanup):
                 finishSessionRestore(retryCleanup: retryCleanup)
                 phase = .needsAuth
+                presence.refresh()
                 _ = await refreshCapabilities(source: .foreground)
                 return .deferred
             case .verifyLegacy(let candidate):
@@ -1481,8 +1482,8 @@ final class AppState {
             startEvents()
         }
         guard isCurrent(fence), matchesRefresh(refreshSnapshot) else { return }
-        try? await exchangeDeviceToken(reason: .automatic)
-        if isCurrent(fence) {
+        try? await exchangeDeviceToken(reason: .automatic, refreshPresenceOnInstall: true)
+        if isCurrent(fence), matchesRefresh(refreshSnapshot) {
             unenrollPresenceIfNeeded()
             pairForPresenceIfNeeded()
             alarmPush.refresh()
@@ -1506,7 +1507,8 @@ final class AppState {
     /// True when the exchange installed or replaced the device token.
     @discardableResult
     private func exchangeDeviceToken(reason: ReceiptPairing.ExchangeReason, refreshOnDenial: Bool = true,
-                                     deniedCredential: StoredReceiptDeviceToken? = nil) async throws -> Bool {
+                                     deniedCredential: StoredReceiptDeviceToken? = nil,
+                                     refreshPresenceOnInstall: Bool = false) async throws -> Bool {
         guard phase == .ready, receiptsUseExchange, let session = sessionStore.currentSnapshot(), let capabilities
         else { return false }
         let pendingWithdrawal = presence.pendingWithdrawal
@@ -1541,6 +1543,8 @@ final class AppState {
         }
         let withdrawal = presence.withdrawal
         let binding = presenceBinding
+        let fence = currentFence
+        let refreshSnapshot = currentRefreshSnapshot
         var installedToken: StoredReceiptDeviceToken?
         defer {
             // Reconcile with the current intent once this exchange settles, and send a place that was
@@ -1561,6 +1565,12 @@ final class AppState {
                     }
                     if let pendingWithdrawal, carriesPresence == false {
                         endPresenceWithdrawal(pendingWithdrawal)
+                    }
+                    // A refused bearer or an unknown region state may have left no place to deliver.
+                    if refreshPresenceOnInstall, isCurrent(fence), matchesRefresh(refreshSnapshot),
+                       enrolledAgain, presence.pendingWithdrawal == nil, presence.reenrollAfterWithdrawal == nil,
+                       presence.unsentState == nil, !presence.isUnpaired, presenceTarget() != nil {
+                        presence.refresh()
                     }
                 }
                 presence.settleUnpaired()
@@ -2058,26 +2068,28 @@ final class AppState {
         isInForeground = true
         lifecycleGeneration += 1
         receiptPairing.migrateStorageAccessibility()
-        presence.enterForeground()
         withdrawPresenceIfNeeded()
         if didBootstrap, needsSessionRestore {
+            presence.enterForeground()
             Task { [weak self] in await self?.connect(configuredOnly: true) }
             return
         }
         retrySessionPersistence()
         if !needsSessionRestore, !retryInvalidation { receiptPairing.retryInterruptedDetach() }
         if !needsSessionRestore { retryPendingLogouts() }
-        // An expired session still reports with the device token.
-        if phase == .needsAuth { presence.refresh() }
-        if case .failed = phase { presence.deliverPending() }
+        // These phases may never reach the capability refresh's follow-up sample.
+        switch phase {
+        case .needsAuth, .failed: presence.enterForeground(refreshLocation: true)
+        default: presence.enterForeground()
+        }
         guard let refresh = beginCapabilityRefresh(source: .foreground) else { return }
         let lifecycle = lifecycleGeneration
         Task { [weak self] in
-            guard let fence = await refresh.task.value, let self, isCurrent(fence),
+            guard let fence = await refresh.task.value, let self, isCurrent(fence), matchesRefresh(refresh.snapshot),
                   lifecycle == lifecycleGeneration else { return }
             if canViewIOC { startEvents() }
             try? await exchangeDeviceToken(reason: .refresh)
-            if isCurrent(fence), lifecycle == lifecycleGeneration {
+            if isCurrent(fence), matchesRefresh(refresh.snapshot), lifecycle == lifecycleGeneration {
                 presence.refresh()
                 alarmPush.refresh()
             }

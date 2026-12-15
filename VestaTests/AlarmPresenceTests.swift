@@ -114,7 +114,7 @@ private final class FakeScheduler: PresenceRefreshScheduling {
 }
 
 @MainActor
-private final class FakeBackgroundTasks: PresenceBackgroundTaskRunning {
+final class FakeBackgroundTasks: PresenceBackgroundTaskRunning {
     enum Event: Equatable {
         case begin(UIBackgroundTaskIdentifier)
         case end(UIBackgroundTaskIdentifier)
@@ -124,6 +124,7 @@ private final class FakeBackgroundTasks: PresenceBackgroundTaskRunning {
     private(set) var ended: [UIBackgroundTaskIdentifier] = []
     private(set) var events: [Event] = []
     private(set) var handlers: [UIBackgroundTaskIdentifier: @MainActor @Sendable () -> Void] = [:]
+    var isInBackground = false
     var failNextBegin = false
     var expire: (@MainActor @Sendable () -> Void)? { began.last.flatMap { handlers[$0] } }
 
@@ -195,7 +196,7 @@ private actor PresenceAPIRecorder: PresenceReportingAPI {
 }
 
 /// A retry wait the test releases explicitly. Like `Task.sleep`, cancelling the waiting task throws `CancellationError`.
-private actor SleepGate {
+actor SleepGate {
     private(set) var waits: [Duration] = []
     private var gates: [UUID: CheckedContinuation<Void, any Error>] = [:]
     private var cancelled: Set<UUID> = []
@@ -1913,6 +1914,39 @@ final class AlarmPresenceTests: XCTestCase {
         let waits = await gate.waits
         XCTAssertEqual(calls, [.home, .home])
         XCTAssertEqual(waits, [.seconds(300)])
+    }
+
+    func testFreshForegroundSampleDoesNotInterruptRetryAfter() async throws {
+        let clock = FakeClock()
+        let gate = SleepGate()
+        let location = FakePresenceLocation()
+        let assertions = FakeBackgroundTasks()
+        let api = PresenceAPIRecorder()
+        await api.fail(with: [.retryable(delay: 3)])
+        let (reporter, _) = try makeReporter(location: location, api: api, backgroundTasks: assertions, sleep: { duration in
+            try await gate.sleep(duration)
+            clock.advance(by: duration)
+        }, now: { clock.now })
+        reporter.handle(.entered)
+        do {
+            try await waitUntil("server retry pause held") { await gate.pending == 1 }
+            location.answer = .away
+            reporter.enterForeground(refreshLocation: true)
+            let before = await api.states
+            XCTAssertEqual(before, [.home])
+            XCTAssertEqual(reporter.unsentState, .away)
+            XCTAssertEqual(assertions.began.count, 2, "Only the new revision extends the preceding drain")
+            await gate.releaseAll()
+            try await waitUntil("fresh place accepted after Retry-After") { reporter.lastReported == .away }
+            let after = await api.states
+            let waits = await gate.waits
+            XCTAssertEqual(after, [.home, .away])
+            XCTAssertEqual(waits, [.seconds(3)])
+        } catch {
+            reporter.stop(clearingOptIn: true)
+            await gate.releaseAll()
+            throw error
+        }
     }
 
     private func assertForegroundRetry(api: PresenceAPIRecorder, clock: FakeClock, drainPauses: [Duration],
