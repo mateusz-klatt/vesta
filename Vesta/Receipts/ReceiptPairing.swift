@@ -51,6 +51,8 @@ final class ReceiptPairing {
     private var endedSessions: [BoundSession] = []
     /// Set once every device-token item uses the after-first-unlock class (#97).
     private var migratedAccessibility = false
+    /// Runs once status refresh finishes if it installed a bearer from the rotation journal.
+    @ObservationIgnored var onRecoveredTokenInstall: @MainActor (StoredReceiptDeviceToken) -> Void = { _ in }
     /// Hestia's 0.74 receipt detail cooldowns, one per device session.
     @ObservationIgnored let evidenceDetailCooldown: ReceiptEvidenceDetailCooldown
 
@@ -67,11 +69,12 @@ final class ReceiptPairing {
     }
 
     func refreshStatus() {
+        var installedToken: StoredReceiptDeviceToken?
         if !isBusy {
             do {
                 try persistPendingExchangeWrites()
                 if let session = sessionStore?.currentSnapshot(), supportsExchange(in: session) {
-                    try reconcileRotation(for: session)
+                    try reconcileRotation(for: session) { installedToken = $0 }
                     try restoreDeviceLimit(for: session)
                 }
             } catch {
@@ -80,6 +83,7 @@ final class ReceiptPairing {
         }
         schedulePendingRevocationRetry()
         refreshDisplayedStatus()
+        if let installedToken { onRecoveredTokenInstall(installedToken) }
     }
 
     /// Re-classes device-token items written before #97, so a locked iPhone can still report presence.

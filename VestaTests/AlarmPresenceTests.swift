@@ -866,6 +866,36 @@ final class AlarmPresenceTests: XCTestCase {
                                         retryDelay: .seconds(300), initialCalls: 1)
     }
 
+    func testTemporarilyMissingTargetKeepsTheForegroundRetryTimer() async throws {
+        let clock = FakeClock()
+        let api = PresenceAPIRecorder()
+        await api.fail(with: [.retryable(delay: 300)])
+        let gate = SleepGate()
+        let assertions = FakeBackgroundTasks()
+        let (reporter, _) = try makeReporter(api: api, backgroundTasks: assertions, sleep: { duration in
+            try await gate.sleep(duration)
+            clock.advance(by: duration)
+        }, now: { clock.now })
+        var target: PresenceReportTarget? = PresenceFixture.target
+        reporter.target = { target }
+        reporter.enterForeground()
+        reporter.handle(.entered)
+        try await waitUntil("foreground retry is waiting") { await gate.pending == 1 }
+
+        target = nil
+        reporter.deliverPending()
+        target = PresenceFixture.target
+        reporter.deliverPending()
+        XCTAssertEqual(assertions.began.count, 1, "The existing timer still owns the retry")
+
+        await gate.releaseAll()
+        try await waitUntil("original timer delivers home") { reporter.lastReported == .home }
+        let calls = await api.states
+        let waits = await gate.waits
+        XCTAssertEqual(calls, [.home, .home])
+        XCTAssertEqual(waits, [.seconds(300)])
+    }
+
     private func assertForegroundRetry(api: PresenceAPIRecorder, clock: FakeClock, drainPauses: [Duration],
                                        retryDelay: Duration, initialCalls: Int) async throws {
         let gate = SleepGate()
@@ -928,8 +958,35 @@ final class AlarmPresenceTests: XCTestCase {
             XCTAssertEqual(waits, [.seconds(300)])
             XCTAssertEqual(assertions.ended, assertions.began)
             XCTAssertEqual(reporter.unsentState, stop ? nil : .home)
-            if !stop { XCTAssertEqual(scheduler.retryIntervals.last, PresenceReporter.pendingRefreshIntervals[0]) }
+            if !stop {
+                XCTAssertEqual(scheduler.retryIntervals.last, PresenceReporter.pendingRefreshIntervals[0])
+                reporter.enterForeground()
+                try await waitUntil("pending place delivered after returning to the foreground") {
+                    reporter.lastReported == .home
+                }
+            }
         }
+    }
+
+    func testInstallingATokenCancelsTheForegroundRetryTimer() async throws {
+        let clock = FakeClock()
+        let api = PresenceAPIRecorder()
+        await api.fail(with: [.retryable(delay: 300)])
+        let gate = SleepGate()
+        let (reporter, _) = try makeReporter(api: api, sleep: { try await gate.sleep($0) }, now: { clock.now })
+        reporter.enterForeground()
+        reporter.handle(.entered)
+        try await waitUntil("foreground retry is waiting") { await gate.pending == 1 }
+
+        let replacement = PresenceReportTarget(origin: PresenceFixture.origin, credential: fakeDeviceToken)
+        reporter.target = { replacement }
+        reporter.tokenInstalled(replacement.credential.tokenID, enrolledAgain: false)
+        try await waitUntil("install cancelled the old timer") { await gate.pending == 0 }
+        XCTAssertEqual(reporter.unsentState, .home)
+        reporter.deliverPending()
+        try await waitUntil("replacement delivered the pending place") { reporter.lastReported == .home }
+        let targets = await api.targets
+        XCTAssertEqual(targets, [PresenceFixture.target, replacement])
     }
 
     func testZeroPastNegativeAndNonFiniteRetryAfterUseNormalBackoff() async throws {
@@ -1145,6 +1202,8 @@ final class AlarmPresenceTests: XCTestCase {
         try await waitUntil("first drain has ended") { assertions.ended.count == 1 }
         clock.advance(by: .seconds(1))
 
+        reporter.deliverPending()
+        XCTAssertEqual(assertions.began.count, 1, "A second delivery in the same refresh cannot retry the same revision")
         location.onEvent?(.determined(answer))
         let secondDrainExpected = answer == .home
         XCTAssertEqual(assertions.began.count, secondDrainExpected ? 2 : 1)
@@ -1297,6 +1356,33 @@ final class AlarmPresenceTests: XCTestCase {
             XCTAssertEqual(calls, [PresenceFixture.target, target])
             XCTAssertEqual(assertions.ended, assertions.began)
         }
+    }
+
+    func testTemporarilyMissingTargetKeepsRetryAfterAcrossDrains() async throws {
+        let clock = FakeClock()
+        let api = PresenceAPIRecorder()
+        await api.fail(with: [.retryable(delay: 300)])
+        let assertions = FakeBackgroundTasks()
+        let (reporter, _) = try makeReporter(api: api, backgroundTasks: assertions, now: { clock.now })
+        var target: PresenceReportTarget? = PresenceFixture.target
+        reporter.target = { target }
+        reporter.handle(.exited)
+        try await waitUntil("initial drain ended with a long server pause") { assertions.ended.count == 1 }
+
+        target = nil
+        reporter.deliverPending()
+        target = PresenceFixture.target
+        reporter.deliverPending()
+        try await waitUntil("next drain ended before the server pause expired") { assertions.ended.count == 2 }
+        let paused = await api.states
+        XCTAssertEqual(paused, [.away])
+        XCTAssertEqual(reporter.unsentState, .away)
+
+        clock.advance(by: .seconds(300))
+        reporter.deliverPending()
+        try await waitUntil("pending place delivered after Retry-After") { reporter.lastReported == .away }
+        let calls = await api.states
+        XCTAssertEqual(calls, [.away, .away])
     }
 
     func testSupersedingPlaceGivesRunningDrainAFreshDeadlineAndHandsOffAssertion() async throws {
@@ -2320,6 +2406,43 @@ final class AlarmPresenceAppTests: XCTestCase {
         harness.app.enterBackground()
     }
 
+    func testForegroundDeliversPendingPlaceWhenCapabilitiesReturnUnauthorized() async throws {
+        try await assertForegroundDeliversPendingPlace(capabilityError: .unauthorized, expectedPhase: .needsAuth)
+    }
+
+    func testForegroundDeliversPendingPlaceWhenCapabilitiesFailOffline() async throws {
+        try await assertForegroundDeliversPendingPlace(capabilityError: .offline, expectedPhase: .ready)
+    }
+
+    private func assertForegroundDeliversPendingPlace(capabilityError: APIError, expectedPhase: AppState.Phase) async throws {
+        let clock = FakeClock()
+        let assertions = FakeBackgroundTasks()
+        let harness = try await makeHarness(token: PresenceFixture.token(presence: true), backgroundTasks: assertions,
+                                            now: { clock.now })
+        let app = harness.app
+        XCTAssertEqual(app.phase, .ready)
+        await harness.api.fail(with: [.retryable(delay: nil)])
+        await harness.api.setOnCall { index in
+            if index == 0 { clock.advance(by: .seconds(20)) }
+        }
+        app.presence.handle(.exited)
+        try await waitUntil("background drain gave up on the pending place") { assertions.ended.count == 1 }
+        XCTAssertEqual(app.presence.unsentState, .away)
+
+        let checks = await harness.mock.count(.capabilities)
+        await harness.mock.setCapabilitiesError(capabilityError)
+        await harness.api.hold()
+        app.enterForeground()
+        defer { app.enterBackground() }
+        try await waitUntil("foreground capability refresh attempted") { await harness.mock.count(.capabilities) > checks }
+        try await waitUntil("phase after failed capability refresh") { app.phase == expectedPhase }
+        try await waitUntil("pending report in flight on foreground entry") { await harness.api.isHeld }
+        await harness.api.release()
+        try await waitUntil("pending report accepted") { app.presence.lastReported == .away }
+        let targets = await harness.api.targets
+        XCTAssertEqual(targets, [PresenceFixture.target, PresenceFixture.target])
+    }
+
     func testTheOptInCanBeTurnedOffAfterThisIPhoneWasRemoved() async throws {
         let harness = try await makeHarness(token: PresenceFixture.token(presence: true))
         let app = harness.app
@@ -2760,6 +2883,66 @@ final class AlarmPresenceAppTests: XCTestCase {
         try await waitUntil("home accepted") { app.presence.lastReported == .home }
     }
 
+    func testRotationCleanupReplayKeepsTheInstalledReplacementRefusal() async throws {
+        let harness = try await makeHarness(token: PresenceFixture.token(presence: true))
+        let app = harness.app
+        harness.tokens.failNextRotationJournalSave { $0.isEmpty }
+        do {
+            try await app.pairReceiptsByExchange()
+            XCTFail("Expected journal cleanup to fail")
+        } catch DevicePairingError.storage {}
+        let replacement = try XCTUnwrap(harness.tokens.loadRotationJournal().first?.replacement)
+        XCTAssertEqual(harness.tokens.load(), replacement)
+
+        await harness.api.fail(with: [.unauthorized])
+        app.presence.handle(.exited)
+        try await waitUntil("replacement bearer refused") { app.presence.reportingRefused }
+        app.presence.handle(.entered)
+        XCTAssertEqual(app.presence.unsentState, .home)
+
+        harness.tokens.failNextRotationJournalSave { $0.isEmpty }
+        do {
+            try await app.pairReceiptsByExchange()
+            XCTFail("Expected replayed journal cleanup to fail")
+        } catch DevicePairingError.storage {}
+        XCTAssertTrue(app.presence.reportingRefused, "Exchange replay did not install another bearer")
+        app.receiptPairing.refreshStatus()
+        XCTAssertTrue(harness.tokens.loadRotationJournal().isEmpty)
+        XCTAssertEqual(harness.tokens.load(), replacement)
+        XCTAssertTrue(app.presence.reportingRefused, "Status refresh kept the replacement's refusal")
+        XCTAssertEqual(app.presence.unsentState, .home)
+    }
+
+    func testStatusRefreshPromotesAnUnsavedReplacementAndClearsTheOldRefusal() async throws {
+        let enrolled = PresenceFixture.token(presence: true)
+        let harness = try await makeHarness(token: enrolled)
+        let app = harness.app
+        await harness.api.fail(with: [.unauthorized])
+        app.presence.handle(.exited)
+        try await waitUntil("old bearer refused") { app.presence.reportingRefused }
+        app.presence.handle(.entered)
+
+        harness.tokens.failNextSave()
+        do {
+            try await app.pairReceiptsByExchange()
+            XCTFail("Expected replacement save to fail")
+        } catch DevicePairingError.storage {}
+        XCTAssertEqual(harness.tokens.load(), enrolled)
+        XCTAssertTrue(app.presence.reportingRefused)
+        let replacement = try XCTUnwrap(harness.tokens.loadRotationJournal().first?.replacement)
+
+        await harness.api.hold()
+        app.receiptPairing.refreshStatus()
+        XCTAssertEqual(harness.tokens.load(), replacement)
+        XCTAssertTrue(harness.tokens.loadRotationJournal().isEmpty)
+        XCTAssertFalse(app.presence.reportingRefused, "Recovery clears the refusal before the report returns")
+        try await waitUntil("recovered bearer report in flight") { await harness.api.isHeld }
+        await harness.api.release()
+        try await waitUntil("recovered bearer delivered home") { app.presence.lastReported == .home }
+        let targets = await harness.api.targets
+        XCTAssertEqual(targets.map(\.credential), [enrolled.credential, replacement.credential])
+    }
+
     private enum PresenceStop: CaseIterable {
         case disable, withdrawal, unpair, signOut, replaceAccount
 
@@ -2812,6 +2995,27 @@ final class AlarmPresenceAppTests: XCTestCase {
                 let calls = await harness.api.states
                 XCTAssertEqual(calls, [.home])
             }
+        }
+    }
+
+    func testWithdrawalUnpairSignOutAndAccountSwitchCancelTheForegroundRetryTimer() async throws {
+        for action in [PresenceStop.withdrawal, .unpair, .signOut, .replaceAccount] {
+            let clock = FakeClock()
+            let gate = SleepGate()
+            let harness = try await makeHarness(token: PresenceFixture.token(presence: true),
+                                                sleep: { try await gate.sleep($0) }, now: { clock.now })
+            await harness.api.fail(with: [.retryable(delay: 300)])
+            harness.app.presence.enterForeground()
+            harness.app.presence.handle(.entered)
+            try await waitUntil("foreground timer is waiting before \(action)") { await gate.pending == 1 }
+
+            try await action.apply(to: harness)
+            try await waitUntil("\(action) cancelled the foreground timer") { await gate.pending == 0 }
+            XCTAssertNil(harness.app.presence.unsentState)
+            let calls = await harness.api.states
+            let waits = await gate.waits
+            XCTAssertEqual(calls, [.home])
+            XCTAssertEqual(waits, [.seconds(300)])
         }
     }
 

@@ -981,6 +981,11 @@ final class AppState {
         tempScale = TempScale(rawValue: UserDefaults.standard.string(forKey: Self.tempScaleKey) ?? "C") ?? .celsius
         appLanguage = UserDefaults.standard.string(forKey: Self.languageKey)
         receiptPairing.bindSessionStore(sessionStore)
+        receiptPairing.onRecoveredTokenInstall = { [weak presence = self.presence] token in
+            // A same-slot withdrawal may have arrived after the journaled exchange.
+            presence?.tokenInstalled(token.credential.tokenID, enrolledAgain: false)
+            presence?.deliverPending()
+        }
         self.presence.target = { [weak self] in self?.presenceTarget() }
         self.presence.onReady = { [weak self] in self?.pairForPresenceIfNeeded() }
         self.presence.isAllowed = { [weak self] in self?.presenceAllowedByCapabilities ?? false }
@@ -1821,8 +1826,8 @@ final class AppState {
     func enterForeground() {
         isInForeground = true
         lifecycleGeneration += 1
-        presence.enterForeground()
         receiptPairing.migrateStorageAccessibility()
+        presence.enterForeground()
         if didBootstrap, needsSessionRestore {
             Task { [weak self] in await self?.connect(configuredOnly: true) }
             return

@@ -303,6 +303,7 @@ final class PresenceReporter {
     func enterForeground() {
         isInForeground = true
         allowRefusedRetry()
+        deliverPending()
     }
 
     func enterBackground() {
@@ -620,10 +621,11 @@ final class PresenceReporter {
     }
 
     private func startDrain() {
-        let current = usableTarget
+        // Keep retry state while the credential is temporarily unreadable.
+        guard let current = usableTarget else { return }
         discardRetryAfter(forOtherTargetThan: current)
         if let foregroundRetry, foregroundRetry.target != current { cancelForegroundRetry() }
-        guard drainTask == nil, foregroundRetry == nil, let desired, current != nil,
+        guard drainTask == nil, foregroundRetry == nil, let desired,
               backgroundRefreshRun?.attempted?.revision != desired.revision else { return }
         let id = UUID()
         drainID = id
@@ -710,9 +712,8 @@ final class PresenceReporter {
         var run = started
         while isDrainCurrent(run), let next = desired {
             // Without a usable credential the newest state waits for the next foreground or refresh.
-            let current = usableTarget
-            discardRetryAfter(forOtherTargetThan: current)
-            guard let api, let target = current else { return }
+            guard let api, let target = usableTarget else { return }
+            discardRetryAfter(forOtherTargetThan: target)
             if let retryAfter {
                 let nextAttempt = run.nextAttempt(revision: next.revision, target: target)
                 guard await waitForRetryAfter(retryAfter.until, run: run, nextAttempt: nextAttempt) else { return }
@@ -766,7 +767,7 @@ final class PresenceReporter {
         foregroundRetryAttempt = 0
     }
 
-    private func discardRetryAfter(forOtherTargetThan current: PresenceReportTarget?) {
+    private func discardRetryAfter(forOtherTargetThan current: PresenceReportTarget) {
         guard let retryAfter, retryAfter.target != current else { return }
         self.retryAfter = nil
         retryAfterPause?.cancel()
