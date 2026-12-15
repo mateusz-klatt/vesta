@@ -230,6 +230,40 @@ final class PresenceFirstLaunchTests: XCTestCase {
         }
     }
 
+    func testColdLaunchReportsAfterAUserRefreshOverlapsTokenInstall() async throws {
+        let pairing = HeldLaunchPairingAPI()
+        let capabilities = Capabilities(
+            user: "owner", installation: [.presenceReport],
+            ownBudget: .init(permissions: [.budgetReceiptsAdd], canView: true,
+                             canUseReceipts: true, canManageDevices: true)
+        )
+        let harness = try await makeHarness(capabilities: capabilities, pairingAPI: pairing)
+        let launch = Task { await harness.app.bootstrap() }
+
+        do {
+            try await waitUntil("automatic exchange held") { await pairing.isHeld }
+            harness.location.onEvent?(.determined(nil))
+            await harness.app.refresh()
+            XCTAssertNil(harness.app.presence.unsentState)
+            XCTAssertEqual(harness.location.stateRequests, 1)
+            let before = await harness.api.targets
+            XCTAssertTrue(before.isEmpty)
+
+            harness.location.answer = .away
+            await pairing.release()
+            await launch.value
+            try await waitUntil("launch reported on the installed bearer") { harness.app.presence.lastReported == .away }
+            XCTAssertEqual(harness.location.stateRequests, 2)
+            let after = await harness.api.targets
+            XCTAssertEqual(after.map(\.credential), [pairing.replacement])
+        } catch {
+            launch.cancel()
+            await pairing.release()
+            await launch.value
+            throw error
+        }
+    }
+
     func testInterruptedExpirySamplesBeforeTheSignedOutProbeCompletes() async throws {
         let harness = try await makeHarness(interruptedClear: true)
         harness.location.answer = .away

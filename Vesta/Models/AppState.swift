@@ -1543,8 +1543,6 @@ final class AppState {
         }
         let withdrawal = presence.withdrawal
         let binding = presenceBinding
-        let fence = currentFence
-        let refreshSnapshot = currentRefreshSnapshot
         var installedToken: StoredReceiptDeviceToken?
         defer {
             // Reconcile with the current intent once this exchange settles, and send a place that was
@@ -1566,9 +1564,10 @@ final class AppState {
                     if let pendingWithdrawal, carriesPresence == false {
                         endPresenceWithdrawal(pendingWithdrawal)
                     }
-                    // Launch or explicit re-enrollment may have left no place to deliver.
+                    // Launch or re-enrollment may have left no place to deliver. Check current consent
+                    // and the reporting target even if authorization refreshed while the exchange settled.
                     if replacing || (refreshPresenceOnInstall && enrolledAgain),
-                       isCurrent(fence), matchesRefresh(refreshSnapshot), presence.isEnabled(for: binding),
+                       !Task.isCancelled, presence.isEnabled(for: binding),
                        presence.pendingWithdrawal == nil, presence.reenrollAfterWithdrawal == nil,
                        presence.unsentState == nil, !presence.isUnpaired, presenceTarget() != nil {
                         presence.refresh()
