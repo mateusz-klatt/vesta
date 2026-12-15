@@ -300,7 +300,7 @@ actor APIClient: HestiaAPI {
             do {
                 let alarmProbe = try await probeFeatures(on: origin, version: AlarmContract.memberAccessProbeVersion)
                 try Task.checkCancellation()
-                features.supportsAlarmMemberAccess = alarmProbe.features.supportsAlarmMemberAccess
+                features.supportsAlarmMemberAccess = alarmProbe.hasAlarmContractFlags
             } catch {
                 if APIError.isCancellation(error) { throw CancellationError() }
             }
@@ -308,30 +308,34 @@ actor APIClient: HestiaAPI {
         return features
     }
 
+    func probeLegacyAlarmPushSupport(on origin: URL) async throws -> Bool? {
+        try await probeFeatures(on: origin, version: AlarmContract.pushVersion).hasAlarmContractFlags
+    }
+
     private func probeFeatures(on origin: URL, version: String) async throws
-        -> (features: ServerFeatures, hasReceiptAdvertisement: Bool) {
+        -> (features: ServerFeatures, hasReceiptAdvertisement: Bool, hasAlarmContractFlags: Bool?) {
         try Task.checkCancellation()
         let metadata = AuthFeaturesMetadata()
         let probe = Client(serverURL: origin, transport: probeTransport, middlewares: [metadata])
         let headers = Operations.AuthFeatures.Input.Headers(xHestiaContractVersion: version)
         do {
-            guard case .ok(let ok) = try await probe.authFeatures(.init(headers: headers)) else { return (.legacy, false) }
+            guard case .ok(let ok) = try await probe.authFeatures(.init(headers: headers)) else {
+                return (.legacy, false, nil)
+            }
             let payload = try ok.body.json
             var features = payload.serverFeatures(qrOrigin: await metadata.origin, contractVersion: version)
             let groupAdvertised = await metadata.receiptDeviceGroupDetail
             features.receiptDeviceGroupDetail = version == ReceiptDeviceGroupContract.version
                 && features.supports(.deviceExchange) && groupAdvertised == true
-            if version == AlarmContract.memberAccessProbeVersion, features.supports(.capabilities) {
-                // Hestia omits every versioned flag when it rejects the requested contract.
-                features.supportsAlarmMemberAccess = await metadata.hasAlarmContractFlags
-            }
+            // Hestia omits every versioned flag when it rejects the requested contract.
+            let alarmFlags = features.supports(.capabilities) ? await metadata.hasAlarmContractFlags : nil
             try Task.checkCancellation()
-            return (features, payload.receiptDeviceEvidence != nil || payload.receiptDeviceTransactionSearch != nil)
+            return (features, payload.receiptDeviceEvidence != nil || payload.receiptDeviceTransactionSearch != nil, alarmFlags)
         } catch {
             let underlying = (error as? ClientError)?.underlyingError ?? error
             if let urlError = underlying as? URLError { throw urlError }
             if underlying is CancellationError { throw CancellationError() }
-            return (.legacy, false)
+            return (.legacy, false, nil)
         }
     }
 

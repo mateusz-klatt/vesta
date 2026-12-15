@@ -15,6 +15,16 @@ final class AlarmStore {
         case forbidden, modeRefused, acknowledgeRefused
     }
 
+    enum AckAllNotice: Equatable {
+        case listChanged, failed, refused, rateLimited(seconds: Int?)
+    }
+
+    struct AckAllConfirmation {
+        let boundaryID: String
+        fileprivate let access: Int
+        fileprivate let feature: Int
+    }
+
     private(set) var status: AlarmStatusWire?
     private(set) var events: [AlarmEventRecordWire] = []
     private(set) var nextCursor: String?
@@ -26,11 +36,18 @@ final class AlarmStore {
     private(set) var failure: Failure?
     /// Arming or disarming waits for this confirmation.
     private(set) var pendingConfirmation: AlarmSettableMode?
+    private(set) var pendingAckAll: AckAllConfirmation?
+    private(set) var ackAllNotice: AckAllNotice?
+    @ObservationIgnored private var ackAllFeatureRevision = 0
     private(set) var isCleared = false
     /// hestia refused a read: nothing is shown or offered until the grants are confirmed and a read succeeds.
     var isRefused: Bool { refusal.isRefused }
 
     @ObservationIgnored private let refusal: AlarmReadRefusal
+    @ObservationIgnored private let ackAll: AlarmAckAllState
+    @ObservationIgnored private let supportsMemberContract: @MainActor () -> Bool
+    @ObservationIgnored private let controlGeneration: @MainActor () -> Int
+    @ObservationIgnored private let onAckAllAfterClose: @MainActor () -> Void
 
     @ObservationIgnored private let api: any AlarmAPI
     @ObservationIgnored private let target: AlarmSessionTarget
@@ -64,7 +81,11 @@ final class AlarmStore {
          onForbidden: @escaping @MainActor () -> Void = {},
          onUnauthorized: @escaping @MainActor () -> Void = {},
          devices: AlarmDevicesStore? = nil,
-         refusal: AlarmReadRefusal? = nil) {
+         refusal: AlarmReadRefusal? = nil,
+         ackAll: AlarmAckAllState? = nil,
+         supportsMemberContract: @escaping @MainActor () -> Bool = { false },
+         controlGeneration: @escaping @MainActor () -> Int = { 0 },
+         onAckAllAfterClose: @escaping @MainActor () -> Void = {}) {
         self.api = api
         self.target = target
         self.pageSize = pageSize
@@ -75,6 +96,10 @@ final class AlarmStore {
         self.onForbidden = onForbidden
         self.onUnauthorized = onUnauthorized
         self.devices = devices
+        self.ackAll = ackAll ?? AlarmAckAllState()
+        self.supportsMemberContract = supportsMemberContract
+        self.controlGeneration = controlGeneration
+        self.onAckAllAfterClose = onAckAllAfterClose
         let refusal = refusal ?? AlarmReadRefusal()
         self.refusal = refusal
         failure = refusal.isRefused ? .forbidden : nil
@@ -85,6 +110,11 @@ final class AlarmStore {
     var showsPresenceDevices: Bool { !isCleared && !isRefused && devices?.hasManagementAccess == true }
     /// The arm or disarm dialog. It goes away with the grant.
     var isConfirming: Bool { pendingConfirmation != nil && canControl }
+    private var supportsAckAll: Bool { supportsMemberContract() && !ackAll.isUnsupported }
+    var canAcknowledgeAll: Bool { canControl && supportsAckAll && events.contains(where: \.canAcknowledge) }
+    var isConfirmingAckAll: Bool { pendingAckAll != nil && canControl && supportsAckAll }
+    var isAcknowledgingAll: Bool { ackAll.isInFlight }
+    var canStartAckAll: Bool { !isAcknowledgingAll && acknowledging.isEmpty }
 
     var hasMoreEvents: Bool { nextCursor != nil }
 
@@ -92,6 +122,7 @@ final class AlarmStore {
 
     /// The screen opened or the user pulled to refresh: the list starts over from page one.
     func load() async {
+        ackAllNotice = nil
         resetRequested = true
         await reload()
     }
@@ -167,7 +198,9 @@ final class AlarmStore {
         }
         do {
             async let statusRequest = api.alarmStatus(at: target)
-            async let pageRequest = readRows(covering: wanted, revision: revision)
+            let includeFireTime = supportsAckAll
+            async let pageRequest = readRows(covering: wanted, revision: revision, generation: captured,
+                                             includeFireTime: includeFireTime)
             let (loadedStatus, page) = try await (statusRequest, pageRequest)
             guard isLive(captured), revision == loadRevision else { return }
             if isRefused {
@@ -190,15 +223,16 @@ final class AlarmStore {
         }
     }
 
-    private func readRows(covering wanted: Int, revision: Int) async throws -> AlarmEventsPageWire {
+    private func readRows(covering wanted: Int, revision: Int, generation captured: Int,
+                          includeFireTime: Bool) async throws -> AlarmEventsPageWire {
         var rows: [AlarmEventRecordWire] = []
         var known: Set<String> = []
         var cursor: String?
         var hasNewRows: Bool
         // No page limit, so a refresh never drops a loaded page. One without a new row ends it.
         repeat {
-            let page = try await api.alarmEvents(cursor: cursor, limit: pageSize, at: target)
-            guard revision == loadRevision, !isCleared else { throw CancellationError() }
+            let page = try await api.alarmEvents(cursor: cursor, limit: pageSize, includeFireTime: includeFireTime, at: target)
+            guard revision == loadRevision, isLive(captured) else { throw CancellationError() }
             let newRows = page.events.filter { known.insert($0.id).inserted }
             rows += newRows
             hasNewRows = !newRows.isEmpty
@@ -233,7 +267,8 @@ final class AlarmStore {
             guard let cursor = nextCursor else { return }
             let revision = loadRevision
             do {
-                let page = try await api.alarmEvents(cursor: cursor, limit: pageSize, at: target)
+                let page = try await api.alarmEvents(cursor: cursor, limit: pageSize,
+                                                     includeFireTime: supportsAckAll, at: target)
                 guard isLive(captured) else { return }
                 // A reload since this page was requested replaced the list and its cursor: ask again.
                 guard revision == loadRevision else { continue }
@@ -318,7 +353,7 @@ final class AlarmStore {
     // MARK: - Acknowledge
 
     func acknowledge(_ event: AlarmEventRecordWire) async {
-        guard canControl, event.canAcknowledge, !acknowledging.contains(event.id) else { return }
+        guard canControl, event.canAcknowledge, !isAcknowledgingAll, !acknowledging.contains(event.id) else { return }
         let captured = generation
         acknowledging.insert(event.id)
         defer { if captured == generation { acknowledging.remove(event.id) } }
@@ -342,6 +377,89 @@ final class AlarmStore {
                 return
             }
             handle(error, as: .acknowledge)
+        }
+    }
+
+    /// Capture the newest visible fire, including one already acknowledged, in hestia's ordering.
+    func requestAcknowledgeAll() {
+        guard canAcknowledgeAll, canStartAckAll, pendingAckAll == nil else { return }
+        guard let boundary = events.filter({ $0.state == .fired })
+            .max(by: { ($0.occurredAt, $0.id) < ($1.occurredAt, $1.id) }) else { return }
+        pendingAckAll = AckAllConfirmation(boundaryID: boundary.id, access: controlGeneration(),
+                                          feature: ackAllFeatureRevision)
+    }
+
+    func cancelAcknowledgeAll() {
+        pendingAckAll = nil
+    }
+
+    func memberContractDidChange() {
+        invalidateEventContract()
+        let revision = loadRevision
+        let captured = generation
+        // The new contract can reload from page one while an old cursor request is still in flight.
+        Task { [weak self] in
+            guard let self, isLive(captured), revision == loadRevision else { return }
+            await reload()
+        }
+    }
+
+    private func invalidateEventContract() {
+        ackAllFeatureRevision += 1
+        cancelAcknowledgeAll()
+        nextCursor = nil
+        exhaustedCursor = nil
+        invalidateReads()
+    }
+
+    @discardableResult
+    func confirmAcknowledgeAll(_ presented: AckAllConfirmation? = nil) -> Task<Void, Never>? {
+        let confirmation = presented ?? pendingAckAll
+        cancelAcknowledgeAll()
+        guard let confirmation, canControl, supportsAckAll, canStartAckAll,
+              confirmation.access == controlGeneration(), confirmation.feature == ackAllFeatureRevision else { return nil }
+        let captured = generation
+        ackAll.isInFlight = true
+        ackAllNotice = nil
+        return Task { await sendAckAll(confirmation, generation: captured) }
+    }
+
+    private func sendAckAll(_ confirmation: AckAllConfirmation, generation captured: Int) async {
+        let access = confirmation.access
+        let feature = confirmation.feature
+        defer { ackAll.isInFlight = false }
+        guard isLive(captured), canControl, access == controlGeneration(), feature == ackAllFeatureRevision else { return }
+        do {
+            try await api.acknowledgeAllAlarmEvents(through: confirmation.boundaryID, at: target)
+            guard access == controlGeneration(), feature == ackAllFeatureRevision else { return }
+            guard isLive(captured), canControl else {
+                if isCleared { onAckAllAfterClose() }
+                return
+            }
+            invalidateReads()
+            await reload()
+        } catch {
+            guard isLive(captured), canControl, access == controlGeneration(),
+                  feature == ackAllFeatureRevision, !(error is CancellationError) else { return }
+            switch error as? AlarmAPIError {
+            case .ackAllUnsupported:
+                ackAll.isUnsupported = true
+                invalidateEventContract()
+                await reload()
+            case .unauthorized:
+                onUnauthorized()
+            case .forbidden:
+                ackAllNotice = .refused
+                onForbidden()
+            case .notFound, .conflict:
+                ackAllNotice = .listChanged
+                resetRequested = true
+                await reload()
+            case .rateLimited(let retryAfter):
+                ackAllNotice = .rateLimited(seconds: retryAfter.map { max(1, Int($0.rounded(.up))) })
+            default:
+                ackAllNotice = .failed
+            }
         }
     }
 
@@ -374,6 +492,7 @@ final class AlarmStore {
         changingMode = nil
         acknowledging = []
         pendingConfirmation = nil
+        cancelAcknowledgeAll()
     }
 
     private func isLive(_ captured: Int) -> Bool {
@@ -383,10 +502,12 @@ final class AlarmStore {
     private func hideRefusedData() {
         refusal.record()
         failure = .forbidden
+        ackAllNotice = nil
         status = nil
         events = []
         nextCursor = nil
         devices?.cancelRemoval()
+        cancelAcknowledgeAll()
         invalidateReads()
         // Asked for while the refused read ran. It is one more read, not a loop: only a new trigger asks again.
         startQueuedRefresh()
@@ -425,6 +546,14 @@ final class AlarmStore {
     }
 }
 
+/// One reservation and a remembered missing route per signed-in session.
+@MainActor
+@Observable
+final class AlarmAckAllState {
+    var isInFlight = false
+    var isUnsupported = false
+}
+
 /// hestia's refusal of an alarm read. One lives as long as the session, so it outlasts a closed alarm screen.
 @MainActor
 @Observable
@@ -452,6 +581,19 @@ extension AlarmStore.Failure {
         case .unavailable: "The alarm isn’t available on this server."
         case .forbidden: APIError.forbidden.message
         case .modeRefused, .acknowledgeRefused: "The server refused the change."
+        }
+    }
+}
+
+extension AlarmStore.AckAllNotice {
+    var message: LocalizedStringResource {
+        switch self {
+        case .listChanged: "The event list changed. Check the current events."
+        case .failed: "Couldn’t acknowledge all events. Try again."
+        case .refused: "The server refused the change."
+        case .rateLimited(let seconds?):
+            "Too many requests. Try again in \(seconds) seconds."
+        case .rateLimited(nil): "Too many changes. Wait a moment and try again."
         }
     }
 }

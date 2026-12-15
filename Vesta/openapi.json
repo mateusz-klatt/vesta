@@ -123,6 +123,12 @@
             "pattern": "^[0-9a-fA-F]{64}$",
             "title": "Token",
             "type": "string"
+          },
+          "registration_id": {
+            "description": "An opaque random id that the app makes for each sign-in. POST stores it exactly as sent, and without it clears a stored one. Alerts carry it as registration_id, in the FCM data or beside aps. DELETE with it removes only the registration that has exactly this id, and still answers ok if there is none. Accepted from 0.102.0.",
+            "pattern": "^[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$",
+            "title": "Registration Id",
+            "type": "string"
           }
         },
         "required": [
@@ -186,6 +192,18 @@
             ],
             "title": "State",
             "type": "string"
+          },
+          "fire_at": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Fire timestamp in Unix seconds, included on event list responses from 0.103.0. For newly fired events this is when the fire was recorded. Null for pending, cancelled, or undated fired events.",
+            "title": "Fire At"
           }
         },
         "required": [
@@ -246,6 +264,12 @@
             "minLength": 1,
             "pattern": "^[!-~]+$",
             "title": "Token",
+            "type": "string"
+          },
+          "registration_id": {
+            "description": "An opaque random id that the app makes for each sign-in. POST stores it exactly as sent, and without it clears a stored one. Alerts carry it as registration_id, in the FCM data or beside aps. DELETE with it removes only the registration that has exactly this id, and still answers ok if there is none. Accepted from 0.102.0.",
+            "pattern": "^[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$",
+            "title": "Registration Id",
             "type": "string"
           }
         },
@@ -433,6 +457,12 @@
           "device_install_id": {
             "pattern": "^[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$",
             "title": "Device Install Id",
+            "type": "string"
+          },
+          "registration_id": {
+            "description": "An opaque random id that the app makes for each sign-in. POST stores it exactly as sent, and without it clears a stored one. Alerts carry it as registration_id, in the FCM data or beside aps. DELETE with it removes only the registration that has exactly this id, and still answers ok if there is none. Accepted from 0.102.0.",
+            "pattern": "^[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$",
+            "title": "Registration Id",
             "type": "string"
           }
         },
@@ -8383,6 +8413,43 @@
         ],
         "title": "BudgetReceiptFxStatedRate",
         "type": "object"
+      },
+      "AlarmAckAllRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "through": {
+            "description": "ID of the newest event shown as fired, ordered by occurred_at and then id. Choose it from the loaded fired events and the displayed fired alert, including acknowledged fires, before asking for confirmation. Pending and cancelled events are not eligible.",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Through",
+            "type": "string"
+          }
+        },
+        "required": [
+          "through"
+        ],
+        "title": "AlarmAckAllRequest",
+        "type": "object"
+      },
+      "AlarmAckAllResult": {
+        "properties": {
+          "acknowledged": {
+            "minimum": 0,
+            "title": "Acknowledged",
+            "type": "integer"
+          },
+          "ok": {
+            "const": true,
+            "title": "Ok",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ok",
+          "acknowledged"
+        ],
+        "title": "AlarmAckAllResult",
+        "type": "object"
       }
     }
   },
@@ -12722,6 +12789,127 @@
         },
         "summary": "Find booked outflows for manual receipt linking with a receipt-review device token.",
         "x-required-permission": "budget.receipts.match",
+        "x-required-role": "admin"
+      }
+    },
+    "/api/alarm/events/ack-all": {
+      "post": {
+        "description": "Requires alarm.control. Before confirmation, capture the newest event shown as fired. The request acknowledges retained, unacknowledged fired events up to and including that boundary in occurred_at and id order. Other events qualify only when their fire_at is known and no later than the boundary's fire_at. A boundary without fire_at can acknowledge only itself. Only five requests per minute per person. Available from 0.103.0.",
+        "operationId": "ackAllAlarmEvents",
+        "parameters": [
+          {
+            "description": "At least 0.103.0.",
+            "in": "header",
+            "name": "X-Hestia-Contract-Version",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AlarmAckAllRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlarmAckAllResult"
+                }
+              }
+            },
+            "description": "number of newly acknowledged events, possibly zero"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlError"
+                }
+              }
+            },
+            "description": "invalid request or contract version"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlError"
+                }
+              }
+            },
+            "description": "authentication required"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlError"
+                }
+              }
+            },
+            "description": "permission or origin denied"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlError"
+                }
+              }
+            },
+            "description": "unknown or expired boundary event"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlError"
+                }
+              }
+            },
+            "description": "alarm_event_not_fired: the boundary is pending or cancelled"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlError"
+                }
+              }
+            },
+            "description": "rate limited",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until another bulk acknowledgement is allowed.",
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ControlError"
+                }
+              }
+            },
+            "description": "alarm database or authorization unavailable"
+          }
+        },
+        "summary": "Acknowledge fired alarm events through a seen fire",
+        "x-required-permission": "alarm.control",
         "x-required-role": "admin"
       }
     }

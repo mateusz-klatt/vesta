@@ -27,6 +27,7 @@ final class DefaultsAlarmPushStore: AlarmPushPreferenceStoring {
         static let account = "vesta.alarmPush.account"
         static let fingerprint = "vesta.alarmPush.registered"
         static let installID = "vesta.alarmPush.installID"
+        static let registration = "vesta.alarmPush.binding"
     }
 
     private let defaults: UserDefaults
@@ -48,6 +49,17 @@ final class DefaultsAlarmPushStore: AlarmPushPreferenceStoring {
         set { defaults.set(newValue, forKey: Key.fingerprint) }
     }
 
+    var registration: AlarmPushBinding? {
+        get {
+            guard let data = defaults.data(forKey: Key.registration) else { return nil }
+            return try? JSONDecoder().decode(AlarmPushBinding.self, from: data)
+        }
+        set {
+            let data = newValue.flatMap { try? JSONEncoder().encode($0) }
+            defaults.set(data, forKey: Key.registration)
+        }
+    }
+
     var installID: String {
         if let stored = defaults.string(forKey: Key.installID), UUID(uuidString: stored) != nil { return stored }
         let created = UUID().uuidString.lowercased()
@@ -62,6 +74,7 @@ final class MemoryAlarmPushStore: AlarmPushPreferenceStoring {
     var isEnabled = false
     var account: String?
     var registeredFingerprint: String?
+    var registration: AlarmPushBinding?
     let installID: String
 
     init(installID: String = UUID().uuidString.lowercased()) { self.installID = installID }
@@ -83,24 +96,28 @@ final class AlarmPushInbox {
         case registered(Data)
         case registrationFailed
         /// The user tapped an alarm notification.
-        case opened
+        case opened(registrationID: String?)
         /// An alarm notification arrived while Vesta was in the foreground.
-        case received
+        case received(registrationID: String?)
     }
 
     static let shared = AlarmPushInbox()
 
     private var pending: [Event] = []
-    private var sink: (@MainActor (Event) -> Void)?
+    private var sink: (@MainActor (Event) -> Bool)?
 
-    func attach(_ sink: @escaping @MainActor (Event) -> Void) {
+    func attach(_ sink: @escaping @MainActor (Event) -> Bool) {
         self.sink = sink
         let queued = pending
         pending = []
-        queued.forEach(sink)
+        for event in queued { _ = sink(event) }
     }
 
-    func post(_ event: Event) {
-        if let sink { sink(event) } else { pending.append(event) }
+    @discardableResult
+    func post(_ event: Event) -> Bool {
+        if let sink { return sink(event) }
+        if case .received = event { return false }
+        pending.append(event)
+        return false
     }
 }

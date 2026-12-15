@@ -21,7 +21,7 @@ struct VestaApp: App {
             await presence.backgroundRefresh()
         }
         _app = State(initialValue: state)
-        AlarmPushInbox.shared.attach { [weak state] event in state?.handleAlarmPush(event) }
+        AlarmPushInbox.shared.attach { [weak state] event in state?.handleAlarmPush(event) ?? false }
     }
 
     var body: some Scene {
@@ -86,13 +86,20 @@ final class VestaAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificatio
     // hestia's alert is generic; every Vesta notification is an alarm, so a tap opens the alarm screen.
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
                                             withCompletionHandler completionHandler: @escaping () -> Void) {
-        Task { @MainActor in AlarmPushInbox.shared.post(.opened) }
+        let id = alarmRegistrationID(in: response.notification)
+        Task { @MainActor in AlarmPushInbox.shared.post(.opened(registrationID: id)) }
         completionHandler()
     }
 
-    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
-                                            withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
-        Task { @MainActor in AlarmPushInbox.shared.post(.received) }
-        completionHandler([.banner, .list, .sound])
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification)
+        async -> UNNotificationPresentationOptions {
+        let id = alarmRegistrationID(in: notification)
+        let present = await AlarmPushInbox.shared.post(.received(registrationID: id))
+        return present ? [.banner, .list, .sound] : []
+    }
+
+    private nonisolated func alarmRegistrationID(in notification: UNNotification) -> String? {
+        guard let value = notification.request.content.userInfo["registration_id"] else { return nil }
+        return value as? String ?? ""
     }
 }

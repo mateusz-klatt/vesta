@@ -83,6 +83,21 @@ struct BearerAuthMiddleware: ClientMiddleware {
         Operations.ExchangeNativeSession.id: delegatedBudgetContractVersion,
         Operations.GetBudgetAnalyticsTransactions.id: receiptLinkContractVersion,
     ]
+
+    /// Alarm requests use a captured session in AlarmSessionMiddleware.
+    static func applyAlarmContract(to request: inout HTTPRequest, operationID: String,
+                                   legacyPush: Bool, includeFireTime: Bool) {
+        switch operationID {
+        case Operations.RegisterAlarmPushToken.id, Operations.UnregisterAlarmPushToken.id:
+            request.headerFields[contractHeader] = legacyPush ? AlarmContract.pushVersion : AlarmContract.pushRegistrationVersion
+        case Operations.AckAllAlarmEvents.id:
+            request.headerFields[contractHeader] = AlarmContract.memberAccessProbeVersion
+        case Operations.ListAlarmEvents.id where includeFireTime:
+            request.headerFields[contractHeader] = AlarmContract.memberAccessProbeVersion
+        default:
+            break
+        }
+    }
     private static let budgetReadPaths = [
         Operations.GetBudgetAnalyticsMonthlyBudget.id: "/api/budget/analytics/monthly-budget",
         Operations.GetBudgetAnalyticsTransactions.id: "/api/budget/analytics/transactions",

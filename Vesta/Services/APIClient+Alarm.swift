@@ -65,8 +65,11 @@ extension APIClient: PresenceWithdrawingAPI {
 /// The alarm screen and push registration use the actor's captured session bearer.
 /// HTTP failures map before generated decoding.
 extension APIClient: AlarmAPI, AlarmPushAPI {
-    private func alarmClient(_ target: AlarmSessionTarget) -> Client {
-        Client(serverURL: target.origin, transport: transport, middlewares: [AlarmSessionMiddleware(target: target)])
+    private func alarmClient(_ target: AlarmSessionTarget, legacyPush: Bool = false,
+                             includeFireTime: Bool = false) -> Client {
+        Client(serverURL: target.origin, transport: transport, middlewares: [
+            AlarmSessionMiddleware(target: target, legacyPush: legacyPush, includeFireTime: includeFireTime)
+        ])
     }
 
     private func alarmCall<T>(_ body: () async throws -> T) async throws -> T {
@@ -88,8 +91,14 @@ extension APIClient: AlarmAPI, AlarmPushAPI {
     }
 
     func alarmEvents(cursor: String?, limit: Int, at target: AlarmSessionTarget) async throws -> AlarmEventsPageWire {
+        try await alarmEvents(cursor: cursor, limit: limit, includeFireTime: false, at: target)
+    }
+
+    func alarmEvents(cursor: String?, limit: Int, includeFireTime: Bool,
+                     at target: AlarmSessionTarget) async throws -> AlarmEventsPageWire {
         try await alarmCall {
-            try await alarmClient(target).listAlarmEvents(query: .init(limit: limit, cursor: cursor)).ok.body.json
+            try await alarmClient(target, includeFireTime: includeFireTime)
+                .listAlarmEvents(query: .init(limit: limit, cursor: cursor)).ok.body.json
         }
     }
 
@@ -101,22 +110,45 @@ extension APIClient: AlarmAPI, AlarmPushAPI {
         try await alarmCall { try await alarmClient(target).ackAlarmEvent(body: .json(.init(id: id))).ok.body.json.event }
     }
 
+    func acknowledgeAllAlarmEvents(through id: String, at target: AlarmSessionTarget) async throws {
+        let result = try await alarmCall {
+            try await alarmClient(target).ackAllAlarmEvents(
+                headers: .init(xHestiaContractVersion: AlarmContract.memberAccessProbeVersion), body: .json(.init(through: id))
+            ).ok.body.json
+        }
+        guard result.ok, result.acknowledged >= 0 else { throw AlarmAPIError.transient }
+    }
+
     func registerAlarmPush(_ registration: AlarmPushRegistration, at target: AlarmSessionTarget) async throws {
         let request = AlarmPushRegisterRequestWire(deviceInstallId: registration.installID, provider: "apns",
-                                                   token: registration.token, env: registration.environment.rawValue)
-        _ = try await alarmCall {
-            try await alarmClient(target).registerAlarmPushToken(
+                                                   token: registration.token, env: registration.environment.rawValue,
+                                                   registrationId: registration.registrationID)
+        try await pushCall(at: target) {
+            try await alarmClient(target, legacyPush: registration.registrationID == nil).registerAlarmPushToken(
                 headers: .init(xHestiaContractVersion: AlarmContract.pushVersion), body: .json(request)
-            ).ok
+            ).ok.body.json
         }
     }
 
-    func unregisterAlarmPush(installID: String, at target: AlarmSessionTarget) async throws {
-        _ = try await alarmCall {
-            try await alarmClient(target).unregisterAlarmPushToken(
+    func unregisterAlarmPush(installID: String, registrationID: String? = nil, at target: AlarmSessionTarget) async throws {
+        try await pushCall(at: target) {
+            try await alarmClient(target, legacyPush: registrationID == nil).unregisterAlarmPushToken(
                 headers: .init(xHestiaContractVersion: AlarmContract.pushVersion),
-                body: .json(.init(deviceInstallId: installID))
-            ).ok
+                body: .json(.init(deviceInstallId: installID, registrationId: registrationID))
+            ).ok.body.json
+        }
+    }
+
+    private func pushCall(at target: AlarmSessionTarget, _ send: () async throws -> AlarmOkWire) async throws {
+        do {
+            let result = try await alarmCall(send)
+            guard result.ok else { throw AlarmAPIError.transient }
+        } catch AlarmAPIError.missingPushRoute {
+            // Legacy hestia sends an empty 404. Confirm it also omits all versioned features at 0.91.0
+            // before treating that response as a missing route. A proxy can also send an empty 404.
+            let supported = try? await probeLegacyAlarmPushSupport(on: target.origin)
+            try Task.checkCancellation()
+            throw supported == false ? AlarmAPIError.unavailable : AlarmAPIError.transient
         }
     }
 }

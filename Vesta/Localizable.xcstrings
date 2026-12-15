@@ -98228,6 +98228,2036 @@
           }
         }
       }
+    },
+    "Acknowledge all": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تأكيد الكل"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "সবগুলোর প্রাপ্তি নিশ্চিত করুন"
+          }
+        },
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Potvrdi sve"
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Potvrdit vše"
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kvittér alle"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alle bestätigen"
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Επιβεβαίωση όλων"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Acknowledge all"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Confirmar todo"
+          }
+        },
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تأیید همه"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kuittaa kaikki"
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kumpirmahin lahat"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tout acquitter"
+          }
+        },
+        "ga": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deimhnigh gach ceann"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "אישור הכול"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "सभी अलार्म स्वीकार करें"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Potvrdi sve"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Összes nyugtázása"
+          }
+        },
+        "hy": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Հաստատել բոլորը"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tandai semua sudah dilihat"
+          }
+        },
+        "is": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Staðfesta allar"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conferma tutti"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "すべて確認済みにする"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "모두 확인"
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Patvirtinti visus"
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apstiprināt visas"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sahkan semua"
+          }
+        },
+        "my": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "အားလုံးကို အသိအမှတ်ပြုရန်"
+          }
+        },
+        "nb": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bekreft alle"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alles bevestigen"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Potwierdź wszystkie"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Confirmar todos"
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Confirmă toate alarmele"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Подтвердить все"
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Potvrdiť všetky"
+          }
+        },
+        "sq": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Konfirmoji të gjitha"
+          }
+        },
+        "sr-Latn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Potvrdi sve"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kvittera alla"
+          }
+        },
+        "sw": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Thibitisha zote"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "รับทราบทั้งหมด"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tümünü onayla"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Підтвердити всі"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xác nhận tất cả"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "全部确认"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "全部確認"
+          }
+        }
+      }
+    },
+    "Acknowledge all fired events up to now, including older events that aren’t shown?": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "هل تريد تأكيد كل أحداث الإنذار التي وقعت حتى الآن، بما فيها الأحداث الأقدم غير المعروضة؟"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "এখন পর্যন্ত ঘটে যাওয়া সব অ্যালার্ম ঘটনা নিশ্চিত করবেন? এখানে দেখানো হয়নি এমন পুরোনো ঘটনাগুলোও এর মধ্যে রয়েছে।"
+          }
+        },
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Potvrditi sve dosadašnje alarmne događaje, uključujući starije događaje koji nisu prikazani?"
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Potvrdit všechny dosud spuštěné poplachy, včetně starších, které se tu nezobrazují?"
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vil du kvittere for alle alarmer, der er udløst indtil nu, også de ældre, der ikke vises her?"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alle bisher ausgelösten Alarmereignisse bestätigen, auch ältere, die hier nicht angezeigt werden?"
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Θέλετε να επιβεβαιώσετε όλα τα συμβάντα συναγερμού που έχουν ενεργοποιηθεί μέχρι τώρα, συμπεριλαμβανομένων των παλαιότερων που δεν εμφανίζονται εδώ;"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Acknowledge all fired events up to now, including older events that aren’t shown?"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Confirmar todos los eventos de alarma activados hasta ahora, incluidos los anteriores que no se muestran aquí?"
+          }
+        },
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "همهٔ رویدادهای هشداری را که تا این لحظه رخ داده‌اند تأیید می‌کنید، حتی رویدادهای قدیمی‌تری که اینجا نمایش داده نمی‌شوند؟"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kuitataanko kaikki tähän mennessä lauenneet hälytykset, myös vanhemmat, jotka eivät näy tässä?"
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kukumpirmahin ba ang lahat ng pangyayari na nag-trigger ng alarma hanggang ngayon, kasama ang mga mas luma na hindi nakikita rito?"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Acquitter tous les événements d’alarme déclenchés jusqu’à présent, y compris les plus anciens qui ne sont pas affichés ici ?"
+          }
+        },
+        "ga": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ar mhaith leat gach teagmhas aláraim a tharla go dtí seo a dheimhniú, na teagmhais níos sine nach dtaispeántar anseo san áireamh?"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "לאשר את כל אירועי האזעקה שהתרחשו עד עכשיו, כולל אירועים קודמים שלא מוצגים כאן?"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "क्या अब तक ट्रिगर हुई सभी अलार्म घटनाओं की पुष्टि करें? इसमें वे पुरानी घटनाएँ भी शामिल हैं जो यहाँ नहीं दिख रही हैं।"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Potvrditi sve dosadašnje alarmne događaje, uključujući starije događaje koji nisu prikazani?"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nyugtázod az összes eddigi riasztási eseményt, beleértve a listában nem látható régebbieket is?"
+          }
+        },
+        "hy": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Հաստատե՞լ մինչ այժմ տեղի ունեցած բոլոր ահազանգերը, ներառյալ այստեղ չցուցադրվող ավելի վաղ ահազանգերը։"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tandai semua peristiwa alarm yang terpicu hingga saat ini sebagai sudah dilihat, termasuk peristiwa lama yang tidak ditampilkan di sini?"
+          }
+        },
+        "is": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Staðfesta öll viðvörunaratvik sem hafa orðið fram að þessu, líka eldri atvik sem sjást ekki hér?"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Confermare tutti gli eventi di allarme scattati finora, compresi quelli meno recenti che non sono mostrati qui?"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "これまでに発生したすべての警報イベントを確認済みにしますか？ここに表示されていない過去のイベントも含まれます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "지금까지 발생한 모든 경보 이벤트를 확인 처리할까요? 여기에 표시되지 않은 이전 이벤트도 포함됩니다."
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Patvirtinti visus iki šiol suveikusius pavojaus signalus, įskaitant senesnius, kurie čia nerodomi?"
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apstiprināt visus līdz šim aktivizētos trauksmes notikumus, tostarp senākus, kas šeit nav redzami?"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sahkan semua peristiwa penggera yang tercetus setakat ini, termasuk peristiwa lama yang tidak dipaparkan di sini?"
+          }
+        },
+        "my": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ယခုအချိန်အထိ ဖြစ်ပေါ်ခဲ့သော အချက်ပေးဖြစ်ရပ်အားလုံးကို အတည်ပြုမလား။ ဤနေရာတွင် မပြထားသော ယခင်ဖြစ်ရပ်များလည်း ပါဝင်သည်။"
+          }
+        },
+        "nb": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kvittere for alle alarmhendelser som er utløst til nå, også eldre hendelser som ikke vises her?"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alle alarmgebeurtenissen bevestigen die tot nu toe zijn geactiveerd, ook oudere gebeurtenissen die hier niet worden weergegeven?"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Potwierdzić wszystkie dotychczasowe zdarzenia alarmowe, w tym starsze zdarzenia, których tu nie widać?"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Confirmar todos os eventos de alarme disparados até agora, incluindo os mais antigos que não aparecem aqui?"
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Confirmi toate evenimentele de alarmă declanșate până acum, inclusiv pe cele mai vechi care nu sunt afișate aici?"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Подтвердить все срабатывания сигнализации к этому моменту, включая более ранние, которые здесь не показаны?"
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Potvrdiť všetky doteraz spustené alarmy vrátane starších, ktoré sa tu nezobrazujú?"
+          }
+        },
+        "sq": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "T’i konfirmosh të gjitha ngjarjet e alarmit që kanë ndodhur deri tani, përfshirë ato më të vjetrat që nuk shfaqen këtu?"
+          }
+        },
+        "sr-Latn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Potvrditi sve alarmne događaje do sada, uključujući starije događaje koji nisu prikazani?"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vill du kvittera alla larm som har utlösts hittills, även äldre larm som inte visas här?"
+          }
+        },
+        "sw": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unataka kuthibitisha matukio yote ya kengele yaliyotokea hadi sasa, pamoja na yale ya awali ambayo hayaonyeshwi hapa?"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "รับทราบเหตุการณ์แจ้งเตือนทั้งหมดที่เกิดขึ้นจนถึงตอนนี้ รวมถึงเหตุการณ์ก่อนหน้าที่ไม่ได้แสดงที่นี่หรือไม่?"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Şimdiye kadar tetiklenen tüm alarm olayları, burada gösterilmeyen eski olaylar da dahil olmak üzere onaylansın mı?"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Підтвердити всі спрацювання сигналізації до цього моменту, включно з попередніми, яких тут не видно?"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xác nhận tất cả sự kiện báo động đã kích hoạt đến thời điểm này, kể cả các sự kiện cũ hơn không hiển thị ở đây?"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "要确认截至目前已触发的所有警报事件吗？这也包括未显示的较早事件。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "要確認截至目前已觸發的所有警報事件嗎？這也包括未顯示的較早事件。"
+          }
+        }
+      }
+    },
+    "The event list changed. Check the current events.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تغيّرت قائمة الأحداث. تحقق من الأحداث الحالية."
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ঘটনার তালিকা পরিবর্তিত হয়েছে। বর্তমান ঘটনাগুলো দেখুন।"
+          }
+        },
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lista događaja se promijenila. Provjerite trenutne događaje."
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seznam událostí se změnil. Zkontrolujte aktuální události."
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hændelseslisten er ændret. Tjek de aktuelle hændelser."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Ereignisliste hat sich geändert. Prüfe die aktuellen Ereignisse."
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Η λίστα συμβάντων άλλαξε. Ελέγξτε τα τρέχοντα συμβάντα."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The event list changed. Check the current events."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La lista de eventos cambió. Revisa los eventos actuales."
+          }
+        },
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "فهرست رویدادها تغییر کرد. رویدادهای فعلی را بررسی کنید."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tapahtumaluettelo muuttui. Tarkista nykyiset tapahtumat."
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nagbago ang listahan ng mga event. Tingnan ang mga kasalukuyang event."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La liste des événements a changé. Vérifiez les événements actuels."
+          }
+        },
+        "ga": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "D’athraigh liosta na dteagmhas. Seiceáil na teagmhais reatha."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "רשימת האירועים השתנתה. בדקו את האירועים הנוכחיים."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "घटनाओं की सूची बदल गई है। मौजूदा घटनाएँ देखें।"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Popis događaja se promijenio. Provjerite trenutačne događaje."
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Az eseménylista megváltozott. Ellenőrizd az aktuális eseményeket."
+          }
+        },
+        "hy": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Իրադարձությունների ցանկը փոխվել է։ Ստուգեք ընթացիկ իրադարձությունները։"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Daftar peristiwa telah berubah. Periksa peristiwa saat ini."
+          }
+        },
+        "is": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Atvikalistinn breyttist. Athugaðu núverandi atvik."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L’elenco degli eventi è cambiato. Controlla gli eventi attuali."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "イベント一覧が変更されました。現在のイベントを確認してください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이벤트 목록이 변경되었습니다. 현재 이벤트를 확인하세요."
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Įvykių sąrašas pasikeitė. Patikrinkite dabartinius įvykius."
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Notikumu saraksts mainījās. Pārbaudiet pašreizējos notikumus."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Senarai peristiwa telah berubah. Semak peristiwa semasa."
+          }
+        },
+        "my": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ဖြစ်ရပ်စာရင်း ပြောင်းလဲသွားပါပြီ။ လက်ရှိဖြစ်ရပ်များကို စစ်ဆေးပါ။"
+          }
+        },
+        "nb": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hendelseslisten ble endret. Sjekk de gjeldende hendelsene."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "De gebeurtenissenlijst is gewijzigd. Bekijk de huidige gebeurtenissen."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lista zdarzeń się zmieniła. Sprawdź bieżące zdarzenia."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A lista de eventos mudou. Confira os eventos atuais."
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lista de evenimente s-a schimbat. Verifică evenimentele actuale."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Список событий изменился. Проверьте текущие события."
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zoznam udalostí sa zmenil. Skontrolujte aktuálne udalosti."
+          }
+        },
+        "sq": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lista e ngjarjeve ndryshoi. Kontrollo ngjarjet aktuale."
+          }
+        },
+        "sr-Latn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lista događaja se promenila. Proverite trenutne događaje."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Händelselistan har ändrats. Kontrollera aktuella händelser."
+          }
+        },
+        "sw": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Orodha ya matukio imebadilika. Angalia matukio ya sasa."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "รายการเหตุการณ์มีการเปลี่ยนแปลง โปรดตรวจสอบเหตุการณ์ปัจจุบัน"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Olay listesi değişti. Güncel olayları kontrol edin."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Список подій змінився. Перевірте поточні події."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Danh sách sự kiện đã thay đổi. Hãy kiểm tra các sự kiện hiện tại."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "事件列表已更改。请查看当前事件。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "事件清單已變更。請查看目前的事件。"
+          }
+        }
+      }
+    },
+    "Couldn’t acknowledge all events. Try again.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تعذّر تأكيد جميع الأحداث. حاول مرة أخرى."
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "সব ঘটনা স্বীকার করা যায়নি। আবার চেষ্টা করুন।"
+          }
+        },
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nije moguće potvrditi sve događaje. Pokušajte ponovo."
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Všechny události se nepodařilo potvrdit. Zkuste to znovu."
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alle hændelser kunne ikke kvitteres. Prøv igen."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nicht alle Ereignisse konnten bestätigt werden. Versuche es erneut."
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Δεν ήταν δυνατή η επιβεβαίωση όλων των συμβάντων. Δοκιμάστε ξανά."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn’t acknowledge all events. Try again."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudieron confirmar todos los eventos. Inténtalo de nuevo."
+          }
+        },
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تأیید همه رویدادها ممکن نشد. دوباره امتحان کنید."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kaikkia tapahtumia ei voitu kuitata. Yritä uudelleen."
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hindi ma-acknowledge ang lahat ng event. Subukang muli."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible d’acquitter tous les événements. Réessayez."
+          }
+        },
+        "ga": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Níorbh fhéidir na teagmhais go léir a admháil. Bain triail eile as."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "לא ניתן היה לאשר את כל האירועים. נסו שוב."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "सभी घटनाओं की पुष्टि नहीं हो सकी। फिर से कोशिश करें।"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nije moguće potvrditi sve događaje. Pokušajte ponovno."
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nem sikerült minden eseményt nyugtázni. Próbáld újra."
+          }
+        },
+        "hy": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Չհաջողվեց հաստատել բոլոր իրադարձությունները։ Կրկին փորձեք։"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tidak dapat mengonfirmasi semua peristiwa. Coba lagi."
+          }
+        },
+        "is": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ekki tókst að staðfesta öll atvik. Reyndu aftur."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossibile confermare tutti gli eventi. Riprova."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "すべてのイベントを確認済みにできませんでした。もう一度お試しください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "모든 이벤트를 확인 처리할 수 없습니다. 다시 시도하세요."
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nepavyko patvirtinti visų įvykių. Bandykite dar kartą."
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Neizdevās apstiprināt visus notikumus. Mēģiniet vēlreiz."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tidak dapat mengakui semua peristiwa. Cuba lagi."
+          }
+        },
+        "my": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ဖြစ်ရပ်အားလုံးကို အတည်ပြု၍ မရပါ။ ထပ်စမ်းကြည့်ပါ။"
+          }
+        },
+        "nb": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kunne ikke kvittere for alle hendelsene. Prøv igjen."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Niet alle gebeurtenissen konden worden bevestigd. Probeer het opnieuw."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nie udało się potwierdzić wszystkich zdarzeń. Spróbuj ponownie."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível confirmar todos os eventos. Tente novamente."
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nu s-au putut confirma toate evenimentele. Încearcă din nou."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось подтвердить все события. Попробуйте ещё раз."
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Všetky udalosti sa nepodarilo potvrdiť. Skúste to znova."
+          }
+        },
+        "sq": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nuk u konfirmuan dot të gjitha ngjarjet. Provo përsëri."
+          }
+        },
+        "sr-Latn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nije moguće potvrditi sve događaje. Pokušajte ponovo."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Det gick inte att kvittera alla händelser. Försök igen."
+          }
+        },
+        "sw": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Imeshindikana kuthibitisha matukio yote. Jaribu tena."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ไม่สามารถรับทราบเหตุการณ์ทั้งหมดได้ โปรดลองอีกครั้ง"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tüm olaylar onaylanamadı. Tekrar deneyin."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не вдалося підтвердити всі події. Спробуйте ще раз."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không thể xác nhận tất cả sự kiện. Hãy thử lại."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法确认全部事件。请重试。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無法確認全部事件。請再試一次。"
+          }
+        }
+      }
+    },
+    "Too many requests. Try again in %lld seconds.": {
+      "localizations": {
+        "ar": {
+          "variations": {
+            "plural": {
+              "zero": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "طلبات كثيرة جدًا. حاول مجددًا بعد %lld ثانية."
+                }
+              },
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "طلبات كثيرة جدًا. حاول مجددًا بعد ثانية واحدة (%lld)."
+                }
+              },
+              "two": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "طلبات كثيرة جدًا. حاول مجددًا بعد ثانيتين (%lld)."
+                }
+              },
+              "few": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "طلبات كثيرة جدًا. حاول مجددًا بعد %lld ثوانٍ."
+                }
+              },
+              "many": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "طلبات كثيرة جدًا. حاول مجددًا بعد %lld ثانية."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "طلبات كثيرة جدًا. حاول مجددًا بعد %lld ثانية."
+                }
+              }
+            }
+          }
+        },
+        "bn": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "অনেক বেশি অনুরোধ করা হয়েছে। %lld সেকেন্ড পরে আবার চেষ্টা করুন।"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "অনেক বেশি অনুরোধ করা হয়েছে। %lld সেকেন্ড পরে আবার চেষ্টা করুন।"
+                }
+              }
+            }
+          }
+        },
+        "bs": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Previše zahtjeva. Pokušajte ponovo za %lld sekundu."
+                }
+              },
+              "few": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Previše zahtjeva. Pokušajte ponovo za %lld sekunde."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Previše zahtjeva. Pokušajte ponovo za %lld sekundi."
+                }
+              }
+            }
+          }
+        },
+        "cs": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Příliš mnoho požadavků. Zkuste to znovu za %lld sekundu."
+                }
+              },
+              "few": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Příliš mnoho požadavků. Zkuste to znovu za %lld sekundy."
+                }
+              },
+              "many": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Příliš mnoho požadavků. Zkuste to znovu za %lld sekundy."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Příliš mnoho požadavků. Zkuste to znovu za %lld sekund."
+                }
+              }
+            }
+          }
+        },
+        "da": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "For mange anmodninger. Prøv igen om %lld sekund."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "For mange anmodninger. Prøv igen om %lld sekunder."
+                }
+              }
+            }
+          }
+        },
+        "de": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Zu viele Anfragen. Versuche es in %lld Sekunde erneut."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Zu viele Anfragen. Versuche es in %lld Sekunden erneut."
+                }
+              }
+            }
+          }
+        },
+        "el": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Πάρα πολλά αιτήματα. Δοκιμάστε ξανά σε %lld δευτερόλεπτο."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Πάρα πολλά αιτήματα. Δοκιμάστε ξανά σε %lld δευτερόλεπτα."
+                }
+              }
+            }
+          }
+        },
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Too many requests. Try again in %lld second."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Too many requests. Try again in %lld seconds."
+                }
+              }
+            }
+          }
+        },
+        "es": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Demasiadas solicitudes. Vuelve a intentarlo en %lld segundo."
+                }
+              },
+              "many": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Demasiadas solicitudes. Vuelve a intentarlo en %lld segundos."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Demasiadas solicitudes. Vuelve a intentarlo en %lld segundos."
+                }
+              }
+            }
+          }
+        },
+        "fa": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "تعداد درخواست‌ها بیش از حد است. %lld ثانیه دیگر دوباره تلاش کنید."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "تعداد درخواست‌ها بیش از حد است. %lld ثانیه دیگر دوباره تلاش کنید."
+                }
+              }
+            }
+          }
+        },
+        "fi": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Liian monta pyyntöä. Yritä uudelleen %lld sekunnin kuluttua."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Liian monta pyyntöä. Yritä uudelleen %lld sekunnin kuluttua."
+                }
+              }
+            }
+          }
+        },
+        "fil": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Masyadong maraming kahilingan. Subukan muli pagkalipas ng %lld segundo."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Masyadong maraming kahilingan. Subukan muli pagkalipas ng %lld segundo."
+                }
+              }
+            }
+          }
+        },
+        "fr": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Trop de requêtes. Réessayez dans %lld seconde."
+                }
+              },
+              "many": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Trop de requêtes. Réessayez dans %lld secondes."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Trop de requêtes. Réessayez dans %lld secondes."
+                }
+              }
+            }
+          }
+        },
+        "ga": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "An iomarca iarratas. Bain triail eile as i gceann %lld soicind."
+                }
+              },
+              "two": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "An iomarca iarratas. Bain triail eile as i gceann %lld shoicind."
+                }
+              },
+              "few": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "An iomarca iarratas. Bain triail eile as i gceann %lld shoicind."
+                }
+              },
+              "many": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "An iomarca iarratas. Bain triail eile as i gceann %lld soicind."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "An iomarca iarratas. Bain triail eile as i gceann %lld soicind."
+                }
+              }
+            }
+          }
+        },
+        "he": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "יותר מדי בקשות. יש לנסות שוב בעוד שנייה אחת (%lld)."
+                }
+              },
+              "two": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "יותר מדי בקשות. יש לנסות שוב בעוד שתי שניות (%lld)."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "יותר מדי בקשות. יש לנסות שוב בעוד %lld שניות."
+                }
+              }
+            }
+          }
+        },
+        "hi": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "बहुत ज़्यादा अनुरोध भेजे गए हैं। %lld सेकंड बाद फिर कोशिश करें।"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "बहुत ज़्यादा अनुरोध भेजे गए हैं। %lld सेकंड बाद फिर कोशिश करें।"
+                }
+              }
+            }
+          }
+        },
+        "hr": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Previše zahtjeva. Pokušajte ponovno za %lld sekundu."
+                }
+              },
+              "few": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Previše zahtjeva. Pokušajte ponovno za %lld sekunde."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Previše zahtjeva. Pokušajte ponovno za %lld sekundi."
+                }
+              }
+            }
+          }
+        },
+        "hu": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Túl sok kérés. Próbálja újra %lld másodperc múlva."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Túl sok kérés. Próbálja újra %lld másodperc múlva."
+                }
+              }
+            }
+          }
+        },
+        "hy": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Չափազանց շատ հարցումներ։ Կրկին փորձեք %lld վայրկյանից։"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Չափազանց շատ հարցումներ։ Կրկին փորձեք %lld վայրկյանից։"
+                }
+              }
+            }
+          }
+        },
+        "id": {
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Terlalu banyak permintaan. Coba lagi dalam %lld detik."
+                }
+              }
+            }
+          }
+        },
+        "is": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Of margar beiðnir. Reyndu aftur eftir %lld sekúndu."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Of margar beiðnir. Reyndu aftur eftir %lld sekúndur."
+                }
+              }
+            }
+          }
+        },
+        "it": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Troppe richieste. Riprova tra %lld secondo."
+                }
+              },
+              "many": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Troppe richieste. Riprova tra %lld secondi."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Troppe richieste. Riprova tra %lld secondi."
+                }
+              }
+            }
+          }
+        },
+        "ja": {
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "リクエストが多すぎます。%lld秒後にもう一度お試しください。"
+                }
+              }
+            }
+          }
+        },
+        "ko": {
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "요청이 너무 많습니다. %lld초 후에 다시 시도하세요."
+                }
+              }
+            }
+          }
+        },
+        "lt": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Per daug užklausų. Bandykite dar kartą po %lld sekundės."
+                }
+              },
+              "few": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Per daug užklausų. Bandykite dar kartą po %lld sekundžių."
+                }
+              },
+              "many": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Per daug užklausų. Bandykite dar kartą po %lld sekundžių."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Per daug užklausų. Bandykite dar kartą po %lld sekundžių."
+                }
+              }
+            }
+          }
+        },
+        "lv": {
+          "variations": {
+            "plural": {
+              "zero": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Pārāk daudz pieprasījumu. Mēģiniet vēlreiz pēc %lld sekundēm."
+                }
+              },
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Pārāk daudz pieprasījumu. Mēģiniet vēlreiz pēc %lld sekundes."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Pārāk daudz pieprasījumu. Mēģiniet vēlreiz pēc %lld sekundēm."
+                }
+              }
+            }
+          }
+        },
+        "ms": {
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Terlalu banyak permintaan. Cuba lagi dalam %lld saat."
+                }
+              }
+            }
+          }
+        },
+        "my": {
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "တောင်းဆိုမှု များလွန်းပါသည်။ %lld စက္ကန့်ကြာလျှင် ထပ်စမ်းကြည့်ပါ။"
+                }
+              }
+            }
+          }
+        },
+        "nb": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "For mange forespørsler. Prøv igjen om %lld sekund."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "For mange forespørsler. Prøv igjen om %lld sekunder."
+                }
+              }
+            }
+          }
+        },
+        "nl": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Te veel verzoeken. Probeer het over %lld seconde opnieuw."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Te veel verzoeken. Probeer het over %lld seconden opnieuw."
+                }
+              }
+            }
+          }
+        },
+        "pl": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Zbyt wiele żądań. Spróbuj ponownie za %lld sekundę."
+                }
+              },
+              "few": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Zbyt wiele żądań. Spróbuj ponownie za %lld sekundy."
+                }
+              },
+              "many": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Zbyt wiele żądań. Spróbuj ponownie za %lld sekund."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Zbyt wiele żądań. Spróbuj ponownie za %lld sekundy."
+                }
+              }
+            }
+          }
+        },
+        "pt-BR": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Muitas solicitações. Tente novamente em %lld segundo."
+                }
+              },
+              "many": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Muitas solicitações. Tente novamente em %lld segundos."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Muitas solicitações. Tente novamente em %lld segundos."
+                }
+              }
+            }
+          }
+        },
+        "ro": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Prea multe solicitări. Încearcă din nou peste %lld secundă."
+                }
+              },
+              "few": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Prea multe solicitări. Încearcă din nou peste %lld secunde."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Prea multe solicitări. Încearcă din nou peste %lld de secunde."
+                }
+              }
+            }
+          }
+        },
+        "ru": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Слишком много запросов. Повторите попытку через %lld секунду."
+                }
+              },
+              "few": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Слишком много запросов. Повторите попытку через %lld секунды."
+                }
+              },
+              "many": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Слишком много запросов. Повторите попытку через %lld секунд."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Слишком много запросов. Повторите попытку через %lld секунды."
+                }
+              }
+            }
+          }
+        },
+        "sk": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Príliš veľa požiadaviek. Skúste to znova o %lld sekundu."
+                }
+              },
+              "few": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Príliš veľa požiadaviek. Skúste to znova o %lld sekundy."
+                }
+              },
+              "many": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Príliš veľa požiadaviek. Skúste to znova o %lld sekundy."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Príliš veľa požiadaviek. Skúste to znova o %lld sekúnd."
+                }
+              }
+            }
+          }
+        },
+        "sq": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Shumë kërkesa. Provo përsëri pas %lld sekonde."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Shumë kërkesa. Provo përsëri pas %lld sekondash."
+                }
+              }
+            }
+          }
+        },
+        "sr-Latn": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Previše zahteva. Pokušajte ponovo za %lld sekundu."
+                }
+              },
+              "few": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Previše zahteva. Pokušajte ponovo za %lld sekunde."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Previše zahteva. Pokušajte ponovo za %lld sekundi."
+                }
+              }
+            }
+          }
+        },
+        "sv": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "För många förfrågningar. Försök igen om %lld sekund."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "För många förfrågningar. Försök igen om %lld sekunder."
+                }
+              }
+            }
+          }
+        },
+        "sw": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Maombi mengi kupita kiasi. Jaribu tena baada ya sekunde %lld."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Maombi mengi kupita kiasi. Jaribu tena baada ya sekunde %lld."
+                }
+              }
+            }
+          }
+        },
+        "th": {
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "มีคำขอมากเกินไป ลองอีกครั้งในอีก %lld วินาที"
+                }
+              }
+            }
+          }
+        },
+        "tr": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Çok fazla istek var. %lld saniye sonra tekrar deneyin."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Çok fazla istek var. %lld saniye sonra tekrar deneyin."
+                }
+              }
+            }
+          }
+        },
+        "uk": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Забагато запитів. Спробуйте ще раз за %lld секунду."
+                }
+              },
+              "few": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Забагато запитів. Спробуйте ще раз за %lld секунди."
+                }
+              },
+              "many": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Забагато запитів. Спробуйте ще раз за %lld секунд."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Забагато запитів. Спробуйте ще раз за %lld секунди."
+                }
+              }
+            }
+          }
+        },
+        "vi": {
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Quá nhiều yêu cầu. Hãy thử lại sau %lld giây."
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans": {
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "请求过多。请在%lld秒后重试。"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hant": {
+          "variations": {
+            "plural": {
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "請求過多。請在%lld秒後再試。"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "version": "1.0"

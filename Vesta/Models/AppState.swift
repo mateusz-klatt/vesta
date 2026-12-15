@@ -85,12 +85,16 @@ final class AppState {
     @ObservationIgnored private weak var activeAlarmStore: AlarmStore?
     @ObservationIgnored private var alarmDevices: AlarmDevicesStore?
     @ObservationIgnored private var alarmRefusal = AlarmReadRefusal()
+    @ObservationIgnored private var alarmAckAll = AlarmAckAllState()
+    @ObservationIgnored private var alarmControlGeneration = 0
     /// The check that one more alarm recheck follows. A newer check or another session outdates it.
     @ObservationIgnored private var queuedAlarmRecheck: RefreshSnapshot?
     /// `notice` says that the open alarm screen closed for lost access.
     @ObservationIgnored private var showsAlarmLoss = false
     /// A notification tap asked for the alarm screen; Home opens it once the session is ready.
-    private(set) var pendingAlarmScreen = false
+    private struct AlarmTap { let registrationID: String? }
+    private var pendingAlarmTap: AlarmTap?
+    var pendingAlarmScreen: Bool { pendingAlarmTap != nil }
     /// The pairing sheets requested or on screen, each until it has finished dismissing.
     private var pairingSheets: [UUID: (accessGeneration: Int, isShown: Bool)] = [:]
     private let makeEvents: @Sendable (SSESessionSnapshot) -> AsyncStream<EventStream.Event>
@@ -118,6 +122,9 @@ final class AppState {
             alarmDevices?.clear()
             alarmDevices = nil
             alarmRefusal = AlarmReadRefusal()
+            alarmAckAll = AlarmAckAllState()
+            alarmPush.sessionDidChange()
+            pendingAlarmTap = nil
         }
     }
     private var capabilitiesGeneration = 0
@@ -298,7 +305,7 @@ final class AppState {
         defer { presence.settleUnpaired() }
         // Unpair also ends alarm push: delete the registration with the session, then unregister from APNs.
         // Only once the credential is gone: an unpair that fails leaves the alerts on.
-        let pushTarget = alarmTarget()
+        let pushTarget = alarmTarget(forPush: true)
         try await receiptPairing.unpair(expected: target.token) {
             if let pending { endPresenceWithdrawal(pending) }
             alarmPush.stop(target: pushTarget)
@@ -730,6 +737,8 @@ final class AppState {
         canViewAlarm && capabilities?.canControlAlarm(on: serverFeatures) == true
     }
 
+    private var supportsAlarmMemberContract: Bool { serverFeatures?.supportsAlarmMemberAccess == true }
+
     /// The presence devices: `alarm.control` and `system.manage_users`.
     private var canManageAlarm: Bool {
         canViewAlarm && capabilities?.canManageAlarm(on: serverFeatures) == true
@@ -746,10 +755,10 @@ final class AppState {
             && sessionStore.currentSnapshot()?.actor?.isEmpty == false
     }
 
-    private func alarmTarget() -> AlarmSessionTarget? {
+    private func alarmTarget(forPush: Bool = false) -> AlarmSessionTarget? {
         guard let session = sessionStore.currentSnapshot(), session.actor?.isEmpty == false,
               !session.token.isEmpty else { return nil }
-        return AlarmSessionTarget(origin: session.origin, token: session.token)
+        return AlarmSessionTarget(origin: session.origin, token: session.token, sessionID: forPush ? session.commitID : nil)
     }
 
     /// The **Alarm notifications** toggle.
@@ -788,7 +797,14 @@ final class AppState {
                 invalidateSession()
             },
             devices: alarmDevicesStore(api: api as? any AlarmDevicesAPI, target: target),
-            refusal: alarmRefusal
+            refusal: alarmRefusal,
+            ackAll: alarmAckAll,
+            supportsMemberContract: { [weak self] in self?.supportsAlarmMemberContract == true },
+            controlGeneration: { [weak self] in self?.alarmControlGeneration ?? -1 },
+            onAckAllAfterClose: { [weak self] in
+                guard let self, sessionGeneration == session, canControlAlarm else { return }
+                activeAlarmStore?.liveEventReceived()
+            }
         )
         activeAlarmStore = store
         return store
@@ -877,9 +893,9 @@ final class AppState {
     /// Whether Home may open the alarm screen for a pending tap now. Without alarm access the tap is
     /// dropped, even behind a sheet; otherwise it waits until a covering or pairing sheet is gone.
     func canOpenPendingAlarmScreen(isCovered: Bool = false) -> Bool {
-        guard alarmScreenRequestReady else { return false }
-        guard canViewAlarm else {
-            pendingAlarmScreen = false
+        guard alarmScreenRequestReady, let tap = pendingAlarmTap else { return false }
+        guard canViewAlarm, alarmPush.acceptsAlert(registrationID: tap.registrationID) else {
+            pendingAlarmTap = nil
             return false
         }
         return !isCovered && !isPairingSheetUp
@@ -902,7 +918,7 @@ final class AppState {
     /// Consumes a pending notification tap: the store to show, or nil.
     func takePendingAlarmScreen(isCovered: Bool = false) -> AlarmStore? {
         guard canOpenPendingAlarmScreen(isCovered: isCovered) else { return nil }
-        pendingAlarmScreen = false
+        pendingAlarmTap = nil
         // The screen is already open: refresh it instead of replacing the store it shows.
         if let open = activeAlarmStore, !open.isCleared {
             open.liveEventReceived()
@@ -912,13 +928,22 @@ final class AppState {
     }
 
     /// App-delegate and notification-center callbacks, relayed by ``AlarmPushInbox``.
-    func handleAlarmPush(_ event: AlarmPushInbox.Event) {
+    @discardableResult
+    func handleAlarmPush(_ event: AlarmPushInbox.Event) -> Bool {
         switch event {
         case .registered(let token): alarmPush.didRegister(deviceToken: token)
         case .registrationFailed: alarmPush.didFailToRegister()
-        case .opened: pendingAlarmScreen = true
-        case .received: activeAlarmStore?.liveEventReceived()
+        case .opened(let id):
+            guard alarmPush.acceptsAlert(registrationID: id) || (needsSessionRestore && alarmPush.isEnabled) else {
+                return false
+            }
+            pendingAlarmTap = AlarmTap(registrationID: id)
+        case .received(let id):
+            guard canViewAlarm, alarmPush.acceptsAlert(registrationID: id) else { return false }
+            activeAlarmStore?.liveEventReceived()
+            return true
         }
+        return false
     }
 
     private func isCurrentBudgetAPI(
@@ -1180,7 +1205,7 @@ final class AppState {
         self.presence.target = { [weak self] in self?.presenceTarget() }
         self.presence.onReady = { [weak self] in self?.pairForPresenceIfNeeded() }
         self.presence.isAllowed = { [weak self] in self?.presenceAllowedByCapabilities ?? false }
-        self.alarmPush.target = { [weak self] in self?.alarmTarget() }
+        self.alarmPush.target = { [weak self] in self?.alarmTarget(forPush: true) }
         self.alarmPush.isAllowed = { [weak self] in self?.hasAlarmAccess ?? false }
         // A wake on a locked iPhone needs no session to see that it is paired again.
         self.presence.settleUnpaired()
@@ -1635,7 +1660,7 @@ final class AppState {
         var stagedDevice: StoredReceiptDeviceToken?
         var preservesOrigin = false
         // Captured before the session is cleared: the push registration is deleted with it.
-        let pushTarget = alarmTarget()
+        let pushTarget = alarmTarget(forPush: true)
         var suspended: PresenceBinding?
         let oldSession: BoundSession?
         do {
@@ -1875,7 +1900,7 @@ final class AppState {
                 invalidateSession(features: features)
             case .forbidden:
                 publishAuthorization(features: features, capabilities: nil)
-                pendingAlarmScreen = false
+                pendingAlarmTap = nil
                 if phase == .connecting {
                     phase = .failed(.forbidden)
                 } else {
@@ -1943,6 +1968,7 @@ final class AppState {
         if !canControlAlarm {
             // A choice waiting for confirmation must not come back with a later grant.
             activeAlarmStore?.cancelPendingMode()
+            activeAlarmStore?.cancelAcknowledgeAll()
         }
         if !canManageAlarm { alarmDevices?.revokeAccess() }
         if !canViewAlarm {
@@ -1953,7 +1979,7 @@ final class AppState {
             }
             closeAlarm()
             // A tap still waiting behind a sheet must not open the screen after a later grant.
-            if capabilities != nil { pendingAlarmScreen = false }
+            if capabilities != nil { pendingAlarmTap = nil }
         }
         if let capabilities {
             // An unresolved contract keeps a saved opt-in while the alarm grant still stands.
@@ -1970,12 +1996,17 @@ final class AppState {
     }
 
     private func setAuthorization(features: ServerFeatures?, capabilities nextCapabilities: Capabilities?) {
+        let controlled = canControlAlarm
+        let supportedMemberContract = supportsAlarmMemberContract
         // Home controls keep the pre-0.87.0 comparison. `delegatedBudget` is not part of it,
         // so a budget-only grant change does not skip an in-flight thermostat or A/C command.
         if homeControlCapabilities(authorization.capabilities) != homeControlCapabilities(nextCapabilities) {
             capabilitiesGeneration += 1
         }
         authorization = (features, nextCapabilities)
+        let contractChanged = supportedMemberContract != supportsAlarmMemberContract
+        if controlled != canControlAlarm || contractChanged { alarmControlGeneration += 1 }
+        if contractChanged { activeAlarmStore?.memberContractDidChange() }
     }
 
     private func homeControlCapabilities(_ capabilities: Capabilities?) -> Capabilities? {
