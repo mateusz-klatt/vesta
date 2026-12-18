@@ -366,6 +366,13 @@ final class ReceiptFlow {
         form.candidate = id
     }
 
+    /// hestia refused this match for good, so it can't be picked again for this draft.
+    private func withdraw(_ candidate: ReceiptCandidate) {
+        let id = ReceiptForm.CandidateID(candidate)
+        parsed?.candidates.removeAll { ReceiptForm.CandidateID($0) == id }
+        if form.candidate == id { form.candidate = nil }
+    }
+
     func updateMatchAccess() {
         guard !canMatchReceipts else { return }
         parsed?.candidates = []
@@ -539,7 +546,11 @@ final class ReceiptFlow {
             if abandoned {
                 await deleteCurrentDraft()
             } else if isCurrent, !(error is CancellationError) {
-                self.error = ReceiptError.wrap(error)
+                let refusal = ReceiptError.wrap(error)
+                self.error = request.link == nil ? refusal : refusal.withLinkSent
+                if refusal == .staleCandidate || refusal == .alreadyLinked, let linkedCandidate {
+                    withdraw(linkedCandidate)
+                }
             }
             return
         }
