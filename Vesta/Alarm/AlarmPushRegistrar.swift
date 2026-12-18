@@ -25,8 +25,38 @@ protocol AlarmPushPreferenceStoring: AnyObject {
     var account: String? { get set }
     /// The fingerprint of the registration hestia last accepted.
     var registeredFingerprint: String? { get set }
+    var registration: AlarmPushBinding? { get set }
     /// A random per-installation id, created on first use.
     var installID: String { get }
+}
+
+struct AlarmPushBinding: Codable, Equatable {
+    enum State: String, Codable {
+        case pending, registered, legacyPending, legacy
+    }
+
+    enum Confirmation: Codable, Equatable {
+        case scoped(String)
+        case legacy
+    }
+
+    let sessionKey: String
+    let id: String
+    var state: State
+    var origin: URL? = nil
+    var confirmed: Confirmation? = nil
+
+    var scopedID: String? { state == .legacyPending || state == .legacy ? nil : id }
+
+    // Older persisted bindings inferred confirmation from the upload state.
+    var lastConfirmed: Confirmation? {
+        if let confirmed { return confirmed }
+        switch state {
+        case .registered: return .scoped(id)
+        case .legacy: return .legacy
+        case .pending, .legacyPending: return nil
+        }
+    }
 }
 
 /// Registers this iPhone for hestia's alarm push (#441) once the user opts in.
@@ -79,7 +109,7 @@ final class AlarmPushRegistrar {
         self.store = store
         self.environment = environment
         isEnabled = store.isEnabled
-        mayBeRegistered = store.registeredFingerprint != nil
+        mayBeRegistered = store.isEnabled || store.registeredFingerprint != nil || store.registration != nil
     }
 
     /// Debug and UAT builds sign with the development `aps-environment`; Release (TestFlight, App Store) with production.
@@ -105,19 +135,19 @@ final class AlarmPushRegistrar {
     }
 
     private func enable() async {
-        guard isAllowed(), target() != nil else { return }
+        guard isAllowed(), let target = target() else { return }
         isBusy = true
         notice = nil
         let captured = generation
         let granted = await permission.requestAuthorization()
-        isBusy = false
         guard captured == generation else { return }
+        isBusy = false
         guard granted else {
             // Nothing is registered or sent without permission.
             notice = .permissionDenied
             return
         }
-        guard isAllowed(), target() != nil else { return }
+        guard isAllowed(), self.target() == target else { return }
         store.isEnabled = true
         isEnabled = true
         registering.registerForRemoteNotifications()
@@ -127,11 +157,37 @@ final class AlarmPushRegistrar {
     func bind(account: String?) {
         guard let account else { return }
         let key = Self.fingerprint(account)
-        if let bound = store.account, bound != key, isEnabled || store.registeredFingerprint != nil {
+        if let bound = store.account, bound != key, isEnabled || mayBeRegistered {
             // The old account's session is gone; the APNs unregistration invalidates its token on hestia's next send.
             stop(target: nil)
         }
         store.account = key
+    }
+
+    /// A replacement may fail. Keep accepting alerts for the last registration hestia confirmed.
+    func acceptsAlert(registrationID: String?, at origin: URL) -> Bool {
+        guard isEnabled else { return false }
+        let binding = store.registration
+        if let boundOrigin = binding?.origin, !OriginMatcher.matches(boundOrigin, origin) { return false }
+        switch lastConfirmedRegistration(binding) {
+        case .scoped(let id): return registrationID == id
+        case .legacy: return registrationID == nil
+        case nil: return false
+        }
+    }
+
+    private func lastConfirmedRegistration(_ binding: AlarmPushBinding?) -> AlarmPushBinding.Confirmation? {
+        if let confirmed = binding?.lastConfirmed { return confirmed }
+        // Before scoped push, only the legacy registration's fingerprint was saved.
+        if binding == nil, store.registeredFingerprint != nil { return .legacy }
+        return nil
+    }
+
+    func sessionDidChange() {
+        generation += 1
+        isBusy = false
+        desiredToken = nil
+        uploadTask = nil
     }
 
     // MARK: - Lifecycle
@@ -165,32 +221,52 @@ final class AlarmPushRegistrar {
     @discardableResult
     func stop(target stopTarget: AlarmSessionTarget?) -> Task<Void, Never>? {
         let deleting = mayBeRegistered || uploadTask != nil
+        let binding = store.registration
         generation += 1
         // An in-flight POST is left to finish: cancelling it would not stop hestia from committing it late.
         uploadTask = nil
         desiredToken = nil
         notice = nil
+        isBusy = false
         isEnabled = false
         store.isEnabled = false
         store.registeredFingerprint = nil
+        store.registration = nil
         mayBeRegistered = false
         // Right away, not after the writes: hestia may be slow, and alerts must end now. A later re-enable
         // registers again.
         registering.unregisterForRemoteNotifications()
         guard deleting, let api, let stopTarget else { return lastWrite }
+        if let origin = binding?.origin, !OriginMatcher.matches(origin, stopTarget.origin) { return lastWrite }
+        let sameSignIn = binding?.sessionKey == sessionKey(for: stopTarget)
+        let registrationID = sameSignIn ? binding?.scopedID : nil
+        let needsUnscopedDelete = !sameSignIn || binding?.state != .registered
         let installID = store.installID
         return enqueueWrite {
-            try? await api.unregisterAlarmPush(installID: installID, at: stopTarget)
+            if let registrationID {
+                do {
+                    try await api.unregisterAlarmPush(installID: installID, registrationID: registrationID, at: stopTarget)
+                } catch AlarmAPIError.pushRegistrationUnsupported {
+                    // A rolled-back server can still delete by install ID.
+                    try? await api.unregisterAlarmPush(installID: installID, registrationID: nil, at: stopTarget)
+                    return
+                } catch {
+                    // If the binding was uncertain, still try the delete by install ID below.
+                }
+            }
+            guard needsUnscopedDelete else { return }
+            // This also removes the confirmed or unreplaced registration. Every later POST waits for this delete.
+            try? await api.unregisterAlarmPush(installID: installID, registrationID: nil, at: stopTarget)
         }
     }
 
     // MARK: - Upload
 
     private func startUpload() {
-        guard uploadTask == nil else { return }
+        guard uploadTask == nil, let target = target() else { return }
         let captured = generation
         uploadTask = enqueueWrite { [weak self] in
-            await self?.upload(generation: captured)
+            await self?.upload(generation: captured, to: target)
         }
     }
 
@@ -224,31 +300,52 @@ final class AlarmPushRegistrar {
         }
     }
 
-    private func upload(generation captured: Int) async {
+    private func upload(generation captured: Int, to target: AlarmSessionTarget) async {
         defer { if captured == generation { uploadTask = nil } }
-        while captured == generation, let token = desiredToken {
-            guard isEnabled, isAllowed(), let api, let target = target() else { return }
-            let fingerprint = registrationFingerprint(token: token, target: target)
-            if store.registeredFingerprint == fingerprint {
+        while canFinishUpload(captured, target: target), let api, let token = desiredToken {
+            let key = sessionKey(for: target)
+            let previous = store.registration
+            let sameOrigin = previous?.origin.map { OriginMatcher.matches($0, target.origin) } ?? true
+            var binding = (sameOrigin && previous?.sessionKey == key ? previous : nil)
+                ?? AlarmPushBinding(sessionKey: key, id: Self.newRegistrationID(), state: .pending)
+            binding.confirmed = sameOrigin ? lastConfirmedRegistration(previous) : nil
+            binding.origin = target.origin
+            let fingerprint = registrationFingerprint(token: token, target: target, registrationID: binding.id)
+            if store.registeredFingerprint == fingerprint, binding.state == .registered || binding.state == .legacy {
+                if previous != binding { store.registration = binding }
                 if desiredToken == token { desiredToken = nil }
                 continue
             }
-            let registration = AlarmPushRegistration(installID: store.installID, token: token, environment: environment)
+            binding.state = binding.scopedID == nil ? .legacyPending : .pending
+            store.registration = binding
+            var registration = AlarmPushRegistration(installID: store.installID, token: token, environment: environment,
+                                                     registrationID: binding.scopedID)
             mayBeRegistered = true
             do {
-                try await api.registerAlarmPush(registration, at: target)
-                guard captured == generation else { return }
-                // Only the origin this POST used is recorded; another server posts again.
-                if self.target()?.origin == target.origin { store.registeredFingerprint = fingerprint }
+                do {
+                    try await api.registerAlarmPush(registration, at: target)
+                } catch AlarmAPIError.pushRegistrationUnsupported where registration.registrationID != nil {
+                    guard canFinishUpload(captured, target: target) else { return }
+                    binding.state = .legacyPending
+                    store.registration = binding
+                    registration.registrationID = nil
+                    try await api.registerAlarmPush(registration, at: target)
+                }
+                guard canFinishUpload(captured, target: target) else { return }
+                // hestia confirms with ok:true and only echoes the ID in alerts.
+                binding.state = registration.registrationID == nil ? .legacy : .registered
+                binding.confirmed = registration.registrationID.map { .scoped($0) } ?? .legacy
+                store.registration = binding
+                store.registeredFingerprint = fingerprint
                 notice = nil
                 if desiredToken == token { desiredToken = nil }
             } catch {
-                guard captured == generation else { return }
+                guard canFinishUpload(captured, target: target) else { return }
                 desiredToken = nil
                 switch error as? AlarmAPIError {
                 case .unavailable, .forbidden:
                     // This server does not allow registration for this session.
-                    stop(target: nil)
+                    stop(target: target)
                     notice = .unavailable
                 case .unauthorized:
                     // The session ended; the next sign-in's refresh posts again.
@@ -262,11 +359,20 @@ final class AlarmPushRegistrar {
         }
     }
 
-    private func registrationFingerprint(token: String, target: AlarmSessionTarget) -> String {
-        // The session bearer stays out: a new sign-in of the same account keeps hestia's registration.
-        Self.fingerprint([target.origin.absoluteString, store.installID, environment.rawValue, token]
+    private func canFinishUpload(_ captured: Int, target: AlarmSessionTarget) -> Bool {
+        captured == generation && isEnabled && isAllowed() && self.target() == target
+    }
+
+    private func sessionKey(for target: AlarmSessionTarget) -> String {
+        Self.fingerprint([target.origin.absoluteString, target.sessionID?.uuidString ?? target.token].joined(separator: "\n"))
+    }
+
+    private func registrationFingerprint(token: String, target: AlarmSessionTarget, registrationID: String) -> String {
+        Self.fingerprint([target.origin.absoluteString, store.installID, environment.rawValue, registrationID, token]
             .joined(separator: "\n"))
     }
+
+    private static func newRegistrationID() -> String { UUID().uuidString.lowercased() }
 
     private static func fingerprint(_ value: String) -> String {
         SHA256.hash(data: Data(value.utf8)).map { String(format: "%02x", $0) }.joined()

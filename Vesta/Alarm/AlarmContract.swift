@@ -1,11 +1,12 @@
 import Foundation
 
 /// hestia's away-alarm screen and push registration (#436, #441, contract 0.91.0).
-/// Status, events, mode, and ack take the actor's session and no contract header.
+/// Status, mode, and single-event ack take the actor's session and no contract header.
 /// `POST`/`DELETE /api/alarm/push-token` require `X-Hestia-Contract-Version` ≥ 0.91.0.
 /// The live `alarm` SSE frame is sent only to clients that negotiate ≥ 0.90.0.
 enum AlarmContract {
     static let pushVersion = "0.91.0"
+    static let pushRegistrationVersion = "0.102.0"
     static let liveEventVersion = "0.90.0"
     static let memberAccessProbeVersion = "0.103.0"
     static let eventsPageSize = 50
@@ -49,12 +50,26 @@ struct AlarmEventRecordWire: Codable, Hashable, Sendable, Identifiable {
     let state: AlarmEventState
     let ackedBy: String?
     let ackedAt: Double?
+    let fireAt: Double?
+
+    init(id: String, node: Int, kind: AlarmEventKind, occurredAt: Double, state: AlarmEventState,
+         ackedBy: String?, ackedAt: Double?, fireAt: Double? = nil) {
+        self.id = id
+        self.node = node
+        self.kind = kind
+        self.occurredAt = occurredAt
+        self.state = state
+        self.ackedBy = ackedBy
+        self.ackedAt = ackedAt
+        self.fireAt = fireAt
+    }
 
     enum CodingKeys: String, CodingKey {
         case id, node, kind, state
         case occurredAt = "occurred_at"
         case ackedBy = "acked_by"
         case ackedAt = "acked_at"
+        case fireAt = "fire_at"
     }
 
     var isAcknowledged: Bool { ackedAt != nil || ackedBy != nil }
@@ -126,18 +141,22 @@ struct AlarmPushRegisterRequestWire: Codable, Hashable, Sendable {
     let provider: String
     let token: String
     let env: String
+    let registrationId: String?
 
     enum CodingKeys: String, CodingKey {
         case provider, token, env
         case deviceInstallId = "device_install_id"
+        case registrationId = "registration_id"
     }
 }
 
 struct AlarmPushUnregisterRequestWire: Codable, Hashable, Sendable {
     let deviceInstallId: String
+    let registrationId: String?
 
     enum CodingKeys: String, CodingKey {
         case deviceInstallId = "device_install_id"
+        case registrationId = "registration_id"
     }
 }
 
@@ -145,6 +164,12 @@ struct AlarmPushUnregisterRequestWire: Codable, Hashable, Sendable {
 enum AlarmAPIError: Error, Equatable {
     /// No alarm surface on this hestia (older server, 404, or an unsupported contract).
     case unavailable
+    /// The server rejected the 0.102.0 registration shape before writing it.
+    case pushRegistrationUnsupported
+    /// An empty push 404 needs an independent version check before it can disable alerts.
+    case missingPushRoute
+    /// The server no longer serves the negotiated bulk acknowledgement route.
+    case ackAllUnsupported
     /// The session ended (401).
     case unauthorized
     /// hestia refused the operation (403).
@@ -164,6 +189,7 @@ enum AlarmAPIError: Error, Equatable {
 struct AlarmSessionTarget: Equatable, Sendable {
     let origin: URL
     let token: String
+    var sessionID: UUID? = nil
 }
 
 /// One APNs registration for this installation.
@@ -175,6 +201,7 @@ struct AlarmPushRegistration: Equatable, Sendable {
     let installID: String
     let token: String
     let environment: Environment
+    var registrationID: String? = nil
 }
 
 protocol AlarmAPI: Sendable {
@@ -182,9 +209,16 @@ protocol AlarmAPI: Sendable {
     func alarmEvents(cursor: String?, limit: Int, at target: AlarmSessionTarget) async throws -> AlarmEventsPageWire
     func setAlarmMode(_ mode: AlarmSettableMode, at target: AlarmSessionTarget) async throws -> AlarmModeResultWire
     func acknowledgeAlarmEvent(id: String, at target: AlarmSessionTarget) async throws -> AlarmEventRecordWire
+    func acknowledgeAllAlarmEvents(through id: String, at target: AlarmSessionTarget) async throws
+}
+
+extension AlarmAPI {
+    func acknowledgeAllAlarmEvents(through id: String, at target: AlarmSessionTarget) async throws {
+        throw AlarmAPIError.ackAllUnsupported
+    }
 }
 
 protocol AlarmPushAPI: Sendable {
     func registerAlarmPush(_ registration: AlarmPushRegistration, at target: AlarmSessionTarget) async throws
-    func unregisterAlarmPush(installID: String, at target: AlarmSessionTarget) async throws
+    func unregisterAlarmPush(installID: String, registrationID: String?, at target: AlarmSessionTarget) async throws
 }

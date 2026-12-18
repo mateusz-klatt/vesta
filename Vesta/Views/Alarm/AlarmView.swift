@@ -23,7 +23,8 @@ struct AlarmView: View {
             .background(Theme.background)
             // Above the list, not in it: a refused tap on an event further down must be seen.
             .safeAreaInset(edge: .top, spacing: 0) {
-                if let failure = store.failure { AlarmNotice(message: failure.message) }
+                if let notice = store.ackAllNotice { AlarmNotice(message: notice.message) }
+                else if let failure = store.failure { AlarmNotice(message: failure.message) }
             }
             .navigationTitle("Alarm")
             .navigationDestination(for: Destination.self) { _ in
@@ -50,6 +51,15 @@ struct AlarmView: View {
                     Button("Disarm", role: .destructive) { store.confirmMode(mode) }
                 }
                 Button("Cancel", role: .cancel) { store.cancelPendingMode() }
+            }
+            .alert("Acknowledge all",
+                   isPresented: Binding(get: { store.isConfirmingAckAll },
+                                        set: { if !$0 { store.cancelAcknowledgeAll() } }),
+                   presenting: store.pendingAckAll) { confirmation in
+                Button("Acknowledge all") { store.confirmAcknowledgeAll(confirmation) }
+                Button("Cancel", role: .cancel) { store.cancelAcknowledgeAll() }
+            } message: { _ in
+                Text("Acknowledge all fired events up to now, including older events that aren’t shown?")
             }
         }
     }
@@ -117,6 +127,11 @@ struct AlarmView: View {
 
     private var eventsSection: some View {
         Section("Events") {
+            if store.canAcknowledgeAll {
+                Button("Acknowledge all") { store.requestAcknowledgeAll() }
+                    .disabled(!store.canStartAckAll)
+                    .accessibilityIdentifier("alarm.acknowledgeAll")
+            }
             if store.events.isEmpty, store.status != nil {
                 Text("No alarm events").foregroundStyle(Theme.textSecondary)
             }
@@ -137,7 +152,7 @@ struct AlarmView: View {
                     } else if store.canControl, event.canAcknowledge {
                         Button("Acknowledge") { Task { await store.acknowledge(event) } }
                             .buttonStyle(.bordered)
-                            .disabled(store.acknowledging.contains(event.id))
+                            .disabled(store.isAcknowledgingAll || store.acknowledging.contains(event.id))
                     }
                 }
             }
