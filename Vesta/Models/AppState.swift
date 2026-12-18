@@ -250,7 +250,7 @@ final class AppState {
         !Task.isCancelled && fence == currentDiscoveryFence && canViewIOC
     }
 
-    private var allDevices: [IdentifiedDevice] { rooms.flatMap(\.devices) }
+    var allDevices: [IdentifiedDevice] { rooms.flatMap(\.devices) }
     var canScanQRLogin: Bool {
         phase == .unconfigured || (phase == .needsAuth && serverFeatures?.supports(.qrLogin) == true)
     }
@@ -2362,15 +2362,19 @@ final class AppState {
         await run(on: item) { try await $0.setSwitch(node: $1, on: on, endpoint: endpoint) }
     }
 
-    func setCover(_ item: IdentifiedDevice, percent: Int) async {
+    /// - Returns: whether hestia refused it, so the slider must go back to the reported position.
+    @discardableResult
+    func setCover(_ item: IdentifiedDevice, percent: Int) async -> Bool {
         let value = Control.coverValue(percent: percent)
-        await run(on: item) { try await $0.setCover(node: $1, value: value) }
+        return await run(on: item) { try await $0.setCover(node: $1, value: value) }
     }
 
     /// Set the target temperature — power on first (like the web UI).
-    func setThermostat(_ item: IdentifiedDevice, celsius: Int) async {
-        guard let node = Int(item.id) else { return }
-        await runControl { fence in
+    /// - Returns: whether hestia refused it, so the slider must go back to the reported target.
+    @discardableResult
+    func setThermostat(_ item: IdentifiedDevice, celsius: Int) async -> Bool {
+        guard let node = Int(item.id) else { return false }
+        return await runControl { fence in
             try await api.setThermostatPower(node: node, on: true)
             guard isCurrent(fence) else { return }
             try await api.setThermostat(node: node, celsius: celsius)
@@ -2432,7 +2436,9 @@ final class AppState {
 
     /// Set every (non-excluded) blind to one position via the server scene. The UI
     /// works in display %, so map through the perceptual curve to a wire value here.
-    func setAllBlinds(percent: Int) async {
+    /// - Returns: whether hestia refused it, so the slider must go back to the reported average.
+    @discardableResult
+    func setAllBlinds(percent: Int) async -> Bool {
         await runScene(.blindsSet, value: Control.coverValue(percent: percent))
     }
 
@@ -2459,26 +2465,33 @@ final class AppState {
 
     // MARK: - Helpers
 
-    private func run(on item: IdentifiedDevice, _ action: @Sendable (any HestiaAPI, Int) async throws -> Void) async {
-        guard let node = Int(item.id) else { return }
-        await runControl { _ in try await action(api, node) }
+    @discardableResult
+    private func run(on item: IdentifiedDevice, _ action: @Sendable (any HestiaAPI, Int) async throws -> Void) async -> Bool {
+        guard let node = Int(item.id) else { return false }
+        return await runControl { _ in try await action(api, node) }
     }
 
-    private func runScene(_ op: Components.Schemas.SceneRequest.OpPayload, value: Int? = nil) async {
+    @discardableResult
+    private func runScene(_ op: Components.Schemas.SceneRequest.OpPayload, value: Int? = nil) async -> Bool {
         await runControl { _ in try await api.scene(op, value: value) }
     }
 
-    private func runControl(_ action: (Fence) async throws -> Void) async {
+    /// - Returns: whether hestia refused the command, also when the access has changed since it was sent.
+    @discardableResult
+    private func runControl(_ action: (Fence) async throws -> Void) async -> Bool {
         let fence = currentFence
-        guard !Task.isCancelled else { return }
+        guard !Task.isCancelled else { return false }
         do {
             try await action(fence)
-            guard isCurrent(fence) else { return }
+            guard isCurrent(fence) else { return false }
             if notice == .commandRefused { notice = nil }
             await loadDiscovery(failingOnTransient: true)
+            return false
         } catch {
-            guard isCurrent(fence), !APIError.isCancellation(error) else { return }
-            switch APIError.wrap(error) {
+            let failure = APIError.wrap(error)
+            let refused = failure == .forbidden || failure == .http(400)
+            guard isCurrent(fence), !APIError.isCancellation(error) else { return refused }
+            switch failure {
             case .forbidden: reportDenial()
             case .unauthorized: invalidateSession()
             case .http(400):
@@ -2486,8 +2499,9 @@ final class AppState {
                 // Only the explanation of lost alarm access is worth more than this message.
                 if !(showsAlarmLoss && notice == .forbidden) { notice = .commandRefused }
                 await loadDiscovery(failingOnTransient: false)
-            case let failure: fail(failure)
+            default: fail(failure)
             }
+            return refused
         }
     }
 

@@ -39,6 +39,7 @@ actor MockHestiaAPI: HestiaAPI, ReceiptsAPI, ReceiptReviewAPI {
     private var capabilitiesGate: CheckedContinuation<Void, Never>?
     private var discoveryResult: Result<Components.Schemas.Discovery, any Error> = .failure(APIError.http(599))
     private var sceneError: APIError?
+    private var controlError: APIError?
     private var holdScene = false
     private var sceneGate: CheckedContinuation<Void, Never>?
     private var holdLogin = false
@@ -92,6 +93,7 @@ actor MockHestiaAPI: HestiaAPI, ReceiptsAPI, ReceiptReviewAPI {
     func setDiscovery(_ discovery: Components.Schemas.Discovery) { discoveryResult = .success(discovery) }
     func setDiscoveryError(_ error: any Error) { discoveryResult = .failure(error) }
     func setSceneError(_ error: APIError?) { sceneError = error }
+    func setControlError(_ error: APIError?) { controlError = error }
     func setHoldScene() { holdScene = true }
     var isSceneHeld: Bool { sceneGate != nil }
     func releaseScene() {
@@ -188,7 +190,10 @@ actor MockHestiaAPI: HestiaAPI, ReceiptsAPI, ReceiptReviewAPI {
         return outcome
     }
     func setSwitch(node: Int, on: Bool, endpoint: Int?) async throws { calls.append(.setSwitch(node, on, endpoint)) }
-    func setCover(node: Int, value: Int) async throws { calls.append(.setCover(node, value)) }
+    func setCover(node: Int, value: Int) async throws {
+        calls.append(.setCover(node, value))
+        if let controlError { throw controlError }
+    }
     func scene(_ op: Components.Schemas.SceneRequest.OpPayload, value: Int?) async throws {
         calls.append(.scene(op, value))
         let error = sceneError
@@ -208,6 +213,7 @@ actor MockHestiaAPI: HestiaAPI, ReceiptsAPI, ReceiptReviewAPI {
 
     func setThermostat(node: Int, celsius: Int) async throws {
         calls.append(.setThermostat(node, celsius))
+        if let controlError { throw controlError }
         if holdThermostat {
             holdThermostat = false
             await withCheckedContinuation { thermostatGate = $0 }
@@ -1139,6 +1145,35 @@ final class AppStateTests: XCTestCase {
             try? await Task.sleep(for: .milliseconds(10))
         }
         XCTAssertEqual(app.notice, .commandRefused, "It replaces an older notice")
+    }
+
+    func testARefusalMovesTheSliderOnlyAfterItsLastCommandAndWithoutAFinger() {
+        var commands = SliderCommands()
+        let first = commands.start()
+        XCTAssertTrue(commands.mayReset(after: first))
+        commands.isEditing = true
+        XCTAssertFalse(commands.mayReset(after: first), "Being dragged again")
+        commands.isEditing = false
+        let second = commands.start()
+        XCTAssertFalse(commands.mayReset(after: first), "A newer command is on its way")
+        XCTAssertTrue(commands.mayReset(after: second))
+    }
+
+    func testSliderCommandsReportWhetherTheyWereRefused() async {
+        for (error, refused) in [(nil, false), (.http(400), true), (.forbidden, true), (.http(503), false)] as [(APIError?, Bool)] {
+            let commands: [(String, (AppState) async -> Bool)] = [
+                ("blind", { await $0.setCover(self.device("5", type: "blind"), percent: 30) }),
+                ("all blinds", { await $0.setAllBlinds(percent: 30) }),
+                ("thermostat", { await $0.setThermostat(self.device("9", type: "thermostat"), celsius: 22) }),
+            ]
+            for (name, command) in commands {
+                let mock = MockHestiaAPI()
+                await mock.setSceneError(error)
+                await mock.setControlError(error)
+                let result = await command(AppState(api: mock))
+                XCTAssertEqual(result, refused, "\(name), \(String(describing: error))")
+            }
+        }
     }
 
     func testARefusedCommandStaysOnTheScreenWhenTheReloadFails() async {
