@@ -1789,7 +1789,8 @@ final class AlarmClientTests: XCTestCase {
         XCTAssertEqual(records.map(\.path), ["/api/alarm/status", "/api/alarm/events?limit=50&cursor=c1",
                                              "/api/alarm/mode", "/api/alarm/events/ack"])
         XCTAssertEqual(records.map(\.method), [.get, .get, .put, .post])
-        XCTAssertTrue(records.allSatisfy { $0.contract == nil && $0.cookie == nil })
+        XCTAssertEqual(records.map(\.contract), [nil, "0.103.0", nil, nil], "Only the event list asks for fire_at")
+        XCTAssertTrue(records.allSatisfy { $0.cookie == nil })
         XCTAssertEqual(records[2].body, ["mode": "armed"])
         XCTAssertEqual(records[3].body, ["id": "e1"])
     }
