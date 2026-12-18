@@ -130,6 +130,8 @@ final class AppState {
     private var capabilitiesGeneration = 0
     private var discoveryGeneration = 0
     private var refreshRevision = 0
+    /// The check that hestia answered with a 403.
+    private var refusedRefresh: RefreshSnapshot?
     /// Bumped when a user refresh starts or the session resets; only the latest refresh may clear `isRefreshing`.
     private var userRefreshToken = 0
     /// Discovery loads in start order, and the newest one whose snapshot was published: a load
@@ -1924,6 +1926,7 @@ final class AppState {
             case .unauthorized:
                 invalidateSession(features: features)
             case .forbidden:
+                refusedRefresh = snapshot
                 publishAuthorization(features: features, capabilities: nil)
                 pendingAlarmTap = nil
                 if phase == .connecting {
@@ -2155,16 +2158,40 @@ final class AppState {
         }
         guard let refresh = beginCapabilityRefresh(source: .foreground) else { return }
         let lifecycle = lifecycleGeneration
-        Task { [weak self] in
-            guard let fence = await refresh.task.value, let self, isCurrent(fence), matchesRefresh(refresh.snapshot),
-                  lifecycle == lifecycleGeneration else { return }
-            if canViewIOC { startEvents() }
-            try? await exchangeDeviceToken(reason: .refresh)
-            if isCurrent(fence), matchesRefresh(refresh.snapshot), lifecycle == lifecycleGeneration {
-                presence.refresh()
-                alarmPush.refresh()
+        Task { [weak self] in await self?.finishForegroundRefresh(refresh, lifecycle: lifecycle) }
+    }
+
+    /// Live updates stopped in the background. A check that fails for a moment, such as during a deploy, is tried again
+    /// while the app stays on screen (#148). A newer check is followed: it may fail too, or not do this follow-up.
+    private func finishForegroundRefresh(_ first: CapabilityRefresh, lifecycle: Int) async {
+        var refresh = first
+        var backoff = Duration.seconds(1)
+        while true {
+            let fence = await refresh.task.value
+            guard isForegroundFollowUpOwed(since: first.snapshot, lifecycle: lifecycle) else { return }
+            if let fence, isCurrent(fence), matchesRefresh(refresh.snapshot) {
+                // A pull to refresh may have started them already.
+                if canViewIOC, refresh.snapshot == first.snapshot || eventStage == nil { startEvents() }
+                try? await exchangeDeviceToken(reason: .refresh)
+                if isCurrent(fence), matchesRefresh(refresh.snapshot), lifecycle == lifecycleGeneration {
+                    presence.refresh()
+                    alarmPush.refresh()
+                }
+                return
             }
+            if activeCapabilitiesRefresh == nil {
+                do { try await eventRetryDelay(backoff) } catch { return }
+                backoff = min(backoff * 2, .seconds(30))
+                guard isForegroundFollowUpOwed(since: first.snapshot, lifecycle: lifecycle) else { return }
+            }
+            guard let next = activeCapabilitiesRefresh ?? beginCapabilityRefresh(source: .foreground) else { return }
+            refresh = next
         }
+    }
+
+    private func isForegroundFollowUpOwed(since snapshot: RefreshSnapshot, lifecycle: Int) -> Bool {
+        lifecycle == lifecycleGeneration && phase == .ready && snapshot.session == sessionGeneration
+            && snapshot.origin == activeOrigin && refusedRefresh != currentRefreshSnapshot
     }
 
     /// Going to the background: drop the subscription (it would die anyway), so we
