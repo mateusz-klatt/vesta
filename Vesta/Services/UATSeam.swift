@@ -13,9 +13,9 @@ import Security
 /// fixture account (matched by SHA-256, so the name is not in the source).
 ///
 /// Only the side-effect-free checks below are in every build, so they stay unit-tested. The hooks
-/// that read the file and sign in (`takeCredentials`, called from `ConnectView`) or supply the
-/// receipt text (`receiptTextFixture`, called from `ReceiptScanView`) are compiled
-/// only with `VESTA_UAT`, which only the `UAT` build configuration of the `VestaUAT` scheme sets:
+/// that read the file and sign in (`takeCredentials`, called from `ConnectView`), supply the
+/// receipt text (`receiptTextFixture`, called from `ReceiptScanView`) or replace the account name
+/// on Home (`accountPlaceholder`) are compiled only with `VESTA_UAT`, which only the `UAT` build configuration of the `VestaUAT` scheme sets:
 /// Debug and Release builds cannot sign in this way.
 enum UATSeam {
     static let credentialsFileKey = "VESTA_UAT_CREDENTIALS_FILE"
@@ -202,6 +202,10 @@ enum UATSeam {
 #if VESTA_UAT
 extension UATSeam {
     @MainActor private static var consumed = false
+
+    /// Home's "Signed in as …" in UAT builds. XCTest can log the whole element tree, and the credential scan
+    /// rejects output that names the account.
+    static let accountPlaceholder = "example"
 
     /// Runs before AppState exists (VestaApp.init). A UAT build launched outside scripts/uat.sh
     /// (no valid run token) stops here, before it could restore a session or contact any backend.
