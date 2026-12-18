@@ -477,6 +477,64 @@ final class ReceiptReviewStoreTests: XCTestCase {
         XCTAssertFalse(store.isLoadingReceiptGroup)
     }
 
+    func testRateLimitedGroupWaitsForRetryAfterAlsoWhenReceiptsIsOpenedAgain() async throws {
+        var receipt = ReviewFixtures.detail()
+        receipt.summary.linkGroup = ReceiptDeviceGroupFixture.reference
+        let api = MockReceiptReviewAPI()
+        await api.setPage(cursor: nil, receipts: [receipt.summary], next: nil)
+        await api.setDetail(receipt)
+        await api.setGroupDetail(.failure(ReceiptError.rateLimited(retryAfter: 30)))
+        let clock = EvidenceTestClock()
+        let cooldown = ReceiptDetailCooldown(now: { clock.now })
+        let (waits, waiting) = AsyncStream.makeStream(of: Duration.self)
+        let (releases, release) = AsyncStream.makeStream(of: Void.self)
+        let first = ReceiptReviewStore(api: api, scope: ReviewFixtures.scope, allowsGroupDetail: { true },
+                                       groupDetailCooldown: cooldown, groupRetrySleep: { duration in
+                                           waiting.yield(duration)
+                                           waiting.finish()
+                                           for await _ in releases {}
+                                       })
+        await first.load()
+        await first.select(receipt.summary)
+        await first.loadReceiptGroup()
+        // The API boundary records the deadline (ReceiptDeviceGroupTests).
+        cooldown.record(30, for: ReviewFixtures.scope, sessionCommitID: nil)
+        XCTAssertEqual(first.receiptGroupFailure, .rateLimited)
+        XCTAssertTrue(first.isGroupRetryDelayed)
+        var requested: [Duration] = []
+        for await duration in waits { requested.append(duration) }
+        XCTAssertEqual(requested, [.seconds(30)])
+
+        // Neither the sheet opened again nor a new Receipts screen asks early.
+        await api.setGroupDetail(.success(try ReceiptDeviceGroupFixture.detail()))
+        first.closeReceiptGroup()
+        await first.loadReceiptGroup()
+        XCTAssertEqual(first.receiptGroupFailure, .rateLimited)
+        let reopened = ReceiptReviewStore(api: api, scope: ReviewFixtures.scope, allowsGroupDetail: { true },
+                                          groupDetailCooldown: cooldown, groupRetrySleep: { _ in for await _ in releases {} })
+        await reopened.load()
+        await reopened.select(receipt.summary)
+        await reopened.loadReceiptGroup()
+        XCTAssertEqual(reopened.receiptGroupFailure, .rateLimited)
+        XCTAssertTrue(reopened.isGroupRetryDelayed)
+        var groupCalls = await api.calls.filter { $0 == .groupDetail(ReceiptDeviceGroupFixture.id) }
+        XCTAssertEqual(groupCalls.count, 1)
+
+        clock.advance(by: .seconds(30))
+        release.finish()
+        let deadline = ContinuousClock.now + .seconds(5)
+        while first.isGroupRetryDelayed || reopened.isGroupRetryDelayed, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        XCTAssertFalse(first.isGroupRetryDelayed)
+        XCTAssertFalse(reopened.isGroupRetryDelayed)
+        await reopened.loadReceiptGroup()
+        XCTAssertNotNil(reopened.receiptGroup)
+        XCTAssertNil(reopened.receiptGroupFailure)
+        groupCalls = await api.calls.filter { $0 == .groupDetail(ReceiptDeviceGroupFixture.id) }
+        XCTAssertEqual(groupCalls.count, 2)
+    }
+
     func testReceiptGroupPaymentIsRemovedAndDoesNotReappearWithoutFetching() async throws {
         var receipt = ReviewFixtures.detail()
         receipt.summary.linkGroup = ReceiptDeviceGroupFixture.reference
@@ -2022,6 +2080,36 @@ final class ReceiptReviewGateTests: XCTestCase {
 
         await fixture.app.signOut()
         XCTAssertNil(fixture.pairing.evidenceDetailCooldown.remaining(for: scope, sessionCommitID: session.commitID))
+    }
+
+    func testGroupCooldownHoldsForAReopenedReviewAndClearsOnSignOut() async throws {
+        let fixture = try ReviewAppFixture()
+        var features = ReviewFixtures.features
+        features.receiptDeviceGroupDetail = true
+        await fixture.connect(features: features)
+        var receipt = ReviewFixtures.detail()
+        receipt.summary.linkGroup = ReceiptDeviceGroupFixture.reference
+        await fixture.review.setPage(cursor: nil, receipts: [receipt.summary], next: nil)
+        await fixture.review.setDetail(receipt)
+        await fixture.review.setGroupDetail(.success(try ReceiptDeviceGroupFixture.detail()))
+        let session = try XCTUnwrap(fixture.session.currentSnapshot())
+        let token = try XCTUnwrap(fixture.pairing.receiptReviewCredential(
+            for: ReviewFixtures.origin, session: session, enabled: true, requiresGroupDetail: true
+        ))
+        let scope = ReceiptSessionScope(origin: session.origin, actor: session.actor, ownerKey: token.ownerKey,
+                                        credential: token.credential)
+        fixture.pairing.recordGroupDetailRateLimit(30, for: scope, sessionCommitID: session.commitID)
+
+        let store = try XCTUnwrap(fixture.app.makeReceiptReviewStore())
+        await store.load()
+        await store.select(receipt.summary)
+        await store.loadReceiptGroup()
+        XCTAssertEqual(store.receiptGroupFailure, .rateLimited)
+        let calls = await fixture.review.calls
+        XCTAssertFalse(calls.contains(.groupDetail(ReceiptDeviceGroupFixture.id)))
+
+        await fixture.app.signOut()
+        XCTAssertNil(fixture.pairing.groupDetailCooldown.remaining(for: scope, sessionCommitID: session.commitID))
     }
 
     func testWithdrawnDeviceEvidenceStopsAttachWhilePermissionRefreshIsPending() async throws {

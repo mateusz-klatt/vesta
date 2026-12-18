@@ -148,7 +148,8 @@ final class ReceiptReviewStore {
     private var evidenceResult: EvidenceState = .idle
     /// Hestia's 0.74 detail cooldown for this device session. It outlives the store and is recorded at the API
     /// boundary (see `ReceiptPairing`); the store only reads it.
-    private let evidenceDetailCooldown: ReceiptEvidenceDetailCooldown
+    private let evidenceDetailCooldown: ReceiptDetailCooldown
+    private let groupDetailCooldown: ReceiptDetailCooldown
     /// The login commit this store's device session belongs to; part of the cooldown key.
     private let sessionCommitID: UUID?
     private var receiptGroupGeneration = 0
@@ -178,6 +179,10 @@ final class ReceiptReviewStore {
     private(set) var isLoadingMoreTransactions = false
     private(set) var isLoadingReceiptGroup = false
     private(set) var receiptGroupFailure: ReceiptGroupFailure?
+    /// Disables "Try again" until hestia's `Retry-After` for group reads has passed. `groupDetailCooldown` holds the
+    /// deadline itself, which outlives the sheet and this store.
+    private(set) var isGroupRetryDelayed = false
+    private let groupRetrySleep: @Sendable (Duration) async throws -> Void
     private(set) var confirmedGroupListState: ConfirmedGroupListState = .idle
     private(set) var isRefreshingConfirmedGroups = false
     private(set) var isShowingConfirmedGroupReceipt = false
@@ -279,7 +284,9 @@ final class ReceiptReviewStore {
          allowsGroupPayment: @escaping @MainActor () -> Bool = { false },
          isCurrent: @escaping @MainActor () -> Bool = { true },
          transactionSearchDebounce: Duration = .milliseconds(350),
-         evidenceDetailCooldown: ReceiptEvidenceDetailCooldown? = nil, sessionCommitID: UUID? = nil) {
+         evidenceDetailCooldown: ReceiptDetailCooldown? = nil, groupDetailCooldown: ReceiptDetailCooldown? = nil,
+         sessionCommitID: UUID? = nil,
+         groupRetrySleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }) {
         self.api = api
         self.scope = scope
         self.allowsMatching = allowsMatching
@@ -290,8 +297,10 @@ final class ReceiptReviewStore {
         self.allowsGroupPayment = allowsGroupPayment
         self.isCurrent = isCurrent
         self.transactionSearchDebounce = transactionSearchDebounce
-        self.evidenceDetailCooldown = evidenceDetailCooldown ?? ReceiptEvidenceDetailCooldown()
+        self.evidenceDetailCooldown = evidenceDetailCooldown ?? ReceiptDetailCooldown()
+        self.groupDetailCooldown = groupDetailCooldown ?? ReceiptDetailCooldown()
         self.sessionCommitID = sessionCommitID
+        self.groupRetrySleep = groupRetrySleep
     }
 
     func load() async {
@@ -478,6 +487,11 @@ final class ReceiptReviewStore {
     func loadReceiptGroup() async {
         guard !Task.isCancelled, !isBusy, canOpenReceiptGroup, !isLoadingReceiptGroup,
               let reference = selectedGroupReference, let receiptID = detailID else { return }
+        if let remaining = groupDetailCooldown.remaining(for: scope, sessionCommitID: sessionCommitID) {
+            receiptGroupFailure = .rateLimited
+            delayGroupRetry(remaining)
+            return
+        }
         let review = generation
         receiptGroupGeneration += 1
         let group = receiptGroupGeneration
@@ -515,6 +529,8 @@ final class ReceiptReviewStore {
         } catch {
             guard isCurrentReceiptGroup(review, group), !APIError.isCancellation(error) else { return }
             let failure = ReceiptError.wrap(error)
+            // The API boundary has already recorded the deadline, also for a sheet closed meanwhile.
+            if case .rateLimited(let retryAfter) = failure { delayGroupRetry(retryAfter) }
             if failure == .forbidden, isShowingConfirmedGroupReceipt {
                 denyConfirmedGroupDiscovery(.denied(.noAccess))
             } else if failure.isAccessDenial, failure != .forbidden {
@@ -522,6 +538,16 @@ final class ReceiptReviewStore {
             } else {
                 receiptGroupFailure = ReceiptGroupFailure(failure)
             }
+        }
+    }
+
+    private func delayGroupRetry(_ retryAfter: TimeInterval?) {
+        let delay = min(max(0, retryAfter ?? ReceiptRateLimit.defaultRetryAfter), ReceiptRateLimit.maximumRetryAfter)
+        guard delay > 0, !isGroupRetryDelayed else { return }
+        isGroupRetryDelayed = true
+        Task { [weak self, groupRetrySleep] in
+            try? await groupRetrySleep(.seconds(delay))
+            self?.isGroupRetryDelayed = false
         }
     }
 

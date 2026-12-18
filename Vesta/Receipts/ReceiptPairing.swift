@@ -54,16 +54,19 @@ final class ReceiptPairing {
     /// Runs once status refresh finishes if it installed a bearer from the rotation journal.
     @ObservationIgnored var onRecoveredTokenInstall: @MainActor (StoredReceiptDeviceToken) -> Void = { _ in }
     /// Hestia's 0.74 receipt detail cooldowns, one per device session.
-    @ObservationIgnored let evidenceDetailCooldown: ReceiptEvidenceDetailCooldown
+    @ObservationIgnored let evidenceDetailCooldown: ReceiptDetailCooldown
+    /// The same for receipt group reads.
+    @ObservationIgnored let groupDetailCooldown: ReceiptDetailCooldown
 
     init(api: any DevicePairingAPI = GeneratedDevicePairingAPI(),
          store: any DeviceTokenStoring = KeychainDeviceTokenStore(),
          serverURL: @escaping @MainActor () -> URL = { AppConfig.serverURL },
-         evidenceDetailCooldown: ReceiptEvidenceDetailCooldown? = nil) {
+         evidenceDetailCooldown: ReceiptDetailCooldown? = nil, groupDetailCooldown: ReceiptDetailCooldown? = nil) {
         self.api = api
         self.store = store
         self.serverURL = serverURL
-        self.evidenceDetailCooldown = evidenceDetailCooldown ?? ReceiptEvidenceDetailCooldown()
+        self.evidenceDetailCooldown = evidenceDetailCooldown ?? ReceiptDetailCooldown()
+        self.groupDetailCooldown = groupDetailCooldown ?? ReceiptDetailCooldown()
         refreshDisplayedStatus()
         updateRevocationNotice()
     }
@@ -452,6 +455,18 @@ final class ReceiptPairing {
         evidenceDetailCooldown.record(retryAfter, for: scope, sessionCommitID: sessionCommitID)
     }
 
+    /// The same for a 429 on a receipt group read.
+    func recordGroupDetailRateLimit(
+        _ retryAfter: TimeInterval?, for scope: ReceiptSessionScope, sessionCommitID: UUID?
+    ) {
+        groupDetailCooldown.record(retryAfter, for: scope, sessionCommitID: sessionCommitID)
+    }
+
+    func clearDetailCooldowns() {
+        evidenceDetailCooldown.clear()
+        groupDetailCooldown.clear()
+    }
+
     func unpair() async throws {
         pairingCancelled = true
         try await detachAndRevoke { try self.currentActiveToken() }
@@ -477,7 +492,7 @@ final class ReceiptPairing {
             if let active, !isPairing { try releaseFromRotation(active) }
             let detached = try detachActive(active)
             // Only once the credential has left the active slot: a kept credential keeps its deadline.
-            if occupantLeftActiveSlot(active) { evidenceDetailCooldown.clear() }
+            if occupantLeftActiveSlot(active) { clearDetailCooldowns() }
             if detached == nil, let active, try currentActiveToken() == active {
                 // A rotation still reserves the token's slot. Its outcome, or its recovery, can make it usable again.
                 throw DevicePairingError.storage

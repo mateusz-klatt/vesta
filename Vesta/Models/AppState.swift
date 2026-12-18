@@ -1098,7 +1098,8 @@ final class AppState {
             )
         }, isCurrent: { [weak self] in
             self?.isCurrentReceiptReviewAPI(session: session, token: token, generation: generation) == true
-        }, evidenceDetailCooldown: receiptPairing.evidenceDetailCooldown, sessionCommitID: session.commitID)
+        }, evidenceDetailCooldown: receiptPairing.evidenceDetailCooldown,
+           groupDetailCooldown: receiptPairing.groupDetailCooldown, sessionCommitID: session.commitID)
         activeReceiptReviewStore = store
         return store
     }
@@ -1685,7 +1686,7 @@ final class AppState {
             throw error
         }
         sessionGeneration += 1
-        receiptPairing.evidenceDetailCooldown.clear()
+        receiptPairing.clearDetailCooldowns()
         needsSessionRestore = false
         retryMigrationCleanup = false
         rejectedLegacyBearer = false

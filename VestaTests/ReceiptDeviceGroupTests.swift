@@ -1,5 +1,6 @@
 import Foundation
 import HTTPTypes
+import OpenAPIRuntime
 import XCTest
 @testable import Vesta
 
@@ -134,6 +135,29 @@ final class ReceiptDeviceGroupTests: XCTestCase {
         XCTAssertTrue(request.body.isEmpty)
     }
 
+    func testGroupRateLimitIsRecordedEvenWhenTheSheetClosedMeanwhile() async throws {
+        let clock = EvidenceTestClock()
+        let cooldown = ReceiptDetailCooldown(now: { clock.now })
+        let transport = HeldRateLimitTransport(retryAfter: "30", body: ReceiptDeviceGroupFixture.json())
+        let session = try testCredentialSessionStore(origin: origin, token: "fixture-session")
+        let commitID = try XCTUnwrap(session.currentSnapshot()?.commitID)
+        let api = try client(transport, advertised: true, session: session, cooldown: cooldown)
+
+        let read = Task { [scope] in _ = try await api.receiptGroupDetail(id: ReceiptDeviceGroupFixture.id, scope: scope) }
+        defer {
+            read.cancel()
+            transport.release()
+        }
+        let deadline = ContinuousClock.now + .seconds(5)
+        while !transport.isHolding, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertTrue(transport.isHolding)
+        read.cancel()
+        transport.release()
+        _ = await read.result
+        XCTAssertEqual(cooldown.remaining(for: scope, sessionCommitID: commitID), 30)
+        XCTAssertNil(cooldown.remaining(for: scope, sessionCommitID: UUID()), "Another login is not limited")
+    }
+
     func testUnadvertisedOrUnboundGroupReadSendsNoRequest() async throws {
         let transport = CapturingTransport(status: 200, body: ReceiptDeviceGroupFixture.json())
         let unadvertised = try client(transport, advertised: false)
@@ -185,14 +209,15 @@ final class ReceiptDeviceGroupTests: XCTestCase {
         XCTAssertNil(body["statuses"])
     }
 
-    private func client(_ transport: CapturingTransport, advertised: Bool) throws -> APIClient {
-        let session = try testCredentialSessionStore(origin: origin, token: "fixture-session")
+    private func client(_ transport: any ClientTransport, advertised: Bool, session: CredentialSessionStore? = nil,
+                        cooldown: ReceiptDetailCooldown? = nil) throws -> APIClient {
+        let session = try session ?? testCredentialSessionStore(origin: origin, token: "fixture-session")
         let grants = ReceiptReviewGate.requiredPermissions
         let issued = grants.map(\.rawValue)
         let pairing = ReceiptPairing(store: MemoryDeviceTokenStore(.init(
             server: origin, provenance: .exchanged, actor: "u", owner: "u", ownerKey: ownerKey,
             issuedPermissions: issued, lastUsableCeiling: issued, deviceScope: .device, credential: fakeDeviceToken
-        )), serverURL: { [origin] in origin })
+        )), serverURL: { [origin] in origin }, groupDetailCooldown: cooldown)
         pairing.bindSessionStore(session)
         pairing.setServerFeatures(.init(authContract: 2, features: [.capabilities, .deviceExchange], qrOrigin: nil,
                                         isLegacy: false, receiptDeviceGroupDetail: advertised),
