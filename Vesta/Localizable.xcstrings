@@ -59643,554 +59643,6 @@
         }
       }
     },
-    "Items were read partially — the receipt is confirmed using its total.": {
-      "localizations": {
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "تمت قراءة بعض بنود الإيصال فقط — سيُؤكَّد الإيصال استنادًا إلى مبلغه الإجمالي."
-          }
-        },
-        "bn": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "রসিদের কিছু আইটেম পড়া গেছে — মোট টাকার অঙ্কের ভিত্তিতে রসিদটি নিশ্চিত করা হবে।"
-          }
-        },
-        "bs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Stavke su djelimično očitane — račun će se potvrditi na osnovu ukupnog iznosa."
-          }
-        },
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Položky se podařilo načíst jen částečně — účtenka se potvrdí podle celkové částky."
-          }
-        },
-        "da": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Varelinjerne blev kun delvist aflæst — kvitteringen bekræftes ud fra det samlede beløb."
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Die Positionen wurden nur teilweise erfasst — der Beleg wird anhand des Gesamtbetrags bestätigt."
-          }
-        },
-        "el": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Τα είδη αναγνώστηκαν μόνο εν μέρει — η απόδειξη θα επιβεβαιωθεί βάσει του συνολικού ποσού."
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Items were read partially — the receipt is confirmed using its total."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Las partidas solo se leyeron en parte — el recibo se confirmará usando el importe total."
-          }
-        },
-        "fa": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "اقلام فقط تا حدی خوانده شدند — رسید براساس مبلغ کل آن تأیید می‌شود."
-          }
-        },
-        "fi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Kuitin rivit luettiin vain osittain — kuitti vahvistetaan loppusumman perusteella."
-          }
-        },
-        "fil": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Bahagya lang nabasa ang mga item — kukumpirmahin ang resibo batay sa kabuuang halaga nito."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Les lignes ont été lues en partie — le reçu sera confirmé sur la base de son montant total."
-          }
-        },
-        "ga": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Níor léadh ach cuid de na míreanna — deimhneofar an admháil de réir an mhéid iomláin atá uirthi."
-          }
-        },
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "הפריטים נקראו רק בחלקם — הקבלה תאושר לפי הסכום הכולל שלה."
-          }
-        },
-        "hi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "रसीद के आइटम आंशिक रूप से पढ़े गए हैं — रसीद की पुष्टि उसकी कुल राशि के आधार पर की जाएगी।"
-          }
-        },
-        "hr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Stavke su djelomično očitane — račun će se potvrditi prema ukupnom iznosu."
-          }
-        },
-        "hu": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "A tételeket csak részben sikerült beolvasni — a nyugtát a végösszeg alapján erősítjük meg."
-          }
-        },
-        "hy": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ապրանքացանկը կարդացվել է միայն մասամբ․ անդորրագիրը կհաստատվի ընդհանուր գումարի հիման վրա։"
-          }
-        },
-        "id": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Rincian item hanya terbaca sebagian — struk akan dikonfirmasi berdasarkan jumlah totalnya."
-          }
-        },
-        "is": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Aðeins tókst að lesa hluta af línunum — kvittunin verður staðfest út frá heildarupphæðinni."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Le voci sono state lette solo in parte — lo scontrino verrà confermato in base all’importo totale."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "明細の一部だけを読み取れました。レシートは合計金額に基づいて確定されます。"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "일부 항목만 읽혔습니다. 영수증은 총액을 기준으로 확인됩니다."
-          }
-        },
-        "lt": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nuskaityta tik dalis eilučių — kvitas bus patvirtintas pagal bendrą sumą."
-          }
-        },
-        "lv": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nolasīta tikai daļa pozīciju — čeks tiks apstiprināts pēc kopsummas."
-          }
-        },
-        "ms": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Butiran item hanya dibaca sebahagiannya — resit akan disahkan berdasarkan jumlah keseluruhannya."
-          }
-        },
-        "my": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ပြေစာပါ ပစ္စည်းစာရင်းကို တစ်စိတ်တစ်ပိုင်းသာ ဖတ်နိုင်ခဲ့သည်။ ပြေစာကို စုစုပေါင်းငွေပမာဏအရ အတည်ပြုပါမည်။"
-          }
-        },
-        "nb": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Postene ble bare delvis lest — kvitteringen bekreftes ut fra totalbeløpet."
-          }
-        },
-        "nl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "De artikelen zijn slechts gedeeltelijk ingelezen — de bon wordt bevestigd op basis van het totaalbedrag."
-          }
-        },
-        "pl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Pozycje odczytane częściowo — paragon zostanie potwierdzony na podstawie kwoty całkowitej."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Os itens foram lidos parcialmente — o recibo será confirmado pelo valor total."
-          }
-        },
-        "ro": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Pozițiile au fost citite doar parțial — bonul va fi confirmat pe baza sumei totale."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Позиции распознаны частично — чек будет подтверждён по итоговой сумме."
-          }
-        },
-        "sk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Položky sa podarilo načítať len čiastočne — účtenka sa potvrdí podľa celkovej sumy."
-          }
-        },
-        "sq": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Zërat u lexuan pjesërisht — fatura do të konfirmohet sipas shumës së përgjithshme."
-          }
-        },
-        "sr-Latn": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Stavke su delimično očitane — račun će se potvrditi na osnovu ukupnog iznosa."
-          }
-        },
-        "sv": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Raderna lästes bara in delvis — kvittot bekräftas utifrån totalbeloppet."
-          }
-        },
-        "sw": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Bidhaa zilizosomwa ni sehemu tu ya orodha — risiti itathibitishwa kwa kutumia jumla ya malipo."
-          }
-        },
-        "th": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "อ่านรายการได้เพียงบางส่วน ระบบจะยืนยันใบเสร็จตามยอดรวม"
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Kalemler kısmen okundu — fiş toplam tutarı esas alınarak onaylanacak."
-          }
-        },
-        "uk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Позиції розпізнано частково — чек буде підтверджено за підсумковою сумою."
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Chỉ đọc được một phần các mục trên biên lai — biên lai sẽ được xác nhận dựa trên tổng số tiền."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "只读取了部分明细，收据将按总金额确认。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "僅讀取到部分明細，收據將依總金額確認。"
-          }
-        }
-      }
-    },
-    "The items could not be used — the receipt is confirmed using its total.": {
-      "localizations": {
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "تعذّر استخدام البنود — سيُؤكَّد الإيصال استنادًا إلى مبلغه الإجمالي."
-          }
-        },
-        "bn": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "আইটেমগুলো ব্যবহার করা যায়নি — মোট টাকার অঙ্কের ভিত্তিতে রসিদটি নিশ্চিত করা হবে।"
-          }
-        },
-        "bs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Stavke se ne mogu koristiti — račun će se potvrditi na osnovu ukupnog iznosa."
-          }
-        },
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Položky nelze použít — účtenka se potvrdí podle celkové částky."
-          }
-        },
-        "da": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Varelinjerne kunne ikke bruges — kvitteringen bekræftes ud fra det samlede beløb."
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Die Positionen konnten nicht verwendet werden — der Beleg wird anhand des Gesamtbetrags bestätigt."
-          }
-        },
-        "el": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Δεν ήταν δυνατό να χρησιμοποιηθούν τα είδη — η απόδειξη θα επιβεβαιωθεί βάσει του συνολικού ποσού."
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The items could not be used — the receipt is confirmed using its total."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No se pudieron usar las partidas — el recibo se confirmará usando el importe total."
-          }
-        },
-        "fa": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "اقلام قابل استفاده نبودند — رسید براساس مبلغ کل آن تأیید می‌شود."
-          }
-        },
-        "fi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Kuitin rivejä ei voitu käyttää — kuitti vahvistetaan loppusumman perusteella."
-          }
-        },
-        "fil": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Hindi magamit ang mga item — kukumpirmahin ang resibo batay sa kabuuang halaga nito."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Les lignes n’ont pas pu être utilisées — le reçu sera confirmé sur la base de son montant total."
-          }
-        },
-        "ga": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Níorbh fhéidir na míreanna a úsáid — deimhneofar an admháil de réir an mhéid iomláin atá uirthi."
-          }
-        },
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "לא ניתן היה להשתמש בפריטים — הקבלה תאושר לפי הסכום הכולל שלה."
-          }
-        },
-        "hi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "आइटम का इस्तेमाल नहीं हो सका — रसीद की पुष्टि उसकी कुल राशि के आधार पर की जाएगी।"
-          }
-        },
-        "hr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Stavke se ne mogu upotrijebiti — račun će se potvrditi prema ukupnom iznosu."
-          }
-        },
-        "hu": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "A tételeket nem lehetett felhasználni — a nyugtát a végösszeg alapján erősítjük meg."
-          }
-        },
-        "hy": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ապրանքացանկը հնարավոր չեղավ օգտագործել․ անդորրագիրը կհաստատվի ընդհանուր գումարի հիման վրա։"
-          }
-        },
-        "id": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Rincian item tidak dapat digunakan — struk akan dikonfirmasi berdasarkan jumlah totalnya."
-          }
-        },
-        "is": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ekki var hægt að nota línurnar — kvittunin verður staðfest út frá heildarupphæðinni."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Non è stato possibile usare le voci — lo scontrino verrà confermato in base all’importo totale."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "明細を使用できませんでした。レシートは合計金額に基づいて確定されます。"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "항목을 사용할 수 없습니다. 영수증은 총액을 기준으로 확인됩니다."
-          }
-        },
-        "lt": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Eilučių nepavyko panaudoti — kvitas bus patvirtintas pagal bendrą sumą."
-          }
-        },
-        "lv": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Pozīcijas nevarēja izmantot — čeks tiks apstiprināts pēc kopsummas."
-          }
-        },
-        "ms": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Butiran item tidak dapat digunakan — resit akan disahkan berdasarkan jumlah keseluruhannya."
-          }
-        },
-        "my": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ပြေစာပါ ပစ္စည်းစာရင်းကို အသုံးမပြုနိုင်ခဲ့ပါ။ ပြေစာကို စုစုပေါင်းငွေပမာဏအရ အတည်ပြုပါမည်။"
-          }
-        },
-        "nb": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Postene kunne ikke brukes — kvitteringen bekreftes ut fra totalbeløpet."
-          }
-        },
-        "nl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "De artikelen konden niet worden gebruikt — de bon wordt bevestigd op basis van het totaalbedrag."
-          }
-        },
-        "pl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nie udało się użyć pozycji — paragon zostanie potwierdzony na podstawie kwoty całkowitej."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Não foi possível usar os itens — o recibo será confirmado pelo valor total."
-          }
-        },
-        "ro": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Pozițiile nu au putut fi folosite — bonul va fi confirmat pe baza sumei totale."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Позиции не удалось использовать — чек будет подтверждён по итоговой сумме."
-          }
-        },
-        "sk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Položky sa nepodarilo použiť — účtenka sa potvrdí podľa celkovej sumy."
-          }
-        },
-        "sq": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Zërat nuk mund të përdoreshin — fatura do të konfirmohet sipas shumës së përgjithshme."
-          }
-        },
-        "sr-Latn": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Stavke se ne mogu koristiti — račun će se potvrditi na osnovu ukupnog iznosa."
-          }
-        },
-        "sv": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Raderna kunde inte användas — kvittot bekräftas utifrån totalbeloppet."
-          }
-        },
-        "sw": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Orodha ya bidhaa haikuweza kutumika — risiti itathibitishwa kwa kutumia jumla ya malipo."
-          }
-        },
-        "th": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ไม่สามารถใช้รายการได้ ระบบจะยืนยันใบเสร็จตามยอดรวม"
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Kalemler kullanılamadı — fiş toplam tutarı esas alınarak onaylanacak."
-          }
-        },
-        "uk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Не вдалося використати позиції — чек буде підтверджено за підсумковою сумою."
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Không thể sử dụng các mục trên biên lai — biên lai sẽ được xác nhận dựa trên tổng số tiền."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "明细无法使用，收据将按总金额确认。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "明細無法使用，收據將依總金額確認。"
-          }
-        }
-      }
-    },
     "Lines with redacted content can’t be edited.": {
       "localizations": {
         "ar": {
@@ -100255,6 +99707,554 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "The items don’t add up to the total. A line with the difference is added: %@": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "مجموع البنود لا يساوي المبلغ الإجمالي. سيُضاف بند بالفرق: %@"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "আইটেমগুলোর যোগফল মোট টাকার সঙ্গে মেলে না। পার্থক্যের জন্য একটি লাইন যোগ করা হবে: %@"
+          }
+        },
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zbir stavki se ne slaže s ukupnim iznosom. Bit će dodana stavka s razlikom: %@"
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Součet položek neodpovídá celkové částce. Přidá se řádek s rozdílem: %@"
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Varelinjerne stemmer ikke med det samlede beløb. Der tilføjes en linje med forskellen: %@"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Positionen ergeben nicht den Gesamtbetrag. Eine Zeile mit der Differenz wird hinzugefügt: %@"
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Το άθροισμα των ειδών δεν συμφωνεί με το συνολικό ποσό. Θα προστεθεί μια γραμμή με τη διαφορά: %@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The items don’t add up to the total. A line with the difference is added: %@"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Las partidas no suman el importe total. Se añadirá una línea con la diferencia: %@"
+          }
+        },
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "جمع اقلام با مبلغ کل برابر نیست. یک سطر برای تفاوت افزوده می‌شود: %@"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kuitin rivit eivät täsmää loppusummaan. Erotuksesta lisätään rivi: %@"
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hindi tugma ang suma ng mga item sa kabuuang halaga. May idaragdag na linya para sa diperensiya: %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La somme des lignes ne correspond pas au montant total. Une ligne avec la différence sera ajoutée : %@"
+          }
+        },
+        "ga": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ní ionann suim na míreanna agus an méid iomlán. Cuirfear líne leis an difríocht: %@"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "סכום הפריטים אינו תואם לסכום הכולל. תתווסף שורה עם ההפרש: %@"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "आइटम का जोड़ कुल राशि से मेल नहीं खाता। अंतर के लिए एक पंक्ति जोड़ी जाएगी: %@"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zbroj stavki ne odgovara ukupnom iznosu. Dodat će se stavka s razlikom: %@"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A tételek összege nem egyezik a végösszeggel. A különbséggel egy új sor kerül be: %@"
+          }
+        },
+        "hy": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ապրանքների գումարը չի համընկնում ընդհանուր գումարի հետ։ Կավելացվի տարբերության տող՝ %@"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jumlah item tidak sama dengan jumlah total. Satu baris berisi selisihnya akan ditambahkan: %@"
+          }
+        },
+        "is": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Línurnar stemma ekki við heildarupphæðina. Línu með mismuninum verður bætt við: %@"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La somma delle voci non corrisponde all’importo totale. Verrà aggiunta una riga con la differenza: %@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "明細の合計が合計金額と一致しません。差額の行を追加します：%@"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "항목의 합계가 총액과 맞지 않습니다. 차액을 나타내는 줄이 추가됩니다: %@"
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eilučių suma nesutampa su bendra suma. Bus pridėta eilutė su skirtumu: %@"
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pozīciju summa nesakrīt ar kopsummu. Tiks pievienota rinda ar starpību: %@"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jumlah item tidak sepadan dengan jumlah keseluruhan. Satu baris dengan perbezaannya akan ditambah: %@"
+          }
+        },
+        "my": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ပစ္စည်းများ၏ ပေါင်းလဒ်သည် စုစုပေါင်းငွေပမာဏနှင့် မကိုက်ညီပါ။ ကွာခြားချက်အတွက် စာကြောင်းတစ်ကြောင်း ထည့်ပါမည်။ %@"
+          }
+        },
+        "nb": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Postene stemmer ikke med totalbeløpet. En linje med differansen legges til: %@"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "De artikelen tellen niet op tot het totaalbedrag. Er wordt een regel met het verschil toegevoegd: %@"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pozycje nie sumują się do kwoty całkowitej. Zostanie dodana pozycja z różnicą: %@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A soma dos itens não bate com o valor total. Será adicionada uma linha com a diferença: %@"
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Suma pozițiilor nu corespunde cu suma totală. Se va adăuga o linie cu diferența: %@"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сумма позиций не совпадает с итоговой суммой. Будет добавлена строка с разницей: %@"
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Súčet položiek nezodpovedá celkovej sume. Pridá sa riadok s rozdielom: %@"
+          }
+        },
+        "sq": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shuma e zërave nuk përputhet me shumën e përgjithshme. Do të shtohet një rresht me diferencën: %@"
+          }
+        },
+        "sr-Latn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zbir stavki se ne slaže sa ukupnim iznosom. Biće dodata stavka sa razlikom: %@"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Raderna stämmer inte med totalbeloppet. En rad med skillnaden läggs till: %@"
+          }
+        },
+        "sw": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jumla ya bidhaa hailingani na jumla ya malipo. Mstari wenye tofauti utaongezwa: %@"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ผลรวมของรายการไม่ตรงกับยอดรวม ระบบจะเพิ่มบรรทัดส่วนต่าง: %@"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kalemlerin toplamı toplam tutarla uyuşmuyor. Fark için bir satır eklenecek: %@"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сума позицій не збігається з підсумковою сумою. Буде додано рядок із різницею: %@"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tổng các mục không khớp với tổng số tiền. Một dòng ghi phần chênh lệch sẽ được thêm: %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "明细合计与总金额不符，将添加一行差额：%@"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "明細合計與總金額不符，將新增一行差額：%@"
+          }
+        }
+      }
+    },
+    "The items can’t be used. One line with the total replaces them: %@": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تعذّر استخدام البنود. سيحل محلها بند واحد بالمبلغ الإجمالي: %@"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "আইটেমগুলো ব্যবহার করা যায়নি। সেগুলোর বদলে মোট টাকার একটি লাইন থাকবে: %@"
+          }
+        },
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stavke se ne mogu koristiti. Zamijenit će ih jedna stavka s ukupnim iznosom: %@"
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Položky nelze použít. Nahradí je jeden řádek s celkovou částkou: %@"
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Varelinjerne kan ikke bruges. De erstattes af én linje med det samlede beløb: %@"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Positionen können nicht verwendet werden. Eine Zeile mit dem Gesamtbetrag ersetzt sie: %@"
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Δεν είναι δυνατό να χρησιμοποιηθούν τα είδη. Θα τα αντικαταστήσει μία γραμμή με το συνολικό ποσό: %@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The items can’t be used. One line with the total replaces them: %@"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pueden usar las partidas. Las sustituirá una sola línea con el importe total: %@"
+          }
+        },
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "اقلام قابل استفاده نیستند. یک سطر با مبلغ کل جایگزین آن‌ها می‌شود: %@"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kuitin rivejä ei voi käyttää. Ne korvataan yhdellä rivillä, jossa on loppusumma: %@"
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hindi magamit ang mga item. Papalitan ang mga ito ng isang linya na may kabuuang halaga: %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les lignes ne peuvent pas être utilisées. Une seule ligne avec le montant total les remplacera : %@"
+          }
+        },
+        "ga": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ní féidir na míreanna a úsáid. Cuirfear líne amháin leis an méid iomlán ina n-áit: %@"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "לא ניתן להשתמש בפריטים. שורה אחת עם הסכום הכולל תחליף אותם: %@"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "आइटम इस्तेमाल नहीं किए जा सकते। उनकी जगह कुल राशि की एक पंक्ति होगी: %@"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stavke se ne mogu upotrijebiti. Zamijenit će ih jedna stavka s ukupnim iznosom: %@"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A tételek nem használhatók fel. Egyetlen sor váltja fel őket a végösszeggel: %@"
+          }
+        },
+        "hy": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ապրանքացանկը հնարավոր չէ օգտագործել։ Այն կփոխարինվի ընդհանուր գումարի մեկ տողով՝ %@"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rincian item tidak dapat digunakan. Satu baris berisi jumlah total akan menggantikannya: %@"
+          }
+        },
+        "is": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ekki er hægt að nota línurnar. Ein lína með heildarupphæðinni kemur í staðinn: %@"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Non è possibile usare le voci. Le sostituirà un’unica riga con l’importo totale: %@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "明細を使用できません。合計金額の1行に置き換えます：%@"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "항목을 사용할 수 없습니다. 총액이 적힌 한 줄로 대체됩니다: %@"
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eilučių negalima panaudoti. Jas pakeis viena eilutė su bendra suma: %@"
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pozīcijas nevar izmantot. Tās aizstās viena rinda ar kopsummu: %@"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Butiran item tidak dapat digunakan. Satu baris dengan jumlah keseluruhan akan menggantikannya: %@"
+          }
+        },
+        "my": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ပစ္စည်းစာရင်းကို အသုံးမပြုနိုင်ပါ။ စုစုပေါင်းငွေပမာဏပါ စာကြောင်းတစ်ကြောင်းဖြင့် အစားထိုးပါမည်။ %@"
+          }
+        },
+        "nb": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Postene kan ikke brukes. Én linje med totalbeløpet erstatter dem: %@"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "De artikelen kunnen niet worden gebruikt. Eén regel met het totaalbedrag vervangt ze: %@"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nie można użyć pozycji. Zastąpi je jedna pozycja z kwotą całkowitą: %@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível usar os itens. Uma única linha com o valor total os substituirá: %@"
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pozițiile nu pot fi folosite. Le va înlocui o singură linie cu suma totală: %@"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Позиции нельзя использовать. Их заменит одна строка с итоговой суммой: %@"
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Položky sa nedajú použiť. Nahradí ich jeden riadok s celkovou sumou: %@"
+          }
+        },
+        "sq": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zërat nuk mund të përdoren. Do t’i zëvendësojë një rresht i vetëm me shumën e përgjithshme: %@"
+          }
+        },
+        "sr-Latn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stavke se ne mogu koristiti. Zameniće ih jedna stavka sa ukupnim iznosom: %@"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Raderna kan inte användas. En enda rad med totalbeloppet ersätter dem: %@"
+          }
+        },
+        "sw": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Orodha ya bidhaa haiwezi kutumika. Mstari mmoja wenye jumla ya malipo utachukua nafasi yake: %@"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ไม่สามารถใช้รายการได้ ระบบจะแทนที่ด้วยบรรทัดเดียวที่เป็นยอดรวม: %@"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kalemler kullanılamıyor. Yerlerini toplam tutarı içeren tek bir satır alacak: %@"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Позиції не можна використати. Їх замінить один рядок із підсумковою сумою: %@"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không thể sử dụng các mục. Một dòng ghi tổng số tiền sẽ thay thế chúng: %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "明细无法使用，将以一行总金额代替：%@"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "明細無法使用，將以一行總金額取代：%@"
           }
         }
       }
