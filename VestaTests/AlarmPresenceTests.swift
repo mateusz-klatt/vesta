@@ -3495,7 +3495,7 @@ final class AlarmPresenceAppTests: XCTestCase {
 
     func testAFreshPairAfterAnExpiredTokenDoesNotInheritAnOlderEnrollment() async throws {
         let older = PresenceFixture.token(presence: true, credential: ReceiptDeviceToken(
-            token: "hdt1.older-presence-token", tokenID: "older-id", expiresAt: nil
+            token: "hdt1.older-presence-token", tokenID: "older-id", expiresAt: .string("e")
         ))
         // Without Always this iPhone can't report, so only a token that is already enrolled may opt in.
         let harness = try await makeHarness(token: PresenceFixture.token(presence: false),
