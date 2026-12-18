@@ -439,6 +439,7 @@ final class AlarmPushRegistrarTests: XCTestCase {
 
     func testARefusedOrUnavailableRegistrationKeepsTheChoiceAndRecovers() async throws {
         for (error, notice) in [(AlarmAPIError.unavailable, AlarmPushRegistrar.Notice.unavailable), (.forbidden, .failed)] {
+            currentTarget = AlarmFixture.target
             let registrar = makeRegistrar()
             await api.setRegisterError(nil)
             await registrar.setEnabled(true)
@@ -447,24 +448,64 @@ final class AlarmPushRegistrarTests: XCTestCase {
             let confirmed = try XCTUnwrap(store.registration?.scopedID)
             let unregistrations = log.count("unregister")
 
+            // A new sign-in sends a new ID.
+            currentTarget = AlarmSessionTarget(origin: AlarmFixture.origin, token: "next-session")
+            registrar.sessionDidChange()
             await api.setRegisterError(error)
-            registrar.didRegister(deviceToken: Data(repeating: 0xCD, count: 32))
+            registrar.didRegister(deviceToken: AlarmFixture.apnsToken)
             try await waitUntil("\(error) shown") { registrar.notice == notice }
+            XCTAssertNotEqual(store.registration?.id, confirmed)
             XCTAssertTrue(registrar.isEnabled)
             XCTAssertTrue(store.isEnabled)
             XCTAssertEqual(log.count("unregister"), unregistrations, "The APNs registration stays")
-            XCTAssertTrue(registrar.acceptsAlert(registrationID: confirmed, at: AlarmFixture.target.origin))
+            XCTAssertTrue(registrar.acceptsAlert(registrationID: confirmed, at: AlarmFixture.origin))
 
             await api.setRegisterError(nil)
             registrar.refresh()
-            registrar.didRegister(deviceToken: Data(repeating: 0xCD, count: 32))
+            registrar.didRegister(deviceToken: AlarmFixture.apnsToken)
             try await waitUntil("registered again") { self.store.registration?.state == .registered }
             XCTAssertNil(registrar.notice)
+            XCTAssertFalse(registrar.acceptsAlert(registrationID: confirmed, at: AlarmFixture.origin))
             await registrar.setEnabled(false)
             await registrar.joinPendingWrites()?.value
         }
         let deletes = await api.deletedRegistrationIDs
         XCTAssertEqual(deletes.count, 2, "Only switching it off deletes a registration")
+    }
+
+    func testSwitchingOffAfterARefusedFirstRegistrationDeletesWhatHestiaMayHold() async throws {
+        for error in [AlarmAPIError.unavailable, .forbidden] {
+            await api.setRegisterError(error)
+            let registrar = makeRegistrar()
+            await registrar.setEnabled(true)
+            registrar.didRegister(deviceToken: AlarmFixture.apnsToken)
+            try await waitUntil("\(error) shown") { registrar.notice != nil }
+            XCTAssertTrue(registrar.isEnabled)
+            let sent = try XCTUnwrap(store.registration?.scopedID)
+            let before = await api.deletedRegistrationIDs.count
+            await registrar.setEnabled(false)
+            await registrar.joinPendingWrites()?.value
+            let deletes = await api.deletedRegistrationIDs
+            XCTAssertEqual(Array(deletes.dropFirst(before)), [sent, nil])
+            XCTAssertNil(registrar.notice)
+            XCTAssertFalse(store.isEnabled)
+        }
+    }
+
+    func testAServerWithoutAnyPushGetsAnIDAgainAfterItsUpgrade() async throws {
+        await api.setModernPushError(.pushRegistrationUnsupported)
+        await api.setRegisterError(.unavailable)
+        let registrar = makeRegistrar()
+        await registrar.setEnabled(true)
+        registrar.didRegister(deviceToken: AlarmFixture.apnsToken)
+        try await waitUntil("unavailable shown") { registrar.notice == .unavailable }
+
+        await api.setModernPushError(nil)
+        await api.setRegisterError(nil)
+        registrar.didRegister(deviceToken: AlarmFixture.apnsToken)
+        try await waitUntil("registered with an ID") { self.store.registration?.state == .registered }
+        let registrations = await api.registrations
+        XCTAssertNotNil(registrations.last?.0.registrationID)
     }
 
     func testTransientFailureKeepsTheIntentAndRetriesOnTheNextRefresh() async throws {
@@ -2363,8 +2404,8 @@ final class AlarmAppTests: XCTestCase {
         XCTAssertEqual(app.notice, .forbidden)
         XCTAssertFalse(app.canViewAlarm)
         XCTAssertFalse(app.showsAlarmPushSettings)
-        XCTAssertFalse(app.alarmPush.isEnabled)
-        XCTAssertEqual(harness.log.count("unregister"), 1)
+        XCTAssertTrue(app.alarmPush.isEnabled, "alarm.view is still in the list")
+        XCTAssertEqual(harness.log.count("unregister"), 0)
         XCTAssertEqual(harness.log.count("GET status"), 2)
         XCTAssertEqual(harness.log.all, calls)
         XCTAssertEqual(clock.sleeps, [.seconds(30), .seconds(30)])
@@ -2584,7 +2625,7 @@ final class AlarmAppTests: XCTestCase {
         XCTAssertTrue(screen.isCleared)
         XCTAssertFalse(app.canViewAlarm)
         XCTAssertFalse(app.showsAlarmPushSettings)
-        XCTAssertFalse(app.alarmPush.isEnabled)
+        XCTAssertTrue(app.alarmPush.isEnabled)
 
         await harness.mock.setFeatures(AlarmFixture.memberAccessFeatures)
         await app.refresh()
@@ -2593,10 +2634,12 @@ final class AlarmAppTests: XCTestCase {
 
         XCTAssertTrue(app.canViewAlarm)
         XCTAssertTrue(app.showsAlarmPushSettings)
+        XCTAssertTrue(app.alarmPush.isEnabled, "The rollback did not end the choice")
+        XCTAssertEqual(harness.log.count("unregister"), 0)
         XCTAssertTrue(screen.isCleared)
     }
 
-    func testConfirmedRollbackStopsAPreservedOptInEvenIfTheCapabilityCheckFails() async throws {
+    func testConfirmedRollbackKeepsTheChoiceButSendsNothing() async throws {
         let pushStore = MemoryAlarmPushStore(installID: AlarmFixture.installID)
         pushStore.isEnabled = true
         pushStore.registeredFingerprint = "fixture-fingerprint"
@@ -2613,10 +2656,35 @@ final class AlarmAppTests: XCTestCase {
 
         XCTAssertEqual(app.phase, .ready)
         XCTAssertEqual(app.serverFeatures?.supportsAlarmMemberAccess, false)
-        XCTAssertFalse(app.alarmPush.isEnabled)
-        XCTAssertFalse(pushStore.isEnabled)
-        XCTAssertNil(pushStore.registeredFingerprint)
-        XCTAssertEqual(harness.log.count("unregister"), 1)
+        XCTAssertTrue(app.alarmPush.isEnabled)
+        XCTAssertTrue(pushStore.isEnabled)
+        XCTAssertNotNil(pushStore.registeredFingerprint)
+        XCTAssertEqual(harness.log.count("unregister"), 0)
+        app.handleAlarmPush(.registered(AlarmFixture.apnsToken))
+        await app.alarmPush.joinPendingWrites()?.value
+        XCTAssertEqual(harness.log.count("POST push"), 0)
+    }
+
+    func testAFailedFeaturesProbeKeepsTheChoiceAndTheNextForegroundRegisters() async throws {
+        let caps = AlarmFixture.capabilities(view: true)
+        let harness = try await makeHarness(capabilities: caps)
+        let app = harness.app
+        try await enablePush(harness)
+        // What APIClient returns when the features probe gets a proxy page: no features, and grants from the role.
+        await harness.mock.setFeatures(.legacy)
+        await harness.mock.setCapabilities(Capabilities.fromLegacyRole(role: "admin", user: "owner"))
+        await app.refresh()
+        XCTAssertFalse(app.canViewAlarm)
+        XCTAssertTrue(app.alarmPush.isEnabled)
+        XCTAssertEqual(harness.log.count("unregister"), 0)
+
+        await harness.mock.setFeatures(AlarmFixture.memberAccessFeatures)
+        await harness.mock.setCapabilities(caps)
+        let registrations = harness.log.count("register")
+        app.enterForeground()
+        try await waitUntil("the foreground asks iOS for the token") { harness.log.count("register") > registrations }
+        XCTAssertTrue(app.canViewAlarm)
+        app.enterBackground()
     }
 
     func testConfirmedOlderServerKeepsAnAdministratorsPushIfTheCapabilityCheckFails() async throws {

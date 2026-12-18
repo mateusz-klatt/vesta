@@ -363,8 +363,10 @@ final class AlarmPushRegistrar {
                 desiredToken = nil
                 switch error as? AlarmAPIError {
                 case .unavailable:
-                    // Perhaps only a rollback. The choice stays, and the next foreground tries again. A 403 is handled
-                    // like any failure: a proxy can send one, and only hestia's permission list ends the choice.
+                    // Perhaps only a rollback. The choice stays, and the next foreground tries again, with an ID first.
+                    // A 403 is handled like any failure: only hestia's permission list ends the choice.
+                    binding.state = .pending
+                    store.registration = binding
                     notice = .unavailable
                 case .unauthorized:
                     // The session ended; the next sign-in's refresh posts again.

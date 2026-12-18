@@ -1994,11 +1994,12 @@ final class AppState {
             if capabilities != nil { pendingAlarmTap = nil }
         }
         if let capabilities, alarmTarget() != nil {
-            // An unresolved contract keeps a saved opt-in while the alarm grant still stands.
+            // Only hestia's own permission list without alarm.view ends the choice (#143). A contract rollback keeps it,
+            // and so do capabilities derived from a role: an older server or a failed features probe leads to those.
             // Anonymous capabilities during same-origin re-authentication say nothing about the previous actor.
-            let alarmAccessIsKnown = serverFeatures?.supportsAlarmMemberAccess != nil
-                || !capabilities.installation.contains(.alarmView)
-            if alarmAccessIsKnown, !hasAlarmAccess, alarmPush.isEnabled || alarmPush.isBusy {
+            let grantIsGone = serverFeatures?.supports(.capabilities) == true
+                && !capabilities.installation.contains(.alarmView)
+            if grantIsGone, alarmPush.isEnabled || alarmPush.isBusy {
                 alarmPush.stop(target: nil)
             } else {
                 alarmPush.bind(account: presenceBinding?.accountDigest)
