@@ -49,9 +49,11 @@ private enum AlarmFixture {
      "budget_native_edit":false}
     """
 
-    static func event(_ id: String, acked: Bool = false, state: AlarmEventState = .fired) -> AlarmEventRecordWire {
-        AlarmEventRecordWire(id: id, node: 7, kind: .door, occurredAt: 1_765_000_100, state: state,
-                             ackedBy: acked ? "owner" : nil, ackedAt: acked ? 1_765_000_200 : nil)
+    static func event(_ id: String, acked: Bool = false, state: AlarmEventState = .fired,
+                      occurredAt: Double = 1_765_000_100, fireAt: Double? = 1_765_000_130) -> AlarmEventRecordWire {
+        AlarmEventRecordWire(id: id, node: 7, kind: .door, occurredAt: occurredAt, state: state,
+                             ackedBy: acked ? "owner" : nil, ackedAt: acked ? 1_765_000_200 : nil,
+                             fireAt: state == .fired ? fireAt : nil)
     }
 
     static func status(mode: AlarmMode = .auto, lastEvent: AlarmEventRecordWire? = nil) -> AlarmStatusWire {
@@ -120,6 +122,7 @@ private actor AlarmAPIStub: AlarmAPI, AlarmPushAPI, AlarmDevicesAPI {
     var modernPushError: AlarmAPIError?
     var modernDeleteError: AlarmAPIError?
     var ackAllError: AlarmAPIError?
+    var acknowledgedCount = 1
     private(set) var registrations: [(AlarmPushRegistration, AlarmSessionTarget)] = []
     private(set) var unregistrations: [(String, AlarmSessionTarget)] = []
     private(set) var deletedRegistrationIDs: [String?] = []
@@ -153,6 +156,7 @@ private actor AlarmAPIStub: AlarmAPI, AlarmPushAPI, AlarmDevicesAPI {
     func setModernPushError(_ error: AlarmAPIError?) { modernPushError = error }
     func setModernDeleteError(_ error: AlarmAPIError?) { modernDeleteError = error }
     func setAckAllError(_ error: AlarmAPIError?) { ackAllError = error }
+    func setAcknowledgedCount(_ count: Int) { acknowledgedCount = count }
 
     func alarmStatus(at target: AlarmSessionTarget) async throws -> AlarmStatusWire {
         statusLoads += 1
@@ -182,7 +186,8 @@ private actor AlarmAPIStub: AlarmAPI, AlarmPushAPI, AlarmDevicesAPI {
         log.append("POST ack \(id)")
         await ackGate.passIfArmed()
         if let ackError { throw ackError }
-        return AlarmFixture.event(id, acked: true)
+        // hestia leaves fire_at out of this reply.
+        return AlarmFixture.event(id, acked: true, fireAt: nil)
     }
 
     func alarmDevices(at target: AlarmSessionTarget) async throws -> [AlarmDeviceWire] {
@@ -195,10 +200,11 @@ private actor AlarmAPIStub: AlarmAPI, AlarmPushAPI, AlarmDevicesAPI {
         return .init(effectiveArmed: false)
     }
 
-    func acknowledgeAllAlarmEvents(through id: String, at target: AlarmSessionTarget) async throws {
+    func acknowledgeAllAlarmEvents(through id: String, at target: AlarmSessionTarget) async throws -> Int {
         log.append("POST ack-all \(id)")
         await ackAllGate.passIfArmed()
         if let ackAllError { throw ackAllError }
+        return acknowledgedCount
     }
 
     func registerAlarmPush(_ registration: AlarmPushRegistration, at target: AlarmSessionTarget) async throws {
@@ -704,6 +710,60 @@ final class AlarmStoreTests: XCTestCase {
         XCTAssertTrue(store.canAcknowledgeAll)
     }
 
+    func testAckAllIsOfferedOnlyWhenHestiaCanAcknowledgeSomething() async {
+        supportsMemberContract = true
+        let acked = AlarmFixture.event("new", acked: true, occurredAt: 30, fireAt: 40)
+        let undated = AlarmFixture.event("new", acked: true, occurredAt: 30, fireAt: nil)
+        let cases: [(String, [AlarmEventRecordWire], String?, Bool)] = [
+            ("fired no later than the boundary", [acked, AlarmFixture.event("old", occurredAt: 20, fireAt: 40)], nil, true),
+            ("fired after the boundary", [acked, AlarmFixture.event("old", occurredAt: 20, fireAt: 41)], nil, false),
+            ("no fire time", [acked, AlarmFixture.event("old", occurredAt: 20, fireAt: nil)], nil, false),
+            ("an undated boundary covers only itself", [undated, AlarmFixture.event("old", occurredAt: 20, fireAt: 25)], "more", false),
+            ("the boundary itself", [AlarmFixture.event("new", occurredAt: 30, fireAt: nil)], nil, true),
+            ("eligible events may be on another page", [acked, AlarmFixture.event("old", occurredAt: 20, fireAt: 41)], "more", true),
+        ]
+        for (name, events, cursor, offered) in cases {
+            await api.setPage(.init(events: events, nextCursor: cursor), cursor: nil)
+            let store = makeStore()
+            await store.load()
+            XCTAssertEqual(store.canAcknowledgeAll, offered, name)
+            store.requestAcknowledgeAll()
+            XCTAssertEqual(store.pendingAckAll != nil, offered, name)
+        }
+    }
+
+    func testAckAllThatAcknowledgedNothingIsWithdrawnUntilANewerFire() async {
+        supportsMemberContract = true
+        let acked = AlarmFixture.event("new", acked: true, occurredAt: 30, fireAt: 40)
+        let late = AlarmFixture.event("old", occurredAt: 20, fireAt: 41)
+        await api.setPage(.init(events: [acked, late], nextCursor: "more"), cursor: nil)
+        await api.setAcknowledgedCount(0)
+        let store = makeStore()
+        await store.load()
+        store.requestAcknowledgeAll()
+        await store.confirmAcknowledgeAll()?.value
+
+        XCTAssertEqual(log.count("POST ack-all"), 1)
+        XCTAssertFalse(store.canAcknowledgeAll)
+        XCTAssertNil(store.ackAllNotice)
+        XCTAssertEqual(store.events.filter(\.canAcknowledge).map(\.id), ["old"], "Each event can still be acknowledged")
+
+        await api.setPage(.init(events: [AlarmFixture.event("newer", occurredAt: 50, fireAt: 55), acked, late],
+                                nextCursor: "more"), cursor: nil)
+        await store.refreshLive()
+        XCTAssertTrue(store.canAcknowledgeAll)
+    }
+
+    func testAcknowledgingTheNewestFireKeepsItsFireTimeForTheRest() async throws {
+        supportsMemberContract = true
+        await api.setPage(.init(events: [AlarmFixture.event("e2"), AlarmFixture.event("e1")], nextCursor: nil), cursor: nil)
+        let store = makeStore()
+        await store.load()
+        await store.acknowledge(try XCTUnwrap(store.events.first))
+        XCTAssertEqual(store.events.filter(\.canAcknowledge).map(\.id), ["e1"])
+        XCTAssertTrue(store.canAcknowledgeAll)
+    }
+
     func testAckAllCapturesFiredBoundaryIsSingleFlightAndReloads() async throws {
         supportsMemberContract = true
         await api.setPage(.init(events: [AlarmFixture.event("e3", state: .pending), AlarmFixture.event("e2", acked: true),
@@ -784,7 +844,7 @@ final class AlarmStoreTests: XCTestCase {
         XCTAssertNil(store.failure)
         let listReads = transport.records.filter { $0.method == .get && $0.path?.hasPrefix("/api/alarm/events") == true }
         XCTAssertEqual(listReads.count, 4)
-        XCTAssertTrue(listReads.allSatisfy { $0.contract == nil })
+        XCTAssertTrue(listReads.allSatisfy { $0.contract == "0.103.0" })
     }
 
     func testAckAllMapsNoticesAndAuthCallbacks() async {
@@ -1639,18 +1699,19 @@ final class AlarmClientTests: XCTestCase {
         XCTAssertTrue(transport.records.filter { $0.path == "/api/auth/features" }.allSatisfy { $0.contract == "0.91.0" })
     }
 
-    func testAckAllUses0103AndEventPagesStayUnversioned() async throws {
+    func testAckAllAndEventPagesUse0103() async throws {
         let transport = AlarmTransport()
         let client = APIClient(transport: transport)
         transport.json = #"{"ok":true,"acknowledged":2}"#
-        try await client.acknowledgeAllAlarmEvents(through: "e2", at: AlarmFixture.target)
+        let acknowledged = try await client.acknowledgeAllAlarmEvents(through: "e2", at: AlarmFixture.target)
+        XCTAssertEqual(acknowledged, 2)
         transport.json = """
         {"events":[{"id":"e2","node":7,"kind":"door","occurred_at":1,"state":"fired","fire_at":2},
                    {"id":"e1","node":7,"kind":"door","occurred_at":0,"state":"fired"}],"next_cursor":null}
         """
         let page = try await client.alarmEvents(cursor: nil, limit: 50, at: AlarmFixture.target)
         XCTAssertEqual(page.events.map(\.fireAt), [2, nil])
-        XCTAssertEqual(transport.records.map(\.contract), ["0.103.0", nil])
+        XCTAssertEqual(transport.records.map(\.contract), ["0.103.0", "0.103.0"])
         XCTAssertEqual(transport.records.first?.path, "/api/alarm/events/ack-all")
         XCTAssertEqual(transport.records.first?.method, .post)
         XCTAssertEqual(transport.records.first?.body, ["through": "e2"])
@@ -1677,7 +1738,7 @@ final class AlarmClientTests: XCTestCase {
             transport.json = code.isEmpty ? "" : #"{"ok":false,"error":"\#(code)"}"#
             transport.retryAfter = retryAfter
             do {
-                try await client.acknowledgeAllAlarmEvents(through: "e2", at: AlarmFixture.target)
+                _ = try await client.acknowledgeAllAlarmEvents(through: "e2", at: AlarmFixture.target)
                 XCTFail("Expected failure for HTTP \(status)")
             } catch let error as AlarmAPIError {
                 XCTAssertEqual(error, expected, "HTTP \(status)")

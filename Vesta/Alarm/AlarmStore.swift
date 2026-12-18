@@ -111,7 +111,16 @@ final class AlarmStore {
     /// The arm or disarm dialog. It goes away with the grant.
     var isConfirming: Bool { pendingConfirmation != nil && canControl }
     private var supportsAckAll: Bool { supportsMemberContract() && !ackAll.isUnsupported }
-    var canAcknowledgeAll: Bool { canControl && supportsAckAll && events.contains(where: \.canAcknowledge) }
+    /// The newest loaded fire, acknowledged or not: bulk acknowledgement covers the history through it.
+    private var ackAllBoundary: AlarmEventRecordWire? {
+        events.filter { $0.state == .fired }.max { $0.precedes($1) }
+    }
+    /// False when hestia would acknowledge nothing. Pages that aren't loaded yet may hold eligible events.
+    var canAcknowledgeAll: Bool {
+        guard canControl, supportsAckAll, events.contains(where: \.canAcknowledge),
+              let boundary = ackAllBoundary, boundary.id != ackAll.settledBoundaryID else { return false }
+        return events.contains { $0.isAcknowledged(through: boundary) } || (hasMoreEvents && boundary.fireAt != nil)
+    }
     var isConfirmingAckAll: Bool { pendingAckAll != nil && canControl && supportsAckAll }
     var isAcknowledgingAll: Bool { ackAll.isInFlight }
     var canStartAckAll: Bool { !isAcknowledgingAll && acknowledging.isEmpty && !ackAll.isWaitingToRetry }
@@ -378,9 +387,7 @@ final class AlarmStore {
 
     /// Capture the newest visible fire, including one already acknowledged, in hestia's ordering.
     func requestAcknowledgeAll() {
-        guard canAcknowledgeAll, canStartAckAll, pendingAckAll == nil else { return }
-        guard let boundary = events.filter({ $0.state == .fired })
-            .max(by: { ($0.occurredAt, $0.id) < ($1.occurredAt, $1.id) }) else { return }
+        guard canAcknowledgeAll, canStartAckAll, pendingAckAll == nil, let boundary = ackAllBoundary else { return }
         pendingAckAll = AckAllConfirmation(boundaryID: boundary.id, access: controlGeneration(),
                                           feature: ackAllFeatureRevision)
     }
@@ -427,7 +434,9 @@ final class AlarmStore {
         defer { ackAll.isInFlight = false }
         guard isLive(captured), canControl, access == controlGeneration(), feature == ackAllFeatureRevision else { return }
         do {
-            try await api.acknowledgeAllAlarmEvents(through: confirmation.boundaryID, at: target)
+            let acknowledged = try await api.acknowledgeAllAlarmEvents(through: confirmation.boundaryID, at: target)
+            // Nothing was left for this boundary, and no later fire becomes eligible for it.
+            if acknowledged == 0 { ackAll.settledBoundaryID = confirmation.boundaryID }
             guard access == controlGeneration(), feature == ackAllFeatureRevision else { return }
             guard isLive(captured), canControl else {
                 if isCleared { onAckAllAfterClose() }
@@ -470,7 +479,9 @@ final class AlarmStore {
     }
 
     private func replace(_ event: AlarmEventRecordWire) {
-        if let index = events.firstIndex(where: { $0.id == event.id }) { events[index] = event }
+        if let index = events.firstIndex(where: { $0.id == event.id }) {
+            events[index] = event.keepingFireAt(of: events[index])
+        }
         if let status, status.lastEvent?.id == event.id {
             self.status = AlarmStatusWire(
                 mode: status.mode, modeSetBy: status.modeSetBy, modeSetAt: status.modeSetAt,
@@ -552,6 +563,8 @@ final class AlarmStore {
 final class AlarmAckAllState {
     var isInFlight = false
     var isUnsupported = false
+    /// The last boundary for which hestia had nothing left to acknowledge.
+    var settledBoundaryID: String?
     private var retryUntil: ContinuousClock.Instant?
     var isWaitingToRetry: Bool { retryUntil.map { ContinuousClock.now < $0 } ?? false }
 

@@ -76,6 +76,23 @@ struct AlarmEventRecordWire: Codable, Hashable, Sendable, Identifiable {
     /// hestia answers 409 for an event that has not fired.
     var canAcknowledge: Bool { state == .fired && !isAcknowledged }
     var occurredDate: Date { Date(timeIntervalSince1970: occurredAt) }
+
+    /// hestia's history order, oldest first.
+    func precedes(_ other: Self) -> Bool { (occurredAt, id) < (other.occurredAt, other.id) }
+
+    /// Whether acknowledging everything through `boundary` covers this event, by hestia's rule.
+    func isAcknowledged(through boundary: Self) -> Bool {
+        guard canAcknowledge else { return false }
+        if id == boundary.id { return true }
+        guard precedes(boundary), let fireAt, let boundaryFireAt = boundary.fireAt else { return false }
+        return fireAt <= boundaryFireAt
+    }
+
+    /// The reply to one acknowledgement has no `fire_at`.
+    func keepingFireAt(of previous: Self) -> Self {
+        .init(id: id, node: node, kind: kind, occurredAt: occurredAt, state: state, ackedBy: ackedBy, ackedAt: ackedAt,
+              fireAt: fireAt ?? previous.fireAt)
+    }
 }
 
 struct AlarmStatusWire: Codable, Hashable, Sendable {
@@ -209,11 +226,12 @@ protocol AlarmAPI: Sendable {
     func alarmEvents(cursor: String?, limit: Int, at target: AlarmSessionTarget) async throws -> AlarmEventsPageWire
     func setAlarmMode(_ mode: AlarmSettableMode, at target: AlarmSessionTarget) async throws -> AlarmModeResultWire
     func acknowledgeAlarmEvent(id: String, at target: AlarmSessionTarget) async throws -> AlarmEventRecordWire
-    func acknowledgeAllAlarmEvents(through id: String, at target: AlarmSessionTarget) async throws
+    /// The number of events hestia acknowledged.
+    func acknowledgeAllAlarmEvents(through id: String, at target: AlarmSessionTarget) async throws -> Int
 }
 
 extension AlarmAPI {
-    func acknowledgeAllAlarmEvents(through id: String, at target: AlarmSessionTarget) async throws {
+    func acknowledgeAllAlarmEvents(through id: String, at target: AlarmSessionTarget) async throws -> Int {
         throw AlarmAPIError.ackAllUnsupported
     }
 }

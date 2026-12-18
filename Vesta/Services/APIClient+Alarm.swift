@@ -90,7 +90,7 @@ extension APIClient: AlarmAPI, AlarmPushAPI {
     }
 
     func alarmEvents(cursor: String?, limit: Int, at target: AlarmSessionTarget) async throws -> AlarmEventsPageWire {
-        // The list and the bulk-ack boundary use occurred_at. Keep pages readable across server rollbacks.
+        // The version only adds fire_at. An older hestia ignores it here, so pages stay readable across rollbacks.
         try await alarmCall {
             try await alarmClient(target).listAlarmEvents(query: .init(limit: limit, cursor: cursor)).ok.body.json
         }
@@ -104,13 +104,14 @@ extension APIClient: AlarmAPI, AlarmPushAPI {
         try await alarmCall { try await alarmClient(target).ackAlarmEvent(body: .json(.init(id: id))).ok.body.json.event }
     }
 
-    func acknowledgeAllAlarmEvents(through id: String, at target: AlarmSessionTarget) async throws {
+    func acknowledgeAllAlarmEvents(through id: String, at target: AlarmSessionTarget) async throws -> Int {
         let result = try await alarmCall {
             try await alarmClient(target).ackAllAlarmEvents(
                 headers: .init(xHestiaContractVersion: AlarmContract.memberAccessProbeVersion), body: .json(.init(through: id))
             ).ok.body.json
         }
         guard result.ok, result.acknowledged >= 0 else { throw AlarmAPIError.transient }
+        return result.acknowledged
     }
 
     func registerAlarmPush(_ registration: AlarmPushRegistration, at target: AlarmSessionTarget) async throws {
