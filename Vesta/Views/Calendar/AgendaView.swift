@@ -42,6 +42,7 @@ struct AgendaView: View {
                         } label: {
                             Image(systemName: "line.3.horizontal.decrease.circle")
                         }
+                        .tint(Theme.accent)
                         .accessibilityLabel("Group")
                     }
                 }

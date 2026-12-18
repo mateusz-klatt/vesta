@@ -406,6 +406,7 @@ private struct ReceiptReviewStep: View {
                         }
                         .pickerStyle(.inline)
                         .labelsHidden()
+                        .tint(Theme.accent)
                     }
                 } header: {
                     Text("Bank transaction")

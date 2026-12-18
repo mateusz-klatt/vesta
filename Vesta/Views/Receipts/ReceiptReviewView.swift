@@ -70,7 +70,7 @@ struct ReceiptReviewView: View {
                 .disabled(store.isBusy)
             }
             if store.evidenceState == .attached {
-                Section { Label("Payment evidence attached", systemImage: "checkmark.circle") }
+                Section { EvidenceAttachedLabel() }
             }
             if let failure = store.failure {
                 Section {
@@ -255,6 +255,16 @@ private struct ReceiptReviewStatusBadge: View {
             .padding(.horizontal, 6)
             .padding(.vertical, 2)
             .background(.thinMaterial, in: Capsule())
+    }
+}
+
+private struct EvidenceAttachedLabel: View {
+    var body: some View {
+        Label {
+            Text("Payment evidence attached")
+        } icon: {
+            Image(systemName: "checkmark.circle").foregroundStyle(Theme.accent)
+        }
     }
 }
 
@@ -579,10 +589,14 @@ private struct ReceiptReviewDetailView: View {
         case .attaching:
             Section { ProgressView("Attaching evidence…") }
         case .attached:
-            Section { Label("Payment evidence attached", systemImage: "checkmark.circle") }
+            Section { EvidenceAttachedLabel() }
         case .failed(let error):
             Section {
-                Label(error.evidenceReviewMessage, systemImage: "exclamationmark.triangle")
+                Label {
+                    Text(error.evidenceReviewMessage)
+                } icon: {
+                    Image(systemName: "exclamationmark.triangle").foregroundStyle(Theme.accent)
+                }
                 Text(verbatim: error.reviewCode).font(.caption).foregroundStyle(Theme.textSecondary)
                 if error.requiresEvidenceConflictRefresh || error == .notFound,
                    let receipt = store.receipts.first(where: { $0.receiptId == summary.receiptId }) {
