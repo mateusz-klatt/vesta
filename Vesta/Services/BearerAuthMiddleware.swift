@@ -319,7 +319,6 @@ struct BearerAuthMiddleware: ClientMiddleware {
         let (response, responseBody) = try await next(request, body, baseURL)
         switch response.status.code {
         case 200: return (response, responseBody)
-        case 404: throw PresenceReportFailure.unavailable
         case 401, 403:
             // A proxy's bare 401 or 403 says nothing about the token: only hestia's own codes refuse it.
             let code = await Self.errorCode(in: responseBody)
@@ -330,6 +329,7 @@ struct BearerAuthMiddleware: ClientMiddleware {
             throw PresenceReportFailure.retryable(delay: HTTPRetryAfter.delay(
                 response.headerFields[Self.retryAfterHeader], now: Date(), maximum: AlarmPresenceContract.maximumRetryAfter
             ))
+        // Also a 404: the app reports only to a hestia that has the route, so it comes from a proxy or a deploy (#147).
         default: throw PresenceReportFailure.retryable(delay: nil)
         }
     }

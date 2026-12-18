@@ -960,7 +960,7 @@ final class PresenceReporter {
         // must not drop a newer place or ask for a new pairing. Try the newest state again.
         let superseded = desired?.revision != next.revision || self.target() != target
         switch failure {
-        case .unauthorized, .unavailable, .rejected:
+        case .unauthorized, .rejected:
             if superseded { return true }
             dropPending()
             return false

@@ -44,8 +44,6 @@ struct AlarmPresenceResultWire: Codable, Hashable, Sendable {
 
 /// How a presence report failed, mapped before generated decoding.
 enum PresenceReportFailure: Error, Equatable {
-    /// The server has no alarm surface (an older hestia, or the feature is off).
-    case unavailable
     /// The device token cannot report presence (not opted in, revoked, or the grant was removed).
     case unauthorized
     /// hestia rejected the body. Resending the same body cannot succeed.

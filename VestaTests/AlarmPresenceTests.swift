@@ -2736,15 +2736,14 @@ final class AlarmPresenceTests: XCTestCase {
         XCTAssertFalse(reporter.reportingRefused)
     }
 
-    func testUnavailableAndRejectedReportsAreDroppedWithoutRetrying() async throws {
+    func testRejectedReportsAreDroppedWithoutRetrying() async throws {
         let api = PresenceAPIRecorder()
         let (reporter, _) = try makeReporter(api: api)
-        // Unavailable (older hestia) and rejected bodies are dropped without retrying.
-        await api.fail(with: [.unavailable, .rejected])
+        await api.fail(with: [.rejected, .rejected])
         reporter.handle(.entered)
-        try await waitUntil("unavailable") { await api.states.count == 1 }
+        try await waitUntil("the first rejection") { await api.states.count == 1 }
         reporter.handle(.exited)
-        try await waitUntil("rejected") { await api.states.count == 2 }
+        try await waitUntil("the second rejection") { await api.states.count == 2 }
         XCTAssertFalse(reporter.reportingRefused)
         XCTAssertNil(reporter.lastReported)
     }
@@ -3242,7 +3241,7 @@ final class AlarmPresenceWireTests: XCTestCase {
 
     func testPresenceFailuresMapBeforeDecoding() async throws {
         let cases: [(Int, String?, PresenceReportFailure)] = [
-            (404, nil, .unavailable), (401, nil, .retryable(delay: nil)), (403, nil, .retryable(delay: nil)),
+            (404, nil, .retryable(delay: nil)), (401, nil, .retryable(delay: nil)), (403, nil, .retryable(delay: nil)),
             (400, nil, .rejected), (429, "7", .retryable(delay: 7)), (503, nil, .retryable(delay: nil)),
         ]
         for (status, retryAfter, expected) in cases {
