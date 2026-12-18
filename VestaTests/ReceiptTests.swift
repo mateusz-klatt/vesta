@@ -1551,6 +1551,32 @@ final class ReceiptFormTests: XCTestCase {
         XCTAssertEqual(flow.offeredChoice, choice)
     }
 
+    @MainActor
+    func testTheFormSaysWhyNoMatchIsOffered() async throws {
+        func reason(_ flow: ReceiptFlow) -> String? { flow.noMatchReason?.key }
+        let flow = ReceiptFlow(api: MockReceiptsAPI(parseResult: try parsed()), janitor: ReceiptDraftJanitor())
+        flow.useText("Receipt text")
+        await flow.send()
+        XCTAssertNil(reason(flow))
+
+        let (total, shop) = (flow.form.total, flow.form.shopName)
+        flow.form.total = "9.98"
+        XCTAssertEqual(reason(flow)?.hasPrefix("Total, currency or type was edited"), true)
+        flow.form.shopName = "Another shop"
+        XCTAssertEqual(reason(flow)?.hasPrefix("Shop or NIP changed"), true)
+        (flow.form.total, flow.form.shopName) = (total, shop)
+        XCTAssertNil(reason(flow))
+
+        var none = try parsed()
+        none.candidates = []
+        let empty = ReceiptFlow(api: MockReceiptsAPI(parseResult: none), janitor: ReceiptDraftJanitor())
+        empty.useText("Receipt text")
+        await empty.send()
+        XCTAssertEqual(reason(empty)?.hasPrefix("No matching transaction yet"), true)
+        empty.form.total = "9.98"
+        XCTAssertEqual(reason(empty)?.hasPrefix("Total, currency or type was edited"), true)
+    }
+
     func testWhitespaceOnlyShopEditKeepsTheLink() throws {
         let p = try parsed()
         var form = ReceiptForm(draft: p.draft, candidates: p.candidates)

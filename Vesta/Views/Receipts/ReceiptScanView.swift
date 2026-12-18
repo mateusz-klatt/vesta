@@ -388,8 +388,8 @@ private struct ReceiptReviewStep: View {
 
             if flow.form.canConfirmStatus && flow.form.canConfirmKind && flow.canMatchReceipts && flow.form.canLink {
                 Section {
-                    if flow.form.matchFieldsEdited {
-                        Text("Shop or NIP changed, so these matches no longer apply. Save without a link, or go back and read the text again.")
+                    if flow.form.matchFieldsEdited, let reason = flow.noMatchReason {
+                        Text(reason)
                             .font(.footnote).foregroundStyle(Theme.textSecondary)
                     } else {
                         Picker("Bank transaction", selection: Binding(get: { flow.offeredChoice }, set: { flow.chooseCandidate($0) })) {
@@ -411,8 +411,8 @@ private struct ReceiptReviewStep: View {
                 } header: {
                     Text("Bank transaction")
                 } footer: {
-                    if flow.offeredCandidates.isEmpty, !flow.form.matchFieldsEdited {
-                        Text("No matching transaction yet. You can save the receipt without one.")
+                    if !flow.form.matchFieldsEdited, let reason = flow.noMatchReason {
+                        Text(reason)
                     }
                 }
             }
