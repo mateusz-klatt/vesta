@@ -2474,12 +2474,18 @@ final class AppState {
         do {
             try await action(fence)
             guard isCurrent(fence) else { return }
+            if notice == .commandRefused { notice = nil }
             await loadDiscovery(failingOnTransient: true)
         } catch {
             guard isCurrent(fence), !APIError.isCancellation(error) else { return }
             switch APIError.wrap(error) {
             case .forbidden: reportDenial()
             case .unauthorized: invalidateSession()
+            case .http(400):
+                // hestia answers and refuses only this command. The device may be gone from a newer list.
+                // Only the explanation of lost alarm access is worth more than this message.
+                if !(showsAlarmLoss && notice == .forbidden) { notice = .commandRefused }
+                await loadDiscovery(failingOnTransient: false)
             case let failure: fail(failure)
             }
         }
