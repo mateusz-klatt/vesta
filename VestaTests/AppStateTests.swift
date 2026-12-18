@@ -1109,7 +1109,7 @@ final class AppStateTests: XCTestCase {
     func testARefusedCommandStaysOnTheScreenAndReloadsTheDevices() async {
         let mock = MockHestiaAPI()
         await mock.setDiscovery(makeDiscovery(["1": .init(_switch: true, _type: "light"), "2": .init(_type: "blind")]))
-        let app = AppState(api: mock, events: { _ in AsyncStream { $0.yield(.connected) } })
+        let app = AppState(api: mock, events: { AsyncStream { $0.yield(.connected) } })
         defer { app.enterBackground() }
         await connectAndWaitForEventSnapshot(app, mock: mock)
         await until { app.isEventStreamConnected }

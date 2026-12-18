@@ -2483,7 +2483,7 @@ final class AppState {
             case .unauthorized: invalidateSession()
             case .http(400):
                 // hestia answers and refuses only this command. The device may be gone from a newer list.
-                if notice == nil { notice = .commandRefused }
+                if !showsAlarmLoss { notice = .commandRefused }
                 await loadDiscovery(failingOnTransient: false)
             case let failure: fail(failure)
             }
