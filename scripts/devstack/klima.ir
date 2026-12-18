@@ -1,0 +1,33 @@
+Filetype: IR signals file
+Version: 1
+# Synthetic A/C signal names for local UAT (no real IR data)
+name: off
+type: parsed
+protocol: NEC
+address: 00 00 00 00
+command: 00 00 00 00
+name: cool_22
+type: parsed
+protocol: NEC
+address: 00 00 00 00
+command: 01 00 00 00
+name: cool_24
+type: parsed
+protocol: NEC
+address: 00 00 00 00
+command: 02 00 00 00
+name: heat_22
+type: parsed
+protocol: NEC
+address: 00 00 00 00
+command: 03 00 00 00
+name: on_cool_22
+type: parsed
+protocol: NEC
+address: 00 00 00 00
+command: 04 00 00 00
+name: fan
+type: parsed
+protocol: NEC
+address: 00 00 00 00
+command: 05 00 00 00

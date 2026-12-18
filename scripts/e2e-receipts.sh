@@ -27,7 +27,7 @@ cd "$(dirname "$0")/.."
 die() { echo "e2e-receipts: $*" >&2; exit 1; }
 abspath() { if [[ "$1" == /* ]]; then printf '%s\n' "$1"; else printf '%s\n' "$caller_pwd/$1"; fi; }
 
-# SHA-256 of the synthetic fixture user that ~/uat/vesta-dev/seed_budget.py seeds (TEST_USER);
+# SHA-256 of the synthetic fixture user that scripts/devstack/seed_budget.py seeds (TEST_USER);
 # LiveReceiptsE2ETests checks the same digest via UATSeam.isFixtureUser.
 FIXTURE_USER_SHA256="64f6e176f2fa663110c0a452387227222a25c46c9d8814fb915c18243f79fdd3"
 
