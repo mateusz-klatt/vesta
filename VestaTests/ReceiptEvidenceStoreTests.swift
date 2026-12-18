@@ -56,7 +56,7 @@ private actor EvidenceReviewStub: ReceiptReviewAPI {
     private var holdOrdinary = false
     private var ordinaryContinuation: CheckedContinuation<Void, Never>?
     /// Stands in for the API boundary, which records a 0.74 429 before any screen sees it.
-    private var cooldown: ReceiptEvidenceDetailCooldown?
+    private var cooldown: ReceiptDetailCooldown?
     private let attachError: ReceiptError?
     private var previewError: ReceiptError?
     private let rejectsFXDetail: Bool
@@ -133,7 +133,7 @@ private actor EvidenceReviewStub: ReceiptReviewAPI {
         return .init(receipt: source, candidates: candidates, evidenceTarget: EvidenceReviewFixture.target)
     }
 
-    func setCooldown(_ cooldown: ReceiptEvidenceDetailCooldown) { self.cooldown = cooldown }
+    func setCooldown(_ cooldown: ReceiptDetailCooldown) { self.cooldown = cooldown }
 
     func setHoldOrdinary(_ hold: Bool) { holdOrdinary = hold }
 
@@ -316,7 +316,7 @@ final class ReceiptEvidenceStoreTests: XCTestCase {
     func testRetryAfterOutlivesTheStoreForTheSameDeviceSessionOnly() async {
         let source = EvidenceReviewFixture.source.summary
         let clock = TestClock()
-        let cooldown = ReceiptEvidenceDetailCooldown(now: { clock.now })
+        let cooldown = ReceiptDetailCooldown(now: { clock.now })
         let limited = EvidenceReviewStub(previewError: .rateLimited(retryAfter: 30))
         let closed = await openStore(limited, clock: clock, cooldown: cooldown)
         XCTAssertEqual(closed.failure, .rateLimited(retryAfter: 30))
@@ -431,7 +431,7 @@ final class ReceiptEvidenceStoreTests: XCTestCase {
     func testReloginWithTheSameCredentialDoesNotInheritTheOldDeadline() async {
         let source = EvidenceReviewFixture.source.summary
         let clock = TestClock()
-        let cooldown = ReceiptEvidenceDetailCooldown(now: { clock.now })
+        let cooldown = ReceiptDetailCooldown(now: { clock.now })
         let oldLogin = UUID()
         cooldown.record(30, for: EvidenceReviewFixture.scope, sessionCommitID: oldLogin)
 
@@ -450,8 +450,8 @@ final class ReceiptEvidenceStoreTests: XCTestCase {
 
     func testCooldownMapEvictsExpiredEntriesAndStaysBounded() {
         let clock = TestClock()
-        let cooldown = ReceiptEvidenceDetailCooldown(now: { clock.now })
-        let logins = (0...ReceiptEvidenceDetailCooldown.maximumEntries).map { _ in UUID() }
+        let cooldown = ReceiptDetailCooldown(now: { clock.now })
+        let logins = (0...ReceiptDetailCooldown.maximumEntries).map { _ in UUID() }
         for (offset, login) in logins.enumerated() {
             cooldown.record(TimeInterval(60 + offset), for: EvidenceReviewFixture.scope, sessionCommitID: login)
         }
@@ -840,11 +840,11 @@ final class ReceiptEvidenceStoreTests: XCTestCase {
     }
 
     private func openStore(
-        _ api: EvidenceReviewStub, clock: TestClock? = nil, cooldown: ReceiptEvidenceDetailCooldown? = nil,
+        _ api: EvidenceReviewStub, clock: TestClock? = nil, cooldown: ReceiptDetailCooldown? = nil,
         scope: ReceiptSessionScope = EvidenceReviewFixture.scope, sessionCommitID: UUID? = nil,
         allowsEvidence: @escaping @MainActor () -> Bool = { true }
     ) async -> ReceiptReviewStore {
-        let cooldown = cooldown ?? ReceiptEvidenceDetailCooldown(now: { clock?.now ?? .now })
+        let cooldown = cooldown ?? ReceiptDetailCooldown(now: { clock?.now ?? .now })
         await api.setCooldown(cooldown)
         let store = ReceiptReviewStore(api: api, scope: scope, allowsEvidence: allowsEvidence,
                                        evidenceDetailCooldown: cooldown, sessionCommitID: sessionCommitID)

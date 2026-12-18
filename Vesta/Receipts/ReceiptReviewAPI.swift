@@ -100,15 +100,15 @@ enum ReceiptRateLimit {
     static let maximumRetryAfter: TimeInterval = 120
 }
 
-/// The 0.74 detail cooldowns after a 429, one per device session. `ReceiptPairing` (owned by `AppState` and shared
-/// with the API client) holds them, and a 429 is recorded where the response is first mapped, before any stale-screen
+/// The cooldowns after a 429 on one detail read, one per device session. `ReceiptPairing` (owned by `AppState` and
+/// shared with the API client) holds one set for the 0.74 receipt detail and one for receipt groups, and a 429 is recorded where the response is first mapped, before any stale-screen
 /// or cancellation filtering, so closing and reopening Receipts cannot retry before hestia's deadline. Entries are
 /// keyed by the full receipt scope plus the login's commit ID and read and written by exact key, so a late 429 from a
 /// superseded login or credential lands under its own dead key and never moves, clears or lends a deadline to the
 /// current one. Expired entries are evicted on access, the map is bounded, and sign-out, session resets and unpairing
 /// clear it.
 @MainActor
-final class ReceiptEvidenceDetailCooldown {
+final class ReceiptDetailCooldown {
     static let maximumEntries = 8
 
     private struct Key: Equatable {
@@ -123,7 +123,7 @@ final class ReceiptEvidenceDetailCooldown {
         self.now = now
     }
 
-    /// The time left before this device session may request the 0.74 detail again, or nil when it may request it now.
+    /// The time left before this device session may request that detail again, or nil when it may request it now.
     func remaining(for scope: ReceiptSessionScope, sessionCommitID: UUID?) -> TimeInterval? {
         let current = now()
         evictExpired(at: current)

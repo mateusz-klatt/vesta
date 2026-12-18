@@ -266,11 +266,16 @@ struct BearerAuthMiddleware: ClientMiddleware {
         let retryAfter = status == 429 ? HTTPRetryAfter.delay(
             response.headerFields[Self.retryAfterHeader], now: Date(), maximum: ReceiptRateLimit.maximumRetryAfter
         ) : nil
-        if status == 429, previewsEvidence, let receiptScope {
+        if status == 429, let receiptScope {
             // Record the device's deadline before a closed screen or a cancellation can discard this 429, under the
             // login this request was bound to, so a superseded login cannot touch the current one.
-            await receiptPairing?.recordEvidenceDetailRateLimit(retryAfter, for: receiptScope,
-                                                                sessionCommitID: session?.commitID)
+            if previewsEvidence {
+                await receiptPairing?.recordEvidenceDetailRateLimit(retryAfter, for: receiptScope,
+                                                                    sessionCommitID: session?.commitID)
+            } else if readsGroup {
+                await receiptPairing?.recordGroupDetailRateLimit(retryAfter, for: receiptScope,
+                                                                 sessionCommitID: session?.commitID)
+            }
         }
 
         // Accept both the pinned flat error and the nested v2 error envelope.

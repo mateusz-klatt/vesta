@@ -168,7 +168,7 @@ final class ReceiptDeviceEvidenceClientTests: XCTestCase {
 
     func testRateLimitIsRecordedAtTheDeviceBoundaryEvenWhenTheScreenIsGone() async throws {
         let clock = EvidenceTestClock()
-        let cooldown = ReceiptEvidenceDetailCooldown(now: { clock.now })
+        let cooldown = ReceiptDetailCooldown(now: { clock.now })
         let detail = String(decoding: try JSONSerialization.data(withJSONObject: ["receipt": try receiptObject()]),
                             as: UTF8.self)
         let transport = HeldRateLimitTransport(retryAfter: "30", body: detail)
@@ -212,7 +212,7 @@ final class ReceiptDeviceEvidenceClientTests: XCTestCase {
 
     func testLateRateLimitFromASupersededLoginLandsUnderItsOwnKey() async throws {
         let clock = EvidenceTestClock()
-        let cooldown = ReceiptEvidenceDetailCooldown(now: { clock.now })
+        let cooldown = ReceiptDetailCooldown(now: { clock.now })
         let transport = HeldRateLimitTransport(retryAfter: "120", body: "{}")
         let (api, _, session) = try await pairedClient(transport, cooldown: cooldown)
         let oldCommit = try XCTUnwrap(session.currentSnapshot()?.commitID)
@@ -254,7 +254,7 @@ final class ReceiptDeviceEvidenceClientTests: XCTestCase {
     private func pairedClient(
         _ transport: any ClientTransport, advertised: Bool? = true,
         missingLive: Set<Permission> = [], missingIssued: Set<Permission> = [],
-        cooldown: ReceiptEvidenceDetailCooldown? = nil
+        cooldown: ReceiptDetailCooldown? = nil
     ) async throws -> (api: APIClient, pairing: ReceiptPairing, session: CredentialSessionStore) {
         let session = try testCredentialSessionStore(origin: origin, token: "fixture-session")
         let grants = ReceiptReviewGate.requiredPermissions.union([.budgetReceiptsMatch])
@@ -338,7 +338,7 @@ final class ReceiptDeviceEvidenceClientTests: XCTestCase {
 
     func testRateLimitOn0820NeverFallsBackTo0740AndRecordsCooldown() async throws {
         let clock = EvidenceTestClock()
-        let cooldown = ReceiptEvidenceDetailCooldown(now: { clock.now })
+        let cooldown = ReceiptDetailCooldown(now: { clock.now })
         let body = try jsonBody([
             "receipt": try receiptObject(),
             "evidence_target": [
@@ -376,7 +376,7 @@ final class ReceiptDeviceEvidenceClientTests: XCTestCase {
             .init(429, #"{"ok":false,"error":"device_token_rate_limited"}"#, headers: ["Retry-After": "30"]),
             .init(200, body),
         ])
-        let olderCooldown = ReceiptEvidenceDetailCooldown(now: { clock.now })
+        let olderCooldown = ReceiptDetailCooldown(now: { clock.now })
         let (olderAPI, _, olderSession) = try await pairedClient(olderTransport, cooldown: olderCooldown)
         let olderCommit = try XCTUnwrap(olderSession.currentSnapshot()?.commitID)
         await assertReceiptError(
@@ -491,13 +491,13 @@ final class ReceiptDeviceEvidenceClientTests: XCTestCase {
 }
 
 @MainActor
-private final class EvidenceTestClock {
+final class EvidenceTestClock {
     private(set) var now = ContinuousClock.now
     func advance(by duration: Duration) { now = now.advanced(by: duration) }
 }
 
 /// Holds the first receipt request and answers it 429 with `Retry-After`; later requests succeed at once.
-private final class HeldRateLimitTransport: ClientTransport, @unchecked Sendable {
+final class HeldRateLimitTransport: ClientTransport, @unchecked Sendable {
     private let retryAfter: String
     private let body: String
     private let lock = NSLock()
