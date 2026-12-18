@@ -564,6 +564,65 @@ final class AlarmPushRegistrarTests: XCTestCase {
         XCTAssertEqual(ids, [current])
     }
 
+    func testUnconfirmedIDsFromEarlierSignInsStayAcceptedUntilAnUploadIsConfirmed() async throws {
+        let registrar = makeRegistrar()
+        await registrar.setEnabled(true)
+        await api.setRegisterError(.transient)
+        var sent: [String] = []
+        for _ in 0..<3 {
+            currentTarget?.sessionID = UUID()
+            registrar.sessionDidChange()
+            registrar.didRegister(deviceToken: AlarmFixture.apnsToken)
+            let attempts = sent.count + 1
+            try await waitUntil("upload \(attempts) sent") { await self.api.registrations.count == attempts }
+            await registrar.joinPendingWrites()?.value
+            sent.append(try XCTUnwrap(store.registration?.id))
+        }
+        XCTAssertEqual(Set(sent).count, 3)
+        // hestia may have stored any of them before its reply was lost.
+        for id in sent {
+            XCTAssertTrue(registrar.acceptsAlert(registrationID: id, at: AlarmFixture.origin))
+            XCTAssertFalse(registrar.acceptsAlert(registrationID: id, at: AlarmFixture.otherOrigin))
+        }
+        XCTAssertFalse(registrar.acceptsAlert(registrationID: AlarmFixture.registrationID, at: AlarmFixture.origin))
+        XCTAssertFalse(registrar.acceptsAlert(registrationID: nil, at: AlarmFixture.origin))
+
+        await api.setRegisterError(nil)
+        registrar.didRegister(deviceToken: AlarmFixture.apnsToken)
+        try await waitUntil("confirmed") { self.store.registration?.state == .registered }
+        XCTAssertNil(store.registration?.unconfirmed)
+        XCTAssertEqual(store.registration?.id, sent.last)
+        XCTAssertEqual(sent.map { registrar.acceptsAlert(registrationID: $0, at: AlarmFixture.origin) }, [false, false, true])
+    }
+
+    func testUnconfirmedIDsAreBoundedAndEndWithTheOptInOrTheServer() async throws {
+        let ids = (0..<5).map { "id-\($0)" }
+        var binding = AlarmPushBinding(sessionKey: "earlier", id: ids[4], state: .pending, origin: AlarmFixture.origin,
+                                       unconfirmed: Array(ids[0..<4]))
+        XCTAssertEqual(binding.unconfirmedForReplacement, Array(ids[1...4]))
+        binding.state = .registered
+        binding.unconfirmed = nil
+        XCTAssertNil(binding.unconfirmedForReplacement)
+
+        binding = AlarmPushBinding(sessionKey: "earlier", id: ids[1], state: .pending, origin: AlarmFixture.origin,
+                                   unconfirmed: [ids[0]])
+        store.isEnabled = true
+        store.registration = binding
+        await api.setRegisterError(.transient)
+        let registrar = makeRegistrar()
+        XCTAssertTrue(registrar.acceptsAlert(registrationID: ids[0], at: AlarmFixture.origin))
+        currentTarget = AlarmSessionTarget(origin: AlarmFixture.otherOrigin, token: "other-session")
+        registrar.didRegister(deviceToken: AlarmFixture.apnsToken)
+        try await waitUntil("upload to the other server failed") { registrar.notice == .failed }
+        XCTAssertNil(store.registration?.unconfirmed)
+
+        store.registration = binding
+        await registrar.setEnabled(false)
+        XCTAssertNil(store.registration)
+        for id in ids[0...1] { XCTAssertFalse(registrar.acceptsAlert(registrationID: id, at: AlarmFixture.origin)) }
+        await registrar.joinPendingWrites()?.value
+    }
+
     func testPushFallsBackToLegacyAfterExplicitVersionRejection() async throws {
         let registrar = makeRegistrar()
         await api.setModernPushError(.pushRegistrationUnsupported)
