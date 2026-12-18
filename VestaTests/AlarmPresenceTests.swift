@@ -3503,6 +3503,25 @@ final class AlarmPresenceAppTests: XCTestCase {
         XCTAssertEqual(states, [.away, .home])
     }
 
+    func testAServerWithSignInOffAlsoDropsAnUnsentPlace() async throws {
+        let harness = try await makeHarness(token: PresenceFixture.token(presence: true))
+        let app = harness.app
+        await harness.api.hold()
+        app.presence.handle(.exited)
+        try await waitUntil("the report is in flight") { await harness.api.isHeld }
+        // Its list names every permission, but for nobody in particular.
+        await harness.mock.setCapabilities(Capabilities(installation: [.presenceReport], isAuthOff: true))
+        await app.refresh()
+        await harness.api.release()
+        XCTAssertTrue(app.presence.isEnabled)
+        XCTAssertNil(app.presence.unsentState)
+
+        let samples = harness.location.stateRequests
+        await harness.mock.setCapabilities(PresenceFixture.capabilities(presence: true))
+        await app.refresh()
+        XCTAssertGreaterThan(harness.location.stateRequests, samples)
+    }
+
     func testAFailedProbeKeepsEverythingAndAFirstConnectionCanRetry() async throws {
         let harness = try await makeHarness(token: PresenceFixture.token(presence: true))
         let app = harness.app

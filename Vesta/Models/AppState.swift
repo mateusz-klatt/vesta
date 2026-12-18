@@ -1628,7 +1628,9 @@ final class AppState {
         // A fresh pair joins the alarm only once this iPhone can report: a silent one blocks auto-arm. A token
         // already enrolled stays so without Always, or Auto could arm with its user at home.
         // A failed features probe or a rollback may have moved that token aside; the exchange then rotates it from there.
-        let enrolledToken = startingToken ?? (presence.isUnpaired ? nil : receiptPairing.rollbackToken(for: session))
+        // A retired token is replaced by a fresh pair instead, which that older token must not enroll.
+        let rotatesRollbackToken = startingToken == nil && reason != .retired && !presence.isUnpaired
+        let enrolledToken = rotatesRollbackToken ? receiptPairing.rollbackToken(for: session) : startingToken
         let isEnrolled = enrolledToken?.issuedPermissions?
             .contains(Permission.presenceReport.rawValue) == true
         // Pairing by hand after Unpair can reuse the saved home.
@@ -1982,7 +1984,7 @@ final class AppState {
             presence.stop(clearingOptIn: true)
         } else if let published {
             resumePresence(presenceBinding)
-            if published.installation.contains(.presenceReport) {
+            if published.installation.contains(.presenceReport), !published.isAuthOff {
                 presence.deliverPending()
                 presence.resumeReporting()
             } else {

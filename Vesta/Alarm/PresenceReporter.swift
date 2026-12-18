@@ -534,6 +534,8 @@ final class PresenceReporter {
     /// resumes, and a wrong one could arm the alarm with someone at home: only a fresh sample may answer then.
     func pauseReporting() {
         isPaused = true
+        // The next sample counts as new, even if a background refresh already tried to send the same place.
+        revision += 1
         cancelDrain()
         dropPending()
         retryAfter = nil
