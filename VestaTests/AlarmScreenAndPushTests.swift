@@ -529,7 +529,7 @@ final class AlarmPushRegistrarTests: XCTestCase {
         let decoded = try JSONDecoder().decode(AlarmPushBinding.self, from: Data(oldBinding.utf8))
         XCTAssertEqual(decoded.lastConfirmed, .scoped(AlarmFixture.registrationID))
         let binding = AlarmPushBinding(sessionKey: "test-session-hash", id: AlarmFixture.registrationID, state: .pending,
-                                       origin: AlarmFixture.origin, confirmed: .legacy)
+                                       origin: AlarmFixture.origin, confirmed: .legacy, unconfirmed: ["earlier"])
         store.registration = binding
         XCTAssertEqual(DefaultsAlarmPushStore(defaults: defaults).registration, binding)
         store.registration = nil
@@ -619,8 +619,38 @@ final class AlarmPushRegistrarTests: XCTestCase {
         store.registration = binding
         await registrar.setEnabled(false)
         XCTAssertNil(store.registration)
-        for id in ids[0...1] { XCTAssertFalse(registrar.acceptsAlert(registrationID: id, at: AlarmFixture.origin)) }
         await registrar.joinPendingWrites()?.value
+
+        registrar.bind(account: "first")
+        await registrar.setEnabled(true)
+        store.registration = binding
+        registrar.bind(account: "first")
+        XCTAssertEqual(store.registration, binding)
+        registrar.bind(account: "second")
+        XCTAssertNil(store.registration, "Another account never inherits them")
+    }
+
+    func testFallbackToLegacyKeepsAnIDWhoseEarlierReplyWasLost() async throws {
+        let registrar = makeRegistrar()
+        await registrar.setEnabled(true)
+        await api.setRegisterError(.transient)
+        registrar.didRegister(deviceToken: AlarmFixture.apnsToken)
+        await registrar.joinPendingWrites()?.value
+        let uncertain = try XCTUnwrap(store.registration?.scopedID)
+
+        // The server was rolled back, and the legacy upload fails too.
+        await api.setModernPushError(.pushRegistrationUnsupported)
+        registrar.didRegister(deviceToken: AlarmFixture.apnsToken)
+        await registrar.joinPendingWrites()?.value
+        XCTAssertEqual(store.registration?.state, .legacyPending)
+        XCTAssertTrue(registrar.acceptsAlert(registrationID: uncertain, at: AlarmFixture.origin))
+
+        await api.setRegisterError(nil)
+        registrar.didRegister(deviceToken: AlarmFixture.apnsToken)
+        await registrar.joinPendingWrites()?.value
+        XCTAssertEqual(store.registration?.state, .legacy)
+        XCTAssertFalse(registrar.acceptsAlert(registrationID: uncertain, at: AlarmFixture.origin))
+        XCTAssertTrue(registrar.acceptsAlert(registrationID: nil, at: AlarmFixture.origin))
     }
 
     func testPushFallsBackToLegacyAfterExplicitVersionRejection() async throws {

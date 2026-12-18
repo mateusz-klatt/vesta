@@ -331,6 +331,8 @@ final class AlarmPushRegistrar {
                 if desiredToken == token { desiredToken = nil }
                 continue
             }
+            // An earlier upload of this ID may have reached hestia without its reply.
+            let wasUncertain = previous?.id == binding.id && previous?.state == .pending
             binding.state = binding.scopedID == nil ? .legacyPending : .pending
             store.registration = binding
             var registration = AlarmPushRegistration(installID: store.installID, token: token, environment: environment,
@@ -341,6 +343,7 @@ final class AlarmPushRegistrar {
                     try await api.registerAlarmPush(registration, at: target)
                 } catch AlarmAPIError.pushRegistrationUnsupported where registration.registrationID != nil {
                     guard canFinishUpload(captured, target: target) else { return }
+                    if wasUncertain { binding.unconfirmed = binding.unconfirmedForReplacement }
                     binding.state = .legacyPending
                     store.registration = binding
                     registration.registrationID = nil
