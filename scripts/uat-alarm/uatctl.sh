@@ -5,7 +5,9 @@
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 DEV="${DEVSTACK_HOME:-$HOME/uat/vesta-dev}"; REPO="${HESTIA_REPO:-$HOME/projects/hestia}"; D="$DEV/data"
-clean=(env -i "HOME=$HOME" "PATH=$PATH" "USER=$USER" "LANG=en_US.UTF-8" "HESTIA_REPO=$REPO" "DEVSTACK_HOME=$DEV" "UAT_QR=${UAT_QR:-}")
+clean=(env -i "HOME=$HOME" "PATH=$PATH" "USER=$USER" "LANG=en_US.UTF-8" "HESTIA_REPO=$REPO" "DEVSTACK_HOME=$DEV" "UAT_QR=${UAT_QR:-}"
+       "UAT_TLS_FORWARDED=${UAT_TLS_FORWARDED:-}" "UAT_TLS_PORT=${UAT_TLS_PORT:-8443}" "HESTIA_WEB_PORT=${HESTIA_WEB_PORT:-8927}"
+       "HESTIA_LISTEN_PORT=${HESTIA_LISTEN_PORT:-8925}" "HESTIA_CONTROL_PORT=${HESTIA_CONTROL_PORT:-8926}")
 hestia=("${clean[@]}" "PYTHONPATH=$REPO" PYTHONDONTWRITEBYTECODE=1 HESTIA_PERSIST=sqlite
         "HESTIA_DB=$D/hestia.db" "HESTIA_AUTH_USERS_FILE=$D/users.json")
 cmd="${1:-}"; shift || true

@@ -33,8 +33,8 @@ them; only the seams' side-effect-free checks are in every build, for unit tests
   `make setup` first). Only one `xcodebuild` runs at a time on the host; the script
   waits for any running one.
 - If the devstack's receipt-device slots are full, Review receipts disappears from
-  Home. Revoke the devstack's stale device tokens first (devstack database only;
-  see the devstack notes).
+  Home. Revoke the devstack's stale device tokens first (devstack database only):
+  `scripts/uat-alarm/uatctl.sh seed free-slots`.
 
 ## Run
 

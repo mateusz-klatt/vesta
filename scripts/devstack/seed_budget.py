@@ -562,6 +562,23 @@ def _confirm_values(parsed: dict, *, link: dict | None, payment_method: str | No
     return values
 
 
+def _drop_outdated_receipts(receipts: BudgetReceiptStore, *, owner: str, today: date) -> None:
+    """Remove this seed's receipts from an earlier day.
+
+    The ledger moves with today's date. A receipt still linked to a moved transaction would reserve it, and the
+    receipt for the new date could not be linked.
+    """
+    current = {
+        ("EXAMPLE MARKET", "124.5"): _shift_month(today, 0, 2).isoformat(),
+        ("DEMO BISTRO", "46"): _shift_month(today, 0, 1).isoformat(),
+        ("EXAMPLE MARKET", "54.2"): today.isoformat(),
+    }
+    for row in receipts.list(owner, {"limit": 100})["receipts"]:
+        expected = current.get((row["raw_shop_name"], row["total_amount"]))
+        if expected is not None and (row["receipt_date"] != expected or row["status"] == "needs_review"):
+            receipts.delete(owner, {"receipt_id": row["receipt_id"], "expected_version": row["version"]})
+
+
 def _seed_receipts(
     receipts: BudgetReceiptStore,
     *,
@@ -696,6 +713,10 @@ def main() -> int:
         today=today,
         raw_txs=savings_raw,
     )
+    receipts = BudgetReceiptStore(
+        sessions, clock=lambda: now, cursor_secret=session_secret, extended_matching=True,
+    )
+    _drop_outdated_receipts(receipts, owner=username, today=today)
     store.commit_snapshot(
         CONNECTION_ID,
         Snapshot(
@@ -715,9 +736,6 @@ def main() -> int:
         owner=username, checking_id=checking_id, savings_id=savings_id, today=today,
     )
 
-    receipts = BudgetReceiptStore(
-        sessions, clock=lambda: now, cursor_secret=session_secret, extended_matching=True,
-    )
     _seed_receipts(receipts, owner=username, checking_id=checking_id, today=today)
 
     month_config = {

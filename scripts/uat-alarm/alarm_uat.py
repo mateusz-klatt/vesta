@@ -8,6 +8,9 @@
   events many|empty|add      alarm events (add: one silent fired event, no live frame)
   sensors                    entry delay 0 and synthetic door sensors
   fire                       open a synthetic door through the devstack's own listener (live event)
+  free-slots                 revoke devowner's paired devices (hestia allows 5)
+  proxy off|devices-404|write-403|revoke-next   the fault that fault_proxy.py simulates
+  location                   put the simulator at a synthetic place (only in watch, with a udid)
   reset                      full + auto + mixed + many + sensors
   summary                    counts only
   watch <dir> [udid]         run <dir>/NNN.cmd files (one command per line), answer in NNN.done
@@ -40,6 +43,8 @@ DAY = 86400.0
 
 
 def connect():
+    if not (DATA / ".vesta-devstack").is_file():
+        sys.exit(f"refusing: {DATA} was not created by scripts/devstack/devstack.sh")
     if pathlib.Path(os.environ.get("HESTIA_DB", "")).resolve() != DB.resolve() or not DB.is_file():
         sys.exit("refusing: not the local devstack database")
     con = sqlite3.connect(DB, timeout=15)
@@ -144,6 +149,11 @@ def fire():
     """A door-open report from the next synthetic node, as the devstack's own 0x7e listener takes it."""
     from hestia.protocol import build_frame, tlv
 
+    connect().close()  # refuses anything but the devstack
+    try:
+        os.kill(int((DATA / "hestia.pid").read_text()), 0)
+    except (OSError, ValueError):
+        sys.exit("refusing: the devstack is not running")
     counter = DATA / ".uat-alarm-node"
     last = int(counter.read_text()) if counter.exists() else NODES[0] - 1
     node = NODES[0] + (last + 1 - NODES[0]) % len(NODES)  # 60 s debounce is per node
@@ -152,7 +162,7 @@ def fire():
         build_frame(0x1E, 0x09, tlv(0x001F, bytes([i + 1])) + tlv(0x0047, bytes([node]))
                     + tlv(0x0046, bytes.fromhex("7105000000ff06") + bytes([state, 0])))
         for i, state in enumerate((0x17, 0x17, 0x17, 0x16)))  # a new node needs three sightings
-    with socket.create_connection(("127.0.0.1", 8925), timeout=5) as sock:
+    with socket.create_connection(("127.0.0.1", int(os.environ.get("HESTIA_LISTEN_PORT") or 8925)), timeout=5) as sock:
         sock.sendall(frames)
         time.sleep(2)  # let hestia read, commit and publish before the session closes
 
@@ -176,7 +186,7 @@ def run(argv, udid=None):
         elif name == "devices": devices(con, rest[0])
         elif name == "events": events(con, rest[0])
         elif name == "sensors": sensors(con)
-        elif name == "free-slots":  # the 5-device pairing limit masks bugs (uat-debug-lessons)
+        elif name == "free-slots":  # with 5 paired devices the app hides Review receipts
             con.execute("UPDATE budget_receipt_device_tokens SET revoked_at=? WHERE owner=? AND revoked_at IS NULL",
                         (time.time(), OWNER))
         elif name == "reset":

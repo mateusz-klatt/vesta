@@ -48,7 +48,7 @@ enum UATSeam {
         return nil
     }
 
-    /// SHA-256 of the user name `~/uat/vesta-dev/seed_budget.py` seeds (`TEST_USER`); scripts/uat.sh
+    /// SHA-256 of the user name `scripts/devstack/seed_budget.py` seeds (`TEST_USER`); scripts/uat.sh
     /// checks the same digest.
     static let fixtureUserSHA256 = "64f6e176f2fa663110c0a452387227222a25c46c9d8814fb915c18243f79fdd3"
 

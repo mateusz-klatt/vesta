@@ -17,6 +17,7 @@ SESSION_SECRET_FILE="$SECRETS_DIR/session.secret"
 RULE_KEY_FILE="$SECRETS_DIR/budget-rule.key"
 MONTH_CFG_FILE="$DATA_DIR/month-budget-config.json"
 RUNNING_CFG_HASH_FILE="$DATA_DIR/.running-month-config.sha256"
+MARKER_FILE="$DATA_DIR/.vesta-devstack"
 TLS_DIR="$DATA_DIR/tls"
 TLS_PORT="${UAT_TLS_PORT:-8443}"
 TLS_PID_FILE="$DATA_DIR/tls.pid"
@@ -40,7 +41,7 @@ Commands:
   up          local-up + seed + tls-up; loopback only
   down        Stop the tunnel (if any), the TLS terminator and the local hestia server
   local-up    Ensure Python 3.14 venv + secrets exist and start local hestia on 127.0.0.1 (no tunnel)
-  tunnel-up   PUBLIC: start a cloudflared quick tunnel to 127.0.0.1 and print its https URL
+  tunnel-up   PUBLIC, needs the owner's explicit yes each time: start a cloudflared quick tunnel to 127.0.0.1 and print its https URL
   tunnel-down Stop the cloudflared quick tunnel
   tls-up      Local CA + TLS terminator on https://127.0.0.1:$TLS_PORT (CA cert: data/tls/ca.crt)
   tls-down    Stop the TLS terminator
@@ -61,6 +62,23 @@ find_python314() {
     done
     echo "error: Python 3.14 interpreter not found (install python@3.14 or set PYTHON314_BIN)" >&2
     return 1
+}
+
+# The data scripts rewrite the database, so they accept only one that this script created (MARKER_FILE).
+ensure_devstack_home() {
+    mkdir -p "$DEVSTACK_DIR"
+    if git -C "$DEVSTACK_DIR" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+        echo "error: $DEVSTACK_DIR is inside a git checkout; set DEVSTACK_HOME to a directory outside it" >&2
+        return 1
+    fi
+    if [[ ! -e "$MARKER_FILE" ]]; then
+        if [[ -e "$DATA_DIR/hestia.db" ]]; then
+            echo "error: $DATA_DIR/hestia.db was not created by this devstack (no $MARKER_FILE)" >&2
+            return 1
+        fi
+        mkdir -p "$DATA_DIR"
+        : > "$MARKER_FILE"
+    fi
 }
 
 ensure_dirs_and_secrets() {
@@ -85,6 +103,7 @@ ensure_dirs_and_secrets() {
 }
 
 ensure_venv() {
+    ensure_devstack_home
     if [[ ! -d "$HESTIA_REPO/hestia" || ! -f "$HESTIA_REPO/requirements.txt" ]]; then
         echo "error: hestia checkout not found at $HESTIA_REPO" >&2
         return 1
@@ -111,19 +130,12 @@ config_hash() {
 }
 
 export_runtime_env() {
-    # Prevent any inherited shell flags from enabling external integrations or remote binds.
-    unset HESTIA_WEB_ALLOW_REMOTE HESTIA_CONTROL_ALLOW_REMOTE HESTIA_COOKIE_SECURE
-    unset HESTIA_OUTDOOR_TEMP HESTIA_OUTDOOR_TEMP_SOURCE HESTIA_LAT HESTIA_LON
-    unset HESTIA_FLIPPER HESTIA_FLIPPER_DEV HESTIA_IR_BUTTONS HESTIA_KLIMA_IR HESTIA_KLIMA_IR_FILE
-    unset HESTIA_NIANIA_IP HESTIA_NIANIA_ID HESTIA_NIANIA_KEY
-    unset HESTIA_RTL433_DEVICE HESTIA_RTL433_MODEL HESTIA_RTL433_ID HESTIA_RTL433_CHANNEL HESTIA_RTL433_PROTOCOL
-    unset HESTIA_RTL433_CRIB_MODEL HESTIA_RTL433_CRIB_ID HESTIA_RTL433_CRIB_CHANNEL HESTIA_RTL433_BATTERY_WARN
-    unset HESTIA_CALENDAR_CONFIG HESTIA_APPOINTMENTS_ENABLED HESTIA_APPOINTMENTS_CONFIG HESTIA_APPOINTMENTS_SECRETS_DIR
-    unset HESTIA_BUDGET_GMAIL_IMPORT_ENABLED HESTIA_BUDGET_RECEIPTS_GMAIL_CONFIG HESTIA_BUDGET_RECEIPTS_HMAC_SECRET_FILE
-    unset HESTIA_BUDGET_CONSENT_ENABLED HESTIA_BUDGET_JOBS_ENABLED HESTIA_BUDGET_POLLER_ENABLED HESTIA_BUDGET_CONFIG
-    unset HESTIA_CLOUD_HOSTNAME HESTIA_CLOUD_HOST HESTIA_CLOUD_PORT
-    unset HESTIA_PUBLIC_ORIGIN HESTIA_BUDGET_PUBLIC_ORIGIN HESTIA_BUDGET_TRUSTED_PROXY_CIDRS
-    unset HESTIA_BUDGET_FORECAST_CONFIG HESTIA_BUDGET_MONTH_CONFIG
+    # Only what is set below reaches hestia: no inherited push keys, integrations or remote binds.
+    # HESTIA_REPO is this script's own input; the port inputs were copied at the top.
+    local name
+    for name in $(compgen -e HESTIA_ || true); do
+        [[ "$name" == HESTIA_REPO ]] || unset "$name"
+    done
 
     # Opt-in QR sign-in UAT: hestia issues QR codes only for an https public origin reached through a
     # trusted proxy. UAT_QR=1 pins both to the loopback TLS terminator (start it with UAT_TLS_FORWARDED=1).
@@ -196,6 +208,10 @@ cmd_up() {
 
     local existing_pid
     if existing_pid="$(read_running_pid)"; then
+        if [[ "${UAT_QR:-}" == 1 ]]; then
+            echo "error: already running (pid $existing_pid); run down first, then UAT_QR=1 local-up" >&2
+            return 1
+        fi
         echo "hestia devstack is already running (pid $existing_pid) on http://$WEB_HOST:$WEB_PORT"
         return 0
     fi

@@ -284,7 +284,7 @@ fi
 caller_pwd="$PWD"
 cd "$(dirname "$0")/.."
 
-# SHA-256 of the synthetic fixture user that ~/uat/vesta-dev/seed_budget.py seeds (TEST_USER);
+# SHA-256 of the synthetic fixture user that scripts/devstack/seed_budget.py seeds (TEST_USER);
 # the app's UAT seam checks the same digest (Vesta/Services/UATSeam.swift).
 FIXTURE_USER_SHA256="64f6e176f2fa663110c0a452387227222a25c46c9d8814fb915c18243f79fdd3"
 

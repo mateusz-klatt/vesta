@@ -5,7 +5,12 @@ Runs directly from `~/projects/hestia` (`PYTHONPATH`, `PYTHONDONTWRITEBYTECODE=1
 
 The scripts are in this repository. Everything they create (venv, database, generated passwords and keys, logs) goes to
 `~/uat/vesta-dev`, or to `DEVSTACK_HOME`. Never commit any of it. `HESTIA_REPO` names the hestia checkout (default
-`~/projects/hestia`). `up` is loopback only; `tunnel-up` opens a **public** URL, so use it only when a real phone needs it.
+`~/projects/hestia`). `up` is loopback only.
+
+**`tunnel-up` puts this server on the public internet. Never run it without the owner's explicit yes, each time.**
+
+hestia gets no inherited `HESTIA_*` variables, so push keys in your shell stay unused. The scripts refuse a directory inside
+a git checkout and a database that `devstack.sh` did not create (marker: `data/.vesta-devstack`).
 
 For the alarm, `scripts/uat-alarm/uatctl.sh seed users` and `seed reset` add synthetic members, devices and events
 (all commands: the top of `scripts/uat-alarm/alarm_uat.py`).
@@ -56,17 +61,12 @@ adb -s emulator-5554 reverse tcp:8927 tcp:8927
 
 Then target `127.0.0.1:8927` from inside the emulator.
 
-**Cleartext / HTTPS note for `vesta-android`:** As currently built (`vesta-android`), the Android debug build **forbids** plain `http://127.0.0.1:8927` at two layers:
-1. `app/src/main/AndroidManifest.xml` sets `android:usesCleartextTraffic="false"`, and there is no `app/src/debug/AndroidManifest.xml` or `network_security_config.xml` permitting cleartext traffic to `127.0.0.1` / `localhost`.
-2. `app/src/main/java/ie/klatt/vesta/HestiaOrigin.kt` (`HestiaOrigin.parse` and `HestiaOrigin.url`) strictly rejects any URL whose scheme is not `https`.
-
-To test `vesta-android` against this stack over `adb reverse`, either:
-- Place a local TLS reverse proxy on `127.0.0.1` forwarding to `http://127.0.0.1:8927` with a local dev CA installed on the emulator (and `<certificates src="user" />` trusted in a debug `network_security_config.xml`), **or**
-- In `vesta-android` debug builds, add `app/src/debug/res/xml/network_security_config.xml` (`cleartextTrafficPermitted="true"` for `127.0.0.1` / `localhost`) + `app/src/debug/AndroidManifest.xml` and allow `http://127.0.0.1` / `http://localhost` in `HestiaOrigin` for debug builds.
+Debug builds of `vesta-android` allow plain http to `127.0.0.1` and `localhost` only
+(`app/src/debug/res/xml/network_security_config.xml`). Release builds refuse it; use the TLS terminator (`tls-up`).
 
 ## QR sign-in UAT mode
 
-`UAT_QR=1 ./devstack.sh local-up` followed by `UAT_TLS_FORWARDED=1 ./devstack.sh tls-up` sets two things:
+`UAT_QR=1 scripts/devstack/devstack.sh local-up` followed by `UAT_TLS_FORWARDED=1 scripts/devstack/devstack.sh tls-up` sets two things:
 - `HESTIA_PUBLIC_ORIGIN=https://127.0.0.1:8443`;
 - 127.0.0.1/32 as a trusted proxy, with the TLS terminator in HTTP mode sending `X-Forwarded-Proto: https`.
 

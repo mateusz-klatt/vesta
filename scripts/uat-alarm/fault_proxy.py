@@ -16,13 +16,14 @@ import os
 import pathlib
 import sqlite3
 import ssl
+import sys
 import time
 
 from aiohttp import ClientSession, ClientTimeout, web
 
 DATA = pathlib.Path(os.environ.get("DEVSTACK_HOME") or pathlib.Path.home() / "uat/vesta-dev") / "data"
 FLAG = DATA / ".uat-fault"
-UPSTREAM = "http://127.0.0.1:8927"
+UPSTREAM = f"http://127.0.0.1:{os.environ.get('HESTIA_WEB_PORT') or 8927}"
 HOP = {"connection", "keep-alive", "te", "trailer", "transfer-encoding", "upgrade", "content-length"}
 
 
@@ -69,9 +70,11 @@ async def main():
     await runner.setup()
     tls = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
     tls.load_cert_chain(DATA / "tls/leaf.crt", DATA / "tls/leaf.key")
-    await web.TCPSite(runner, "127.0.0.1", 8443, ssl_context=tls).start()
+    await web.TCPSite(runner, "127.0.0.1", int(os.environ.get("UAT_TLS_PORT") or 8443), ssl_context=tls).start()
     await web.TCPSite(runner, "127.0.0.1", 8928).start()
     await asyncio.Event().wait()
 
 
+if not (DATA / ".vesta-devstack").is_file():
+    sys.exit(f"refusing: {DATA} was not created by scripts/devstack/devstack.sh")
 asyncio.run(main())
