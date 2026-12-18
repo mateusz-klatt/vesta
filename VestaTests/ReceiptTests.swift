@@ -1650,8 +1650,7 @@ final class ReceiptFormTests: XCTestCase {
 
         let request = try XCTUnwrap(form.request(receiptID: p.receiptId, version: p.version, candidates: p.candidates))
         XCTAssertTrue(form.isValid)
-        XCTAssertEqual(form.totalAdjustment, .summary)
-        XCTAssertNotNil(form.totalAdjustment?.message)
+        XCTAssertEqual(form.totalAdjustment, .summary(amount: "7.98"))
         XCTAssertEqual(request.lines?.map(\.rawName), ["Tylko suma"])
         XCTAssertEqual(request.lines?.map(\.netLineTotal), ["7.98"])
     }
@@ -1661,10 +1660,9 @@ final class ReceiptFormTests: XCTestCase {
         var form = ReceiptForm(draft: p.draft, candidates: p.candidates)
         form.total = "8.00"
         XCTAssertEqual(form.totalAdjustment, .remainder(amount: "0.02"))
-        XCTAssertNotNil(form.totalAdjustment?.message)
         XCTAssertTrue(form.isValid)
         form.total = " 7,98 "                      // comma + stray spaces from the keyboard
-        XCTAssertNil(form.totalAdjustment?.message)
+        XCTAssertNil(form.totalAdjustment)
         XCTAssertEqual(form.request(receiptID: p.receiptId, version: 1, candidates: [])?.totalAmount, "7.98")
         form.total = "007,9800"
         XCTAssertEqual(form.request(receiptID: p.receiptId, version: 1, candidates: [])?.totalAmount, "7.98")
@@ -2192,7 +2190,7 @@ final class ReceiptFlowTests: XCTestCase {
         let flow = ReceiptFlow(api: api)
         flow.useText("Receipt text")
         await flow.send()
-        XCTAssertEqual(flow.form.totalAdjustment, .summary)
+        XCTAssertEqual(flow.form.totalAdjustment, .summary(amount: "7.98"))
         XCTAssertNil(flow.form.candidate)
         flow.form.candidate = .init(selected)
         await flow.confirm()

@@ -1030,7 +1030,7 @@ final class ReceiptReviewStoreTests: XCTestCase {
         await store.load()
         await store.select(detail.summary)
 
-        XCTAssertEqual(store.totalAdjustment, .summary)
+        XCTAssertEqual(store.totalAdjustment, .summary(amount: "12.34"))
         XCTAssertTrue(store.canConfirmSelected)
         await store.confirmSelected()
 
@@ -1147,7 +1147,7 @@ final class ReceiptReviewStoreTests: XCTestCase {
         XCTAssertTrue(confirms.allSatisfy { $0.link == nil })
         XCTAssertEqual(confirms.first?.lines?.map(\.rawName), ["Tylko suma"])
         XCTAssertEqual(confirms.first?.lines?.map(\.netLineTotal), ["10"])
-        XCTAssertEqual(store.outcomes.first?.adjustment, .summary)
+        XCTAssertEqual(store.outcomes.first?.adjustment, .summary(amount: "10"))
     }
 
     func testBulkSkipsReceiptsConfirmedLinkedOrChangedSinceListing() async throws {

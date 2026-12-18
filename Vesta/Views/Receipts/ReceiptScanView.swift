@@ -324,6 +324,7 @@ private struct ReceiptEditStep: View {
 
 private struct ReceiptReviewStep: View {
     @Bindable var flow: ReceiptFlow
+    @Environment(\.locale) private var locale
 
     var body: some View {
         Form {
@@ -380,7 +381,7 @@ private struct ReceiptReviewStep: View {
                     Text(message).foregroundStyle(Theme.textSecondary)
                 }
                 if let adjustment = flow.form.totalAdjustment {
-                    Text(adjustment.message).foregroundStyle(Theme.textSecondary)
+                    Text(adjustment.message(currency: flow.form.currency, locale: locale)).foregroundStyle(Theme.textSecondary)
                 }
             }
 

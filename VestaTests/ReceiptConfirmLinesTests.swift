@@ -64,7 +64,7 @@ final class ReceiptConfirmLinesTests: XCTestCase {
     func testExcessAndInvalidLinesAreReplacedBySummary() throws {
         for original in [[line("11")], [line("8", gross: "7")], [line("7", name: "\u{200D}Item")]] {
             let result = try plan(original)
-            XCTAssertEqual(result.adjustment, .summary)
+            XCTAssertEqual(result.adjustment, .summary(amount: "10"))
             XCTAssertEqual(result.lines?.count, 1)
             let summary = try XCTUnwrap(result.lines?.first)
             XCTAssertEqual(summary.rawName, "Tylko suma")
@@ -85,7 +85,7 @@ final class ReceiptConfirmLinesTests: XCTestCase {
             }
 
             let result = try plan([original])
-            XCTAssertEqual(result.adjustment, .summary)
+            XCTAssertEqual(result.adjustment, .summary(amount: "10"))
             XCTAssertEqual(result.lines?.count, 1)
             let summary = try XCTUnwrap(result.lines?.first)
             XCTAssertEqual(summary.rawName, "Tylko suma")
@@ -98,8 +98,8 @@ final class ReceiptConfirmLinesTests: XCTestCase {
     func testLineLimitIncludesRemainder() throws {
         let zero = line("0")
         let atLimit = Array(repeating: zero, count: 300)
-        XCTAssertEqual(try plan(atLimit).adjustment, .summary)
-        XCTAssertEqual(try plan(atLimit + [line()]).adjustment, .summary)
+        XCTAssertEqual(try plan(atLimit).adjustment, .summary(amount: "10"))
+        XCTAssertEqual(try plan(atLimit + [line()]).adjustment, .summary(amount: "10"))
         XCTAssertEqual(try plan(Array(atLimit.dropLast())).lines?.count, 300)
         XCTAssertNil(try plan(Array(atLimit.dropLast()) + [line()]).lines)
     }
@@ -109,7 +109,7 @@ final class ReceiptConfirmLinesTests: XCTestCase {
                         line("7", name: PANRedactor.placeholder)]
         for redacted in variants {
             let result = try plan([redacted])
-            XCTAssertEqual(result.adjustment, .summary)
+            XCTAssertEqual(result.adjustment, .summary(amount: "10"))
             XCTAssertEqual(result.lines?.map(\.rawName), ["Tylko suma"])
             let exact = try plan([redacted], total: "7")
             XCTAssertNil(exact.adjustment)
@@ -149,8 +149,8 @@ final class ReceiptConfirmLinesTests: XCTestCase {
 
         var badMoney = line()
         badMoney.unitPriceRaw = "123456789.03"
-        XCTAssertEqual(try plan([badMoney]).adjustment, .summary)
-        XCTAssertEqual(try plan([line("0.02")], total: "123456789.05").adjustment, .summary)
+        XCTAssertEqual(try plan([badMoney]).adjustment, .summary(amount: "10"))
+        XCTAssertEqual(try plan([line("0.02")], total: "123456789.05").adjustment, .summary(amount: "123456789.05"))
     }
 
     func testLineTextChecksLengthControlsAndSplitIdentifiers() throws {
@@ -233,6 +233,25 @@ final class ReceiptConfirmLinesTests: XCTestCase {
         }
     }
 
+    func testTheNoteNamesTheAddedAmount() {
+        let us = Locale(identifier: "en_US")
+        XCTAssertEqual(ReceiptTotalAdjustment.money("4.5", "USD", us), "$4.50")
+        XCTAssertEqual(ReceiptTotalAdjustment.money("0.0125", "USD", us), "$0.0125", "Not rounded")
+        XCTAssertEqual(ReceiptTotalAdjustment.money("1234", "JPY", us), "¥1,234")
+        XCTAssertEqual(ReceiptTotalAdjustment.money("4.5", nil, us), "4.5")
+        XCTAssertEqual(ReceiptTotalAdjustment.money("4.5", "us", us), "4.5 us", "While the currency is being typed")
+
+        func text(_ adjustment: ReceiptTotalAdjustment) -> String {
+            var message = adjustment.message(currency: "USD", locale: us)
+            message.locale = us
+            return String(localized: message)
+        }
+        XCTAssertEqual(text(.remainder(amount: "4.5")),
+                       "The items don’t add up to the total. A line with the difference is added: $4.50")
+        XCTAssertEqual(text(.summary(amount: "12.34")),
+                       "The items can’t be used. One line with the total replaces them: $12.34")
+    }
+
     func testAdjustmentOnlyShownForSuccessfulFallback() {
         func adjustment(_ lines: [ReceiptLine], total: String = "10",
                         kind: BudgetReceiptSummaryWire.DocumentKindPayload? = nil) -> ReceiptTotalAdjustment? {
@@ -240,7 +259,7 @@ final class ReceiptConfirmLinesTests: XCTestCase {
                                                        draftLines: lines, total: total)
         }
         XCTAssertEqual(adjustment([line("9")]), .remainder(amount: "1"))
-        XCTAssertEqual(adjustment([line("11")]), .summary)
+        XCTAssertEqual(adjustment([line("11")]), .summary(amount: "10"))
         XCTAssertNil(adjustment([line()]))
         XCTAssertNil(adjustment([line()], total: "invalid"))
         XCTAssertNil(adjustment([line("9")], kind: .paymentConfirmation))

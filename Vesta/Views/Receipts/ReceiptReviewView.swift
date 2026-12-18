@@ -358,6 +358,7 @@ struct ReceiptFXBreakdown: View {
 }
 
 private struct ReceiptReviewDetailView: View {
+    @Environment(\.locale) private var locale
     @Environment(\.dismiss) private var dismiss
     let store: ReceiptReviewStore
     let summary: ReceiptReviewSummary
@@ -543,7 +544,7 @@ private struct ReceiptReviewDetailView: View {
                     .font(.caption)
                     .foregroundStyle(Theme.textSecondary)
             } else if let adjustment = store.totalAdjustment {
-                Text(adjustment.message)
+                Text(adjustment.message(currency: store.detail?.summary.currency, locale: locale))
                     .font(.caption)
                     .foregroundStyle(Theme.textSecondary)
             }
@@ -929,6 +930,7 @@ private struct ReceiptHints: View {
 private struct ReceiptConfirmationOutcomeRow: View {
     let outcome: ReceiptConfirmationOutcome
     let showsFX: Bool
+    @Environment(\.locale) private var locale
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -945,7 +947,8 @@ private struct ReceiptConfirmationOutcomeRow: View {
                     ReceiptFXBreakdown(fx: fx)
                 }
                 if let adjustment = outcome.adjustment {
-                    Text(adjustment.message).font(.caption).foregroundStyle(Theme.textSecondary)
+                    Text(adjustment.message(currency: outcome.receipt.currency, locale: locale))
+                        .font(.caption).foregroundStyle(Theme.textSecondary)
                 }
             }
             Text(verbatim: outcome.code).font(.caption2).foregroundStyle(Theme.textSecondary)
