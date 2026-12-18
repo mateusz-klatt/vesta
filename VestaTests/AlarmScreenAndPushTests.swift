@@ -653,6 +653,20 @@ final class AlarmPushRegistrarTests: XCTestCase {
         XCTAssertTrue(registrar.acceptsAlert(registrationID: nil, at: AlarmFixture.origin))
     }
 
+    func testFallbackToLegacyDropsAnIDThatWasOnlyEverRejected() async throws {
+        let registrar = makeRegistrar()
+        await registrar.setEnabled(true)
+        await api.setModernPushError(.pushRegistrationUnsupported)
+        await api.setRegisterError(.transient)
+        registrar.didRegister(deviceToken: AlarmFixture.apnsToken)
+        await registrar.joinPendingWrites()?.value
+        let sent = await api.registrations.map(\.0.registrationID)
+        XCTAssertEqual(sent.count, 2)
+        XCTAssertEqual(store.registration?.state, .legacyPending)
+        XCTAssertNil(store.registration?.unconfirmed)
+        XCTAssertFalse(registrar.acceptsAlert(registrationID: try XCTUnwrap(sent.first ?? nil), at: AlarmFixture.origin))
+    }
+
     func testPushFallsBackToLegacyAfterExplicitVersionRejection() async throws {
         let registrar = makeRegistrar()
         await api.setModernPushError(.pushRegistrationUnsupported)
