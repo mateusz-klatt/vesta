@@ -1,0 +1,219 @@
+#!/usr/bin/env python3
+"""Synthetic alarm UAT data for the LOCAL devstack database only. Run through uatctl.sh.
+
+  users                      create the synthetic household accounts (credentials: data/credentials-alarm, 0600)
+  grants none|presence|view|full   devowner's alarm grants (manage_users is kept)
+  mode auto|armed|disarmed   set the alarm mode directly
+  devices mixed|arm|empty    presence enrollments
+  events many|empty|add      alarm events (add: one silent fired event, no live frame)
+  sensors                    entry delay 0 and synthetic door sensors
+  fire                       open a synthetic door through the devstack's own listener (live event)
+  reset                      full + auto + mixed + many + sensors
+  summary                    counts only
+  watch <dir> [udid]         run <dir>/NNN.cmd files (one command per line), answer in NNN.done
+"""
+from __future__ import annotations
+
+import json
+import os
+import pathlib
+import secrets
+import socket
+import sqlite3
+import subprocess
+import sys
+import time
+import uuid
+
+DATA = pathlib.Path(os.environ.get("DEVSTACK_HOME") or pathlib.Path.home() / "uat/vesta-dev") / "data"
+DB = DATA / "hestia.db"
+CREDS = DATA / "credentials-alarm"
+OWNER = "devowner"
+# username -> role. Operators hold presence.report but no alarm.*; the viewer holds neither.
+HOUSEHOLD = {"devpartner": "operator", "devteen": "operator", "devgran": "operator", "devviewer": "viewer"}
+ALARM = ("alarm.view", "alarm.control")
+GRANTS = {"none": (), "presence": ("presence.report",), "view": ("alarm.view", "presence.report"),
+          "full": (*ALARM, "presence.report")}
+NODES = range(40, 60)
+NS = uuid.UUID("00000000-0000-4000-8000-000000000abc")
+DAY = 86400.0
+
+
+def connect():
+    if pathlib.Path(os.environ.get("HESTIA_DB", "")).resolve() != DB.resolve() or not DB.is_file():
+        sys.exit("refusing: not the local devstack database")
+    con = sqlite3.connect(DB, timeout=15)
+    con.execute("PRAGMA foreign_keys=ON")
+    version = con.execute("SELECT version_num FROM alembic_version").fetchone()[0]
+    if version < "0048":
+        sys.exit(f"refusing: database is at {version}; start the devstack first so it migrates to 0048")
+    return con
+
+
+def users():
+    saved = {}
+    if CREDS.exists():
+        saved = dict(line.split("=", 1) for line in CREDS.read_text().splitlines() if "=" in line)
+    with connect() as con:
+        present = {r[0] for r in con.execute("SELECT username FROM users")}
+    for name, role in HOUSEHOLD.items():
+        if name in present:
+            continue
+        saved[name] = secrets.token_urlsafe(24)
+        # The password goes through stdin (detached session, so getpass reads it), never argv.
+        result = subprocess.run([sys.executable, "-B", "-m", "hestia.auth", "add", name, "--role", role],
+                                input=f"{saved[name]}\n{saved[name]}\n", text=True, capture_output=True,
+                                start_new_session=True, check=False)
+        if result.returncode:
+            sys.exit(f"hestia.auth add {name} failed (rc={result.returncode})")
+    tmp = CREDS.with_name(CREDS.name + ".tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as fh:
+        fh.writelines(f"{k}={v}\n" for k, v in saved.items())
+    os.replace(tmp, CREDS)
+
+
+def grants(con, level):
+    con.execute("DELETE FROM permission_grants WHERE username=? AND target_owner IS NULL "
+                "AND permission_id IN ('alarm.view','alarm.control','presence.report')", (OWNER,))
+    con.executemany("INSERT INTO permission_grants (username, permission_id, target_owner) VALUES (?,?,NULL)",
+                    [(OWNER, p) for p in GRANTS[level]])
+
+
+def mode(con, value):
+    con.execute("UPDATE alarm_mode SET mode=?, set_by=?, set_at=? WHERE id=1", (value, OWNER, time.time()))
+
+
+def _device(con, now, user, name, platform, state, reported_ago, enrolled_ago):
+    ident = str(uuid.uuid5(NS, f"{user}/{name}"))
+    created = now - enrolled_ago
+    con.execute("DELETE FROM budget_receipt_device_tokens WHERE id=?", (ident,))
+    con.execute("INSERT INTO budget_receipt_device_tokens (id, owner, actor, device_name, token_hmac, "
+                "issued_permissions, created_at, expires_at, hard_expires_at, sliding_written_at) "
+                "VALUES (?,?,?,?,?,?,?,?,?,?)",
+                (ident, user, user, name, secrets.token_hex(32), json.dumps(["presence.report"]),
+                 created, now + 90 * DAY, now + 300 * DAY, created))
+    con.execute("INSERT INTO alarm_presence (device_id, username, state, reported_at) VALUES (?,?,?,?)",
+                (ident, user, state, None if reported_ago is None else now - reported_ago))
+    if platform:  # only accounts without alarm.view get one, so a fired event has no push recipient here
+        con.execute("INSERT INTO push_tokens (username, platform, provider, token, env, device_install_id, last_seen_at)"
+                    " VALUES (?,?,?,?,?,?,?)",
+                    (user, platform, "apns" if platform == "ios" else "fcm", f"uat-synthetic-{ident}",
+                     "sandbox" if platform == "ios" else None, ident, now))
+
+
+def devices(con, scenario):
+    now = time.time()
+    con.execute("DELETE FROM alarm_presence")
+    con.execute("DELETE FROM push_tokens WHERE token LIKE 'uat-synthetic-%'")
+    if scenario == "mixed":
+        _device(con, now, "devpartner", "Example iPhone", "ios", "home", 300, 10 * DAY)
+        _device(con, now, "devpartner", "Example tablet with a deliberately long device name", None, None, None, 3600)
+        _device(con, now, "devteen", "Example Pixel", "android", "away", 1200, 5 * DAY)
+        _device(con, now, "devgran", "Example old phone", "android", "home", 12 * DAY, 40 * DAY)
+    elif scenario == "arm":  # removing the only device at home leaves everyone away, so auto arms
+        _device(con, now, "devpartner", "Example iPhone", "ios", "home", 300, 10 * DAY)
+        _device(con, now, "devteen", "Example Pixel", "android", "away", 1200, 5 * DAY)
+
+
+def _event(con, ident, at, kind, state, acked):
+    con.execute("INSERT INTO alarm_events (id, node, kind, occurred_at, state, acked_by, acked_at, fire_at) "
+                "VALUES (?,?,?,?,?,?,?,?)",
+                (ident, 40, kind, at, state, OWNER if acked else None, at + 60 if acked else None,
+                 at + 30 if state == "pending" else None))
+
+
+def events(con, scenario):
+    now = time.time()
+    if scenario == "add":
+        return _event(con, uuid.uuid4().hex, now, "motion", "fired", False)
+    con.execute("DELETE FROM alarm_events")
+    if scenario == "many":  # 130 rows = three 50-row pages, inside the 90-day retention
+        for i in range(130):
+            state, acked = (("pending", False), ("fired", False), ("fired", True), ("cancelled", False),
+                            ("fired", False))[i] if i < 5 else (("fired", True), ("cancelled", False))[i % 2]
+            _event(con, f"uat-ev-{i:04d}", now - 600 - i * 3 * 3600.0, ("door", "motion")[i % 2], state, acked)
+
+
+def sensors(con):
+    con.execute("UPDATE alarm_settings SET entry_delay_s=0, enabled_sensors=? WHERE id=1",
+                (json.dumps([{"node": n, "kind": "door"} for n in NODES]),))
+
+
+def fire():
+    """A door-open report from the next synthetic node, as the devstack's own 0x7e listener takes it."""
+    from hestia.protocol import build_frame, tlv
+
+    counter = DATA / ".uat-alarm-node"
+    last = int(counter.read_text()) if counter.exists() else NODES[0] - 1
+    node = NODES[0] + (last + 1 - NODES[0]) % len(NODES)  # 60 s debounce is per node
+    counter.write_text(str(node))
+    frames = b"".join(
+        build_frame(0x1E, 0x09, tlv(0x001F, bytes([i + 1])) + tlv(0x0047, bytes([node]))
+                    + tlv(0x0046, bytes.fromhex("7105000000ff06") + bytes([state, 0])))
+        for i, state in enumerate((0x17, 0x17, 0x17, 0x16)))  # a new node needs three sightings
+    with socket.create_connection(("127.0.0.1", 8925), timeout=5) as sock:
+        sock.sendall(frames)
+        time.sleep(2)  # let hestia read, commit and publish before the session closes
+
+
+def run(argv, udid=None):
+    name, *rest = argv
+    if name == "users":
+        return users()
+    if name == "fire":
+        return fire()
+    if name == "proxy":  # fault_proxy.py reads this flag: off | devices-404 | write-403 | revoke-next
+        return (DATA / ".uat-fault").write_text(rest[0])
+    if name == "location":
+        if not udid:
+            raise ValueError("no simulator udid")
+        return subprocess.run(["xcrun", "simctl", "location", udid, "set", "52.0000,20.0000"], check=True)
+    con = connect()
+    with con:
+        if name == "grants": grants(con, rest[0])
+        elif name == "mode": mode(con, rest[0])
+        elif name == "devices": devices(con, rest[0])
+        elif name == "events": events(con, rest[0])
+        elif name == "sensors": sensors(con)
+        elif name == "free-slots":  # the 5-device pairing limit masks bugs (uat-debug-lessons)
+            con.execute("UPDATE budget_receipt_device_tokens SET revoked_at=? WHERE owner=? AND revoked_at IS NULL",
+                        (time.time(), OWNER))
+        elif name == "reset":
+            grants(con, "full"); mode(con, "auto"); devices(con, "mixed"); events(con, "many"); sensors(con)
+        elif name == "summary":
+            for table in ("users", "alarm_presence", "alarm_events", "push_tokens"):
+                print(table, con.execute(f"SELECT count(*) FROM {table}").fetchone()[0])
+            print("mode", con.execute("SELECT mode FROM alarm_mode").fetchone()[0])
+            for row in con.execute("SELECT username, group_concat(permission_id) FROM permission_grants "
+                                   "WHERE target_owner IS NULL GROUP BY username"):
+                print(*row)
+        else:
+            raise ValueError(f"unknown command {name}")
+    con.close()
+
+
+def watch(folder, udid):
+    folder = pathlib.Path(folder)
+    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    print(f"watching {folder}", flush=True)
+    while True:
+        for cmd in sorted(folder.glob("*.cmd")):
+            lines = [line for line in cmd.read_text().splitlines() if line.strip()]
+            cmd.unlink()
+            try:
+                for line in lines:
+                    print("run:", line, flush=True)
+                    run(line.split(), udid)
+                answer = "ok"
+            except BaseException as error:  # report to the test instead of dying
+                answer = f"error: {type(error).__name__}: {error}"
+            tmp = cmd.with_suffix(".tmp")
+            tmp.write_text(answer)
+            tmp.rename(cmd.with_suffix(".done"))
+        time.sleep(0.2)
+
+
+if __name__ == "__main__":
+    args = sys.argv[1:] or sys.exit(__doc__)
+    watch(args[1], args[2] if len(args) > 2 else None) if args[0] == "watch" else run(args)

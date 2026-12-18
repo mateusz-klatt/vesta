@@ -14,9 +14,14 @@ them; only the seams' side-effect-free checks are in every build, for unit tests
 
 ## Prerequisites
 
-- The local dev stack is running and seeded: `~/uat/vesta-dev/devstack.sh up`
-  (`seed` creates the synthetic fixture account and writes its credentials file).
-- The local TLS terminator is up: `~/uat/vesta-dev/devstack.sh tls-up`. It serves
+- A hestia checkout at `~/projects/hestia` (or `HESTIA_REPO`) and Python 3.14.
+- The local dev stack is running and seeded: `scripts/devstack/devstack.sh up`
+  (`seed` creates the synthetic fixture account and writes its credentials file). Its data, database and
+  generated secrets stay in `~/uat/vesta-dev` (or `DEVSTACK_HOME`), never in the repository.
+- For the alarm screens: `scripts/uat-alarm/uatctl.sh seed users`, then `scripts/uat-alarm/uatctl.sh seed reset`.
+  They add synthetic household members, devices and events. The fixture account gets no presence device, because the
+  Household list would show its login and the credential scan would reject the run.
+- The local TLS terminator is up (`up` starts it too): `scripts/devstack/devstack.sh tls-up`. It serves
   `https://127.0.0.1:8443` (its certificate carries `127.0.0.1` and `::1` SANs) and
   writes its CA to `~/uat/vesta-dev/data/tls/ca.crt`. HTTPS through that CA is the only
   supported transport; plain http and the name `localhost` are refused.
