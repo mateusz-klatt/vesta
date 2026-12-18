@@ -439,7 +439,8 @@ def _seed_analytics(
             })
             analytics.save_rule(owner, preview["preview_id"])
 
-    # Manual annotations: refund classification + one-off labelled dining expense
+    # Manual annotations: refund classification + one-off labelled dining expense. They and the transfer are tied to
+    # the transaction's date, so every seed renews them (annotate changes nothing when they are current).
     from hestia.db import BudgetAnnotation, BudgetTransaction, BudgetTransferDecision
 
     with sessions() as session:
@@ -456,8 +457,11 @@ def _seed_analytics(
             BudgetTransferDecision.credit_account_id == savings_id,
             BudgetTransferDecision.credit_ref == "dev-xfer-in",
         ))
+        refund_version = 0 if refund_ann is None else refund_ann.version
+        bistro_version = 0 if bistro_ann is None else bistro_ann.version
+        xfer_version = 0 if existing_xfer is None else existing_xfer.version
         xfer_fps = None
-        if existing_xfer is None and debit_tx is not None and credit_tx is not None:
+        if (existing_xfer is None or existing_xfer.status != "accepted") and debit_tx is not None and credit_tx is not None:
             d_val = json.loads(debit_tx.payload_json)
             c_val = json.loads(credit_tx.payload_json)
             xfer_fps = (
@@ -465,19 +469,19 @@ def _seed_analytics(
                 analytics._evidence(session, owner, credit_tx, c_val, financial_fingerprint(c_val))[0],
             )
 
-    if refund_ann is None and refund_tx is not None:
+    if refund_tx is not None:
         fp = financial_fingerprint(json.loads(refund_tx.payload_json))
         analytics.annotate(
             owner, checking_id, "dev-mkt-refund",
             mode="manual", category_id=categories["Groceries"], kind="refund",
-            expected_version=0, expected_fingerprint=fp,
+            expected_version=refund_version, expected_fingerprint=fp,
         )
-    if bistro_ann is None and bistro_tx is not None:
+    if bistro_tx is not None:
         fp = financial_fingerprint(json.loads(bistro_tx.payload_json))
         analytics.annotate(
             owner, checking_id, "dev-bistro-05",
             mode="manual", category_id=categories["Dining"], kind="expense",
-            expected_version=0, expected_fingerprint=fp, label="Example Team Lunch",
+            expected_version=bistro_version, expected_fingerprint=fp, label="Example Team Lunch",
         )
     if xfer_fps is not None:
         analytics.decide_transfer(
@@ -485,7 +489,7 @@ def _seed_analytics(
             debit={"account_id": checking_id, "entry_reference": "dev-xfer-out"},
             credit={"account_id": savings_id, "entry_reference": "dev-xfer-in"},
             action="accept",
-            expected_version=0,
+            expected_version=xfer_version,
             expected_debit_fingerprint=xfer_fps[0],
             expected_credit_fingerprint=xfer_fps[1],
             source="manual",

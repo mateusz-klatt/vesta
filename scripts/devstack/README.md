@@ -10,7 +10,8 @@ The scripts are in this repository. Everything they create (venv, database, gene
 **`tunnel-up` puts this server on the public internet. Never run it without the owner's explicit yes, each time.**
 
 hestia gets no inherited `HESTIA_*` variables, so push keys in your shell stay unused. The scripts refuse a directory inside
-a git checkout and a database that `devstack.sh` did not create (marker: `data/.vesta-devstack`).
+a git checkout and a database that `devstack.sh` did not create (marker: `data/.vesta-devstack`). If you have an
+older devstack database and know that it is synthetic, create that empty file once.
 
 For the alarm, `scripts/uat-alarm/uatctl.sh seed users` and `seed reset` add synthetic members, devices and events
 (all commands: the top of `scripts/uat-alarm/alarm_uat.py`).
@@ -18,10 +19,10 @@ For the alarm, `scripts/uat-alarm/uatctl.sh seed users` and `seed reset` add syn
 ## Commands
 
 ```sh
-scripts/devstack/devstack.sh up      # create .venv (Python 3.14) if needed, start 127.0.0.1:8927
+scripts/devstack/devstack.sh up      # create .venv (Python 3.14) if needed, start 127.0.0.1:8927, seed, and start TLS on 8443
 scripts/devstack/devstack.sh seed    # idempotently create test user + synthetic budget data
 scripts/devstack/devstack.sh status  # check PID and HTTP /api/auth/features health
-scripts/devstack/devstack.sh down    # stop the server
+scripts/devstack/devstack.sh down    # stop the server, TLS and any tunnel
 ```
 
 Ports bound (`127.0.0.1` only):

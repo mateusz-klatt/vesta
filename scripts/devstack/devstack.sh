@@ -4,6 +4,10 @@ set -euo pipefail
 # The scripts are in the repository. The venv, database, generated secrets and logs never are.
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DEVSTACK_DIR="${DEVSTACK_HOME:-$HOME/uat/vesta-dev}"
+if [[ "$DEVSTACK_DIR" != /* ]]; then
+    echo "error: DEVSTACK_HOME must be an absolute path" >&2
+    exit 2
+fi
 HESTIA_REPO="${HESTIA_REPO:-$HOME/projects/hestia}"
 VENV_DIR="$DEVSTACK_DIR/.venv"
 VENV_PYTHON="$VENV_DIR/bin/python"
@@ -43,7 +47,7 @@ Commands:
   local-up    Ensure Python 3.14 venv + secrets exist and start local hestia on 127.0.0.1 (no tunnel)
   tunnel-up   PUBLIC, needs the owner's explicit yes each time: start a cloudflared quick tunnel to 127.0.0.1 and print its https URL
   tunnel-down Stop the cloudflared quick tunnel
-  tls-up      Local CA + TLS terminator on https://127.0.0.1:$TLS_PORT (CA cert: data/tls/ca.crt)
+  tls-up      Local CA + TLS terminator on https://127.0.0.1:8443 (UAT_TLS_PORT; CA cert: data/tls/ca.crt)
   tls-down    Stop the TLS terminator
   status  Report process and HTTP health status
   seed    Idempotently create test budget-owner user + synthetic budget data
@@ -66,14 +70,16 @@ find_python314() {
 
 # The data scripts rewrite the database, so they accept only one that this script created (MARKER_FILE).
 ensure_devstack_home() {
-    mkdir -p "$DEVSTACK_DIR"
-    if git -C "$DEVSTACK_DIR" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+    local parent="$DEVSTACK_DIR"
+    while [[ ! -d "$parent" ]]; do parent="$(dirname "$parent")"; done
+    if git -C "$parent" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
         echo "error: $DEVSTACK_DIR is inside a git checkout; set DEVSTACK_HOME to a directory outside it" >&2
         return 1
     fi
     if [[ ! -e "$MARKER_FILE" ]]; then
         if [[ -e "$DATA_DIR/hestia.db" ]]; then
-            echo "error: $DATA_DIR/hestia.db was not created by this devstack (no $MARKER_FILE)" >&2
+            echo "error: $DATA_DIR/hestia.db was not created by this devstack (no $MARKER_FILE)." >&2
+            echo "Move it away, or create that empty file if you are sure the database is synthetic." >&2
             return 1
         fi
         mkdir -p "$DATA_DIR"

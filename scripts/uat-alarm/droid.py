@@ -33,6 +33,7 @@ def tap(text, index=0):
 
 
 def shot(name):
+    OUT.mkdir(parents=True, exist_ok=True)
     (OUT / f"{name}-android.png").write_bytes(ea("exec-out", "screencap", "-p"))
 
 
