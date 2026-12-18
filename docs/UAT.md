@@ -53,7 +53,7 @@ make uat
 | `UAT_OUT_DIR` | Host directory for the output (required; no symlink anywhere in the path; must not already hold `*-ios.png` or `skipped-ios.txt`) |
 | `UAT_CA_CERT` | The devstack CA (required). The probe, the test and the app trust TLS only through it; it is also added to the simulator keychain |
 | `UAT_BASE_URL` | Default `https://127.0.0.1:8443`. `https` to a literal loopback IP only (`127.0.0.0/8` or `::1`) |
-| `UAT_DEVSTACK_DB` | Optional path to the devstack SQLite database (default `$HOME/uat/vesta-dev/data/hestia.db`): a regular file you own, no symlinks; opened read-only after the run to confirm session revocation |
+| `UAT_DEVSTACK_DB` | Optional path to the devstack SQLite database (default `$HOME/uat/vesta-dev/data/hestia.db`): a regular file you own, no symlinks; opened read-only after the run to confirm session revocation and that the alarm is not armed |
 | `UAT_RESULT_BUNDLE` | Optional **new** path (must not exist, ends in `.xcresult`) to keep the result bundle; kept only after a clean credential scan |
 | `UAT_APPEARANCE` | `light` (default) or `dark`: the simulator's appearance for the whole run |
 | `UAT_SCAN_CONTEXT` | `1` prints the masked surroundings of a credential-scan hit (debugging) |
@@ -148,7 +148,7 @@ The run fails only when the core path breaks: a non-loopback `UAT_BASE_URL` or n
 hestia answering there, no Connect screen, a signed-in session already present at
 launch, no login screen, sign-in doesn't reach Home (unreadable credentials file,
 or not the fixture account), the session doesn't survive a relaunch, the devstack's
-alarm can't be disarmed again, or
+alarm is still armed afterwards (the script reads the mode from `UAT_DEVSTACK_DB`), or
 sign-out doesn't return to the login/server screen.
 
 ## Parity rule

@@ -484,7 +484,7 @@ final class VestaUATFlowTests: XCTestCase {
         }
         waitForSpinners()
         // An interrupted run can leave it armed, and hestia keeps the mode.
-        if modeSegment("Armed").isSelected { disarm() }
+        if canControlAlarm, modeSegment("Armed").isSelected { disarm() }
         settle()
         capture(.alarm)
 
@@ -499,8 +499,7 @@ final class VestaUATFlowTests: XCTestCase {
             skip(.alarmArmConfirm, "No confirmation for Armed (read-only)")
             skip(.alarmArmed, "The alarm was not armed")
         }
-        // Only a read-only account can't disarm; it can't have armed either.
-        if !app.staticTexts["You can view the alarm but not change it."].exists { disarm() }
+        if canControlAlarm { disarm() }
 
         let devices = app.buttons["alarm.devices"].firstMatch
         if scrollTo(devices), drillDown(devices, expecting: app.navigationBars["Presence devices"]) {
@@ -516,7 +515,9 @@ final class VestaUATFlowTests: XCTestCase {
 
     private func modeSegment(_ mode: String) -> XCUIElement { app.segmentedControls.buttons[mode].firstMatch }
 
-    /// The selected segment follows hestia's answer, so an old "not armed" text can't pass for a disarm.
+    private var canControlAlarm: Bool { !app.staticTexts["You can view the alarm but not change it."].exists }
+
+    /// `scripts/uat.sh` also reads the mode from hestia's database, whatever the app shows.
     private func disarm() {
         let disarmed = modeSegment("Disarmed")
         _ = setMode("Disarmed", confirm: "Disarm")

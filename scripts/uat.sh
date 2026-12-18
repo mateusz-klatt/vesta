@@ -271,6 +271,26 @@ print(f"uat: cleanup confirmed: hestia recorded jti-bound session revocation for
 PY
 }
 
+# The walk arms the devstack's alarm, and hestia keeps the mode. The app can show an old state or
+# none, so read the mode from the DB (read-only). An older hestia without the table has no alarm.
+verify_alarm_disarmed() {
+  python3 -I - "$DEVSTACK_DB" <<'PY'
+import pathlib, sqlite3, sys
+conn = None
+try:
+    conn = sqlite3.connect(pathlib.Path(sys.argv[1]).as_uri() + "?mode=ro", uri=True, timeout=5.0)
+    table = conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'alarm_mode'").fetchone()
+    row = conn.execute("SELECT mode FROM alarm_mode").fetchone() if table else None
+except (sqlite3.Error, ValueError):
+    sys.exit("uat: FAILED: could not read the devstack's alarm mode")
+finally:
+    if conn is not None:
+        conn.close()
+if row is not None and row[0] == "armed":
+    sys.exit("uat: FAILED: the devstack's alarm is armed; disarm it (scripts/uat-alarm/uatctl.sh seed mode disarmed)")
+PY
+}
+
 verify_cleanup() {
   local ok=0
   verify_revoked || ok=1
@@ -392,6 +412,7 @@ cleanup() {
   set +e
   if [[ -n "$run_started" && "$revocation_checked" == 0 ]]; then
     revocation_checked=1
+    verify_alarm_disarmed || [[ "$rc" != 0 ]] || rc=1
     verify_cleanup || rc=4
   fi
   if [[ "$device_owned" == 1 ]]; then
@@ -520,6 +541,7 @@ set -e
 
 # Before anything else (and before the trap erases the simulator): the run's pairing and session are revoked.
 revocation_checked=1
+verify_alarm_disarmed || [[ "$status" != 0 ]] || status=1
 verify_cleanup || { echo "uat: FAILED: cleanup UNCONFIRMED" >&2; exit 4; }
 
 # --- Fail-closed credential scan -------------------------------------------------------------
@@ -761,7 +783,7 @@ echo "uat: credential scan clean (console log, result bundle, exports, staged ou
 
 grep -E '^UAT: |error:|\*\* TEST|Test Case .*(passed|failed)|Executed [0-9]+ test' "$console" || true
 if [[ "$status" != 0 ]]; then
-  echo "uat: xcodebuild failed ($status); last lines:"
+  echo "uat: the run failed ($status); last lines of xcodebuild:"
   tail -n 60 "$console"
 fi
 
