@@ -18,6 +18,7 @@
 #                         $HOME/uat/vesta-dev/data/hestia.db): regular file you own, no symlinks;
 #                         opened read-only after the run to confirm session logout.
 #   UAT_RESULT_BUNDLE     optional NEW path (must not exist) to keep the .xcresult after a clean scan
+#   UAT_APPEARANCE        light (default) or dark: the simulator's appearance for the whole run
 #   UAT_SCAN_CONTEXT      1: print the masked surroundings of a credential-scan hit (debugging)
 #
 # Fails closed: the console log, the result bundle (raw, zstd-decompressed and every xcresulttool
@@ -296,11 +297,13 @@ CA_CERT="${UAT_CA_CERT:-}"
 DEVSTACK_DB="${UAT_DEVSTACK_DB:-$HOME/uat/vesta-dev/data/hestia.db}"
 KEEP_BUNDLE="${UAT_RESULT_BUNDLE:-}"
 SCAN_CONTEXT="${UAT_SCAN_CONTEXT:-0}"
+APPEARANCE="${UAT_APPEARANCE:-light}"
 
 # --- Inputs -------------------------------------------------------------------------------
 
 [[ "$UDID" =~ ^[0-9A-Fa-f]{8}-([0-9A-Fa-f]{4}-){3}[0-9A-Fa-f]{12}$ ]] \
   || die "set UAT_DEVICE_UDID to a concrete simulator UDID (see 'xcrun simctl list devices')"
+[[ "$APPEARANCE" == light || "$APPEARANCE" == dark ]] || die "UAT_APPEARANCE must be light or dark"
 [[ -z "${UAT_RESET:-}" || "${UAT_RESET}" == 1 ]] \
   || die "UAT_RESET=0 is not supported: every run erases its simulator (docs/UAT.md)"
 for tool in zstd python3 openssl curl xxd; do
@@ -470,6 +473,7 @@ device_owned=1
 xcrun simctl erase "$UDID" || die "could not erase $UDID"
 xcrun simctl boot "$UDID" || die "could not boot $UDID"
 xcrun simctl bootstatus "$UDID" -b >/dev/null
+xcrun simctl ui "$UDID" appearance "$APPEARANCE" || die "could not set the $APPEARANCE appearance"
 xcrun simctl keychain "$UDID" add-root-cert "$CA_CERT"
 
 # Pre-flight: the origin answers hestia's public features probe with 200, over TLS trusted only

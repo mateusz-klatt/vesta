@@ -55,6 +55,7 @@ make uat
 | `UAT_BASE_URL` | Default `https://127.0.0.1:8443`. `https` to a literal loopback IP only (`127.0.0.0/8` or `::1`) |
 | `UAT_DEVSTACK_DB` | Optional path to the devstack SQLite database (default `$HOME/uat/vesta-dev/data/hestia.db`): a regular file you own, no symlinks; opened read-only after the run to confirm session revocation |
 | `UAT_RESULT_BUNDLE` | Optional **new** path (must not exist, ends in `.xcresult`) to keep the result bundle; kept only after a clean credential scan |
+| `UAT_APPEARANCE` | `light` (default) or `dark`: the simulator's appearance for the whole run |
 | `UAT_SCAN_CONTEXT` | `1` prints the masked surroundings of a credential-scan hit (debugging) |
 
 xcodebuild runs under `env -i` with an allowlist: `PATH`, `HOME`, `TMPDIR`, `USER`,
@@ -137,7 +138,7 @@ Budget, Add receipt or Pair iPhone, Alarm, Calendar, Settings):
 | 36 | settings-unpair | Paired Receipts section; Unpair is never tapped |
 | 37 | signed-out | After Sign out (taken last) |
 | 38 | relaunch-persisted | Terminate + relaunch while signed in, before sign-out |
-| 39 | alarm | Taken after Calendar |
+| 39 | alarm | Taken after Calendar. The fixture account must have no presence device of its own: the Household list would show its login, and the credential scan then rejects the run |
 | 40 | alarm-arm-confirm | "Arm" is tapped |
 | 41 | alarm-armed | Disarmed again at once; the run fails if that doesn't work |
 | 42 | alarm-devices | Presence devices; nothing is removed |
