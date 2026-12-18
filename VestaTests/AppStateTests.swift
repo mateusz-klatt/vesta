@@ -91,7 +91,7 @@ actor MockHestiaAPI: HestiaAPI, ReceiptsAPI, ReceiptReviewAPI {
     }
     func setDiscovery(_ discovery: Components.Schemas.Discovery) { discoveryResult = .success(discovery) }
     func setDiscoveryError(_ error: any Error) { discoveryResult = .failure(error) }
-    func setSceneError(_ error: APIError) { sceneError = error }
+    func setSceneError(_ error: APIError?) { sceneError = error }
     func setHoldScene() { holdScene = true }
     var isSceneHeld: Bool { sceneGate != nil }
     func releaseScene() {
@@ -1104,6 +1104,44 @@ final class AppStateTests: XCTestCase {
         XCTAssertEqual(app.phase, .failed(.http(503)))
         let calls = await mock.calls
         XCTAssertFalse(calls.contains(.discovery))   // failed scene → no refetch
+    }
+
+    func testARefusedCommandStaysOnTheScreenAndReloadsTheDevices() async {
+        let mock = MockHestiaAPI()
+        await mock.setDiscovery(makeDiscovery(["1": .init(_switch: true, _type: "light"), "2": .init(_type: "blind")]))
+        let app = AppState(api: mock, events: Self.openForever)
+        defer { app.enterBackground() }
+        await connectAndWaitForEventSnapshot(app, mock: mock)
+        XCTAssertTrue(app.hasBlinds)
+
+        // An admin marked the blind as inactive, so hestia no longer lists it.
+        await mock.setDiscovery(makeDiscovery(["1": .init(_switch: true, _type: "light")]))
+        await mock.setSceneError(.http(400))
+        await app.allBlinds(up: true)
+        XCTAssertEqual(app.phase, .ready)
+        XCTAssertEqual(app.notice, .commandRefused)
+        XCTAssertFalse(app.hasBlinds)
+        XCTAssertTrue(app.hasLights)
+        XCTAssertTrue(app.isEventStreamConnected)
+
+        await mock.setSceneError(nil)
+        await app.allLights(on: true)
+        XCTAssertNil(app.notice, "The next command that works clears the message")
+    }
+
+    func testARefusedCommandStaysOnTheScreenWhenTheReloadFails() async {
+        let mock = MockHestiaAPI()
+        await mock.setDiscovery(makeDiscovery(["1": .init(_switch: true, _type: "light")]))
+        let app = AppState(api: mock, events: Self.openForever)
+        defer { app.enterBackground() }
+        await connectAndWaitForEventSnapshot(app, mock: mock)
+
+        await mock.setSceneError(.http(400))
+        await mock.setDiscoveryError(APIError.timedOut)
+        await app.allLights(on: true)
+        XCTAssertEqual(app.phase, .ready)
+        XCTAssertEqual(app.notice, .commandRefused)
+        XCTAssertTrue(app.hasLights, "The devices that were on the screen stay")
     }
 
     func testKlimaSetSendsIR() async {

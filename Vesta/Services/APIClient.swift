@@ -16,6 +16,8 @@ enum APIError: LocalizedError, Equatable {
     case cannotConnect
     case credentialStorage
     case http(Int)
+    /// hestia refused one command, for example for a device that an admin marked as inactive.
+    case commandRefused
     case unexpected(String)
 
     var title: LocalizedStringResource {
@@ -27,7 +29,7 @@ enum APIError: LocalizedError, Equatable {
         case .offline: "No internet connection"
         case .tls: "Secure connection problem"
         case .cannotConnect: "Couldn’t reach server"
-        case .http: "Server error"
+        case .http, .commandRefused: "Server error"
         case .credentialStorage, .unexpected: "Couldn’t connect"
         }
     }
@@ -43,6 +45,7 @@ enum APIError: LocalizedError, Equatable {
         case .cannotConnect: "Check the address and that the server is running."
         case .credentialStorage: DevicePairingError.storage.message
         case .http(let code): "The server returned an error (\(code))."
+        case .commandRefused: "The server refused the change."
         case .unexpected: "Check the address and try again."
         }
     }
