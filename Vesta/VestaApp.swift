@@ -28,7 +28,8 @@ struct VestaApp: App {
         WindowGroup {
             content
                 .environment(app)
-                .tint(Theme.accent)
+                // Button labels take this tint. Switches, filled buttons and icons set ``Theme/accent`` themselves.
+                .tint(Theme.accentText)
         }
         .onChange(of: scenePhase) { _, phase in
             // iOS drops the SSE socket while suspended; re-sync the moment we return

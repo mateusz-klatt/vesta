@@ -198,6 +198,7 @@ private struct BudgetMonthSwitcher: View {
             Button { Task { await store.previousMonth() } } label: {
                 Image(systemName: "chevron.left")
             }
+            .tint(Theme.accent)
             .accessibilityLabel("Previous month")
             Text(verbatim: BudgetStore.monthTitle(for: store.monthDate, locale: locale))
                 .font(.title2.weight(.semibold))
@@ -205,6 +206,7 @@ private struct BudgetMonthSwitcher: View {
             Button { Task { await store.nextMonth() } } label: {
                 Image(systemName: "chevron.right")
             }
+            .tint(Theme.accent)
             .accessibilityLabel("Next month")
             .disabled(!store.canGoNext)
             if store.availableCurrencies.count > 1 {

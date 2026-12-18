@@ -274,7 +274,7 @@ private struct ReceiptGroupBadge: View {
             .accessibilityValue(Text(group.memberCount, format: .number))
         }
         .font(.caption.weight(.medium))
-        .foregroundStyle(Theme.accent)
+        .foregroundStyle(Theme.accentText)
         .padding(.horizontal, 6)
         .padding(.vertical, 2)
         .background(Theme.accent.opacity(0.12), in: Capsule())
@@ -549,6 +549,7 @@ private struct ReceiptReviewDetailView: View {
             }
             Button("Save receipt") { Task { await store.confirmSelected() } }
                 .buttonStyle(.borderedProminent)
+                .tint(Theme.accent)
                 .disabled(!store.canConfirmSelected)
                 .frame(maxWidth: .infinity)
         }
@@ -735,6 +736,7 @@ private struct ReceiptTransactionPickerView: View {
                                 Text("Closest amount").tag(ReceiptTransactionSort.amount)
                             }
                             Toggle("Show linked", isOn: binding(for: \.includeLinked))
+                                .tint(Theme.accent)
                         }
                     }
                     .disabled(store.isBusy)

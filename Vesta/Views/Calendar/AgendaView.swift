@@ -128,7 +128,7 @@ private struct AgendaRow: View {
                 if occurrence.status == .tentative {
                     Text("Tentative")
                         .font(.caption2)
-                        .foregroundStyle(Theme.accent)
+                        .foregroundStyle(Theme.accentText)
                 }
             }
         }

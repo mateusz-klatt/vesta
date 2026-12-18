@@ -59,6 +59,7 @@ struct HomeView: View {
                         Button { reviewStore = app.makeReceiptReviewStore() } label: {
                             Image(systemName: "doc.text.magnifyingglass")
                         }
+                        .tint(Theme.accent)
                         .accessibilityLabel("Review receipts")
                     }
                 }
@@ -67,6 +68,7 @@ struct HomeView: View {
                         Button { budgetStore = app.makeBudgetStore() } label: {
                             Image(systemName: "chart.pie")
                         }
+                        .tint(Theme.accent)
                         .accessibilityLabel("Budget")
                     }
                 }
@@ -83,6 +85,7 @@ struct HomeView: View {
                         } label: {
                             Image(systemName: app.canCaptureReceipt ? "doc.text.viewfinder" : "link")
                         }
+                        .tint(Theme.accent)
                         .accessibilityLabel(app.canCaptureReceipt ? Text("Add receipt") : Text("Pair iPhone"))
                         .disabled(app.receiptPairing.isBusy)
                     }
@@ -92,6 +95,7 @@ struct HomeView: View {
                         Button { alarmStore = app.makeAlarmStore() } label: {
                             Image(systemName: "shield.lefthalf.filled")
                         }
+                        .tint(Theme.accent)
                         .accessibilityLabel("Alarm")
                         .accessibilityIdentifier("home.alarm")
                     }
@@ -101,11 +105,13 @@ struct HomeView: View {
                         Button { agendaStore = app.makeAgendaStore(calendar: calendar) } label: {
                             Image(systemName: "calendar")
                         }
+                        .tint(Theme.accent)
                         .accessibilityLabel("Calendar")
                     }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { showSettings = true } label: { Image(systemName: "gearshape") }
+                        .tint(Theme.accent)
                         .accessibilityLabel("Settings")
                 }
             }
@@ -406,6 +412,7 @@ private struct KlimaCard: View {
                     Task { await app.klimaSet(mode: mode, temp: target) }
                 }
                 .buttonStyle(.borderedProminent)
+                .tint(Theme.accent)
                 .disabled(target.flatMap { controls.setButton(mode: mode, temp: $0) } == nil)
                 Button("Turn off") { Task { await app.klimaOff() } }
                     .buttonStyle(.bordered)
@@ -597,6 +604,7 @@ private struct SwitchRow: View {
                 set: { value in Task { await app.toggle(item, on: value) } }
             ))
             .labelsHidden()
+            .tint(Theme.accent)
             .disabled(app.isReadOnly)
         }
     }
@@ -615,6 +623,7 @@ private struct SwitchRow: View {
                         set: { value in Task { await app.toggle(item, on: value, endpoint: gang.key) } }
                     ))
                     .labelsHidden()
+                    .tint(Theme.accent)
                     .disabled(app.isReadOnly)
                 }
             }
@@ -686,6 +695,7 @@ private struct ThermostatRow: View {
                     set: { value in Task { await app.setThermostatPower(item, on: value) } }
                 ))
                 .labelsHidden()
+                .tint(Theme.accent)
                 .disabled(app.isReadOnly)
             }
             HStack {
