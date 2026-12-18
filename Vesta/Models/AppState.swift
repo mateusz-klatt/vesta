@@ -1839,12 +1839,16 @@ final class AppState {
         }
         guard isCurrent(snapshot, phase: expectedPhase) else { return nil }
         features.supportsAlarmMemberAccess = features.supportsAlarmMemberAccess ?? serverFeatures?.supportsAlarmMemberAccess
-        // A server rollback withdraws member access even while the new capability request is in flight.
-        if var published = serverFeatures, published.supportsAlarmMemberAccess == true,
+        // A server without member access withdraws it even while the new capability request is in flight, or if that
+        // request fails. That includes a session whose earlier probes never settled it.
+        var rollbackClosedAlarm = false
+        if var published = serverFeatures, published.supportsAlarmMemberAccess != false,
            features.supportsAlarmMemberAccess == false {
+            let hadOpenAlarm = activeAlarmStore?.isCleared == false
             published.supportsAlarmMemberAccess = false
             setAuthorization(features: published, capabilities: capabilities)
             updateAlarmAccess()
+            rollbackClosedAlarm = hadOpenAlarm && !canViewAlarm
         }
         // A confirmed feature rollback is enough to stop sending exchanged bearers,
         // even if the capability request fails or stays in flight.
@@ -1886,8 +1890,8 @@ final class AppState {
         do {
             let resolved = try await api.capabilities(on: snapshot.origin, features: features)
             guard isCurrent(snapshot, phase: expectedPhase) else { return nil }
-            // A foreground check that confirms the loss keeps the explanation.
-            let keepsNotice = source == .foreground && showsAlarmLoss && notice == .forbidden
+            // A foreground check that confirms the loss keeps the explanation. So does the refresh that found it.
+            let keepsNotice = (source == .foreground || rollbackClosedAlarm) && showsAlarmLoss && notice == .forbidden
                 && !resolved.canViewAlarm(on: features)
             if !keepsNotice, source == .foreground || source == .userPull {
                 notice = nil
