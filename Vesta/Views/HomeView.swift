@@ -497,8 +497,9 @@ private struct AllBlindsSlider: View {
                 if !editing {
                     Task {
                         isSending = true
-                        await app.setAllBlinds(percent: Int(percent))
+                        let refused = await app.setAllBlinds(percent: Int(percent))
                         isSending = false
+                        if refused, !isEditing { percent = Double(app.averageBlindPercent ?? 50) }
                     }
                 }
             }
@@ -630,10 +631,15 @@ private struct BlindRow: View {
     @Environment(AppState.self) private var app
     let item: IdentifiedDevice
     @State private var percent: Double
+    @State private var isEditing = false
 
     init(item: IdentifiedDevice) {
         self.item = item
-        _percent = State(initialValue: item.device.level.map { Double(Control.coverPercent(value: $0)) } ?? 50)
+        _percent = State(initialValue: Self.percent(item))
+    }
+
+    private static func percent(_ item: IdentifiedDevice) -> Double {
+        item.device.level.map { Double(Control.coverPercent(value: $0)) } ?? 50
     }
 
     var body: some View {
@@ -647,7 +653,14 @@ private struct BlindRow: View {
                 positionLabel.font(.caption).foregroundStyle(Theme.textSecondary)
             }
             Slider(value: $percent, in: 0...100, step: 1) { editing in
-                if !editing { Task { await app.setCover(item, percent: Int(percent)) } }
+                isEditing = editing
+                if !editing {
+                    Task {
+                        guard await app.setCover(item, percent: Int(percent)), !isEditing,
+                              let current = app.allDevices.first(where: { $0.id == item.id }) else { return }
+                        percent = Self.percent(current)
+                    }
+                }
             }
             .disabled(app.isReadOnly)
         }
@@ -673,7 +686,11 @@ private struct ThermostatRow: View {
 
     init(item: IdentifiedDevice) {
         self.item = item
-        _target = State(initialValue: item.device.setpoint.map { Int($0.rounded()) } ?? 21)
+        _target = State(initialValue: Self.target(item))
+    }
+
+    private static func target(_ item: IdentifiedDevice) -> Int {
+        item.device.setpoint.map { Int($0.rounded()) } ?? 21
     }
 
     var body: some View {
@@ -693,7 +710,12 @@ private struct ThermostatRow: View {
                 Spacer()
             }
             TemperatureSlider(celsius: $target, range: 4...28) { value in
-                Task { await app.setThermostat(item, celsius: value) }
+                Task {
+                    // A target that has changed since belongs to a newer drag.
+                    guard await app.setThermostat(item, celsius: value), target == value,
+                          let current = app.allDevices.first(where: { $0.id == item.id }) else { return }
+                    target = Self.target(current)
+                }
             }
             .disabled(app.isReadOnly)
         }
