@@ -88,14 +88,14 @@ $UAT_OUT_DIR/
   01-server-address-ios.png
   02-what-is-hestia-ios.png
   …
-  38-relaunch-persisted-ios.png
+  42-alarm-devices-ios.png
   skipped-ios.txt          # "NN-screen<TAB>reason" for every screen without a PNG
 ```
 
 Each PNG is also attached to the test result (`XCTAttachment`, kept always).
 
 Canonical screens, in iOS navigation order (Home toolbar: Review receipts,
-Budget, Add receipt or Pair iPhone, Calendar, Settings):
+Budget, Add receipt or Pair iPhone, Alarm, Calendar, Settings):
 
 | NN | Screen | Notes |
 |---|---|---|
@@ -137,6 +137,10 @@ Budget, Add receipt or Pair iPhone, Calendar, Settings):
 | 36 | settings-unpair | Paired Receipts section; Unpair is never tapped |
 | 37 | signed-out | After Sign out (taken last) |
 | 38 | relaunch-persisted | Terminate + relaunch while signed in, before sign-out |
+| 39 | alarm | Taken after Calendar |
+| 40 | alarm-arm-confirm | "Arm" is tapped |
+| 41 | alarm-armed | Disarmed again at once; the run fails if that doesn't work |
+| 42 | alarm-devices | Presence devices; nothing is removed |
 
 A screen the seed can't reach is skipped with a logged reason, not a failure.
 The run fails only when the core path breaks: a non-loopback `UAT_BASE_URL` or no
