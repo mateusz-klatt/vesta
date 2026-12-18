@@ -1577,6 +1577,57 @@ final class ReceiptFormTests: XCTestCase {
         XCTAssertEqual(reason(empty)?.hasPrefix("Total, currency or type was edited"), true)
     }
 
+    @MainActor
+    func testARefusedMatchIsWithdrawnAndTheReceiptCanBeSavedWithoutIt() async throws {
+        for refusal in [ReceiptError.staleCandidate, .alreadyLinked] {
+            let api = MockReceiptsAPI(parseResult: try parsed())
+            let flow = ReceiptFlow(api: api, janitor: ReceiptDraftJanitor())
+            flow.useText("Receipt text")
+            await flow.send()
+            XCTAssertNotNil(flow.offeredChoice)
+
+            await api.failConfirm(refusal)
+            await flow.confirm()
+            XCTAssertEqual(flow.error, refusal)
+            XCTAssertEqual(flow.step, .review)
+            XCTAssertTrue(flow.offeredCandidates.isEmpty)
+            XCTAssertNil(flow.offeredChoice)
+
+            await api.failConfirm(nil)
+            await flow.confirm()
+            let sent = await api.confirmRequest
+            XCTAssertNotNil(sent)
+            XCTAssertNil(sent?.link)
+            XCTAssertNil(flow.error)
+        }
+    }
+
+    @MainActor
+    func testAnInvalidSaveNamesTheTransactionOnlyWhenOneWasSent() async throws {
+        let api = MockReceiptsAPI(parseResult: try parsed())
+        let flow = ReceiptFlow(api: api, janitor: ReceiptDraftJanitor())
+        flow.useText("Receipt text")
+        await flow.send()
+        let choice = try XCTUnwrap(flow.offeredChoice)
+
+        // Correcting the date makes the match valid again, so it stays chosen.
+        await api.failConfirm(.from(status: 400, code: "budget_receipt_invalid_request"))
+        await flow.confirm()
+        XCTAssertEqual(flow.error, .linkMayBeRefused)
+        XCTAssertEqual(flow.error?.technical, "budget_receipt_invalid_request")
+        XCTAssertEqual(flow.offeredChoice, choice)
+
+        // Another 400 has its own cause.
+        await api.failConfirm(.from(status: 400, code: nil))
+        await flow.confirm()
+        XCTAssertEqual(flow.error, .rejected("invalid_request"))
+
+        flow.chooseCandidate(nil)
+        await api.failConfirm(.from(status: 400, code: "budget_receipt_invalid_request"))
+        await flow.confirm()
+        XCTAssertEqual(flow.error, .rejected("budget_receipt_invalid_request"))
+    }
+
     func testWhitespaceOnlyShopEditKeepsTheLink() throws {
         let p = try parsed()
         var form = ReceiptForm(draft: p.draft, candidates: p.candidates)
@@ -1723,6 +1774,7 @@ actor MockReceiptsAPI: ReceiptsAPI {
     private let parseResult: ReceiptParseResult?
     private let confirmResult: ReceiptDetail?
     private var parseError: ReceiptError?
+    private var confirmError: ReceiptError?
     private var deleteError: ReceiptError?
     private var parseGate: CheckedContinuation<Void, Never>?
     private var holdParse = false
@@ -1735,6 +1787,7 @@ actor MockReceiptsAPI: ReceiptsAPI {
     }
 
     func failParse(_ error: ReceiptError) { parseError = error }
+    func failConfirm(_ error: ReceiptError?) { confirmError = error }
     func failDelete(_ error: ReceiptError?) { deleteError = error }
     func holdNextParse() { holdParse = true }
     func releaseParse() { parseGate?.resume(); parseGate = nil }
@@ -1757,6 +1810,7 @@ actor MockReceiptsAPI: ReceiptsAPI {
         calls.append(.confirm(request.link?.entryReference))
         scopes.append(scope)
         confirmRequest = request
+        if let confirmError { throw confirmError }
         if let confirmResult { return confirmResult }
         return try JSONDecoder().decode(ReceiptParseResult.self, from: Data(sampleParseJSON.utf8)).draft
     }

@@ -286,7 +286,7 @@ final class ReceiptReviewMappingTests: XCTestCase {
     func testStaleCandidateHasReviewSpecificRecoveryCopy() {
         let error = ReceiptError.from(status: 409, code: "budget_receipt_stale_source")
         XCTAssertEqual(error.reviewMessage.key, "This match changed. Open the receipt again to choose a transaction.")
-        XCTAssertEqual(error.message.key, "Scan the receipt again to refresh the matching transactions.")
+        XCTAssertEqual(error.message.key, "Pick a different transaction or save the receipt without one.")
     }
 
     func testDisplayShopNameInListAndDetailWhenPresentBlankNullOrAbsent() throws {
