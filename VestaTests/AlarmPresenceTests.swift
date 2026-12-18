@@ -3472,6 +3472,37 @@ final class AlarmPresenceAppTests: XCTestCase {
         XCTAssertNil(harness.location.monitored)
     }
 
+    func testAPlaceFromBeforeAPauseIsNeverSentAfterIt() async throws {
+        let harness = try await makeHarness(token: PresenceFixture.token(presence: true))
+        let app = harness.app
+        await harness.api.hold()
+        app.presence.handle(.exited)
+        try await waitUntil("the report is in flight") { await harness.api.isHeld }
+
+        await harness.mock.setFeatures(.legacy)
+        await harness.mock.setCapabilities(Capabilities.fromLegacyRole(role: "admin", user: "owner"))
+        await app.refresh()
+        XCTAssertNil(app.presence.unsentState)
+        await harness.api.release()
+        app.presence.handle(.entered)
+
+        // A refused check in between does not end the pause.
+        await harness.mock.setFeatures(PresenceFixture.features)
+        await harness.mock.setCapabilitiesError(.forbidden)
+        await app.refresh()
+        let samples = harness.location.stateRequests
+        await harness.mock.setCapabilities(PresenceFixture.capabilities(presence: true))
+        await app.refresh()
+        XCTAssertNotNil(harness.tokens.load())
+        XCTAssertGreaterThan(harness.location.stateRequests, samples)
+        app.presence.handle(.determined(nil))
+        XCTAssertNil(app.presence.unsentState, "An unknown answer must not bring back the old place")
+        app.presence.handle(.determined(.home))
+        try await waitUntil("the fresh place is sent") { app.presence.lastReported == .home }
+        let states = await harness.api.states
+        XCTAssertEqual(states, [.away, .home])
+    }
+
     func testAFailedProbeKeepsEverythingAndAFirstConnectionCanRetry() async throws {
         let harness = try await makeHarness(token: PresenceFixture.token(presence: true))
         let app = harness.app

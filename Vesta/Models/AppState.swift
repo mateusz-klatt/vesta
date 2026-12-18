@@ -1966,7 +1966,6 @@ final class AppState {
         if capabilities?.canUseReceipts == true, published?.canUseReceipts != true {
             receiptAccessGeneration += 1
         }
-        let presenceWasBlocked = capabilities.map { !$0.installation.contains(.presenceReport) } ?? false
         setAuthorization(features: features, capabilities: published)
         receiptPairing.setUnauthenticatedOrigin(published?.isAuthOff == true ? activeOrigin : nil)
         updateReceiptPairing(features: published == nil ? nil : features, capabilities: published)
@@ -1981,11 +1980,14 @@ final class AppState {
         // role never name it and prove nothing: reporting only pauses until the next real list.
         if hasLostGrant(.presenceReport), presence.isEnabled || presence.hasHome {
             presence.stop(clearingOptIn: true)
-        } else if published != nil {
+        } else if let published {
             resumePresence(presenceBinding)
-            presence.deliverPending()
-            // A crossing during the pause was not kept, so ask for the current place.
-            if presenceWasBlocked, published?.installation.contains(.presenceReport) == true { presence.refresh() }
+            if published.installation.contains(.presenceReport) {
+                presence.deliverPending()
+                presence.resumeReporting()
+            } else {
+                presence.pauseReporting()
+            }
         }
         withdrawPresenceIfNeeded()
         updateAlarmAccess()
