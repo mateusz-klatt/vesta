@@ -52,6 +52,10 @@ final class VestaUATFlowTests: XCTestCase {
         case settingsUnpair = "36-settings-unpair"
         case signedOut = "37-signed-out"
         case relaunchPersisted = "38-relaunch-persisted"
+        case alarm = "39-alarm"
+        case alarmArmConfirm = "40-alarm-arm-confirm"
+        case alarmArmed = "41-alarm-armed"
+        case alarmDevices = "42-alarm-devices"
     }
 
     struct UATFailure: Error, CustomStringConvertible {
@@ -181,6 +185,8 @@ final class VestaUATFlowTests: XCTestCase {
         addReceipt()
         returnHome()
         calendar()
+        returnHome()
+        alarm()
         returnHome()
         settings()
         try relaunchPersisted()
@@ -457,6 +463,81 @@ final class VestaUATFlowTests: XCTestCase {
             skip(.budgetCategory, "No tappable budget category this month")
         }
         closeSheet()
+    }
+
+    // MARK: - 39–42 Alarm
+
+    /// Arms and disarms the devstack's alarm, and leaves it disarmed. Its texts stay out of the output: they name
+    /// the household members, and the credential scan rejects the account's name.
+    private func alarm() {
+        let screens: [Screen] = [.alarm, .alarmArmConfirm, .alarmArmed, .alarmDevices]
+        guard let open = toolbarButton("Alarm") else {
+            screens.forEach { skip($0, "No Alarm button (no alarm.view for this account)") }
+            return
+        }
+        open.tap()
+        let armed = app.descendants(matching: .any)["alarm.armed"].firstMatch
+        guard app.navigationBars["Alarm"].waitForExistence(timeout: 10), armed.waitForExistence(timeout: 20) else {
+            screens.forEach { skip($0, "The alarm did not load") }
+            closeSheet()
+            return
+        }
+        waitForSpinners()
+        // An interrupted run can leave it armed, and hestia keeps the mode.
+        if canControlAlarm, modeSegment("Armed").isSelected { disarm() }
+        settle()
+        capture(.alarm)
+
+        if setMode("Armed", confirm: "Arm", capturing: .alarmArmConfirm) {
+            if app.staticTexts["The alarm is armed"].waitForExistence(timeout: 10) {
+                settle()
+                capture(.alarmArmed)
+            } else {
+                skip(.alarmArmed, "The alarm did not arm")
+            }
+        } else {
+            skip(.alarmArmConfirm, "No confirmation for Armed (read-only)")
+            skip(.alarmArmed, "The alarm was not armed")
+        }
+        if canControlAlarm { disarm() }
+
+        let devices = app.buttons["alarm.devices"].firstMatch
+        if scrollTo(devices), drillDown(devices, expecting: app.navigationBars["Presence devices"]) {
+            waitForSpinners()
+            settle()
+            capture(.alarmDevices)
+            goBack()
+        } else {
+            skip(.alarmDevices, "Presence devices did not open (no alarm.control, or an older server)")
+        }
+        closeSheet()
+    }
+
+    private func modeSegment(_ mode: String) -> XCUIElement { app.segmentedControls.buttons[mode].firstMatch }
+
+    private var canControlAlarm: Bool { !app.staticTexts["You can view the alarm but not change it."].exists }
+
+    /// `scripts/uat.sh` also reads the mode from hestia's database, whatever the app shows.
+    private func disarm() {
+        let disarmed = modeSegment("Disarmed")
+        _ = setMode("Disarmed", confirm: "Disarm")
+        let deadline = Date().addingTimeInterval(15)
+        while !(disarmed.exists && disarmed.isEnabled && disarmed.isSelected), Date() < deadline { settle(0.25) }
+        XCTAssertTrue(disarmed.exists && disarmed.isEnabled && disarmed.isSelected
+                      && app.staticTexts["The alarm is not armed"].waitForExistence(timeout: 5),
+                      "The devstack's alarm was left armed")
+    }
+
+    private func setMode(_ mode: String, confirm: String, capturing screen: Screen? = nil) -> Bool {
+        let segment = modeSegment(mode)
+        guard segment.waitForExistence(timeout: 5), waitForEnabled(segment), !segment.isSelected else { return false }
+        segment.tap()
+        let button = app.buttons[confirm].firstMatch
+        guard button.waitForExistence(timeout: 5) else { return false }
+        settle(0.8)
+        if let screen { capture(screen) }
+        button.tap()
+        return true
     }
 
     // MARK: - 24–30 Pairing and Add receipt

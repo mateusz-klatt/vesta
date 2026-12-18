@@ -8,7 +8,7 @@ not part of `make test`, the `Vesta` scheme or CI. It runs only through
 The `UAT` configuration is a Debug-type configuration that adds the `VESTA_UAT`
 compilation condition. Only it compiles in the app's UAT seams
 (`Vesta/Services/UATSeam.swift`: the sign-in hook in `ConnectView`, the
-receipt-text fixture in `ReceiptScanView`, and the `device-tokens` /
+receipt-text fixture in `ReceiptScanView`, a fixed account name on Home, and the `device-tokens` /
 `session-jtis` handoff recorders). Debug and Release builds don't contain
 them; only the seams' side-effect-free checks are in every build, for unit tests.
 
@@ -53,8 +53,9 @@ make uat
 | `UAT_OUT_DIR` | Host directory for the output (required; no symlink anywhere in the path; must not already hold `*-ios.png` or `skipped-ios.txt`) |
 | `UAT_CA_CERT` | The devstack CA (required). The probe, the test and the app trust TLS only through it; it is also added to the simulator keychain |
 | `UAT_BASE_URL` | Default `https://127.0.0.1:8443`. `https` to a literal loopback IP only (`127.0.0.0/8` or `::1`) |
-| `UAT_DEVSTACK_DB` | Optional path to the devstack SQLite database (default `$HOME/uat/vesta-dev/data/hestia.db`): a regular file you own, no symlinks; opened read-only after the run to confirm session revocation |
+| `UAT_DEVSTACK_DB` | Optional path to the devstack SQLite database (default `$HOME/uat/vesta-dev/data/hestia.db`): a regular file you own, no symlinks; opened read-only after the run to confirm session revocation and that the alarm is not armed |
 | `UAT_RESULT_BUNDLE` | Optional **new** path (must not exist, ends in `.xcresult`) to keep the result bundle; kept only after a clean credential scan |
+| `UAT_APPEARANCE` | `light` (default) or `dark`: the simulator's appearance for the whole run |
 | `UAT_SCAN_CONTEXT` | `1` prints the masked surroundings of a credential-scan hit (debugging) |
 
 xcodebuild runs under `env -i` with an allowlist: `PATH`, `HOME`, `TMPDIR`, `USER`,
@@ -88,14 +89,14 @@ $UAT_OUT_DIR/
   01-server-address-ios.png
   02-what-is-hestia-ios.png
   …
-  38-relaunch-persisted-ios.png
+  42-alarm-devices-ios.png
   skipped-ios.txt          # "NN-screen<TAB>reason" for every screen without a PNG
 ```
 
 Each PNG is also attached to the test result (`XCTAttachment`, kept always).
 
 Canonical screens, in iOS navigation order (Home toolbar: Review receipts,
-Budget, Add receipt or Pair iPhone, Calendar, Settings):
+Budget, Add receipt or Pair iPhone, Alarm, Calendar, Settings):
 
 | NN | Screen | Notes |
 |---|---|---|
@@ -137,12 +138,17 @@ Budget, Add receipt or Pair iPhone, Calendar, Settings):
 | 36 | settings-unpair | Paired Receipts section; Unpair is never tapped |
 | 37 | signed-out | After Sign out (taken last) |
 | 38 | relaunch-persisted | Terminate + relaunch while signed in, before sign-out |
+| 39 | alarm | Taken after Calendar. The fixture account must have no presence device of its own: the Household list would show its login, and the credential scan then rejects the run |
+| 40 | alarm-arm-confirm | "Arm" is tapped |
+| 41 | alarm-armed | Disarmed again at once; the run fails if that doesn't work |
+| 42 | alarm-devices | Presence devices; nothing is removed |
 
 A screen the seed can't reach is skipped with a logged reason, not a failure.
 The run fails only when the core path breaks: a non-loopback `UAT_BASE_URL` or no
 hestia answering there, no Connect screen, a signed-in session already present at
 launch, no login screen, sign-in doesn't reach Home (unreadable credentials file,
-or not the fixture account), the session doesn't survive a relaunch, or
+or not the fixture account), the session doesn't survive a relaunch, the devstack's
+alarm is still armed afterwards (the script reads the mode from `UAT_DEVSTACK_DB`), or
 sign-out doesn't return to the login/server screen.
 
 ## Parity rule
@@ -264,8 +270,9 @@ lock is released last.
   `VESTA_UAT_ORIGIN=<origin>` in its launch environment, and the seam signs in once
   without putting either value into a text field. The test never types or reads a
   value, and no field holds one. XCTest can still write a whole screen's texts into its
-  diagnostics, and the scan refuses the run if it finds the account's name there. The
-  alarm's household list shows that name, so the flow doesn't open the alarm. The scan
+  diagnostics, and the scan refuses the run if it finds the account's name there. So UAT
+  builds show a fixed name on Home, and the account must have no presence device of its
+  own, because the alarm's household list would show its login. The scan
   can't read names in a screenshot's pixels.
 - The receipt text for 28/29 is synthetic and comes from the launch environment
   (`VESTA_UAT_RECEIPT_TEXT`). In the UAT configuration "Paste text" uses only that

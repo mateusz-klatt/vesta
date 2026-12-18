@@ -18,6 +18,7 @@
 #                         $HOME/uat/vesta-dev/data/hestia.db): regular file you own, no symlinks;
 #                         opened read-only after the run to confirm session logout.
 #   UAT_RESULT_BUNDLE     optional NEW path (must not exist) to keep the .xcresult after a clean scan
+#   UAT_APPEARANCE        light (default) or dark: the simulator's appearance for the whole run
 #   UAT_SCAN_CONTEXT      1: print the masked surroundings of a credential-scan hit (debugging)
 #
 # Fails closed: the console log, the result bundle (raw, zstd-decompressed and every xcresulttool
@@ -270,6 +271,26 @@ print(f"uat: cleanup confirmed: hestia recorded jti-bound session revocation for
 PY
 }
 
+# The walk arms the devstack's alarm, and hestia keeps the mode. The app can show an old state or
+# none, so read the mode from the DB (read-only). An older hestia without the table has no alarm.
+verify_alarm_disarmed() {
+  python3 -I - "$DEVSTACK_DB" <<'PY'
+import pathlib, sqlite3, sys
+conn = None
+try:
+    conn = sqlite3.connect(pathlib.Path(sys.argv[1]).as_uri() + "?mode=ro", uri=True, timeout=5.0)
+    table = conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'alarm_mode'").fetchone()
+    row = conn.execute("SELECT mode FROM alarm_mode").fetchone() if table else None
+except (sqlite3.Error, ValueError):
+    sys.exit("uat: FAILED: could not read the devstack's alarm mode")
+finally:
+    if conn is not None:
+        conn.close()
+if row is not None and row[0] == "armed":
+    sys.exit("uat: FAILED: the devstack's alarm is armed; disarm it (scripts/uat-alarm/uatctl.sh seed mode disarmed)")
+PY
+}
+
 verify_cleanup() {
   local ok=0
   verify_revoked || ok=1
@@ -296,11 +317,13 @@ CA_CERT="${UAT_CA_CERT:-}"
 DEVSTACK_DB="${UAT_DEVSTACK_DB:-$HOME/uat/vesta-dev/data/hestia.db}"
 KEEP_BUNDLE="${UAT_RESULT_BUNDLE:-}"
 SCAN_CONTEXT="${UAT_SCAN_CONTEXT:-0}"
+APPEARANCE="${UAT_APPEARANCE:-light}"
 
 # --- Inputs -------------------------------------------------------------------------------
 
 [[ "$UDID" =~ ^[0-9A-Fa-f]{8}-([0-9A-Fa-f]{4}-){3}[0-9A-Fa-f]{12}$ ]] \
   || die "set UAT_DEVICE_UDID to a concrete simulator UDID (see 'xcrun simctl list devices')"
+[[ "$APPEARANCE" == light || "$APPEARANCE" == dark ]] || die "UAT_APPEARANCE must be light or dark"
 [[ -z "${UAT_RESET:-}" || "${UAT_RESET}" == 1 ]] \
   || die "UAT_RESET=0 is not supported: every run erases its simulator (docs/UAT.md)"
 for tool in zstd python3 openssl curl xxd; do
@@ -389,6 +412,7 @@ cleanup() {
   set +e
   if [[ -n "$run_started" && "$revocation_checked" == 0 ]]; then
     revocation_checked=1
+    verify_alarm_disarmed || [[ "$rc" != 0 ]] || rc=1
     verify_cleanup || rc=4
   fi
   if [[ "$device_owned" == 1 ]]; then
@@ -470,6 +494,7 @@ device_owned=1
 xcrun simctl erase "$UDID" || die "could not erase $UDID"
 xcrun simctl boot "$UDID" || die "could not boot $UDID"
 xcrun simctl bootstatus "$UDID" -b >/dev/null
+xcrun simctl ui "$UDID" appearance "$APPEARANCE" || die "could not set the $APPEARANCE appearance"
 xcrun simctl keychain "$UDID" add-root-cert "$CA_CERT"
 
 # Pre-flight: the origin answers hestia's public features probe with 200, over TLS trusted only
@@ -516,6 +541,7 @@ set -e
 
 # Before anything else (and before the trap erases the simulator): the run's pairing and session are revoked.
 revocation_checked=1
+verify_alarm_disarmed || [[ "$status" != 0 ]] || status=1
 verify_cleanup || { echo "uat: FAILED: cleanup UNCONFIRMED" >&2; exit 4; }
 
 # --- Fail-closed credential scan -------------------------------------------------------------
@@ -757,7 +783,7 @@ echo "uat: credential scan clean (console log, result bundle, exports, staged ou
 
 grep -E '^UAT: |error:|\*\* TEST|Test Case .*(passed|failed)|Executed [0-9]+ test' "$console" || true
 if [[ "$status" != 0 ]]; then
-  echo "uat: xcodebuild failed ($status); last lines:"
+  echo "uat: the run failed ($status); last lines of xcodebuild:"
   tail -n 60 "$console"
 fi
 

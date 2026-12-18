@@ -201,4 +201,29 @@ ln -s "$case6/good.db" "$case6/link.db"
 run_check "$case4/tmp" "$case6/link.db"
 assert_fail "symlink_db_must_fail"
 
-echo "PASS: all verify_session_revoked self-tests passed"
+# --- verify_alarm_disarmed ---------------------------------------------------
+check_alarm() {
+  local name="$1" expected="$2" db="$3" rc=0
+  # shellcheck source=scripts/uat.sh
+  ( source "$uat_script"; DEVSTACK_DB="$db"; verify_alarm_disarmed ) >/dev/null 2>&1 || rc=1
+  [[ "$rc" == "$expected" ]] || { echo "FAIL: $name (got $rc, expected $expected)" >&2; exit 1; }
+}
+for mode in armed disarmed auto; do
+  python3 -I - "$work/alarm-$mode.db" "$mode" <<'PY'
+import sqlite3, sys
+conn = sqlite3.connect(sys.argv[1])
+conn.execute("CREATE TABLE alarm_mode (id INTEGER PRIMARY KEY, mode VARCHAR NOT NULL)")
+conn.execute("INSERT INTO alarm_mode VALUES (1, ?)", (sys.argv[2],))
+conn.commit()
+conn.close()
+PY
+done
+printf 'not a database, only text that sqlite cannot open as one\n' >"$work/alarm-broken.db"
+check_alarm armed_must_fail 1 "$work/alarm-armed.db"
+check_alarm disarmed_passes 0 "$work/alarm-disarmed.db"
+check_alarm auto_passes 0 "$work/alarm-auto.db"
+check_alarm no_alarm_table_passes 0 "$case6/notable.db"
+check_alarm missing_db_must_fail 1 "$work/alarm-missing.db"
+check_alarm broken_db_must_fail 1 "$work/alarm-broken.db"
+
+echo "PASS: all verify_session_revoked and verify_alarm_disarmed self-tests passed"

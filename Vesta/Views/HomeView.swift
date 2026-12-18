@@ -304,7 +304,12 @@ private struct HomeOverviewCard: View {
             if let mode = overview.mode {
                 Text("Mode: \(mode)")
             }
-            if let accountLabel = overview.accountLabel {
+            #if VESTA_UAT
+            let shownAccount = overview.accountLabel.map { _ in UATSeam.accountPlaceholder }
+            #else
+            let shownAccount = overview.accountLabel
+            #endif
+            if let accountLabel = shownAccount {
                 Text("Signed in as \(accountLabel)")
                     .lineLimit(1)
                     .privacySensitive()
