@@ -2,7 +2,7 @@
 
 A native **SwiftUI** iOS client for [**hestia**](https://github.com/mateusz-klatt/hestia) — control your Keemple smart‑home from your phone, instead of a browser tab. Vesta talks to **your own** hestia server (you enter its URL), with a strongly‑typed API layer generated directly from hestia's OpenAPI contract.
 
-> Status: 2.1.x is in TestFlight; the first App Store release is tracked in [docs/RELEASE_2.1.md](docs/RELEASE_2.1.md). App Store name **Vesta** (`ie.klatt.vesta`) is reserved.
+> Status: 2.2.x is in TestFlight; the first App Store release is tracked in [docs/RELEASE_2.1.md](docs/RELEASE_2.1.md). App Store name **Vesta** (`ie.klatt.vesta`) is reserved.
 
 | Rooms | Polski | العربية (RTL) | Connect |
 | --- | --- | --- | --- |
