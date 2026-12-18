@@ -4,7 +4,11 @@ import SwiftUI
 /// terracotta accent) — re-implemented natively, not copied.
 enum Theme {
     static let background = Color("BackgroundBase")
-    static let accent = Color.accentColor
+    /// Icons, fills and switches. As text it has too little contrast in light mode: use ``accentText``.
+    /// By name: `Color.accentColor` follows the surrounding tint, which is ``accentText``.
+    static let accent = Color("AccentColor")
+    /// Accent-coloured text. Darker than ``accent`` in light mode, the same in dark mode.
+    static let accentText = Color("AccentText")
 
     /// Warm card / row surface that sits above ``background``.
     static let surface = Color("Surface")

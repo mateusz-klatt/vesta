@@ -107,6 +107,7 @@ struct SettingsView: View {
                             Toggle("Report when I’m away", isOn: Binding(
                                 get: { app.presence.isEnabled }, set: { app.setPresenceEnabled($0) }
                             ))
+                            .tint(Theme.accent)
                             if app.presence.isEnabled {
                                 if app.presence.hasHome { Text("Home is set") }
                                 Button("Set home here") { Task { await app.setPresenceHome() } }
@@ -124,6 +125,7 @@ struct SettingsView: View {
                                 get: { app.alarmPush.isEnabled },
                                 set: { enabled in Task { await app.setAlarmPushEnabled(enabled) } }
                             ))
+                            .tint(Theme.accent)
                             .disabled(app.alarmPush.isBusy)
                             if let notice = app.alarmPush.notice {
                                 Text(notice.message).foregroundStyle(Theme.textSecondary)

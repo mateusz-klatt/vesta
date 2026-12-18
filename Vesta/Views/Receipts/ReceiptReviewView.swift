@@ -70,7 +70,7 @@ struct ReceiptReviewView: View {
                 .disabled(store.isBusy)
             }
             if store.evidenceState == .attached {
-                Section { Label("Payment evidence attached", systemImage: "checkmark.circle") }
+                Section { EvidenceAttachedLabel() }
             }
             if let failure = store.failure {
                 Section {
@@ -204,7 +204,7 @@ private struct ConfirmedReceiptGroupsView: View {
                     Button("Try again") { Task { await store.loadConfirmedGroupReceipts() } }
                 }
             case .unavailable:
-                Label("Receipt group unavailable", systemImage: "exclamationmark.triangle")
+                WarningLabel(text: Text("Receipt group unavailable"))
                 Button("Try again") { Task { await store.loadConfirmedGroupReceipts() } }
             case .loaded, .paginationFailed:
                 EmptyView()
@@ -219,7 +219,7 @@ private struct ConfirmedReceiptGroupsView: View {
             } else {
                 let retry = store.confirmedGroupListState == .paginationFailed
                 if retry {
-                    Label("Receipt group unavailable", systemImage: "exclamationmark.triangle")
+                    WarningLabel(text: Text("Receipt group unavailable"))
                 }
                 Button {
                     Task { await store.loadMoreConfirmedGroupReceipts() }
@@ -258,6 +258,25 @@ private struct ReceiptReviewStatusBadge: View {
     }
 }
 
+/// List rows tint a label's icon with the text shade, so the icon sets the accent itself.
+private struct WarningLabel: View {
+    let text: Text
+
+    var body: some View {
+        Label { text } icon: { Image(systemName: "exclamationmark.triangle").foregroundStyle(Theme.accent) }
+    }
+}
+
+private struct EvidenceAttachedLabel: View {
+    var body: some View {
+        Label {
+            Text("Payment evidence attached")
+        } icon: {
+            Image(systemName: "checkmark.circle").foregroundStyle(Theme.accent)
+        }
+    }
+}
+
 private struct ReceiptGroupBadge: View {
     let group: ReceiptDeviceGroupReference
 
@@ -274,7 +293,7 @@ private struct ReceiptGroupBadge: View {
             .accessibilityValue(Text(group.memberCount, format: .number))
         }
         .font(.caption.weight(.medium))
-        .foregroundStyle(Theme.accent)
+        .foregroundStyle(Theme.accentText)
         .padding(.horizontal, 6)
         .padding(.vertical, 2)
         .background(Theme.accent.opacity(0.12), in: Capsule())
@@ -549,6 +568,7 @@ private struct ReceiptReviewDetailView: View {
             }
             Button("Save receipt") { Task { await store.confirmSelected() } }
                 .buttonStyle(.borderedProminent)
+                .tint(Theme.accent)
                 .disabled(!store.canConfirmSelected)
                 .frame(maxWidth: .infinity)
         }
@@ -578,10 +598,10 @@ private struct ReceiptReviewDetailView: View {
         case .attaching:
             Section { ProgressView("Attaching evidence…") }
         case .attached:
-            Section { Label("Payment evidence attached", systemImage: "checkmark.circle") }
+            Section { EvidenceAttachedLabel() }
         case .failed(let error):
             Section {
-                Label(error.evidenceReviewMessage, systemImage: "exclamationmark.triangle")
+                WarningLabel(text: Text(error.evidenceReviewMessage))
                 Text(verbatim: error.reviewCode).font(.caption).foregroundStyle(Theme.textSecondary)
                 if error.requiresEvidenceConflictRefresh || error == .notFound,
                    let receipt = store.receipts.first(where: { $0.receiptId == summary.receiptId }) {
@@ -735,6 +755,7 @@ private struct ReceiptTransactionPickerView: View {
                                 Text("Closest amount").tag(ReceiptTransactionSort.amount)
                             }
                             Toggle("Show linked", isOn: binding(for: \.includeLinked))
+                                .tint(Theme.accent)
                         }
                     }
                     .disabled(store.isBusy)
@@ -827,7 +848,7 @@ private struct ReceiptTransactionPickerView: View {
     }
 
     @ViewBuilder private func searchError(_ error: ReceiptError) -> some View {
-        Label("Couldn’t search transactions", systemImage: "exclamationmark.triangle")
+        WarningLabel(text: Text("Couldn’t search transactions"))
         Text(error.reviewMessage).font(.caption).foregroundStyle(Theme.textSecondary)
     }
 

@@ -1,5 +1,6 @@
 import XCTest
 import Foundation
+import SwiftUI
 import HTTPTypes
 import OpenAPIRuntime
 @testable import Vesta
@@ -26,6 +27,48 @@ final class PrivacyLocalizationTests: XCTestCase {
                 XCTAssertFalse(purpose.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, "\(locale) \(key)")
             }
         }
+    }
+}
+
+/// WCAG 2 contrast of accent-coloured text (#139).
+@MainActor
+final class AccentTextContrastTests: XCTestCase {
+    private func components(_ color: Color, _ style: UIUserInterfaceStyle) -> [Double] {
+        var (red, green, blue, alpha) = (CGFloat(0), CGFloat(0), CGFloat(0), CGFloat(0))
+        UIColor(color).resolvedColor(with: UITraitCollection(userInterfaceStyle: style))
+            .getRed(&red, green: &green, blue: &blue, alpha: &alpha)
+        XCTAssertEqual(alpha, 1)
+        return [red, green, blue].map(Double.init)
+    }
+
+    private func luminance(_ color: [Double]) -> Double {
+        let linear = color.map { $0 <= 0.04045 ? $0 / 12.92 : pow(($0 + 0.055) / 1.055, 2.4) }
+        return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
+    }
+
+    private func contrast(_ first: [Double], _ second: [Double]) -> Double {
+        let (one, two) = (luminance(first), luminance(second))
+        return (max(one, two) + 0.05) / (min(one, two) + 0.05)
+    }
+
+    func testAccentTextIsReadableInLightAndDarkMode() {
+        for style in [UIUserInterfaceStyle.light, .dark] {
+            let text = components(Theme.accentText, style)
+            let surface = components(Theme.surface, style)
+            let badge = zip(components(Theme.accent, style), surface).map { $0 * 0.12 + $1 * 0.88 }
+            XCTAssertGreaterThanOrEqual(contrast(text, components(Theme.background, style)), 4.5)
+            XCTAssertGreaterThanOrEqual(contrast(text, surface), 4.5)
+            XCTAssertGreaterThanOrEqual(contrast(text, badge), 4.5, "The receipt group badge on a card")
+        }
+    }
+
+    func testAccentDoesNotFollowTheSurroundingTint() {
+        XCTAssertNotEqual(Theme.accent, Color.accentColor)
+    }
+
+    func testOnlyLightModeHasItsOwnTextShade() {
+        XCTAssertEqual(components(Theme.accentText, .dark), components(Theme.accent, .dark))
+        XCTAssertNotEqual(components(Theme.accentText, .light), components(Theme.accent, .light))
     }
 }
 

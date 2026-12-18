@@ -9,7 +9,11 @@ struct AlarmDevicesView: View {
     var body: some View {
         List {
             if store.armedByRemoval {
-                Label { Text("The alarm is now armed.") } icon: { Image(systemName: "lock.shield.fill") }
+                Label {
+                    Text("The alarm is now armed.")
+                } icon: {
+                    Image(systemName: "lock.shield.fill").foregroundStyle(Theme.accent)
+                }
                     .accessibilityIdentifier("alarm.devices.armed")
             }
             if store.canManage, let devices = store.devices {

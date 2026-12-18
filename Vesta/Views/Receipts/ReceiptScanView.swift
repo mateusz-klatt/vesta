@@ -227,6 +227,7 @@ private struct ReceiptCaptureStep: View {
             }
         }
         .buttonStyle(.borderless)
+        .tint(Theme.accent)
     }
 
     private func acceptCapturedPhoto() {
@@ -450,7 +451,7 @@ private struct ReceiptDoneStep: View {
                     .multilineTextAlignment(.center)
                     .padding(.horizontal)
             }
-            Button("Done", action: close).buttonStyle(.borderedProminent)
+            Button("Done", action: close).buttonStyle(.borderedProminent).tint(Theme.accent)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }

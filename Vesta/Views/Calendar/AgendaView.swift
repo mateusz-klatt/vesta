@@ -42,6 +42,7 @@ struct AgendaView: View {
                         } label: {
                             Image(systemName: "line.3.horizontal.decrease.circle")
                         }
+                        .tint(Theme.accent)
                         .accessibilityLabel("Group")
                     }
                 }
@@ -128,7 +129,7 @@ private struct AgendaRow: View {
                 if occurrence.status == .tentative {
                     Text("Tentative")
                         .font(.caption2)
-                        .foregroundStyle(Theme.accent)
+                        .foregroundStyle(Theme.accentText)
                 }
             }
         }

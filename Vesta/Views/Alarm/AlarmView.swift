@@ -74,6 +74,7 @@ struct AlarmView: View {
                 Text(status.effectiveArmed ? "The alarm is armed" : "The alarm is not armed")
             } icon: {
                 Image(systemName: status.effectiveArmed ? "lock.shield.fill" : "shield.slash")
+                    .foregroundStyle(Theme.accent)
             }
             .accessibilityIdentifier("alarm.armed")
             Text(AlarmPresentation.household(status.household))
