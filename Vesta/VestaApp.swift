@@ -28,7 +28,7 @@ struct VestaApp: App {
         WindowGroup {
             content
                 .environment(app)
-                // Button labels take this tint. Switches, filled buttons and icons set ``Theme/accent`` themselves.
+                // Button labels take this tint. Switches, sliders, filled buttons and icons set ``Theme/accent`` themselves.
                 .tint(Theme.accentText)
         }
         .onChange(of: scenePhase) { _, phase in

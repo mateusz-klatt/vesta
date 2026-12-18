@@ -204,7 +204,7 @@ private struct ConfirmedReceiptGroupsView: View {
                     Button("Try again") { Task { await store.loadConfirmedGroupReceipts() } }
                 }
             case .unavailable:
-                Label("Receipt group unavailable", systemImage: "exclamationmark.triangle")
+                WarningLabel(text: Text("Receipt group unavailable"))
                 Button("Try again") { Task { await store.loadConfirmedGroupReceipts() } }
             case .loaded, .paginationFailed:
                 EmptyView()
@@ -219,7 +219,7 @@ private struct ConfirmedReceiptGroupsView: View {
             } else {
                 let retry = store.confirmedGroupListState == .paginationFailed
                 if retry {
-                    Label("Receipt group unavailable", systemImage: "exclamationmark.triangle")
+                    WarningLabel(text: Text("Receipt group unavailable"))
                 }
                 Button {
                     Task { await store.loadMoreConfirmedGroupReceipts() }
@@ -255,6 +255,15 @@ private struct ReceiptReviewStatusBadge: View {
             .padding(.horizontal, 6)
             .padding(.vertical, 2)
             .background(.thinMaterial, in: Capsule())
+    }
+}
+
+/// List rows tint a label's icon with the text shade, so the icon sets the accent itself.
+private struct WarningLabel: View {
+    let text: Text
+
+    var body: some View {
+        Label { text } icon: { Image(systemName: "exclamationmark.triangle").foregroundStyle(Theme.accent) }
     }
 }
 
@@ -592,11 +601,7 @@ private struct ReceiptReviewDetailView: View {
             Section { EvidenceAttachedLabel() }
         case .failed(let error):
             Section {
-                Label {
-                    Text(error.evidenceReviewMessage)
-                } icon: {
-                    Image(systemName: "exclamationmark.triangle").foregroundStyle(Theme.accent)
-                }
+                WarningLabel(text: Text(error.evidenceReviewMessage))
                 Text(verbatim: error.reviewCode).font(.caption).foregroundStyle(Theme.textSecondary)
                 if error.requiresEvidenceConflictRefresh || error == .notFound,
                    let receipt = store.receipts.first(where: { $0.receiptId == summary.receiptId }) {
@@ -843,7 +848,7 @@ private struct ReceiptTransactionPickerView: View {
     }
 
     @ViewBuilder private func searchError(_ error: ReceiptError) -> some View {
-        Label("Couldn’t search transactions", systemImage: "exclamationmark.triangle")
+        WarningLabel(text: Text("Couldn’t search transactions"))
         Text(error.reviewMessage).font(.caption).foregroundStyle(Theme.textSecondary)
     }
 

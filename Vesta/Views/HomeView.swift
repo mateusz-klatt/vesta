@@ -509,6 +509,7 @@ private struct AllBlindsSlider: View {
                     }
                 }
             }
+            .tint(Theme.accent)
             .disabled(app.isReadOnly)
             Text(verbatim: readout)
                 .font(.caption).foregroundStyle(Theme.textSecondary)
@@ -658,6 +659,7 @@ private struct BlindRow: View {
             Slider(value: $percent, in: 0...100, step: 1) { editing in
                 if !editing { Task { await app.setCover(item, percent: Int(percent)) } }
             }
+            .tint(Theme.accent)
             .disabled(app.isReadOnly)
         }
         .onChange(of: item.device.level) { _, newLevel in
