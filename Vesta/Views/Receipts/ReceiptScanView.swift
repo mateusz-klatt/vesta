@@ -325,6 +325,7 @@ private struct ReceiptEditStep: View {
 
 private struct ReceiptReviewStep: View {
     @Bindable var flow: ReceiptFlow
+    @Environment(\.locale) private var locale
 
     var body: some View {
         Form {
@@ -381,7 +382,7 @@ private struct ReceiptReviewStep: View {
                     Text(message).foregroundStyle(Theme.textSecondary)
                 }
                 if let adjustment = flow.form.totalAdjustment {
-                    Text(adjustment.message).foregroundStyle(Theme.textSecondary)
+                    Text(adjustment.message(currency: flow.form.currency, locale: locale)).foregroundStyle(Theme.textSecondary)
                 }
             }
 
@@ -391,7 +392,7 @@ private struct ReceiptReviewStep: View {
                         Text("Shop or NIP changed, so these matches no longer apply. Save without a link, or go back and read the text again.")
                             .font(.footnote).foregroundStyle(Theme.textSecondary)
                     } else {
-                        Picker("Bank transaction", selection: Binding(get: { flow.form.candidate }, set: { flow.chooseCandidate($0) })) {
+                        Picker("Bank transaction", selection: Binding(get: { flow.offeredChoice }, set: { flow.chooseCandidate($0) })) {
                             Text("Don’t link").tag(ReceiptForm.CandidateID?.none)
                             ForEach(flow.candidateRows, id: \.candidate.candidateToken) { row in
                                 VStack(alignment: .leading, spacing: 2) {
@@ -410,7 +411,7 @@ private struct ReceiptReviewStep: View {
                 } header: {
                     Text("Bank transaction")
                 } footer: {
-                    if flow.candidates.isEmpty {
+                    if flow.offeredCandidates.isEmpty, !flow.form.matchFieldsEdited {
                         Text("No matching transaction yet. You can save the receipt without one.")
                     }
                 }

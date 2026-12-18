@@ -25,13 +25,29 @@ struct ReceiptLineInputWire: Codable, Hashable, Sendable {
 
 enum ReceiptTotalAdjustment: Equatable, Sendable {
     case remainder(amount: String)
-    case summary
+    case summary(amount: String)
 
-    var message: LocalizedStringResource {
+    /// Says which line hestia gets in addition, or instead, and what it is worth.
+    func message(currency: String?, locale: Locale) -> LocalizedStringResource {
         switch self {
-        case .remainder: "Items were read partially — the receipt is confirmed using its total."
-        case .summary: "The items could not be used — the receipt is confirmed using its total."
+        case .remainder(let amount):
+            "The items don’t add up to the total. A line with the difference is added: \(Self.money(amount, currency, locale))"
+        case .summary(let amount):
+            "The items can’t be used. One line with the total replaces them: \(Self.money(amount, currency, locale))"
         }
+    }
+
+    /// Also shows decimals that the currency doesn't have, up to the four that hestia keeps.
+    static func money(_ amount: String, _ currency: String?, _ locale: Locale) -> String {
+        guard let currency, currency.wholeMatch(of: /[A-Z]{3}/) != nil,
+              let value = Decimal(string: amount, locale: Locale(identifier: "en_US_POSIX")) else {
+            return [amount, currency].compactMap { $0 }.joined(separator: " ")
+        }
+        let formatter = NumberFormatter()
+        formatter.numberStyle = .currency
+        formatter.currencyCode = currency
+        let digits = formatter.maximumFractionDigits
+        return value.formatted(.currency(code: currency).precision(.fractionLength(digits...max(digits, 4))).locale(locale))
     }
 }
 
@@ -207,7 +223,7 @@ enum ReceiptConfirmLines {
         if hasRedactedLines && changed { throw .redactedLinesEditBlocked }
 
         let summary = ReceiptConfirmLinePlan(lines: [synthesizeTotalLine("Tylko suma", amount: total, kind: .other)],
-                                             adjustment: .summary)
+                                             adjustment: .summary(amount: total))
         guard draftLines.count <= maxReceiptLines else {
             if allowsFallback { return summary }
             throw .invalidForm

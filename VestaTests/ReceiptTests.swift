@@ -1506,6 +1506,51 @@ final class ReceiptFormTests: XCTestCase {
         XCTAssertNil(form.request(receiptID: p.receiptId, version: 1, candidates: p.candidates)?.link)
     }
 
+    func testEditingTotalCurrencyOrKindDropsTheLinkUntilTheEditIsUndone() throws {
+        let p = try parsed()
+        let original = ReceiptForm(draft: p.draft, candidates: p.candidates)
+        func link(_ form: ReceiptForm) throws -> Bool {
+            try XCTUnwrap(form.request(receiptID: p.receiptId, version: 1, candidates: p.candidates)).link != nil
+        }
+        XCTAssertTrue(try link(original))
+        let edits: [(inout ReceiptForm) -> Void] = [
+            { $0.total = "9.98" }, { $0.currency = "EUR" }, { $0.kind = .refund },
+        ]
+        for edit in edits {
+            var form = original
+            edit(&form)
+            XCTAssertTrue(form.amountEdited)
+            XCTAssertFalse(form.matchFieldsEdited)
+            XCTAssertFalse(try link(form))
+            (form.total, form.currency, form.kind) = (original.total, original.currency, original.kind)
+            XCTAssertFalse(form.amountEdited)
+            XCTAssertTrue(try link(form))
+        }
+        var sameAmount = original
+        sameAmount.total = "7,980"
+        XCTAssertFalse(sameAmount.amountEdited)
+        XCTAssertTrue(try link(sameAmount))
+    }
+
+    @MainActor
+    func testTheFormOffersNoMatchesWhileTheTotalIsEdited() async throws {
+        let flow = ReceiptFlow(api: MockReceiptsAPI(parseResult: try parsed()), janitor: ReceiptDraftJanitor())
+        flow.useText("Receipt text")
+        await flow.send()
+        let choice = try XCTUnwrap(flow.offeredChoice)
+        XCTAssertEqual(flow.candidateRows.count, 1)
+
+        let total = flow.form.total
+        flow.form.total = "9.98"
+        XCTAssertTrue(flow.offeredCandidates.isEmpty)
+        XCTAssertTrue(flow.candidateRows.isEmpty)
+        XCTAssertNil(flow.offeredChoice)
+
+        flow.form.total = total
+        XCTAssertEqual(flow.candidateRows.count, 1)
+        XCTAssertEqual(flow.offeredChoice, choice)
+    }
+
     func testWhitespaceOnlyShopEditKeepsTheLink() throws {
         let p = try parsed()
         var form = ReceiptForm(draft: p.draft, candidates: p.candidates)
@@ -1605,8 +1650,7 @@ final class ReceiptFormTests: XCTestCase {
 
         let request = try XCTUnwrap(form.request(receiptID: p.receiptId, version: p.version, candidates: p.candidates))
         XCTAssertTrue(form.isValid)
-        XCTAssertEqual(form.totalAdjustment, .summary)
-        XCTAssertNotNil(form.totalAdjustment?.message)
+        XCTAssertEqual(form.totalAdjustment, .summary(amount: "7.98"))
         XCTAssertEqual(request.lines?.map(\.rawName), ["Tylko suma"])
         XCTAssertEqual(request.lines?.map(\.netLineTotal), ["7.98"])
     }
@@ -1616,10 +1660,9 @@ final class ReceiptFormTests: XCTestCase {
         var form = ReceiptForm(draft: p.draft, candidates: p.candidates)
         form.total = "8.00"
         XCTAssertEqual(form.totalAdjustment, .remainder(amount: "0.02"))
-        XCTAssertNotNil(form.totalAdjustment?.message)
         XCTAssertTrue(form.isValid)
         form.total = " 7,98 "                      // comma + stray spaces from the keyboard
-        XCTAssertNil(form.totalAdjustment?.message)
+        XCTAssertNil(form.totalAdjustment)
         XCTAssertEqual(form.request(receiptID: p.receiptId, version: 1, candidates: [])?.totalAmount, "7.98")
         form.total = "007,9800"
         XCTAssertEqual(form.request(receiptID: p.receiptId, version: 1, candidates: [])?.totalAmount, "7.98")
@@ -2147,7 +2190,7 @@ final class ReceiptFlowTests: XCTestCase {
         let flow = ReceiptFlow(api: api)
         flow.useText("Receipt text")
         await flow.send()
-        XCTAssertEqual(flow.form.totalAdjustment, .summary)
+        XCTAssertEqual(flow.form.totalAdjustment, .summary(amount: "7.98"))
         XCTAssertNil(flow.form.candidate)
         flow.form.candidate = .init(selected)
         await flow.confirm()

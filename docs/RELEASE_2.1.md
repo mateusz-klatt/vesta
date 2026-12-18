@@ -1,6 +1,6 @@
-# Vesta 2.1.x — release checklist and notes draft
+# Vesta 2.2.x — release checklist and notes draft
 
-This is the working checklist for Vesta `2.1.x`, the first App Store release.
+This is the working checklist for Vesta `2.2.x`, the first App Store release.
 `v2.1.0` (`935a825`, `#109`) is already on TestFlight with the main 2.1 features:
 away-alarm presence reporting, alarm push notifications and the alarm screen,
 native monthly Budget (including delegated read-only access), and receipt
@@ -43,8 +43,8 @@ polish), and `#115` (adding an iOS 27 UAT run).
 - [ ] #121, #122, #123, #124, and the #125 PR (`0.102.0` + `0.103.0`) are reviewed across model families and merged to `master`.
 - [ ] `make test` and `make coverage` are green on `master` (`VestaTests`, `Legacy110ContractTests`, `LegacyReceipts090ContractTests`, and the 45-locale catalog completeness test).
 - [ ] SonarCloud Quality Gate passes on `master` with `0` new issues.
-- [ ] `PRIVACY.md` matches the shipping `2.1.x` build (presence reporting, alarm push notifications, on-device receipt OCR, device-only Keychain).
-- [ ] `MARKETING_VERSION` in `project.yml` is set to the release version (`2.1.x`), and Xcode Cloud archives the release commit cleanly to TestFlight.
+- [ ] `PRIVACY.md` matches the shipping `2.2.x` build (presence reporting, alarm push notifications, on-device receipt OCR, device-only Keychain).
+- [ ] `MARKETING_VERSION` in `project.yml` is set to the release version (`2.2.x`), and Xcode Cloud archives the release commit cleanly to TestFlight.
 
 ### Phone tests (owner and second household member)
 - [ ] **Auto alarm with the whole household away and back:** with `#123` in the TestFlight build (and both household phones running it), leave home together, verify the alarm arms in Auto, return home, and verify it disarms cleanly.
@@ -143,7 +143,7 @@ production server).
 *Placeholders — fill in once App Store Connect has been checked.*
 
 - [ ] **Latest TestFlight build number:** _TBD_
-- [ ] **App Store version `2.1.x` created:** _TBD (yes / no)_
+- [ ] **App Store version `2.2.x` created:** _TBD (yes / no)_
 - [ ] **App information:** _TBD (name `Vesta`, bundle ID `ie.klatt.vesta`, subtitle, category, support/marketing URLs, privacy policy URL)_
 - [ ] **Privacy nutrition label:** _TBD (verify every answer against [PRIVACY.md](../PRIVACY.md): no data collected by the developer; on-device OCR, device-only Keychain and geofence; traffic goes only to the user's own hestia server, plus APNs for opt-in alarm alerts)_
 - [ ] **Screenshots:** _TBD (required iPhone display sizes; app targets iPhone only, `TARGETED_DEVICE_FAMILY: "1"`)_
@@ -159,9 +159,9 @@ only**.
 - [ ] Decide on the review account option (and set up the demo server hostname and TLS if using option (c)).
 - [ ] Complete all phone tests above (and coordinate the second household member's test).
 - [ ] Fill in and check every App Store Connect item above.
-- [ ] **Owner only:** submit the `2.1.x` build for App Store review.
-- [ ] **Owner only:** release the approved `2.1.x` build on the App Store.
-- [ ] Tag `v2.1.x` on the released commit (`git tag -a v2.1.x -m "Release 2.1.x"`), push the tag, and create the GitHub Release.
+- [ ] **Owner only:** submit the `2.2.x` build for App Store review.
+- [ ] **Owner only:** release the approved `2.2.x` build on the App Store.
+- [ ] Tag `v2.2.x` on the released commit (`git tag -a v2.2.x -m "Release 2.2.x"`), push the tag, and create the GitHub Release.
 
 ## Release notes draft
 

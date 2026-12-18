@@ -39,6 +39,7 @@ actor MockHestiaAPI: HestiaAPI, ReceiptsAPI, ReceiptReviewAPI {
     private var capabilitiesGate: CheckedContinuation<Void, Never>?
     private var discoveryResult: Result<Components.Schemas.Discovery, any Error> = .failure(APIError.http(599))
     private var sceneError: APIError?
+    private var controlError: APIError?
     private var holdScene = false
     private var sceneGate: CheckedContinuation<Void, Never>?
     private var holdLogin = false
@@ -91,7 +92,8 @@ actor MockHestiaAPI: HestiaAPI, ReceiptsAPI, ReceiptReviewAPI {
     }
     func setDiscovery(_ discovery: Components.Schemas.Discovery) { discoveryResult = .success(discovery) }
     func setDiscoveryError(_ error: any Error) { discoveryResult = .failure(error) }
-    func setSceneError(_ error: APIError) { sceneError = error }
+    func setSceneError(_ error: APIError?) { sceneError = error }
+    func setControlError(_ error: APIError?) { controlError = error }
     func setHoldScene() { holdScene = true }
     var isSceneHeld: Bool { sceneGate != nil }
     func releaseScene() {
@@ -188,7 +190,10 @@ actor MockHestiaAPI: HestiaAPI, ReceiptsAPI, ReceiptReviewAPI {
         return outcome
     }
     func setSwitch(node: Int, on: Bool, endpoint: Int?) async throws { calls.append(.setSwitch(node, on, endpoint)) }
-    func setCover(node: Int, value: Int) async throws { calls.append(.setCover(node, value)) }
+    func setCover(node: Int, value: Int) async throws {
+        calls.append(.setCover(node, value))
+        if let controlError { throw controlError }
+    }
     func scene(_ op: Components.Schemas.SceneRequest.OpPayload, value: Int?) async throws {
         calls.append(.scene(op, value))
         let error = sceneError
@@ -208,6 +213,7 @@ actor MockHestiaAPI: HestiaAPI, ReceiptsAPI, ReceiptReviewAPI {
 
     func setThermostat(node: Int, celsius: Int) async throws {
         calls.append(.setThermostat(node, celsius))
+        if let controlError { throw controlError }
         if holdThermostat {
             holdThermostat = false
             await withCheckedContinuation { thermostatGate = $0 }
@@ -1104,6 +1110,85 @@ final class AppStateTests: XCTestCase {
         XCTAssertEqual(app.phase, .failed(.http(503)))
         let calls = await mock.calls
         XCTAssertFalse(calls.contains(.discovery))   // failed scene → no refetch
+    }
+
+    func testARefusedCommandStaysOnTheScreenAndReloadsTheDevices() async {
+        let mock = MockHestiaAPI()
+        await mock.setDiscovery(makeDiscovery(["1": .init(_switch: true, _type: "light"), "2": .init(_type: "blind")]))
+        let app = AppState(api: mock, events: { AsyncStream { $0.yield(.connected) } })
+        defer { app.enterBackground() }
+        await connectAndWaitForEventSnapshot(app, mock: mock)
+        await until { app.isEventStreamConnected }
+        XCTAssertTrue(app.hasBlinds)
+
+        // An admin marked the blind as inactive, so hestia no longer lists it.
+        await mock.setDiscovery(makeDiscovery(["1": .init(_switch: true, _type: "light")]))
+        await mock.setSceneError(.http(400))
+        await app.allBlinds(up: true)
+        XCTAssertEqual(app.phase, .ready)
+        XCTAssertEqual(app.notice, .commandRefused)
+        XCTAssertFalse(app.hasBlinds)
+        XCTAssertTrue(app.hasLights)
+        XCTAssertTrue(app.isEventStreamConnected)
+
+        await mock.setSceneError(nil)
+        await app.allLights(on: true)
+        XCTAssertNil(app.notice, "The next command that works clears the message")
+
+        await mock.setSceneError(.forbidden)
+        await app.allLights(on: true)
+        XCTAssertEqual(app.notice, .forbidden)
+        await mock.setSceneError(.http(400))
+        // The denial's permission recheck may make a command stale, so send until one counts.
+        for _ in 0..<100 where app.notice != .commandRefused {
+            await app.allLights(on: true)
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertEqual(app.notice, .commandRefused, "It replaces an older notice")
+    }
+
+    func testARefusalMovesTheSliderOnlyAfterItsLastCommandAndWithoutAFinger() {
+        var commands = SliderCommands()
+        let first = commands.start()
+        XCTAssertTrue(commands.mayReset(after: first))
+        commands.isEditing = true
+        XCTAssertFalse(commands.mayReset(after: first), "Being dragged again")
+        commands.isEditing = false
+        let second = commands.start()
+        XCTAssertFalse(commands.mayReset(after: first), "A newer command is on its way")
+        XCTAssertTrue(commands.mayReset(after: second))
+    }
+
+    func testSliderCommandsReportWhetherTheyWereRefused() async {
+        for (error, refused) in [(nil, false), (.http(400), true), (.forbidden, true), (.http(503), false)] as [(APIError?, Bool)] {
+            let commands: [(String, (AppState) async -> Bool)] = [
+                ("blind", { await $0.setCover(self.device("5", type: "blind"), percent: 30) }),
+                ("all blinds", { await $0.setAllBlinds(percent: 30) }),
+                ("thermostat", { await $0.setThermostat(self.device("9", type: "thermostat"), celsius: 22) }),
+            ]
+            for (name, command) in commands {
+                let mock = MockHestiaAPI()
+                await mock.setSceneError(error)
+                await mock.setControlError(error)
+                let result = await command(AppState(api: mock))
+                XCTAssertEqual(result, refused, "\(name), \(String(describing: error))")
+            }
+        }
+    }
+
+    func testARefusedCommandStaysOnTheScreenWhenTheReloadFails() async {
+        let mock = MockHestiaAPI()
+        await mock.setDiscovery(makeDiscovery(["1": .init(_switch: true, _type: "light")]))
+        let app = AppState(api: mock, events: Self.openForever)
+        defer { app.enterBackground() }
+        await connectAndWaitForEventSnapshot(app, mock: mock)
+
+        await mock.setSceneError(.http(400))
+        await mock.setDiscoveryError(APIError.timedOut)
+        await app.allLights(on: true)
+        XCTAssertEqual(app.phase, .ready)
+        XCTAssertEqual(app.notice, .commandRefused)
+        XCTAssertTrue(app.hasLights, "The devices that were on the screen stay")
     }
 
     func testKlimaSetSendsIR() async {
