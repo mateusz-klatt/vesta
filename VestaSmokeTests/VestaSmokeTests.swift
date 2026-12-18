@@ -86,7 +86,8 @@ final class VestaSmokeTests: XCTestCase {
     }
 
     private func goBack() {
-        app.navigationBars.buttons.firstMatch.tap()
+        // Home's bar is under the sheet and comes first, so ask for the button by name.
+        app.buttons["BackButton"].firstMatch.tap()
         XCTAssertTrue(app.buttons["receipts.row"].firstMatch.waitForExistence(timeout: 10), "Back did not return to the list")
     }
 
