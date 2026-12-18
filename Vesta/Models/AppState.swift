@@ -750,6 +750,14 @@ final class AppState {
     /// Settings shows the **Away alarm** section for either presence reporting or alarm notifications.
     var showsAwayAlarmSettings: Bool { showsPresenceSettings || showsAlarmPushSettings }
 
+    /// hestia's own permission list for the signed-in actor names no alarm.view. Grants derived from a role never name
+    /// it and prove nothing, and neither do anonymous capabilities during same-origin re-authentication.
+    private var isAlarmGrantGone: Bool {
+        guard let capabilities, serverFeatures?.supports(.capabilities) == true,
+              sessionStore.currentSnapshot()?.actor?.isEmpty == false else { return false }
+        return !capabilities.installation.contains(.alarmView)
+    }
+
     private var hasAlarmAccess: Bool {
         capabilities?.canViewAlarm(on: serverFeatures) == true
             && sessionStore.currentSnapshot()?.actor?.isEmpty == false
@@ -940,11 +948,10 @@ final class AppState {
             }
             pendingAlarmTap = AlarmTap(registrationID: id)
         case .received(let id):
-            // Until restore, re-authentication or initial hydration resolves the account's grants, show alerts
-            // for the registration hestia still has after a 401. Explicit sign-out clears the local opt-in.
-            let awaitingAccess = needsSessionRestore || (phase == .connecting && capabilities == nil)
-                || (alarmTarget() == nil && capabilities?.isAuthOff != true)
-            guard canViewAlarm || awaitingAccess,
+            // hestia checks alarm.view before it sends, so a matching alert shows even while the access is unresolved:
+            // during restore, after a 401 or a failed check, or on a rollback. Only hestia's own permission list
+            // without the grant hides it. Sign-out clears the registration.
+            guard !isAlarmGrantGone, capabilities?.isAuthOff != true,
                   alarmPush.acceptsAlert(registrationID: id, at: activeOrigin) else { return false }
             activeAlarmStore?.liveEventReceived()
             return true
@@ -1993,12 +2000,11 @@ final class AppState {
             // A tap still waiting behind a sheet must not open the screen after a later grant.
             if capabilities != nil { pendingAlarmTap = nil }
         }
-        if let capabilities, alarmTarget() != nil {
-            // An unresolved contract keeps a saved opt-in while the alarm grant still stands.
+        if capabilities != nil, alarmTarget() != nil {
+            // Only hestia's own permission list without alarm.view ends the choice (#143). A contract rollback keeps it,
+            // and so do capabilities derived from a role: an older server or a failed features probe leads to those.
             // Anonymous capabilities during same-origin re-authentication say nothing about the previous actor.
-            let alarmAccessIsKnown = serverFeatures?.supportsAlarmMemberAccess != nil
-                || !capabilities.installation.contains(.alarmView)
-            if alarmAccessIsKnown, !hasAlarmAccess, alarmPush.isEnabled || alarmPush.isBusy {
+            if isAlarmGrantGone, alarmPush.isEnabled || alarmPush.isBusy {
                 alarmPush.stop(target: nil)
             } else {
                 alarmPush.bind(account: presenceBinding?.accountDigest)

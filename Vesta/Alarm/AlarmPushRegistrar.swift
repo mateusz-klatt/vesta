@@ -53,7 +53,7 @@ struct AlarmPushBinding: Codable, Equatable {
 
     /// What a binding that replaces this one must keep accepting.
     var unconfirmedForReplacement: [String]? {
-        let ids = (unconfirmed ?? []) + (state == .pending ? [id] : [])
+        let ids = (unconfirmed ?? []).filter { $0 != id } + (state == .pending ? [id] : [])
         return ids.isEmpty ? nil : Array(ids.suffix(Self.maximumUnconfirmed))
     }
 
@@ -362,15 +362,17 @@ final class AlarmPushRegistrar {
                 guard canFinishUpload(captured, target: target) else { return }
                 desiredToken = nil
                 switch error as? AlarmAPIError {
-                case .unavailable, .forbidden:
-                    // This server does not allow registration for this session.
-                    stop(target: target)
+                case .unavailable:
+                    // Perhaps only a rollback. The choice stays, and the next foreground tries again, with an ID first.
+                    // A 403 is handled like any failure: only hestia's permission list ends the choice.
+                    binding.state = .pending
+                    store.registration = binding
                     notice = .unavailable
                 case .unauthorized:
                     // The session ended; the next sign-in's refresh posts again.
                     return
                 default:
-                    // Transient: the next foreground asks iOS for the token and posts again.
+                    // The next foreground asks iOS for the token and posts again.
                     notice = .failed
                 }
                 return
