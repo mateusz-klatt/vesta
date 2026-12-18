@@ -1,0 +1,61 @@
+name: iOS 27 smoke test
+
+# Not a required check. CI and `make uat` run on iOS 26, so a crash only on iOS 27 (#114) stays unseen there.
+on:
+  schedule:
+    - cron: "17 3 * * 1"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/ios27-smoke.yml
+      - scripts/smoke/**
+      - VestaSmokeTests/**
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios27-smoke-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  smoke:
+    runs-on: xcode-27
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10  # v6.0.3
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Select the newest Xcode 27
+        run: |
+          xcode="$(find /Applications -maxdepth 1 -name 'Xcode_27*.app' | sort -V | tail -1)"
+          [ -n "$xcode" ] || { echo "No Xcode 27 on this runner" >&2; exit 1; }
+          echo "DEVELOPER_DIR=$xcode/Contents/Developer" >> "$GITHUB_ENV"
+
+      - name: Tap through a Release build
+        run: |
+          make setup
+          scripts/smoke/run.sh "$RUNNER_TEMP/smoke"
+
+      - name: Show a crash
+        if: failure()
+        run: |
+          python3 -I - <<'PY'
+          import json, pathlib
+          for path in sorted(pathlib.Path.home().glob("Library/Logs/DiagnosticReports/Vesta*.ips"))[:3]:
+              header, _, body = path.read_text().partition("\n")
+              report = json.loads(body)
+              images = report["usedImages"]
+              print(path.name, report.get("exception"), report.get("asi"))
+              for frame in (report.get("lastExceptionBacktrace") or [])[:40]:
+                  print("  ", images[frame["imageIndex"]].get("name"), frame.get("symbol"))
+          PY
+
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: smoke
+          path: ${{ runner.temp }}/smoke
+          retention-days: 7
