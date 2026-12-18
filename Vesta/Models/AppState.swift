@@ -750,9 +750,11 @@ final class AppState {
     /// Settings shows the **Away alarm** section for either presence reporting or alarm notifications.
     var showsAwayAlarmSettings: Bool { showsPresenceSettings || showsAlarmPushSettings }
 
-    /// hestia's own permission list names no alarm.view. Grants derived from a role never name it and prove nothing.
+    /// hestia's own permission list for the signed-in actor names no alarm.view. Grants derived from a role never name
+    /// it and prove nothing, and neither do anonymous capabilities during same-origin re-authentication.
     private var isAlarmGrantGone: Bool {
-        guard let capabilities, serverFeatures?.supports(.capabilities) == true else { return false }
+        guard let capabilities, serverFeatures?.supports(.capabilities) == true,
+              sessionStore.currentSnapshot()?.actor?.isEmpty == false else { return false }
         return !capabilities.installation.contains(.alarmView)
     }
 
@@ -946,13 +948,10 @@ final class AppState {
             }
             pendingAlarmTap = AlarmTap(registrationID: id)
         case .received(let id):
-            // Until restore, re-authentication or initial hydration resolves the account's grants, show alerts
-            // for the registration hestia still has after a 401. Explicit sign-out clears the local opt-in.
-            let awaitingAccess = needsSessionRestore || (phase == .connecting && capabilities == nil)
-                || (alarmTarget() == nil && capabilities?.isAuthOff != true)
-            // A rollback or a failed features probe hides the alarm screen, but hestia still decides who gets an alert.
-            let mayStillHoldGrant = capabilities != nil && alarmTarget() != nil && !isAlarmGrantGone
-            guard canViewAlarm || awaitingAccess || mayStillHoldGrant,
+            // hestia checks alarm.view before it sends, so a matching alert shows even while the access is unresolved:
+            // during restore, after a 401 or a failed check, or on a rollback. Only hestia's own permission list
+            // without the grant hides it. Sign-out clears the registration.
+            guard !isAlarmGrantGone, capabilities?.isAuthOff != true,
                   alarmPush.acceptsAlert(registrationID: id, at: activeOrigin) else { return false }
             activeAlarmStore?.liveEventReceived()
             return true

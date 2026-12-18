@@ -2717,6 +2717,24 @@ final class AlarmAppTests: XCTestCase {
         app.enterBackground()
     }
 
+    func testAnAlertShowsWhileTheConnectionCheckHasFailed() async throws {
+        let harness = try await makeHarness(capabilities: AlarmFixture.capabilities(view: true))
+        let app = harness.app
+        let id = try await registerPushForRouting(harness)
+
+        await harness.mock.setProbeError(URLError(.notConnectedToInternet))
+        await app.connect()
+        XCTAssertEqual(app.phase, .failed(.offline))
+        XCTAssertTrue(app.handleAlarmPush(.received(registrationID: id)))
+        XCTAssertFalse(app.handleAlarmPush(.received(registrationID: AlarmFixture.registrationID)))
+
+        await harness.mock.setFeatures(AlarmFixture.memberAccessFeatures)
+        await harness.mock.setCapabilitiesError(.http(503))
+        await app.connect()
+        XCTAssertEqual(app.phase, .failed(.http(503)))
+        XCTAssertTrue(app.handleAlarmPush(.received(registrationID: id)))
+    }
+
     func testAlertsStayHiddenOnceHestiaListsNoAlarmView() async throws {
         let harness = try await makeHarness(capabilities: AlarmFixture.capabilities(view: true))
         let app = harness.app
@@ -2847,7 +2865,7 @@ final class AlarmAppTests: XCTestCase {
         await harness.mock.setCapabilitiesError(.forbidden)
         await app.refresh()
         XCTAssertFalse(app.pendingAlarmScreen)
-        XCTAssertFalse(app.handleAlarmPush(.received(registrationID: id)))
+        XCTAssertTrue(app.handleAlarmPush(.received(registrationID: id)), "Only the permission list hides an alert")
         await harness.mock.setCapabilities(AlarmFixture.capabilities(view: true))
         await app.refresh()
         XCTAssertTrue(app.canViewAlarm)
