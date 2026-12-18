@@ -1275,6 +1275,53 @@ final class AppStateTests: XCTestCase {
         app.enterBackground()                               // stops cleanly (no assertion needed)
     }
 
+    func testAFailedForegroundCheckIsTriedAgainUntilLiveUpdatesReturn() async throws {
+        let mock = MockHestiaAPI()
+        let events = RecordedEvents()
+        let retry = EventRetryGate()
+        let app = makeApp(mock: mock, events: events, retry: retry)
+        try await connectLive(app, mock: mock, events: events)
+        let features = try XCTUnwrap(app.serverFeatures)
+
+        app.enterBackground()
+        await mock.setProbeError(APIError.http(503))
+        app.enterForeground()
+        try await waitUntil("the first pause") { await retry.delays == [.seconds(1)] }
+        XCTAssertEqual(events.starts, 1)
+        await retry.release()
+        try await waitUntil("a longer pause") { await retry.delays == [.seconds(1), .seconds(2)] }
+        XCTAssertEqual(events.starts, 1)
+
+        await mock.setFeatures(features)
+        await retry.release()
+        try await waitUntil("live updates") { events.isOpen(2) }
+        XCTAssertEqual(app.phase, .ready)
+        await retry.finish()
+        await app.signOut()
+    }
+
+    func testLeavingTheAppEndsTheForegroundRetries() async throws {
+        let mock = MockHestiaAPI()
+        let events = RecordedEvents()
+        let retry = EventRetryGate()
+        let app = makeApp(mock: mock, events: events, retry: retry)
+        try await connectLive(app, mock: mock, events: events)
+
+        app.enterBackground()
+        await mock.setProbeError(APIError.http(503))
+        app.enterForeground()
+        try await waitUntil("the pause") { await retry.delays.count == 1 }
+        let probes = await mock.probeOrigins.count
+        app.enterBackground()
+        await retry.release()
+        for _ in 0..<50 { await Task.yield() }
+        let after = await mock.probeOrigins.count
+        XCTAssertEqual(after, probes)
+        XCTAssertEqual(events.starts, 1)
+        await retry.finish()
+        await app.signOut()
+    }
+
     private func makeApp(mock: MockHestiaAPI, events: RecordedEvents, retry: EventRetryGate? = nil) -> AppState {
         AppState(api: mock, receiptPairing: ReceiptPairing(store: MemoryDeviceTokenStore()), events: events.open,
                  eventRetryDelay: { delay in

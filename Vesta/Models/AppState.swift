@@ -2155,15 +2155,34 @@ final class AppState {
         }
         guard let refresh = beginCapabilityRefresh(source: .foreground) else { return }
         let lifecycle = lifecycleGeneration
-        Task { [weak self] in
-            guard let fence = await refresh.task.value, let self, isCurrent(fence), matchesRefresh(refresh.snapshot),
-                  lifecycle == lifecycleGeneration else { return }
-            if canViewIOC { startEvents() }
-            try? await exchangeDeviceToken(reason: .refresh)
-            if isCurrent(fence), matchesRefresh(refresh.snapshot), lifecycle == lifecycleGeneration {
-                presence.refresh()
-                alarmPush.refresh()
+        Task { [weak self] in await self?.finishForegroundRefresh(refresh, lifecycle: lifecycle) }
+    }
+
+    /// Live updates stopped in the background. A check that fails for a moment, such as during a deploy, is tried again
+    /// while the app stays on screen (#148). A newer check or another session ends the retries.
+    private func finishForegroundRefresh(_ first: CapabilityRefresh, lifecycle: Int) async {
+        var refresh = first
+        var backoff = Duration.seconds(1)
+        while true {
+            let fence = await refresh.task.value
+            guard lifecycle == lifecycleGeneration, matchesRefresh(refresh.snapshot) else { return }
+            if let fence {
+                guard isCurrent(fence) else { return }
+                if canViewIOC { startEvents() }
+                try? await exchangeDeviceToken(reason: .refresh)
+                if isCurrent(fence), matchesRefresh(refresh.snapshot), lifecycle == lifecycleGeneration {
+                    presence.refresh()
+                    alarmPush.refresh()
+                }
+                return
             }
+            // Without permissions hestia has answered: it refused them, or the session ended.
+            guard phase == .ready, capabilities != nil else { return }
+            do { try await eventRetryDelay(backoff) } catch { return }
+            guard lifecycle == lifecycleGeneration, matchesRefresh(refresh.snapshot), phase == .ready, capabilities != nil,
+                  let next = beginCapabilityRefresh(source: .foreground) else { return }
+            refresh = next
+            backoff = min(backoff * 2, .seconds(30))
         }
     }
 
