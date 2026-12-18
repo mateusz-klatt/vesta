@@ -2335,6 +2335,9 @@ final class AlarmAppTests: XCTestCase {
         await app.refresh()
         XCTAssertTrue(store.isCleared)
         XCTAssertEqual(app.notice, .forbidden)
+        await harness.mock.setSceneError(.http(400))
+        await app.allLights(on: true)
+        XCTAssertEqual(app.notice, .forbidden, "A refused command must not hide it")
         let before = await harness.mock.capabilityRequests.count
         app.enterForeground()
         try await waitUntil("checked") { await harness.mock.capabilityRequests.count > before }

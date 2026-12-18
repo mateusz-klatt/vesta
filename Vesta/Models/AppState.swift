@@ -2483,7 +2483,8 @@ final class AppState {
             case .unauthorized: invalidateSession()
             case .http(400):
                 // hestia answers and refuses only this command. The device may be gone from a newer list.
-                if !showsAlarmLoss { notice = .commandRefused }
+                // Only the explanation of lost alarm access is worth more than this message.
+                if !(showsAlarmLoss && notice == .forbidden) { notice = .commandRefused }
                 await loadDiscovery(failingOnTransient: false)
             case let failure: fail(failure)
             }

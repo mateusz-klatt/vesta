@@ -1128,6 +1128,17 @@ final class AppStateTests: XCTestCase {
         await mock.setSceneError(nil)
         await app.allLights(on: true)
         XCTAssertNil(app.notice, "The next command that works clears the message")
+
+        await mock.setSceneError(.forbidden)
+        await app.allLights(on: true)
+        XCTAssertEqual(app.notice, .forbidden)
+        await mock.setSceneError(.http(400))
+        // The denial's permission recheck may make a command stale, so send until one counts.
+        for _ in 0..<100 where app.notice != .commandRefused {
+            await app.allLights(on: true)
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertEqual(app.notice, .commandRefused, "It replaces an older notice")
     }
 
     func testARefusedCommandStaysOnTheScreenWhenTheReloadFails() async {
