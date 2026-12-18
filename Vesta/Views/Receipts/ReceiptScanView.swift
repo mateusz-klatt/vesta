@@ -409,7 +409,7 @@ private struct ReceiptReviewStep: View {
                 } header: {
                     Text("Bank transaction")
                 } footer: {
-                    if flow.offeredCandidates.isEmpty {
+                    if flow.offeredCandidates.isEmpty, !flow.form.matchFieldsEdited {
                         Text("No matching transaction yet. You can save the receipt without one.")
                     }
                 }

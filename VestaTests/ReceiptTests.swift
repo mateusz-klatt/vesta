@@ -1532,6 +1532,25 @@ final class ReceiptFormTests: XCTestCase {
         XCTAssertTrue(try link(sameAmount))
     }
 
+    @MainActor
+    func testTheFormOffersNoMatchesWhileTheTotalIsEdited() async throws {
+        let flow = ReceiptFlow(api: MockReceiptsAPI(parseResult: try parsed()), janitor: ReceiptDraftJanitor())
+        flow.useText("Receipt text")
+        await flow.send()
+        let choice = try XCTUnwrap(flow.offeredChoice)
+        XCTAssertEqual(flow.candidateRows.count, 1)
+
+        let total = flow.form.total
+        flow.form.total = "9.98"
+        XCTAssertTrue(flow.offeredCandidates.isEmpty)
+        XCTAssertTrue(flow.candidateRows.isEmpty)
+        XCTAssertNil(flow.offeredChoice)
+
+        flow.form.total = total
+        XCTAssertEqual(flow.candidateRows.count, 1)
+        XCTAssertEqual(flow.offeredChoice, choice)
+    }
+
     func testWhitespaceOnlyShopEditKeepsTheLink() throws {
         let p = try parsed()
         var form = ReceiptForm(draft: p.draft, candidates: p.candidates)

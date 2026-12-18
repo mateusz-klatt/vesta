@@ -123,6 +123,7 @@ struct ReceiptForm: Equatable {
     }
 
     /// hestia refuses a match unless the receipt still has the total, currency and type it was found with.
+    /// It also limits the date, but most matches survive a small change of it.
     var amountEdited: Bool {
         normalizedTotal != ReceiptConfirmLines.normalizeConfirmTotal(parsedTotal)
             || currency != parsedCurrency || kind != parsedKind
