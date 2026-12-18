@@ -37,6 +37,16 @@ def load_answers() -> dict:
             "receipts.add", "receipts.edit", "receipts.match", "receipts.view", "view")],
         "expires_at": expiry.isoformat(timespec="seconds"),
     }
+    # Tomorrow, so that midnight during a run does not push it out of the list.
+    start, end = ((datetime.now() + timedelta(days=days)).date().isoformat() for days in (1, 2))
+    answers["GET /api/calendars/instances"] = {
+        "enabled": True, "truncated": False, "groups": [{"id": "example"}],
+        "instances": [{
+            "instance_id": "example-event", "event_id": "example-event", "revision": 1, "group": "example",
+            "summary": "Example event", "location": "", "start": {"date": start}, "end": {"date": end},
+            "all_day": True, "status": "confirmed", "recurrence_id": None,
+        }],
+    }
     return answers
 
 

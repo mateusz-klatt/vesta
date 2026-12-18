@@ -22,12 +22,15 @@ final class VestaSmokeTests: XCTestCase {
             XCTAssertTrue(row.waitForExistence(timeout: 20), "No receipts after launch \(launch)")
             if launch == 2 {
                 row.tap()
-                XCTAssertTrue(app.descendants(matching: .any)["receipts.detail"].firstMatch.waitForExistence(timeout: 10))
+                // The row opens the detail at once; only an answer brings its fields.
+                let shop = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Shop")).firstMatch
+                XCTAssertTrue(shop.waitForExistence(timeout: 20), "The receipt did not load")
                 goBack()
             }
             if launch == 3 {
                 app.buttons["Receipt groups"].firstMatch.tap()
                 XCTAssertTrue(app.navigationBars["Receipt groups"].waitForExistence(timeout: 10))
+                XCTAssertTrue(app.staticTexts["No receipt groups found"].waitForExistence(timeout: 20), "The groups did not load")
                 goBack()
             }
             finish("Review receipts, launch \(launch)")
@@ -35,15 +38,18 @@ final class VestaSmokeTests: XCTestCase {
 
         for _ in 1...2 {
             XCUIDevice.shared.press(.home)
+            _ = app.wait(for: .runningBackgroundSuspended, timeout: 10)
+            // activate() would start a dead app again and hide the crash.
+            XCTAssertNotEqual(app.state, .notRunning, "The app died in the background")
             app.activate()
             open("Review receipts")
+            XCTAssertTrue(app.buttons["receipts.row"].firstMatch.waitForExistence(timeout: 20), "No receipts after the background")
             finish("Review receipts after the background")
         }
         for screen in ["Budget", "Alarm", "Calendar", "Add receipt", "Settings"] {
             open(screen)
-            if screen == "Alarm" {
-                XCTAssertTrue(app.descendants(matching: .any)["alarm.armed"].firstMatch.waitForExistence(timeout: 20))
-            }
+            XCTAssertTrue(loaded(screen).waitForExistence(timeout: 20), "\(screen) did not load")
+            if screen == "Budget" { scrollToTransactions() }
             finish(screen)
         }
     }
@@ -73,6 +79,23 @@ final class VestaSmokeTests: XCTestCase {
         dismissPasswordOffer()
         XCTAssertTrue(home(screen).waitForExistence(timeout: 20), "No \(screen) button on Home")
         home(screen).tap()
+    }
+
+    /// Something each screen shows only once its answer is drawn; "Done" is there from the start.
+    private func loaded(_ screen: String) -> XCUIElement {
+        switch screen {
+        case "Budget": app.buttons["Previous month"].firstMatch
+        case "Alarm": app.descendants(matching: .any)["alarm.armed"].firstMatch
+        case "Calendar": app.staticTexts["Example event"].firstMatch
+        default: app.navigationBars[screen].firstMatch // Asks the server for nothing.
+        }
+    }
+
+    /// The charts and the transactions come below, with answers of their own.
+    private func scrollToTransactions() {
+        let row = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Sample Stream")).firstMatch
+        for _ in 0..<12 where !row.exists { app.swipeUp() }
+        XCTAssertTrue(row.exists, "Budget shows no transactions")
     }
 
     /// Takes a picture, closes the sheet and checks that Home answers again.

@@ -1754,12 +1754,6 @@
    "scan_limited": false
   }
  },
- "GET /api/calendars/instances": {
-  "enabled": false,
-  "groups": [],
-  "truncated": false,
-  "instances": []
- },
  "GET /api/alarm/status": {
   "mode": "disarmed",
   "mode_set_by": "example",
