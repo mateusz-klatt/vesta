@@ -130,6 +130,8 @@ final class AppState {
     private var capabilitiesGeneration = 0
     private var discoveryGeneration = 0
     private var refreshRevision = 0
+    /// The check that hestia answered with a 403.
+    private var refusedRefresh: RefreshSnapshot?
     /// Bumped when a user refresh starts or the session resets; only the latest refresh may clear `isRefreshing`.
     private var userRefreshToken = 0
     /// Discovery loads in start order, and the newest one whose snapshot was published: a load
@@ -1924,6 +1926,7 @@ final class AppState {
             case .unauthorized:
                 invalidateSession(features: features)
             case .forbidden:
+                refusedRefresh = snapshot
                 publishAuthorization(features: features, capabilities: nil)
                 pendingAlarmTap = nil
                 if phase == .connecting {
@@ -2159,16 +2162,16 @@ final class AppState {
     }
 
     /// Live updates stopped in the background. A check that fails for a moment, such as during a deploy, is tried again
-    /// while the app stays on screen (#148). A newer check or another session ends the retries.
+    /// while the app stays on screen (#148). A newer check is followed: it may fail too, or not do this follow-up.
     private func finishForegroundRefresh(_ first: CapabilityRefresh, lifecycle: Int) async {
         var refresh = first
         var backoff = Duration.seconds(1)
         while true {
             let fence = await refresh.task.value
-            guard lifecycle == lifecycleGeneration, matchesRefresh(refresh.snapshot) else { return }
-            if let fence {
-                guard isCurrent(fence) else { return }
-                if canViewIOC { startEvents() }
+            guard isForegroundFollowUpOwed(since: first.snapshot, lifecycle: lifecycle) else { return }
+            if let fence, isCurrent(fence), matchesRefresh(refresh.snapshot) {
+                // A pull to refresh may have started them already.
+                if canViewIOC, refresh.snapshot == first.snapshot || eventStage == nil { startEvents() }
                 try? await exchangeDeviceToken(reason: .refresh)
                 if isCurrent(fence), matchesRefresh(refresh.snapshot), lifecycle == lifecycleGeneration {
                     presence.refresh()
@@ -2176,14 +2179,19 @@ final class AppState {
                 }
                 return
             }
-            // Without permissions hestia has answered: it refused them, or the session ended.
-            guard phase == .ready, capabilities != nil else { return }
-            do { try await eventRetryDelay(backoff) } catch { return }
-            guard lifecycle == lifecycleGeneration, matchesRefresh(refresh.snapshot), phase == .ready, capabilities != nil,
-                  let next = beginCapabilityRefresh(source: .foreground) else { return }
+            if activeCapabilitiesRefresh == nil {
+                do { try await eventRetryDelay(backoff) } catch { return }
+                backoff = min(backoff * 2, .seconds(30))
+                guard isForegroundFollowUpOwed(since: first.snapshot, lifecycle: lifecycle) else { return }
+            }
+            guard let next = activeCapabilitiesRefresh ?? beginCapabilityRefresh(source: .foreground) else { return }
             refresh = next
-            backoff = min(backoff * 2, .seconds(30))
         }
+    }
+
+    private func isForegroundFollowUpOwed(since snapshot: RefreshSnapshot, lifecycle: Int) -> Bool {
+        lifecycle == lifecycleGeneration && phase == .ready && snapshot.session == sessionGeneration
+            && snapshot.origin == activeOrigin && refusedRefresh != currentRefreshSnapshot
     }
 
     /// Going to the background: drop the subscription (it would die anyway), so we

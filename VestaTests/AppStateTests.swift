@@ -1300,6 +1300,72 @@ final class AppStateTests: XCTestCase {
         await app.signOut()
     }
 
+    func testAFailedPullDuringThePauseDoesNotEndTheForegroundRetries() async throws {
+        let mock = MockHestiaAPI()
+        let events = RecordedEvents()
+        let retry = EventRetryGate()
+        let app = makeApp(mock: mock, events: events, retry: retry)
+        try await connectLive(app, mock: mock, events: events)
+        let features = try XCTUnwrap(app.serverFeatures)
+
+        app.enterBackground()
+        await mock.setProbeError(APIError.http(503))
+        app.enterForeground()
+        try await waitUntil("the first pause") { await retry.delays == [.seconds(1)] }
+        await app.refresh()
+        await retry.release()
+        try await waitUntil("the next pause") { await retry.delays == [.seconds(1), .seconds(2)] }
+
+        await mock.setFeatures(features)
+        await retry.release()
+        try await waitUntil("live updates") { events.isOpen(2) }
+        await retry.finish()
+        await app.signOut()
+    }
+
+    func testAFailedCapabilitiesRequestIsTriedAgain() async throws {
+        let mock = MockHestiaAPI()
+        let events = RecordedEvents()
+        let retry = EventRetryGate()
+        let app = makeApp(mock: mock, events: events, retry: retry)
+        try await connectLive(app, mock: mock, events: events)
+        let capabilities = try XCTUnwrap(app.capabilities)
+
+        app.enterBackground()
+        await mock.setCapabilitiesError(.http(503))
+        app.enterForeground()
+        try await waitUntil("the pause") { await retry.delays == [.seconds(1)] }
+        await mock.setCapabilities(capabilities)
+        await retry.release()
+        try await waitUntil("live updates") { events.isOpen(2) }
+        await retry.finish()
+        await app.signOut()
+    }
+
+    func testARefusalEndsTheForegroundRetriesUntilTheNextCheckFails() async throws {
+        let mock = MockHestiaAPI()
+        let events = RecordedEvents()
+        let retry = EventRetryGate()
+        let app = makeApp(mock: mock, events: events, retry: retry)
+        try await connectLive(app, mock: mock, events: events)
+
+        app.enterBackground()
+        await mock.setCapabilitiesError(.forbidden)
+        app.enterForeground()
+        try await waitUntil("the refusal") { app.capabilities == nil }
+        for _ in 0..<50 { await Task.yield() }
+        let afterRefusal = await retry.delays
+        XCTAssertEqual(afterRefusal, [], "hestia has answered")
+
+        // An earlier refusal says nothing about a check that hestia never answered.
+        app.enterBackground()
+        await mock.setProbeError(APIError.http(503))
+        app.enterForeground()
+        try await waitUntil("the pause") { await retry.delays == [.seconds(1)] }
+        await retry.finish()
+        await app.signOut()
+    }
+
     func testLeavingTheAppEndsTheForegroundRetries() async throws {
         let mock = MockHestiaAPI()
         let events = RecordedEvents()
