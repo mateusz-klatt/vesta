@@ -45,6 +45,17 @@ struct AlarmPushBinding: Codable, Equatable {
     var state: State
     var origin: URL? = nil
     var confirmed: Confirmation? = nil
+    /// IDs sent by earlier sign-ins whose reply never arrived, newest last. hestia may hold one of them until an upload
+    /// is confirmed.
+    var unconfirmed: [String]? = nil
+
+    private static let maximumUnconfirmed = 4
+
+    /// What a binding that replaces this one must keep accepting.
+    var unconfirmedForReplacement: [String]? {
+        let ids = (unconfirmed ?? []) + (state == .pending ? [id] : [])
+        return ids.isEmpty ? nil : Array(ids.suffix(Self.maximumUnconfirmed))
+    }
 
     var scopedID: String? { state == .legacyPending || state == .legacy ? nil : id }
 
@@ -170,7 +181,8 @@ final class AlarmPushRegistrar {
         let binding = store.registration
         if let boundOrigin = binding?.origin, !OriginMatcher.matches(boundOrigin, origin) { return false }
         // hestia may have stored a replacement whose reply was lost. Only hestia can echo this iPhone's random ID.
-        if let registrationID, binding?.scopedID == registrationID { return true }
+        if let registrationID, binding?.scopedID == registrationID
+            || binding?.unconfirmed?.contains(registrationID) == true { return true }
         switch lastConfirmedRegistration(binding) {
         case .scoped(let id): return registrationID == id
         case .legacy: return registrationID == nil
@@ -309,7 +321,8 @@ final class AlarmPushRegistrar {
             let previous = store.registration
             let sameOrigin = previous?.origin.map { OriginMatcher.matches($0, target.origin) } ?? true
             var binding = (sameOrigin && previous?.sessionKey == key ? previous : nil)
-                ?? AlarmPushBinding(sessionKey: key, id: Self.newRegistrationID(), state: .pending)
+                ?? AlarmPushBinding(sessionKey: key, id: Self.newRegistrationID(), state: .pending,
+                                    unconfirmed: sameOrigin ? previous?.unconfirmedForReplacement : nil)
             binding.confirmed = sameOrigin ? lastConfirmedRegistration(previous) : nil
             binding.origin = target.origin
             let fingerprint = registrationFingerprint(token: token, target: target, registrationID: binding.id)
@@ -318,6 +331,8 @@ final class AlarmPushRegistrar {
                 if desiredToken == token { desiredToken = nil }
                 continue
             }
+            // An earlier upload of this ID may have reached hestia without its reply.
+            let wasUncertain = previous?.id == binding.id && previous?.state == .pending
             binding.state = binding.scopedID == nil ? .legacyPending : .pending
             store.registration = binding
             var registration = AlarmPushRegistration(installID: store.installID, token: token, environment: environment,
@@ -328,6 +343,7 @@ final class AlarmPushRegistrar {
                     try await api.registerAlarmPush(registration, at: target)
                 } catch AlarmAPIError.pushRegistrationUnsupported where registration.registrationID != nil {
                     guard canFinishUpload(captured, target: target) else { return }
+                    if wasUncertain { binding.unconfirmed = binding.unconfirmedForReplacement }
                     binding.state = .legacyPending
                     store.registration = binding
                     registration.registrationID = nil
@@ -337,6 +353,7 @@ final class AlarmPushRegistrar {
                 // hestia confirms with ok:true and only echoes the ID in alerts.
                 binding.state = registration.registrationID == nil ? .legacy : .registered
                 binding.confirmed = registration.registrationID.map { .scoped($0) } ?? .legacy
+                binding.unconfirmed = nil
                 store.registration = binding
                 store.registeredFingerprint = fingerprint
                 notice = nil
