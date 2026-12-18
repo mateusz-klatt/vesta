@@ -1335,7 +1335,7 @@ final class DelegatedBudgetTests: XCTestCase {
         XCTAssertEqual(probed.supportsAlarmMemberAccess, false)
         XCTAssertEqual(transport.records.compactMap(\.contractVersion), ["0.76.0", "0.87.0", "0.103.0"])
 
-        // When 0.87.0 probe is unavailable (500 -> .legacy) or fails, base features survive cleanly without delegated budget.
+        // When 0.87.0 probe fails (500), base features survive cleanly without delegated budget.
         let failing087Transport = DelegatedProbeTransport { request, _ in
             guard request.path == "/api/auth/features" else { return (404, nil) }
             if request.headerFields[DelegatedFixture.contractHeader] == "0.87.0" { return (500, nil) }

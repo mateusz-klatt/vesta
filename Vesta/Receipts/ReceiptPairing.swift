@@ -1210,6 +1210,11 @@ extension ReceiptPairing {
         try store.removePendingRevocation(token)
     }
 
+    /// The token a feature rollback moved out of the active slot for this session, if any.
+    func rollbackToken(for session: BoundSession) -> StoredReceiptDeviceToken? {
+        (try? store.loadRollbackQuarantine())?.last { isBound($0, to: session) }
+    }
+
     private func removeRollbackToken(_ token: StoredReceiptDeviceToken) throws {
         var tokens = try store.loadRollbackQuarantine()
         let count = tokens.count

@@ -30,7 +30,7 @@ actor MockHestiaAPI: HestiaAPI, ReceiptsAPI, ReceiptReviewAPI {
     private(set) var capabilityRequests: [CapabilityRequest] = []
     private(set) var legacyVerificationRequests: [BoundSession] = []
     private(set) var logoutCredentials: [BoundSession] = []
-    private var probeResult: Result<ServerFeatures, URLError> = .success(.legacy)
+    private var probeResult: Result<ServerFeatures, any Error> = .success(.legacy)
     private var holdProbe = false
     private var probeGate: CheckedContinuation<Void, Never>?
     private var whoamiResult = Components.Schemas.WhoAmI(role: "operator", user: "u")
@@ -69,7 +69,7 @@ actor MockHestiaAPI: HestiaAPI, ReceiptsAPI, ReceiptReviewAPI {
     func setFeatures(_ features: Set<ServerFeature>) {
         setFeatures(.init(authContract: 2, features: features, qrOrigin: nil, isLegacy: false))
     }
-    func setProbeError(_ error: URLError) { probeResult = .failure(error) }
+    func setProbeError(_ error: any Error) { probeResult = .failure(error) }
     func setHoldProbe() { holdProbe = true }
     var isProbeHeld: Bool { probeGate != nil }
     func releaseProbe() {

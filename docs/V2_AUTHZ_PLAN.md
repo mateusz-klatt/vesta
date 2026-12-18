@@ -42,7 +42,7 @@ Hestia's redesign separates `browser` vs `native` v2 sessions (`credential_gener
 
 1. **`GET /api/auth/features`** `[Approved Wire — Part C §6]` (hestia PR 2):
    - Public, unauthenticated, `Cache-Control: no-store`. Returns `{"auth_contract": 2, "features": [...], "qr_origin": "https://…" | null}` (`features` is a subset of `"capabilities"`, `"qr_login"`, `"device_exchange"`, `"calendar_instances"`, `"budget_native_read"`).
-   - Servers older than PR 2 answer `401`, `403`, or `404` (`0.46.0` admin floor before routing). **Any response other than `200` carrying `auth_contract >= 2` means legacy:** use `whoami.role`, show no QR sign-in for that server, and skip `POST /api/auth/device-token`. **Never infer support from a `404` or `403` on `/api/me/capabilities`.**
+   - Servers older than PR 2 answer `401`, `403`, or `404` (`0.46.0` admin floor before routing). **`401`, `403`, `404`, `405` or a `200` with `auth_contract < 2` means legacy** (any other answer is an error and proves nothing, #145)**:** use `whoami.role`, show no QR sign-in for that server, and skip `POST /api/auth/device-token`. **Never infer support from a `404` or `403` on `/api/me/capabilities`.**
 
 2. **`GET /api/me/capabilities`** `[Approved Wire — Part B §5, Part C §1]` (hestia PR 2):
    - Authenticated, `Cache-Control: no-store`. Shape: `{"user": "…"|null, "installation_permissions": [...], "own_budget": {"permissions": [...], "can_view": bool, "can_use_receipts": bool, "can_manage_devices": bool}|null, "delegated_receipts": {"permissions": [...], "can_use": bool}|null, "household_available": bool}`.
@@ -107,7 +107,7 @@ struct ServerFeatures: Equatable, Sendable {
 ### 3.2 Pure Probe vs State Publication & `refreshRevision` Rules (Fixing Blocker 2)
 - **Pure network probe (`APIClient.probeFeatures(on origin: URL) async throws -> ServerFeatures`):**
   - Side-effect-free! Executes **only** unauthenticated `GET <origin>/api/auth/features` (`no-store`, zero `Authorization`, zero `Cookie`, `0` mutations on `AppState`).
-  - Non-200 HTTP (`401`/`403`/`404`/`5xx`), decode error, or `auth_contract < 2` → returns `.legacy`; `URLError` throws so caller decides (`connect()` → `.failed`, foreground → silent no-op).
+  - `401`/`403`/`404`/`405` or `auth_contract < 2` → returns `.legacy`; any other status, a decode error or `URLError` throws (#145), so caller decides (`connect()` → `.failed`, foreground → silent no-op).
 - **`refreshRevision: Int` rules:**
   - `AppState.beginRefresh(source: RefreshSource) -> Int`: increments `refreshRevision += 1` (and cancels older `activeCapabilitiesRefresh`) on `signOut()`, `saveAndConnect()`, commits, or higher-priority explicit refreshes (`initialAuth`, `foreground`, `userPull`); returns the new `refreshRevision` so callers (such as §7.2 hydration) use that exact revision!
   - Coalesced `.denial` refreshes share the active `refreshRevision` if one is already running.

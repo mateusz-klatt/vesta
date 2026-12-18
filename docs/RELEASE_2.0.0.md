@@ -30,7 +30,7 @@ that changes them. Tag only when every box is ticked.
 - [x] Xcode Cloud built `7f3a261` at 2026-11-25 14:46Z ("Archive - iOS": success). The build number is in App Store Connect.
 
 ### Gate 1 — older hestia (0.46.0 behaviour)
-Covered by the unit tests: the features probe gets a non-200 → falls back to `whoami.role`; password sign-in, IOC, and viewer read-only all work; zero native Budget requests. There's no live 0.46.0 server any more, so this gate is satisfied by `FeaturesProbeTests`, `Legacy110ContractTests` and `LegacyReceipts090ContractTests`.
+Covered by the unit tests: the features probe gets a 401, 403, 404 or 405 → falls back to `whoami.role`; password sign-in, IOC, and viewer read-only all work; zero native Budget requests. There's no live 0.46.0 server any more, so this gate is satisfied by `FeaturesProbeTests`, `Legacy110ContractTests` and `LegacyReceipts090ContractTests`.
 
 ### Gate 2 — owner UAT on the phone (production hestia with PR 3)
 Existing sessions keep working after `activate-sessions-v2`, so the upgrade doesn't sign you out. **Don't sign out before step 4.** In Vesta, signing out also unpairs the receipt device, and the exchange could then no longer keep the same device entry.

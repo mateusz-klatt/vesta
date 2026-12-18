@@ -39,6 +39,7 @@ final class PresenceReporter {
     private(set) var reportingRefused = false
     /// The credential hestia refused. Nothing more is sent with it until the app starts or comes to the foreground.
     @ObservationIgnored private var refusedTarget: PresenceReportTarget?
+    @ObservationIgnored private var isPaused = false
     /// The enrollment a manager removed. Nothing is reported for it until a new one replaces it.
     private(set) var withdrawal: PresenceWithdrawal?
     /// The last state hestia accepted in this launch.
@@ -519,6 +520,7 @@ final class PresenceReporter {
         location.stopMonitoring()
         scheduler?.cancel()
         isPairedAgain = false
+        isPaused = false
         if !keepingHome {
             store.clearHome()
             hasHome = false
@@ -526,6 +528,23 @@ final class PresenceReporter {
         notice = nil
         reportingRefused = false
         refusedTarget = nil
+    }
+
+    /// The grant is unknown, so crossings are not recorded for now. A place not sent by now may be wrong when reporting
+    /// resumes, and a wrong one could arm the alarm with someone at home: only a fresh sample may answer then.
+    func pauseReporting() {
+        isPaused = true
+        // The next sample counts as new, even if a background refresh already tried to send the same place.
+        revision += 1
+        cancelDrain()
+        dropPending()
+        retryAfter = nil
+    }
+
+    func resumeReporting() {
+        guard isPaused else { return }
+        isPaused = false
+        refresh()
     }
 
     /// A manager removed this iPhone's enrollment, so hestia withdrew `presence.report` from its token.

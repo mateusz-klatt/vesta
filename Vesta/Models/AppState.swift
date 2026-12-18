@@ -750,13 +750,15 @@ final class AppState {
     /// Settings shows the **Away alarm** section for either presence reporting or alarm notifications.
     var showsAwayAlarmSettings: Bool { showsPresenceSettings || showsAlarmPushSettings }
 
-    /// hestia's own permission list for the signed-in actor names no alarm.view. Grants derived from a role never name
-    /// it and prove nothing, and neither do anonymous capabilities during same-origin re-authentication.
-    private var isAlarmGrantGone: Bool {
+    /// hestia's own permission list for the signed-in actor lacks the grant. Capabilities derived from a role are no such
+    /// list and prove nothing, and neither do anonymous ones during same-origin re-authentication.
+    private func hasLostGrant(_ permission: Permission) -> Bool {
         guard let capabilities, serverFeatures?.supports(.capabilities) == true,
               sessionStore.currentSnapshot()?.actor?.isEmpty == false else { return false }
-        return !capabilities.installation.contains(.alarmView)
+        return !capabilities.installation.contains(permission)
     }
+
+    private var isAlarmGrantGone: Bool { hasLostGrant(.alarmView) }
 
     private var hasAlarmAccess: Bool {
         capabilities?.canViewAlarm(on: serverFeatures) == true
@@ -1625,7 +1627,11 @@ final class AppState {
         }
         // A fresh pair joins the alarm only once this iPhone can report: a silent one blocks auto-arm. A token
         // already enrolled stays so without Always, or Auto could arm with its user at home.
-        let isEnrolled = startingToken?.issuedPermissions?
+        // A failed features probe or a rollback may have moved that token aside; the exchange then rotates it from there.
+        // A retired token is replaced by a fresh pair instead, which that older token must not enroll.
+        let rotatesRollbackToken = startingToken == nil && reason != .retired && !presence.isUnpaired
+        let enrolledToken = rotatesRollbackToken ? receiptPairing.rollbackToken(for: session) : startingToken
+        let isEnrolled = enrolledToken?.issuedPermissions?
             .contains(Permission.presenceReport.rawValue) == true
         // Pairing by hand after Unpair can reuse the saved home.
         let manual = reason == .manual
@@ -1972,12 +1978,18 @@ final class AppState {
         else { activeReceiptReviewStore?.updateMatchAccess() }
         applyIOCGrant(published?.canViewIOC == true)
         openReceiptFlow?.updateMatchAccess()
-        // Fail closed: capabilities that no longer grant presence.report (or an older hestia) end reporting.
-        if let published, !published.installation.contains(.presenceReport), presence.isEnabled || presence.hasHome {
+        // Only hestia's own permission list without presence.report ends the choice (#145). Capabilities derived from a
+        // role never name it and prove nothing: reporting only pauses until the next real list.
+        if hasLostGrant(.presenceReport), presence.isEnabled || presence.hasHome {
             presence.stop(clearingOptIn: true)
-        } else if published != nil {
+        } else if let published {
             resumePresence(presenceBinding)
-            presence.deliverPending()
+            if published.installation.contains(.presenceReport), !published.isAuthOff {
+                presence.deliverPending()
+                presence.resumeReporting()
+            } else {
+                presence.pauseReporting()
+            }
         }
         withdrawPresenceIfNeeded()
         updateAlarmAccess()
@@ -2002,7 +2014,7 @@ final class AppState {
         }
         if capabilities != nil, alarmTarget() != nil {
             // Only hestia's own permission list without alarm.view ends the choice (#143). A contract rollback keeps it,
-            // and so do capabilities derived from a role: an older server or a failed features probe leads to those.
+            // and so do capabilities derived from a role: an older server or a proxy's 403 or 404 leads to those.
             // Anonymous capabilities during same-origin re-authentication say nothing about the previous actor.
             if isAlarmGrantGone, alarmPush.isEnabled || alarmPush.isBusy {
                 alarmPush.stop(target: nil)
