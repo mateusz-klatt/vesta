@@ -6,6 +6,7 @@ import SwiftUI
 struct TemperatureSlider: View {
     @Binding var celsius: Int
     let range: ClosedRange<Int>
+    var onEditing: (Bool) -> Void = { _ in /* only for callers that follow the drag */ }
     var onCommit: (Int) -> Void = { _ in /* no callback unless a caller opts in */ }
 
     var body: some View {
@@ -31,6 +32,7 @@ struct TemperatureSlider: View {
             in: bounds,
             step: 1
         ) { editing in
+            onEditing(editing)
             if !editing { onCommit(celsius) }
         }
         .tint(Self.color(forCelsius: celsius, in: range))

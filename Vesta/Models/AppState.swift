@@ -2468,7 +2468,7 @@ final class AppState {
     @discardableResult
     private func run(on item: IdentifiedDevice, _ action: @Sendable (any HestiaAPI, Int) async throws -> Void) async -> Bool {
         guard let node = Int(item.id) else { return false }
-        await runControl { _ in try await action(api, node) }
+        return await runControl { _ in try await action(api, node) }
     }
 
     @discardableResult
@@ -2476,7 +2476,7 @@ final class AppState {
         await runControl { _ in try await api.scene(op, value: value) }
     }
 
-    /// - Returns: whether hestia refused the command while the app stays on its screen.
+    /// - Returns: whether hestia refused the command, also when the access has changed since it was sent.
     @discardableResult
     private func runControl(_ action: (Fence) async throws -> Void) async -> Bool {
         let fence = currentFence
@@ -2488,21 +2488,20 @@ final class AppState {
             await loadDiscovery(failingOnTransient: true)
             return false
         } catch {
-            guard isCurrent(fence), !APIError.isCancellation(error) else { return false }
-            switch APIError.wrap(error) {
-            case .forbidden:
-                reportDenial()
-                return true
+            let failure = APIError.wrap(error)
+            let refused = failure == .forbidden || failure == .http(400)
+            guard isCurrent(fence), !APIError.isCancellation(error) else { return refused }
+            switch failure {
+            case .forbidden: reportDenial()
             case .unauthorized: invalidateSession()
             case .http(400):
                 // hestia answers and refuses only this command. The device may be gone from a newer list.
                 // Only the explanation of lost alarm access is worth more than this message.
                 if !(showsAlarmLoss && notice == .forbidden) { notice = .commandRefused }
                 await loadDiscovery(failingOnTransient: false)
-                return true
-            case let failure: fail(failure)
+            default: fail(failure)
             }
-            return false
+            return refused
         }
     }
 

@@ -1147,6 +1147,18 @@ final class AppStateTests: XCTestCase {
         XCTAssertEqual(app.notice, .commandRefused, "It replaces an older notice")
     }
 
+    func testARefusalMovesTheSliderOnlyAfterItsLastCommandAndWithoutAFinger() {
+        var commands = SliderCommands()
+        let first = commands.start()
+        XCTAssertTrue(commands.mayReset(after: first))
+        commands.isEditing = true
+        XCTAssertFalse(commands.mayReset(after: first), "Being dragged again")
+        commands.isEditing = false
+        let second = commands.start()
+        XCTAssertFalse(commands.mayReset(after: first), "A newer command is on its way")
+        XCTAssertTrue(commands.mayReset(after: second))
+    }
+
     func testSliderCommandsReportWhetherTheyWereRefused() async {
         for (error, refused) in [(nil, false), (.http(400), true), (.forbidden, true), (.http(503), false)] as [(APIError?, Bool)] {
             let commands: [(String, (AppState) async -> Bool)] = [

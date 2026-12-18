@@ -485,7 +485,7 @@ private struct WholeHomeCard: View {
 private struct AllBlindsSlider: View {
     @Environment(AppState.self) private var app
     @State private var percent: Double
-    @State private var isEditing = false
+    @State private var commands = SliderCommands()
     @State private var isSending = false
 
     init(initial: Int) { _percent = State(initialValue: Double(initial)) }
@@ -493,13 +493,15 @@ private struct AllBlindsSlider: View {
     var body: some View {
         HStack(spacing: 10) {
             Slider(value: $percent, in: 0...100, step: 1) { editing in
-                isEditing = editing
+                commands.isEditing = editing
                 if !editing {
+                    let command = commands.start(), value = Int(percent)
                     Task {
                         isSending = true
-                        let refused = await app.setAllBlinds(percent: Int(percent))
+                        let refused = await app.setAllBlinds(percent: value)
                         isSending = false
-                        if refused, !isEditing { percent = Double(app.averageBlindPercent ?? 50) }
+                        guard refused, commands.mayReset(after: command) else { return }
+                        percent = Double(app.averageBlindPercent ?? 50)
                     }
                 }
             }
@@ -513,7 +515,7 @@ private struct AllBlindsSlider: View {
             // the handle — but never fight an active drag or an in-flight send, or a
             // stray snapshot would yank the handle out from under the user (this mirrors
             // hestia's `busy || activeElement === slider` re-sync skip).
-            guard !isEditing, !isSending, let average else { return }
+            guard !commands.isEditing, !isSending, let average else { return }
             percent = Double(average)
         }
     }
@@ -521,7 +523,7 @@ private struct AllBlindsSlider: View {
     // Show the live handle % while dragging; otherwise the reported average, or a dash
     // when no blind reports a position (never a fabricated "50 %").
     private var readout: String {
-        if isEditing || app.averageBlindPercent != nil { return "\(Int(percent))%" }
+        if commands.isEditing || app.averageBlindPercent != nil { return "\(Int(percent))%" }
         return "—"
     }
 }
@@ -631,7 +633,7 @@ private struct BlindRow: View {
     @Environment(AppState.self) private var app
     let item: IdentifiedDevice
     @State private var percent: Double
-    @State private var isEditing = false
+    @State private var commands = SliderCommands()
 
     init(item: IdentifiedDevice) {
         self.item = item
@@ -653,10 +655,11 @@ private struct BlindRow: View {
                 positionLabel.font(.caption).foregroundStyle(Theme.textSecondary)
             }
             Slider(value: $percent, in: 0...100, step: 1) { editing in
-                isEditing = editing
+                commands.isEditing = editing
                 if !editing {
+                    let command = commands.start(), value = Int(percent)
                     Task {
-                        guard await app.setCover(item, percent: Int(percent)), !isEditing,
+                        guard await app.setCover(item, percent: value), commands.mayReset(after: command),
                               let current = app.allDevices.first(where: { $0.id == item.id }) else { return }
                         percent = Self.percent(current)
                     }
@@ -683,6 +686,7 @@ private struct ThermostatRow: View {
     @Environment(AppState.self) private var app
     let item: IdentifiedDevice
     @State private var target: Int
+    @State private var commands = SliderCommands()
 
     init(item: IdentifiedDevice) {
         self.item = item
@@ -709,10 +713,10 @@ private struct ThermostatRow: View {
                 Text("Target \(app.formatSetpoint(target))").font(.caption).foregroundStyle(Theme.textSecondary)
                 Spacer()
             }
-            TemperatureSlider(celsius: $target, range: 4...28) { value in
+            TemperatureSlider(celsius: $target, range: 4...28, onEditing: { commands.isEditing = $0 }) { value in
+                let command = commands.start()
                 Task {
-                    // A target that has changed since belongs to a newer drag.
-                    guard await app.setThermostat(item, celsius: value), target == value,
+                    guard await app.setThermostat(item, celsius: value), commands.mayReset(after: command),
                           let current = app.allDevices.first(where: { $0.id == item.id }) else { return }
                     target = Self.target(current)
                 }
