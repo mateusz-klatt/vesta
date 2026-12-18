@@ -586,9 +586,12 @@ final class AlarmPushRegistrarTests: XCTestCase {
         let pending = try XCTUnwrap(store.registration?.id)
         XCTAssertEqual(store.registration?.state, .pending)
         XCTAssertTrue(registrar.acceptsAlert(registrationID: nil, at: AlarmFixture.origin))
-        XCTAssertFalse(registrar.acceptsAlert(registrationID: pending, at: AlarmFixture.origin))
+        XCTAssertTrue(registrar.acceptsAlert(registrationID: pending, at: AlarmFixture.origin),
+                      "hestia may have stored it before the reply was lost")
+        XCTAssertFalse(registrar.acceptsAlert(registrationID: pending, at: AlarmFixture.otherOrigin))
 
         await registrar.setEnabled(false)
+        XCTAssertFalse(registrar.acceptsAlert(registrationID: pending, at: AlarmFixture.origin))
         await registrar.joinPendingWrites()?.value
         let deletes = await api.deletedRegistrationIDs
         let liveRegistration = await api.liveRegistration
@@ -2403,6 +2406,60 @@ final class AlarmAppTests: XCTestCase {
         XCTAssertTrue(screen.isCleared)
     }
 
+    func testConfirmedRollbackStopsAPreservedOptInEvenIfTheCapabilityCheckFails() async throws {
+        let pushStore = MemoryAlarmPushStore(installID: AlarmFixture.installID)
+        pushStore.isEnabled = true
+        pushStore.registeredFingerprint = "fixture-fingerprint"
+        let harness = try await makeHarness(
+            capabilities: AlarmFixture.capabilities(view: true, manager: false, user: "member"),
+            features: AlarmFixture.unknownServerFeatures, pushStore: pushStore
+        )
+        let app = harness.app
+        XCTAssertTrue(app.alarmPush.isEnabled)
+
+        await harness.mock.setFeatures(AlarmFixture.olderServerFeatures)
+        await harness.mock.setCapabilitiesError(.http(503))
+        await app.refresh()
+
+        XCTAssertEqual(app.phase, .ready)
+        XCTAssertEqual(app.serverFeatures?.supportsAlarmMemberAccess, false)
+        XCTAssertFalse(app.alarmPush.isEnabled)
+        XCTAssertFalse(pushStore.isEnabled)
+        XCTAssertNil(pushStore.registeredFingerprint)
+        XCTAssertEqual(harness.log.count("unregister"), 1)
+    }
+
+    func testConfirmedOlderServerKeepsAnAdministratorsPushIfTheCapabilityCheckFails() async throws {
+        let harness = try await makeHarness(
+            capabilities: AlarmFixture.capabilities(view: true), features: AlarmFixture.unknownServerFeatures
+        )
+        let app = harness.app
+        try await enablePush(harness)
+        await harness.mock.setFeatures(AlarmFixture.olderServerFeatures)
+        await harness.mock.setCapabilitiesError(.http(503))
+        await app.refresh()
+
+        XCTAssertTrue(app.canViewAlarm)
+        XCTAssertTrue(app.alarmPush.isEnabled)
+        XCTAssertEqual(harness.log.count("unregister"), 0)
+    }
+
+    func testRollbackFoundByAPullKeepsTheExplanationUntilTheNextPull() async throws {
+        let harness = try await makeHarness(
+            capabilities: AlarmFixture.capabilities(view: true, manager: false, user: "member")
+        )
+        let app = harness.app
+        let screen = try XCTUnwrap(app.makeAlarmStore())
+        await harness.mock.setFeatures(AlarmFixture.olderServerFeatures)
+        await app.refresh()
+
+        XCTAssertTrue(screen.isCleared)
+        XCTAssertEqual(app.notice, .forbidden)
+
+        await app.refresh()
+        XCTAssertNil(app.notice)
+    }
+
     func testOlderServerHidesTheAlarmWithoutRequests() async throws {
         let harness = try await makeHarness(capabilities: nil, features: .legacy)
         let app = harness.app
@@ -2891,7 +2948,7 @@ final class AlarmAppTests: XCTestCase {
         let pending = try XCTUnwrap(posts.last?.0.registrationID)
         XCTAssertNotEqual(pending, originalID)
         XCTAssertTrue(app.handleAlarmPush(.received(registrationID: originalID)))
-        XCTAssertFalse(app.handleAlarmPush(.received(registrationID: pending)))
+        XCTAssertTrue(app.handleAlarmPush(.received(registrationID: pending)))
 
         try tokens.save(Self.pairedToken)
         let target = try XCTUnwrap(app.receiptUnpairTarget())

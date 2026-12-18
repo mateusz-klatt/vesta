@@ -169,6 +169,8 @@ final class AlarmPushRegistrar {
         guard isEnabled else { return false }
         let binding = store.registration
         if let boundOrigin = binding?.origin, !OriginMatcher.matches(boundOrigin, origin) { return false }
+        // hestia may have stored a replacement whose reply was lost. Only hestia can echo this iPhone's random ID.
+        if let registrationID, binding?.scopedID == registrationID { return true }
         switch lastConfirmedRegistration(binding) {
         case .scoped(let id): return registrationID == id
         case .legacy: return registrationID == nil
