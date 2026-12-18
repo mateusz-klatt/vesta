@@ -483,6 +483,8 @@ final class VestaUATFlowTests: XCTestCase {
             return
         }
         waitForSpinners()
+        // An interrupted run can leave it armed, and hestia keeps the mode.
+        if modeSegment("Armed").isSelected { disarm() }
         settle()
         capture(.alarm)
 
@@ -493,13 +495,12 @@ final class VestaUATFlowTests: XCTestCase {
             } else {
                 skip(.alarmArmed, "The alarm did not arm")
             }
-            XCTAssertTrue(setMode("Disarmed", confirm: "Disarm")
-                          && app.staticTexts["The alarm is not armed"].waitForExistence(timeout: 10),
-                          "The devstack's alarm was left armed")
         } else {
-            skip(.alarmArmConfirm, "No confirmation for Armed (read-only, or already armed)")
+            skip(.alarmArmConfirm, "No confirmation for Armed (read-only)")
             skip(.alarmArmed, "The alarm was not armed")
         }
+        // Only a read-only account can't disarm; it can't have armed either.
+        if !app.staticTexts["You can view the alarm but not change it."].exists { disarm() }
 
         let devices = app.buttons["alarm.devices"].firstMatch
         if scrollTo(devices), drillDown(devices, expecting: app.navigationBars["Presence devices"]) {
@@ -513,8 +514,21 @@ final class VestaUATFlowTests: XCTestCase {
         closeSheet()
     }
 
+    private func modeSegment(_ mode: String) -> XCUIElement { app.segmentedControls.buttons[mode].firstMatch }
+
+    /// The selected segment follows hestia's answer, so an old "not armed" text can't pass for a disarm.
+    private func disarm() {
+        let disarmed = modeSegment("Disarmed")
+        _ = setMode("Disarmed", confirm: "Disarm")
+        let deadline = Date().addingTimeInterval(15)
+        while !(disarmed.exists && disarmed.isEnabled && disarmed.isSelected), Date() < deadline { settle(0.25) }
+        XCTAssertTrue(disarmed.exists && disarmed.isEnabled && disarmed.isSelected
+                      && app.staticTexts["The alarm is not armed"].waitForExistence(timeout: 5),
+                      "The devstack's alarm was left armed")
+    }
+
     private func setMode(_ mode: String, confirm: String, capturing screen: Screen? = nil) -> Bool {
-        let segment = app.segmentedControls.buttons[mode].firstMatch
+        let segment = modeSegment(mode)
         guard segment.waitForExistence(timeout: 5), waitForEnabled(segment), !segment.isSelected else { return false }
         segment.tap()
         let button = app.buttons[confirm].firstMatch

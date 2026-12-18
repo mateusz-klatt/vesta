@@ -8,7 +8,7 @@ not part of `make test`, the `Vesta` scheme or CI. It runs only through
 The `UAT` configuration is a Debug-type configuration that adds the `VESTA_UAT`
 compilation condition. Only it compiles in the app's UAT seams
 (`Vesta/Services/UATSeam.swift`: the sign-in hook in `ConnectView`, the
-receipt-text fixture in `ReceiptScanView`, and the `device-tokens` /
+receipt-text fixture in `ReceiptScanView`, a fixed account name on Home, and the `device-tokens` /
 `session-jtis` handoff recorders). Debug and Release builds don't contain
 them; only the seams' side-effect-free checks are in every build, for unit tests.
 
@@ -147,7 +147,8 @@ A screen the seed can't reach is skipped with a logged reason, not a failure.
 The run fails only when the core path breaks: a non-loopback `UAT_BASE_URL` or no
 hestia answering there, no Connect screen, a signed-in session already present at
 launch, no login screen, sign-in doesn't reach Home (unreadable credentials file,
-or not the fixture account), the session doesn't survive a relaunch, or
+or not the fixture account), the session doesn't survive a relaunch, the devstack's
+alarm can't be disarmed again, or
 sign-out doesn't return to the login/server screen.
 
 ## Parity rule
@@ -269,8 +270,9 @@ lock is released last.
   `VESTA_UAT_ORIGIN=<origin>` in its launch environment, and the seam signs in once
   without putting either value into a text field. The test never types or reads a
   value, and no field holds one. XCTest can still write a whole screen's texts into its
-  diagnostics, and the scan refuses the run if it finds the account's name there. The
-  alarm's household list shows that name, so the flow doesn't open the alarm. The scan
+  diagnostics, and the scan refuses the run if it finds the account's name there. So UAT
+  builds show a fixed name on Home, and the account must have no presence device of its
+  own, because the alarm's household list would show its login. The scan
   can't read names in a screenshot's pixels.
 - The receipt text for 28/29 is synthetic and comes from the launch environment
   (`VESTA_UAT_RECEIPT_TEXT`). In the UAT configuration "Paste text" uses only that
