@@ -53,7 +53,7 @@ struct AlarmPushBinding: Codable, Equatable {
 
     /// What a binding that replaces this one must keep accepting.
     var unconfirmedForReplacement: [String]? {
-        let ids = (unconfirmed ?? []) + (state == .pending ? [id] : [])
+        let ids = (unconfirmed ?? []).filter { $0 != id } + (state == .pending ? [id] : [])
         return ids.isEmpty ? nil : Array(ids.suffix(Self.maximumUnconfirmed))
     }
 

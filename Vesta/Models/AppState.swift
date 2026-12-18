@@ -750,6 +750,12 @@ final class AppState {
     /// Settings shows the **Away alarm** section for either presence reporting or alarm notifications.
     var showsAwayAlarmSettings: Bool { showsPresenceSettings || showsAlarmPushSettings }
 
+    /// hestia's own permission list names no alarm.view. Grants derived from a role never name it and prove nothing.
+    private var isAlarmGrantGone: Bool {
+        guard let capabilities, serverFeatures?.supports(.capabilities) == true else { return false }
+        return !capabilities.installation.contains(.alarmView)
+    }
+
     private var hasAlarmAccess: Bool {
         capabilities?.canViewAlarm(on: serverFeatures) == true
             && sessionStore.currentSnapshot()?.actor?.isEmpty == false
@@ -944,7 +950,9 @@ final class AppState {
             // for the registration hestia still has after a 401. Explicit sign-out clears the local opt-in.
             let awaitingAccess = needsSessionRestore || (phase == .connecting && capabilities == nil)
                 || (alarmTarget() == nil && capabilities?.isAuthOff != true)
-            guard canViewAlarm || awaitingAccess,
+            // A rollback or a failed features probe hides the alarm screen, but hestia still decides who gets an alert.
+            let mayStillHoldGrant = capabilities != nil && alarmTarget() != nil && !isAlarmGrantGone
+            guard canViewAlarm || awaitingAccess || mayStillHoldGrant,
                   alarmPush.acceptsAlert(registrationID: id, at: activeOrigin) else { return false }
             activeAlarmStore?.liveEventReceived()
             return true
@@ -1993,13 +2001,11 @@ final class AppState {
             // A tap still waiting behind a sheet must not open the screen after a later grant.
             if capabilities != nil { pendingAlarmTap = nil }
         }
-        if let capabilities, alarmTarget() != nil {
+        if capabilities != nil, alarmTarget() != nil {
             // Only hestia's own permission list without alarm.view ends the choice (#143). A contract rollback keeps it,
             // and so do capabilities derived from a role: an older server or a failed features probe leads to those.
             // Anonymous capabilities during same-origin re-authentication say nothing about the previous actor.
-            let grantIsGone = serverFeatures?.supports(.capabilities) == true
-                && !capabilities.installation.contains(.alarmView)
-            if grantIsGone, alarmPush.isEnabled || alarmPush.isBusy {
+            if isAlarmGrantGone, alarmPush.isEnabled || alarmPush.isBusy {
                 alarmPush.stop(target: nil)
             } else {
                 alarmPush.bind(account: presenceBinding?.accountDigest)
