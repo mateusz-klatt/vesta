@@ -322,7 +322,8 @@ final class FeaturesProbeTests: XCTestCase {
         XCTAssertTrue(features.supports(.deviceExchange))
         XCTAssertNil(features.supportsAlarmMemberAccess)
         let requested = await transport.probedVersions
-        XCTAssertEqual(requested, ["0.76.0", "0.74.0", "0.103.0"])
+        // 0.87.0 is the separate budget probe, which the first answer allows.
+        XCTAssertEqual(requested, ["0.76.0", "0.74.0", "0.87.0", "0.103.0"])
     }
 
     func testQROriginMatchesCanonicalScanAndRejectsMalformedOrigins() async throws {
