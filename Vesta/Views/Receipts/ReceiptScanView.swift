@@ -390,7 +390,7 @@ private struct ReceiptReviewStep: View {
                         Text("Shop or NIP changed, so these matches no longer apply. Save without a link, or go back and read the text again.")
                             .font(.footnote).foregroundStyle(Theme.textSecondary)
                     } else {
-                        Picker("Bank transaction", selection: Binding(get: { flow.form.candidate }, set: { flow.chooseCandidate($0) })) {
+                        Picker("Bank transaction", selection: Binding(get: { flow.offeredChoice }, set: { flow.chooseCandidate($0) })) {
                             Text("Don’t link").tag(ReceiptForm.CandidateID?.none)
                             ForEach(flow.candidateRows, id: \.candidate.candidateToken) { row in
                                 VStack(alignment: .leading, spacing: 2) {
@@ -409,7 +409,7 @@ private struct ReceiptReviewStep: View {
                 } header: {
                     Text("Bank transaction")
                 } footer: {
-                    if flow.candidates.isEmpty {
+                    if flow.offeredCandidates.isEmpty {
                         Text("No matching transaction yet. You can save the receipt without one.")
                     }
                 }

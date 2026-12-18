@@ -61,6 +61,9 @@ struct ReceiptForm: Equatable {
     /// so editing either one invalidates every match shown.
     private(set) var parsedShopName = ""
     private(set) var parsedNIP = ""
+    private var parsedTotal = ""
+    private var parsedCurrency = "PLN"
+    private var parsedKind: ReceiptConfirmRequest.ReceiptKindPayload = .purchase
     private var documentKind: BudgetReceiptSummaryWire.DocumentKindPayload?
     private(set) var canConfirmStatus = true
     private(set) var canConfirmKind = true
@@ -91,6 +94,9 @@ struct ReceiptForm: Equatable {
         time = summary.receiptTime ?? ""
         total = summary.totalAmount ?? ""
         currency = summary.currency ?? "PLN"
+        parsedTotal = total
+        parsedCurrency = currency
+        parsedKind = kind
         payment = summary.paymentMethod.flatMap(ReceiptConfirmRequest.PaymentMethodPayload.init(rawValue:)) ?? .unknown
         documentKind = summary.documentKind
         canConfirmStatus = summary.status != .unknown
@@ -114,6 +120,12 @@ struct ReceiptForm: Equatable {
     /// whitespace-only edit keeps the match.
     var matchFieldsEdited: Bool {
         outgoingShopName != ReceiptConfirmLines.normalizeConfirmName(parsedShopName) || nip != parsedNIP
+    }
+
+    /// hestia refuses a match unless the receipt still has the total, currency and type it was found with.
+    var amountEdited: Bool {
+        normalizedTotal != ReceiptConfirmLines.normalizeConfirmTotal(parsedTotal)
+            || currency != parsedCurrency || kind != parsedKind
     }
 
     /// The shop name exactly as confirm sends it: card-redacted, normalised
@@ -164,7 +176,7 @@ struct ReceiptForm: Equatable {
     func request(receiptID: String, version: Int, candidates: [ReceiptCandidate]) -> ReceiptConfirmRequest? {
         guard hasValidHeader, let day, let total = normalizedTotal,
               case .success(let plan) = linePlan(total: total) else { return nil }
-        let chosen = canLink && !matchFieldsEdited ? candidates.first { CandidateID($0) == candidate } : nil
+        let chosen = canLink && !matchFieldsEdited && !amountEdited ? candidates.first { CandidateID($0) == candidate } : nil
         // A conflicting FX candidate can't be linked; refuse rather than silently save unlinked.
         if chosen?.isFXConflicting == true { return nil }
         // Free text leaves the phone too: the same card redaction applies.
@@ -313,7 +325,10 @@ final class ReceiptFlow {
 
     var canMatchReceipts: Bool { isScopeCurrent(scope) && allowsMatching() }
     var candidates: [ReceiptCandidate] { canMatchReceipts ? parsed?.candidates ?? [] : [] }
-    var candidateRows: [ReceiptCandidateLabels.Row] { ReceiptCandidateLabels.scanRows(for: candidates) }
+    /// The matches that can still be chosen. The chosen one comes back when an edit is undone.
+    var offeredCandidates: [ReceiptCandidate] { form.amountEdited ? [] : candidates }
+    var offeredChoice: ReceiptForm.CandidateID? { form.amountEdited ? nil : form.candidate }
+    var candidateRows: [ReceiptCandidateLabels.Row] { ReceiptCandidateLabels.scanRows(for: offeredCandidates) }
     var overlapReviewMessage: LocalizedStringResource? {
         switch overlapReview {
         case .textAlignment:
