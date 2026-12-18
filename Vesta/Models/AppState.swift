@@ -750,13 +750,15 @@ final class AppState {
     /// Settings shows the **Away alarm** section for either presence reporting or alarm notifications.
     var showsAwayAlarmSettings: Bool { showsPresenceSettings || showsAlarmPushSettings }
 
-    /// hestia's own permission list for the signed-in actor names no alarm.view. Grants derived from a role never name
-    /// it and prove nothing, and neither do anonymous capabilities during same-origin re-authentication.
-    private var isAlarmGrantGone: Bool {
+    /// hestia's own permission list for the signed-in actor lacks the grant. Capabilities derived from a role are no such
+    /// list and prove nothing, and neither do anonymous ones during same-origin re-authentication.
+    private func hasLostGrant(_ permission: Permission) -> Bool {
         guard let capabilities, serverFeatures?.supports(.capabilities) == true,
               sessionStore.currentSnapshot()?.actor?.isEmpty == false else { return false }
-        return !capabilities.installation.contains(.alarmView)
+        return !capabilities.installation.contains(permission)
     }
+
+    private var isAlarmGrantGone: Bool { hasLostGrant(.alarmView) }
 
     private var hasAlarmAccess: Bool {
         capabilities?.canViewAlarm(on: serverFeatures) == true
@@ -1972,8 +1974,9 @@ final class AppState {
         else { activeReceiptReviewStore?.updateMatchAccess() }
         applyIOCGrant(published?.canViewIOC == true)
         openReceiptFlow?.updateMatchAccess()
-        // Fail closed: capabilities that no longer grant presence.report (or an older hestia) end reporting.
-        if let published, !published.installation.contains(.presenceReport), presence.isEnabled || presence.hasHome {
+        // Only hestia's own permission list without presence.report ends the choice (#145). Capabilities derived from a
+        // role never name it and prove nothing; hestia still checks every report.
+        if hasLostGrant(.presenceReport), presence.isEnabled || presence.hasHome {
             presence.stop(clearingOptIn: true)
         } else if published != nil {
             resumePresence(presenceBinding)

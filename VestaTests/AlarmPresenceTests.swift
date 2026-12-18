@@ -3433,6 +3433,49 @@ final class AlarmPresenceAppTests: XCTestCase {
         XCTAssertFalse(optIns.contains(true))
     }
 
+    func testCapabilitiesFromARoleKeepTheChoiceAndHestiasOwnListEndsIt() async throws {
+        let harness = try await makeHarness(token: PresenceFixture.token(presence: true))
+        let app = harness.app
+        // What a 403 or 404 on the features probe leads to: no features, and grants from the role.
+        await harness.mock.setFeatures(.legacy)
+        await harness.mock.setCapabilities(Capabilities.fromLegacyRole(role: "admin", user: "owner"))
+        await app.refresh()
+        XCTAssertFalse(app.showsPresenceSettings)
+        XCTAssertTrue(app.presence.isEnabled)
+        XCTAssertTrue(harness.store.isEnabled)
+        XCTAssertNotNil(harness.store.loadHome())
+        XCTAssertNotNil(harness.location.monitored)
+        XCTAssertNil(app.presence.pendingWithdrawal)
+        XCTAssertEqual(harness.tokens.load()?.issuedPermissions?.contains(Permission.presenceReport.rawValue), true)
+
+        await harness.mock.setFeatures(PresenceFixture.features)
+        await harness.mock.setCapabilities(PresenceFixture.capabilities(presence: true))
+        await app.refresh()
+        XCTAssertTrue(app.showsPresenceSettings)
+        app.presence.handle(.exited)
+        try await waitUntil("reported after the next good answer") { await harness.api.states.contains(.away) }
+        let optIns = await harness.pairingAPI.optIns
+        XCTAssertFalse(optIns.contains(false), "No exchange may drop presence.report")
+
+        await harness.mock.setCapabilities(PresenceFixture.capabilities(presence: false))
+        await app.refresh()
+        XCTAssertFalse(app.presence.isEnabled)
+        XCTAssertNil(harness.store.loadHome())
+        XCTAssertNil(harness.location.monitored)
+    }
+
+    func testAnotherAccountOnAnOlderServerStillEndsTheChoice() async throws {
+        let harness = try await makeHarness(token: nil)
+        let app = harness.app
+        XCTAssertTrue(app.saveAndConnect(PresenceFixture.origin.absoluteString))
+        await harness.mock.setFeatures(.legacy)
+        await harness.mock.setCapabilities(Capabilities.fromLegacyRole(role: "admin", user: "second"))
+        await app.login(user: "second", password: "fake-password")
+        XCTAssertFalse(app.presence.isEnabled)
+        XCTAssertNil(harness.store.loadHome())
+        XCTAssertNil(harness.location.monitored)
+    }
+
     func testOlderServerHidesTheSectionWithoutCalls() async throws {
         let harness = try await makeHarness(token: nil, capabilities: nil, features: .legacy)
         let app = harness.app

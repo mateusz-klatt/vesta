@@ -232,7 +232,7 @@ final class FeaturesProbeTests: XCTestCase {
     }
 
     func testLegacyFeaturesStatusesUseWhoamiOnly() async throws {
-        for status in [401, 403, 404] {
+        for status in [401, 403, 404, 405] {
             let transport = AuthContractTransport([
                 featuresPath: .init(status),
                 whoamiPath: .init(200, #"{"user":"viewer","role":"viewer"}"#),
@@ -295,13 +295,34 @@ final class FeaturesProbeTests: XCTestCase {
         ))
     }
 
-    func testUnsupportedMalformedAndNon200FeaturesAreLegacy() async throws {
+    func testAnUnsupportedAuthContractIsLegacy() async throws {
         let unsupported = try await decodeFeatures(#"{"auth_contract":1,"features":["capabilities"],"qr_origin":null}"#)
         XCTAssertEqual(unsupported, .legacy)
-        let malformed = try await decodeFeatures(#"{"auth_contract":2,"features":false,"qr_origin":null}"#)
-        XCTAssertEqual(malformed, .legacy)
-        let non200 = try await decodeFeatures(#"{"auth_contract":2,"features":["capabilities"],"qr_origin":null}"#, status: 500)
-        XCTAssertEqual(non200, .legacy)
+    }
+
+    func testATemporaryOrUnreadableAnswerIsNotAnOldServer() async throws {
+        for status in [429, 500, 502, 503, 504] {
+            await XCTAssertThrowsErrorEqual(try await decodeFeatures("{}", status: status), APIError.http(status))
+        }
+        for body in [#"{"auth_contract":2,"features":false,"qr_origin":null}"#, "<html>Back soon</html>"] {
+            do {
+                _ = try await decodeFeatures(body)
+                XCTFail("Expected an error for \(body)")
+            } catch {
+                XCTAssertTrue(error is APIError, "\(error)")
+            }
+        }
+    }
+
+    func testAFailedSecondVersionKeepsTheFirstAnswer() async throws {
+        let transport = AuthContractTransport([featuresPath: .init(503)], featureReplies: [
+            "0.76.0": featureReply(flags: [:], nativeFeatures: true),
+        ])
+        let features = try await APIClient(transport: transport).probeFeatures(on: probeOrigin)
+        XCTAssertTrue(features.supports(.deviceExchange))
+        XCTAssertNil(features.supportsAlarmMemberAccess)
+        let requested = await transport.probedVersions
+        XCTAssertEqual(requested, ["0.76.0", "0.74.0", "0.103.0"])
     }
 
     func testQROriginMatchesCanonicalScanAndRejectsMalformedOrigins() async throws {

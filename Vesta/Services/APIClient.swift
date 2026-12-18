@@ -267,7 +267,13 @@ actor APIClient: HestiaAPI {
         // Hestia omits both receipt flags when a newer contract header is unsupported.
         // A false advertisement is definitive, just like a true advertisement.
         for version in versions {
-            let probe = try await probeFeatures(on: origin, version: version)
+            let probe: FeaturesProbe
+            do {
+                probe = try await probeFeatures(on: origin, version: version)
+            } catch is APIError where !features.isLegacy {
+                // An older version already answered.
+                break
+            }
             guard !probe.features.isLegacy else { break }
             features = probe.features
             if probe.hasReceiptAdvertisement || !features.supports(.deviceExchange) { break }
@@ -312,15 +318,22 @@ actor APIClient: HestiaAPI {
         try await probeFeatures(on: origin, version: AlarmContract.pushVersion).hasAlarmContractFlags
     }
 
-    private func probeFeatures(on origin: URL, version: String) async throws
-        -> (features: ServerFeatures, hasReceiptAdvertisement: Bool, hasAlarmContractFlags: Bool?) {
+    private typealias FeaturesProbe = (features: ServerFeatures, hasReceiptAdvertisement: Bool, hasAlarmContractFlags: Bool?)
+
+    /// `.legacy` only for an answer an old hestia gives: no such route, or its login middleware. Anything else, such as
+    /// a proxy page during a deploy, throws, so the app keeps what it last knew (#145).
+    private func probeFeatures(on origin: URL, version: String) async throws -> FeaturesProbe {
         try Task.checkCancellation()
         let metadata = AuthFeaturesMetadata()
         let probe = Client(serverURL: origin, transport: probeTransport, middlewares: [metadata])
         let headers = Operations.AuthFeatures.Input.Headers(xHestiaContractVersion: version)
         do {
-            guard case .ok(let ok) = try await probe.authFeatures(.init(headers: headers)) else {
+            let ok: Operations.AuthFeatures.Output.Ok
+            switch try await probe.authFeatures(.init(headers: headers)) {
+            case .ok(let answer): ok = answer
+            case .undocumented(401, _), .undocumented(403, _), .undocumented(404, _), .undocumented(405, _):
                 return (.legacy, false, nil)
+            case .undocumented(let code, _): throw mapStatus(code)
             }
             let payload = try ok.body.json
             var features = payload.serverFeatures(qrOrigin: await metadata.origin, contractVersion: version)
@@ -335,7 +348,7 @@ actor APIClient: HestiaAPI {
             let underlying = (error as? ClientError)?.underlyingError ?? error
             if let urlError = underlying as? URLError { throw urlError }
             if underlying is CancellationError { throw CancellationError() }
-            return (.legacy, false, nil)
+            throw APIError.wrap(underlying)
         }
     }
 
