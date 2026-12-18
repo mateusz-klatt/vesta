@@ -362,15 +362,15 @@ final class AlarmPushRegistrar {
                 guard canFinishUpload(captured, target: target) else { return }
                 desiredToken = nil
                 switch error as? AlarmAPIError {
-                case .unavailable, .forbidden:
-                    // This server does not allow registration for this session.
-                    stop(target: target)
+                case .unavailable:
+                    // Perhaps only a rollback. The choice stays, and the next foreground tries again. A 403 is handled
+                    // like any failure: a proxy can send one, and only hestia's permission list ends the choice.
                     notice = .unavailable
                 case .unauthorized:
                     // The session ended; the next sign-in's refresh posts again.
                     return
                 default:
-                    // Transient: the next foreground asks iOS for the token and posts again.
+                    // The next foreground asks iOS for the token and posts again.
                     notice = .failed
                 }
                 return

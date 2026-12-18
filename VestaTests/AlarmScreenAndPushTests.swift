@@ -437,14 +437,34 @@ final class AlarmPushRegistrarTests: XCTestCase {
         XCTAssertEqual(log.count("register"), 0)
     }
 
-    func testOlderServerTurnsItOffWithANotice() async throws {
-        await api.setRegisterError(.unavailable)
-        let registrar = makeRegistrar()
-        await registrar.setEnabled(true)
-        registrar.didRegister(deviceToken: AlarmFixture.apnsToken)
-        try await waitUntil("turned off") { !registrar.isEnabled }
-        XCTAssertEqual(registrar.notice, .unavailable)
-        try await waitUntil("unregistered") { self.log.count("unregister") == 1 }
+    func testARefusedOrUnavailableRegistrationKeepsTheChoiceAndRecovers() async throws {
+        for (error, notice) in [(AlarmAPIError.unavailable, AlarmPushRegistrar.Notice.unavailable), (.forbidden, .failed)] {
+            let registrar = makeRegistrar()
+            await api.setRegisterError(nil)
+            await registrar.setEnabled(true)
+            registrar.didRegister(deviceToken: AlarmFixture.apnsToken)
+            try await waitUntil("registered") { self.store.registration?.state == .registered }
+            let confirmed = try XCTUnwrap(store.registration?.scopedID)
+            let unregistrations = log.count("unregister")
+
+            await api.setRegisterError(error)
+            registrar.didRegister(deviceToken: Data(repeating: 0xCD, count: 32))
+            try await waitUntil("\(error) shown") { registrar.notice == notice }
+            XCTAssertTrue(registrar.isEnabled)
+            XCTAssertTrue(store.isEnabled)
+            XCTAssertEqual(log.count("unregister"), unregistrations, "The APNs registration stays")
+            XCTAssertTrue(registrar.acceptsAlert(registrationID: confirmed, at: AlarmFixture.target.origin))
+
+            await api.setRegisterError(nil)
+            registrar.refresh()
+            registrar.didRegister(deviceToken: Data(repeating: 0xCD, count: 32))
+            try await waitUntil("registered again") { self.store.registration?.state == .registered }
+            XCTAssertNil(registrar.notice)
+            await registrar.setEnabled(false)
+            await registrar.joinPendingWrites()?.value
+        }
+        let deletes = await api.deletedRegistrationIDs
+        XCTAssertEqual(deletes.count, 2, "Only switching it off deletes a registration")
     }
 
     func testTransientFailureKeepsTheIntentAndRetriesOnTheNextRefresh() async throws {
