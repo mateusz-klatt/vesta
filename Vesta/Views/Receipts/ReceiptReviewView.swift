@@ -638,6 +638,7 @@ private struct ReceiptGroupSheet: View {
             } actions: {
                 if canReadGroup, store.receiptGroupFailure?.canRetry != false {
                     Button("Try again") { Task { await store.loadReceiptGroup() } }
+                        .disabled(store.isGroupRetryDelayed)
                 }
             }
         }

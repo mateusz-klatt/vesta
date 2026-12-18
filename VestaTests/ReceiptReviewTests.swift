@@ -477,6 +477,48 @@ final class ReceiptReviewStoreTests: XCTestCase {
         XCTAssertFalse(store.isLoadingReceiptGroup)
     }
 
+    func testRateLimitedGroupWaitsForRetryAfterAlsoWhenTheSheetIsOpenedAgain() async throws {
+        var receipt = ReviewFixtures.detail()
+        receipt.summary.linkGroup = ReceiptDeviceGroupFixture.reference
+        let api = MockReceiptReviewAPI()
+        await api.setPage(cursor: nil, receipts: [receipt.summary], next: nil)
+        await api.setDetail(receipt)
+        await api.setGroupDetail(.failure(ReceiptError.rateLimited(retryAfter: 30)))
+        let (waits, waiting) = AsyncStream.makeStream(of: Duration.self)
+        let (releases, release) = AsyncStream.makeStream(of: Void.self)
+        let store = ReceiptReviewStore(api: api, scope: ReviewFixtures.scope, allowsGroupDetail: { true },
+                                       groupRetrySleep: { duration in
+                                           waiting.yield(duration)
+                                           waiting.finish()
+                                           for await _ in releases {}
+                                       })
+        await store.load()
+        await store.select(receipt.summary)
+        await store.loadReceiptGroup()
+        XCTAssertEqual(store.receiptGroupFailure, .rateLimited)
+        XCTAssertTrue(store.isGroupRetryDelayed)
+        var requested: [Duration] = []
+        for await duration in waits { requested.append(duration) }
+        XCTAssertEqual(requested, [.seconds(30)])
+
+        await api.setGroupDetail(.success(try ReceiptDeviceGroupFixture.detail()))
+        store.closeReceiptGroup()
+        await store.loadReceiptGroup()
+        XCTAssertEqual(store.receiptGroupFailure, .rateLimited)
+        var groupCalls = await api.calls.filter { $0 == .groupDetail(ReceiptDeviceGroupFixture.id) }
+        XCTAssertEqual(groupCalls.count, 1)
+
+        release.finish()
+        let deadline = ContinuousClock.now + .seconds(5)
+        while store.isGroupRetryDelayed, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertFalse(store.isGroupRetryDelayed)
+        await store.loadReceiptGroup()
+        XCTAssertNotNil(store.receiptGroup)
+        XCTAssertNil(store.receiptGroupFailure)
+        groupCalls = await api.calls.filter { $0 == .groupDetail(ReceiptDeviceGroupFixture.id) }
+        XCTAssertEqual(groupCalls.count, 2)
+    }
+
     func testReceiptGroupPaymentIsRemovedAndDoesNotReappearWithoutFetching() async throws {
         var receipt = ReviewFixtures.detail()
         receipt.summary.linkGroup = ReceiptDeviceGroupFixture.reference
