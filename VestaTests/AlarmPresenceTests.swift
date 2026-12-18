@@ -3446,12 +3446,20 @@ final class AlarmPresenceAppTests: XCTestCase {
         XCTAssertNotNil(harness.store.loadHome())
         XCTAssertNotNil(harness.location.monitored)
         XCTAssertNil(app.presence.pendingWithdrawal)
-        XCTAssertEqual(harness.tokens.load()?.issuedPermissions?.contains(Permission.presenceReport.rawValue), true)
+        // The exchange is unavailable, so the token waits in quarantine.
+        XCTAssertNil(harness.tokens.load())
+        XCTAssertEqual(harness.tokens.loadRollbackQuarantine().count, 1)
+        app.presence.handle(.exited)
+        let paused = await harness.api.states
+        XCTAssertEqual(paused, [])
 
+        let samples = harness.location.stateRequests
         await harness.mock.setFeatures(PresenceFixture.features)
         await harness.mock.setCapabilities(PresenceFixture.capabilities(presence: true))
         await app.refresh()
         XCTAssertTrue(app.showsPresenceSettings)
+        XCTAssertGreaterThan(harness.location.stateRequests, samples, "The place may have changed during the pause")
+        XCTAssertEqual(harness.tokens.load()?.issuedPermissions?.contains(Permission.presenceReport.rawValue), true)
         app.presence.handle(.exited)
         try await waitUntil("reported after the next good answer") { await harness.api.states.contains(.away) }
         let optIns = await harness.pairingAPI.optIns
@@ -3462,6 +3470,43 @@ final class AlarmPresenceAppTests: XCTestCase {
         XCTAssertFalse(app.presence.isEnabled)
         XCTAssertNil(harness.store.loadHome())
         XCTAssertNil(harness.location.monitored)
+    }
+
+    func testAFailedProbeKeepsEverythingAndAFirstConnectionCanRetry() async throws {
+        let harness = try await makeHarness(token: PresenceFixture.token(presence: true))
+        let app = harness.app
+        await harness.mock.setProbeError(APIError.http(503))
+        await app.refresh()
+        XCTAssertEqual(app.phase, .ready)
+        XCTAssertTrue(app.showsPresenceSettings)
+        XCTAssertTrue(app.presence.isEnabled)
+        XCTAssertNotNil(harness.tokens.load())
+
+        await app.connect()
+        XCTAssertEqual(app.phase, .failed(.http(503)))
+        XCTAssertTrue(app.presence.isEnabled)
+        await harness.mock.setFeatures(PresenceFixture.features)
+        await app.connect()
+        XCTAssertEqual(app.phase, .ready)
+        XCTAssertTrue(app.showsPresenceSettings)
+        XCTAssertTrue(app.presence.isEnabled)
+    }
+
+    func testAnEnrolledIPhoneWithoutAlwaysStaysEnrolledAfterARollback() async throws {
+        let harness = try await makeHarness(token: PresenceFixture.token(presence: true),
+                                            location: FakePresenceLocation(authorization: .whenInUse))
+        let app = harness.app
+        await harness.mock.setFeatures(.legacy)
+        await harness.mock.setCapabilities(Capabilities.fromLegacyRole(role: "admin", user: "owner"))
+        await app.refresh()
+        XCTAssertNil(harness.tokens.load())
+
+        await harness.mock.setFeatures(PresenceFixture.features)
+        await harness.mock.setCapabilities(PresenceFixture.capabilities(presence: true))
+        await app.refresh()
+        XCTAssertEqual(harness.tokens.load()?.issuedPermissions?.contains(Permission.presenceReport.rawValue), true)
+        let optIns = await harness.pairingAPI.optIns
+        XCTAssertEqual(optIns, [true])
     }
 
     func testAnotherAccountOnAnOlderServerStillEndsTheChoice() async throws {

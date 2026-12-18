@@ -1627,7 +1627,9 @@ final class AppState {
         }
         // A fresh pair joins the alarm only once this iPhone can report: a silent one blocks auto-arm. A token
         // already enrolled stays so without Always, or Auto could arm with its user at home.
-        let isEnrolled = startingToken?.issuedPermissions?
+        // A failed features probe or a rollback may have moved that token aside; the exchange then rotates it from there.
+        let enrolledToken = startingToken ?? (presence.isUnpaired ? nil : receiptPairing.rollbackToken(for: session))
+        let isEnrolled = enrolledToken?.issuedPermissions?
             .contains(Permission.presenceReport.rawValue) == true
         // Pairing by hand after Unpair can reuse the saved home.
         let manual = reason == .manual
@@ -1964,6 +1966,7 @@ final class AppState {
         if capabilities?.canUseReceipts == true, published?.canUseReceipts != true {
             receiptAccessGeneration += 1
         }
+        let presenceWasBlocked = capabilities.map { !$0.installation.contains(.presenceReport) } ?? false
         setAuthorization(features: features, capabilities: published)
         receiptPairing.setUnauthenticatedOrigin(published?.isAuthOff == true ? activeOrigin : nil)
         updateReceiptPairing(features: published == nil ? nil : features, capabilities: published)
@@ -1975,12 +1978,14 @@ final class AppState {
         applyIOCGrant(published?.canViewIOC == true)
         openReceiptFlow?.updateMatchAccess()
         // Only hestia's own permission list without presence.report ends the choice (#145). Capabilities derived from a
-        // role never name it and prove nothing; hestia still checks every report.
+        // role never name it and prove nothing: reporting only pauses until the next real list.
         if hasLostGrant(.presenceReport), presence.isEnabled || presence.hasHome {
             presence.stop(clearingOptIn: true)
         } else if published != nil {
             resumePresence(presenceBinding)
             presence.deliverPending()
+            // A crossing during the pause was not kept, so ask for the current place.
+            if presenceWasBlocked, published?.installation.contains(.presenceReport) == true { presence.refresh() }
         }
         withdrawPresenceIfNeeded()
         updateAlarmAccess()
@@ -2005,7 +2010,7 @@ final class AppState {
         }
         if capabilities != nil, alarmTarget() != nil {
             // Only hestia's own permission list without alarm.view ends the choice (#143). A contract rollback keeps it,
-            // and so do capabilities derived from a role: an older server or a failed features probe leads to those.
+            // and so do capabilities derived from a role: an older server or a proxy's 403 or 404 leads to those.
             // Anonymous capabilities during same-origin re-authentication say nothing about the previous actor.
             if isAlarmGrantGone, alarmPush.isEnabled || alarmPush.isBusy {
                 alarmPush.stop(target: nil)

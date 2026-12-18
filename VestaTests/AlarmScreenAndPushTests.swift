@@ -2693,7 +2693,7 @@ final class AlarmAppTests: XCTestCase {
         let harness = try await makeHarness(capabilities: caps)
         let app = harness.app
         let id = try await registerPushForRouting(harness)
-        // What APIClient returns when the features probe gets a proxy page: no features, and grants from the role.
+        // What APIClient returns when a proxy answers the features probe with 403 or 404: no features, and grants from the role.
         await harness.mock.setFeatures(.legacy)
         await harness.mock.setCapabilities(Capabilities.fromLegacyRole(role: "admin", user: "owner"))
         await app.refresh()
