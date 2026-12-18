@@ -1506,6 +1506,51 @@ final class ReceiptFormTests: XCTestCase {
         XCTAssertNil(form.request(receiptID: p.receiptId, version: 1, candidates: p.candidates)?.link)
     }
 
+    func testEditingTotalCurrencyOrKindDropsTheLinkUntilTheEditIsUndone() throws {
+        let p = try parsed()
+        let original = ReceiptForm(draft: p.draft, candidates: p.candidates)
+        func link(_ form: ReceiptForm) throws -> Bool {
+            try XCTUnwrap(form.request(receiptID: p.receiptId, version: 1, candidates: p.candidates)).link != nil
+        }
+        XCTAssertTrue(try link(original))
+        let edits: [(inout ReceiptForm) -> Void] = [
+            { $0.total = "9.98" }, { $0.currency = "EUR" }, { $0.kind = .refund },
+        ]
+        for edit in edits {
+            var form = original
+            edit(&form)
+            XCTAssertTrue(form.amountEdited)
+            XCTAssertFalse(form.matchFieldsEdited)
+            XCTAssertFalse(try link(form))
+            (form.total, form.currency, form.kind) = (original.total, original.currency, original.kind)
+            XCTAssertFalse(form.amountEdited)
+            XCTAssertTrue(try link(form))
+        }
+        var sameAmount = original
+        sameAmount.total = "7,980"
+        XCTAssertFalse(sameAmount.amountEdited)
+        XCTAssertTrue(try link(sameAmount))
+    }
+
+    @MainActor
+    func testTheFormOffersNoMatchesWhileTheTotalIsEdited() async throws {
+        let flow = ReceiptFlow(api: MockReceiptsAPI(parseResult: try parsed()), janitor: ReceiptDraftJanitor())
+        flow.useText("Receipt text")
+        await flow.send()
+        let choice = try XCTUnwrap(flow.offeredChoice)
+        XCTAssertEqual(flow.candidateRows.count, 1)
+
+        let total = flow.form.total
+        flow.form.total = "9.98"
+        XCTAssertTrue(flow.offeredCandidates.isEmpty)
+        XCTAssertTrue(flow.candidateRows.isEmpty)
+        XCTAssertNil(flow.offeredChoice)
+
+        flow.form.total = total
+        XCTAssertEqual(flow.candidateRows.count, 1)
+        XCTAssertEqual(flow.offeredChoice, choice)
+    }
+
     func testWhitespaceOnlyShopEditKeepsTheLink() throws {
         let p = try parsed()
         var form = ReceiptForm(draft: p.draft, candidates: p.candidates)
