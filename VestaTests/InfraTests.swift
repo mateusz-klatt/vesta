@@ -62,6 +62,10 @@ final class AccentTextContrastTests: XCTestCase {
         }
     }
 
+    func testAccentDoesNotFollowTheSurroundingTint() {
+        XCTAssertNotEqual(Theme.accent, Color.accentColor)
+    }
+
     func testOnlyLightModeHasItsOwnTextShade() {
         XCTAssertEqual(components(Theme.accentText, .dark), components(Theme.accent, .dark))
         XCTAssertNotEqual(components(Theme.accentText, .light), components(Theme.accent, .light))
