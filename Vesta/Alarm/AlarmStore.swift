@@ -434,9 +434,9 @@ final class AlarmStore {
         defer { ackAll.isInFlight = false }
         guard isLive(captured), canControl, access == controlGeneration(), feature == ackAllFeatureRevision else { return }
         do {
-            let acknowledged = try await api.acknowledgeAllAlarmEvents(through: confirmation.boundaryID, at: target)
-            // Nothing was left for this boundary, and no later fire becomes eligible for it.
-            if acknowledged == 0 { ackAll.settledBoundaryID = confirmation.boundaryID }
+            _ = try await api.acknowledgeAllAlarmEvents(through: confirmation.boundaryID, at: target)
+            // hestia acknowledged everything this boundary covers, and no later fire becomes eligible for it.
+            ackAll.settledBoundaryID = confirmation.boundaryID
             guard access == controlGeneration(), feature == ackAllFeatureRevision else { return }
             guard isLive(captured), canControl else {
                 if isCleared { onAckAllAfterClose() }

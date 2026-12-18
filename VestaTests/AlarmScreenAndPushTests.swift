@@ -732,19 +732,24 @@ final class AlarmStoreTests: XCTestCase {
         }
     }
 
-    func testAckAllThatAcknowledgedNothingIsWithdrawnUntilANewerFire() async {
+    func testAnsweredAckAllIsWithdrawnUntilANewerFire() async {
+        for acknowledged in [0, 1] { await assertAnsweredAckAllIsWithdrawn(acknowledged: acknowledged) }
+    }
+
+    private func assertAnsweredAckAllIsWithdrawn(acknowledged: Int) async {
         supportsMemberContract = true
+        let sentBefore = log.count("POST ack-all")
         let acked = AlarmFixture.event("new", acked: true, occurredAt: 30, fireAt: 40)
         let late = AlarmFixture.event("old", occurredAt: 20, fireAt: 41)
         await api.setPage(.init(events: [acked, late], nextCursor: "more"), cursor: nil)
-        await api.setAcknowledgedCount(0)
+        await api.setAcknowledgedCount(acknowledged)
         let store = makeStore()
         await store.load()
         store.requestAcknowledgeAll()
         await store.confirmAcknowledgeAll()?.value
 
-        XCTAssertEqual(log.count("POST ack-all"), 1)
-        XCTAssertFalse(store.canAcknowledgeAll)
+        XCTAssertEqual(log.count("POST ack-all"), sentBefore + 1)
+        XCTAssertFalse(store.canAcknowledgeAll, "\(acknowledged)")
         XCTAssertNil(store.ackAllNotice)
         XCTAssertEqual(store.events.filter(\.canAcknowledge).map(\.id), ["old"], "Each event can still be acknowledged")
 
