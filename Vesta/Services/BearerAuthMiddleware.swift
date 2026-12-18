@@ -90,7 +90,7 @@ struct BearerAuthMiddleware: ClientMiddleware {
         switch operationID {
         case Operations.RegisterAlarmPushToken.id, Operations.UnregisterAlarmPushToken.id:
             request.headerFields[contractHeader] = legacyPush ? AlarmContract.pushVersion : AlarmContract.pushRegistrationVersion
-        case Operations.AckAllAlarmEvents.id:
+        case Operations.AckAllAlarmEvents.id, Operations.ListAlarmEvents.id:
             request.headerFields[contractHeader] = AlarmContract.memberAccessProbeVersion
         default:
             break
