@@ -2332,6 +2332,28 @@ final class AlarmPresenceTests: XCTestCase {
         try await assertLateLocationAnswer(.home, firstDrainSucceeds: false, expected: [.away, .away, .away, .home])
     }
 
+    func testASampleAfterAPauseCountsAsNewDuringABackgroundRefresh() async throws {
+        let api = PresenceAPIRecorder()
+        await api.hold()
+        let polls = SleepGate()
+        let (reporter, _) = try makeReporter(api: api, sleep: { try await polls.sleep($0) })
+        reporter.handle(.exited)
+        try await waitUntil("the report is in flight") { await api.isHeld }
+        let wake = Task { await reporter.backgroundRefresh() }
+        try await waitUntil("the refresh waits") { await polls.pending == 1 }
+
+        reporter.pauseReporting()
+        XCTAssertNil(reporter.unsentState)
+        await api.release()
+        reporter.resumeReporting()
+        reporter.handle(.determined(.away))
+        try await waitUntil("the same place is sent again") { await api.states == [.away, .away] }
+        try await waitUntil("it was delivered") { reporter.lastReported == .away }
+        await polls.releaseAll()
+        wake.cancel()
+        _ = await wake.value
+    }
+
     private func assertLateLocationAnswer(_ answer: ReportedPresence, firstDrainSucceeds: Bool,
                                           expected: [ReportedPresence]) async throws {
         let location = FakePresenceLocation()
@@ -3469,6 +3491,30 @@ final class AlarmPresenceAppTests: XCTestCase {
         XCTAssertFalse(app.presence.isEnabled)
         XCTAssertNil(harness.store.loadHome())
         XCTAssertNil(harness.location.monitored)
+    }
+
+    func testAFreshPairAfterAnExpiredTokenDoesNotInheritAnOlderEnrollment() async throws {
+        let older = PresenceFixture.token(presence: true, credential: ReceiptDeviceToken(
+            token: "hdt1.older-presence-token", tokenID: "older-id", expiresAt: nil
+        ))
+        // Without Always this iPhone can't report, so only a token that is already enrolled may opt in.
+        let harness = try await makeHarness(token: PresenceFixture.token(presence: false),
+                                            location: FakePresenceLocation(authorization: .whenInUse), connect: false)
+        harness.tokens.saveRollbackQuarantine([older])
+        let app = harness.app
+        await app.connect()
+        XCTAssertTrue(app.presence.isEnabled)
+        XCTAssertEqual(harness.tokens.loadRollbackQuarantine(), [older])
+        let before = await harness.pairingAPI.optIns
+        XCTAssertEqual(before, [])
+
+        await harness.mock.setReceiptParseError(.expiredDeviceToken)
+        _ = try? await XCTUnwrap(app.receiptsAPI).parseReceiptText("test", source: .paste)
+        try await waitUntil("a fresh pair") { await harness.pairingAPI.optIns.count == 1 }
+        let optIns = await harness.pairingAPI.optIns
+        let priors = await harness.pairingAPI.priors
+        XCTAssertEqual(optIns, [false])
+        XCTAssertEqual(priors, [nil])
     }
 
     func testAPlaceFromBeforeAPauseIsNeverSentAfterIt() async throws {
