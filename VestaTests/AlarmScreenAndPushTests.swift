@@ -512,7 +512,41 @@ final class AlarmPushRegistrarTests: XCTestCase {
         }
         XCTAssertEqual(registrar.notice, .unavailable)
         XCTAssertTrue(registrar.acceptsAlert(registrationID: lost, at: AlarmFixture.origin))
-        XCTAssertLessThanOrEqual(store.registration?.unconfirmed?.count ?? 0, 2)
+        XCTAssertEqual(store.registration?.unconfirmed, [lost], "Rejected IDs must never enter unconfirmed")
+        let rejectedID = try XCTUnwrap(store.registration?.id)
+        XCTAssertFalse(registrar.acceptsAlert(registrationID: rejectedID, at: AlarmFixture.origin),
+                       "An ID rejected with pushRegistrationUnsupported must not be accepted")
+    }
+
+    func testNewSignInAfterFailedLegacyFallbackKeepsLostScopedIDInUnconfirmed() async throws {
+        await api.setRegisterError(.transient)
+        let registrar = makeRegistrar()
+        await registrar.setEnabled(true)
+        registrar.didRegister(deviceToken: AlarmFixture.apnsToken)
+        try await waitUntil("first scoped reply lost") { registrar.notice == .failed }
+        let lostID = try XCTUnwrap(store.registration?.scopedID)
+
+        // Same session retries during a rollback: scoped gets pushRegistrationUnsupported (moves lostID to unconfirmed
+        // and transitions state to .legacyPending), then legacy fails transiently.
+        await api.setModernPushError(.pushRegistrationUnsupported)
+        await api.setRegisterError(.transient)
+        registrar.didRegister(deviceToken: AlarmFixture.apnsToken)
+        try await waitUntil("legacy fallback failed") { self.log.count("POST done") == 3 }
+        await registrar.joinPendingWrites()?.value
+        XCTAssertEqual(store.registration?.state, .legacyPending)
+        XCTAssertEqual(store.registration?.unconfirmed, [lostID])
+
+        // A new sign-in replaces the binding while the upload still fails: lostID must remain accepted.
+        currentTarget = AlarmSessionTarget(origin: AlarmFixture.origin, token: "newer-session")
+        registrar.sessionDidChange()
+        await api.setModernPushError(nil)
+        await api.setRegisterError(.transient)
+        registrar.didRegister(deviceToken: AlarmFixture.apnsToken)
+        try await waitUntil("new sign-in upload failed") { self.log.count("POST done") == 4 }
+        await registrar.joinPendingWrites()?.value
+        XCTAssertTrue(registrar.acceptsAlert(registrationID: lostID, at: AlarmFixture.origin),
+                      "Replacing a legacyPending binding must not drop its own unconfirmed ID")
+        XCTAssertEqual(store.registration?.unconfirmed, [lostID])
     }
 
     func testAServerWithoutAnyPushGetsAnIDAgainAfterItsUpgrade() async throws {

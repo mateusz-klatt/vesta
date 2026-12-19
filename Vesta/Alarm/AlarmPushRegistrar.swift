@@ -32,7 +32,7 @@ protocol AlarmPushPreferenceStoring: AnyObject {
 
 struct AlarmPushBinding: Codable, Equatable {
     enum State: String, Codable {
-        case pending, registered, legacyPending, legacy
+        case pending, registered, legacyPending, legacy, retryScoped
     }
 
     enum Confirmation: Codable, Equatable {
@@ -53,11 +53,17 @@ struct AlarmPushBinding: Codable, Equatable {
 
     /// What a binding that replaces this one must keep accepting.
     var unconfirmedForReplacement: [String]? {
-        let ids = (unconfirmed ?? []).filter { $0 != id } + (state == .pending ? [id] : [])
+        let existing = unconfirmed ?? []
+        let ids = state == .pending ? existing.filter { $0 != id } + [id] : existing
         return ids.isEmpty ? nil : Array(ids.suffix(Self.maximumUnconfirmed))
     }
 
-    var scopedID: String? { state == .legacyPending || state == .legacy ? nil : id }
+    var scopedID: String? {
+        switch state {
+        case .pending, .registered: return id
+        case .legacyPending, .legacy, .retryScoped: return nil
+        }
+    }
 
     // Older persisted bindings inferred confirmation from the upload state.
     var lastConfirmed: Confirmation? {
@@ -65,7 +71,7 @@ struct AlarmPushBinding: Codable, Equatable {
         switch state {
         case .registered: return .scoped(id)
         case .legacy: return .legacy
-        case .pending, .legacyPending: return nil
+        case .pending, .legacyPending, .retryScoped: return nil
         }
     }
 }
@@ -333,7 +339,8 @@ final class AlarmPushRegistrar {
             }
             // An earlier upload of this ID may have reached hestia without its reply.
             let wasUncertain = previous?.id == binding.id && previous?.state == .pending
-            binding.state = binding.scopedID == nil ? .legacyPending : .pending
+            let tryScoped = binding.state != .legacyPending && binding.state != .legacy
+            binding.state = tryScoped ? .pending : .legacyPending
             store.registration = binding
             var registration = AlarmPushRegistration(installID: store.installID, token: token, environment: environment,
                                                      registrationID: binding.scopedID)
@@ -364,8 +371,10 @@ final class AlarmPushRegistrar {
                 switch error as? AlarmAPIError {
                 case .unavailable:
                     // Perhaps only a rollback. The choice stays, and the next foreground tries again, with an ID first.
+                    // If this attempt already fell back to legacy after pushRegistrationUnsupported, retry scoped next
+                    // time without treating the explicitly rejected ID as potentially stored on hestia.
                     // A 403 is handled like any failure: only hestia's permission list ends the choice.
-                    binding.state = .pending
+                    binding.state = registration.registrationID == nil ? .retryScoped : .pending
                     store.registration = binding
                     notice = .unavailable
                 case .unauthorized:
