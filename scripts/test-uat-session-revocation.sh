@@ -225,5 +225,7 @@ check_alarm auto_passes 0 "$work/alarm-auto.db"
 check_alarm no_alarm_table_passes 0 "$case6/notable.db"
 check_alarm missing_db_must_fail 1 "$work/alarm-missing.db"
 check_alarm broken_db_must_fail 1 "$work/alarm-broken.db"
+ln -s "$work/alarm-disarmed.db" "$work/alarm-link.db"
+check_alarm symlink_db_must_fail 1 "$work/alarm-link.db"
 
 echo "PASS: all verify_session_revoked and verify_alarm_disarmed self-tests passed"

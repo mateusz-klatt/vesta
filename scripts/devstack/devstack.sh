@@ -286,7 +286,7 @@ read_tunnel_pid() {
     [[ -f "$TUNNEL_PID_FILE" ]] || return 1
     local pid
     pid="$(tr -d '[:space:]' < "$TUNNEL_PID_FILE")"
-    if [[ -z "$pid" ]] || ! kill -0 "$pid" 2>/dev/null || [[ "$(ps -p "$pid" -o command= 2>/dev/null)" != *cloudflared* ]]; then
+    if [[ ! "$pid" =~ ^[0-9]+$ ]] || ! kill -0 "$pid" 2>/dev/null || [[ "$(ps -p "$pid" -o command= 2>/dev/null)" != *cloudflared* ]]; then
         rm -f "$TUNNEL_PID_FILE" "$TUNNEL_URL_FILE"
         return 1
     fi
@@ -294,6 +294,12 @@ read_tunnel_pid() {
 }
 
 cmd_tunnel_up() {
+    [[ "${DEVSTACK_CONFIRM_PUBLIC_TUNNEL:-0}" == "1" ]] || {
+        echo "error: tunnel-up opens a public trycloudflare.com URL; set DEVSTACK_CONFIRM_PUBLIC_TUNNEL=1 after explicit owner approval" >&2
+        return 2
+    }
+    ensure_devstack_home
+    mkdir -p "$DATA_DIR"
     command -v cloudflared >/dev/null || { echo "error: cloudflared not installed" >&2; return 1; }
     local pid
     if pid="$(read_tunnel_pid)"; then
@@ -364,7 +370,7 @@ read_tls_pid() {
     [[ -f "$TLS_PID_FILE" ]] || return 1
     local pid
     pid="$(tr -d '[:space:]' < "$TLS_PID_FILE")"
-    if [[ -z "$pid" ]] || ! kill -0 "$pid" 2>/dev/null || [[ "$(ps -p "$pid" -o command= 2>/dev/null)" != *tls_proxy.py* ]]; then
+    if [[ ! "$pid" =~ ^[0-9]+$ ]] || ! kill -0 "$pid" 2>/dev/null || [[ "$(ps -p "$pid" -o command= 2>/dev/null)" != *tls_proxy.py* ]]; then
         rm -f "$TLS_PID_FILE"
         return 1
     fi
@@ -376,6 +382,10 @@ cmd_tls_up() {
     ensure_local_ca
     local pid
     if pid="$(read_tls_pid)"; then
+        if [[ "${UAT_TLS_FORWARDED:-0}" == "1" ]]; then
+            echo "error: tls is already running (pid $pid); run tls-down before restarting with UAT_TLS_FORWARDED=1" >&2
+            return 1
+        fi
         echo "tls already running (pid $pid): https://127.0.0.1:$TLS_PORT"
         return 0
     fi
@@ -386,7 +396,7 @@ cmd_tls_up() {
     printf '%s\n' "$pid" > "$TLS_PID_FILE"
     local attempt=0
     while (( attempt < 50 )); do
-        if curl -sf --max-time 3 --cacert "$TLS_DIR/ca.crt" "https://127.0.0.1:$TLS_PORT/api/auth/features" >/dev/null 2>&1; then
+        if curl --noproxy '*' -sf --max-time 3 --cacert "$TLS_DIR/ca.crt" "https://127.0.0.1:$TLS_PORT/api/auth/features" >/dev/null 2>&1; then
             echo "tls up (pid $pid): https://127.0.0.1:$TLS_PORT and https://localhost:$TLS_PORT (CA: $TLS_DIR/ca.crt)"
             return 0
         fi
@@ -405,6 +415,9 @@ cmd_tls_down() {
         return 0
     fi
     kill -TERM "$pid" 2>/dev/null || true
+    local attempt=0
+    while (( attempt < 25 )) && kill -0 "$pid" 2>/dev/null; do sleep 0.2; attempt=$((attempt + 1)); done
+    kill -KILL "$pid" 2>/dev/null || true
     rm -f "$TLS_PID_FILE"
     echo "tls stopped (pid $pid)"
 }
@@ -417,7 +430,7 @@ cmd_status() {
     fi
 
     local features
-    if features="$(curl -sf "http://$WEB_HOST:$WEB_PORT/api/auth/features" 2>/dev/null)"; then
+    if features="$(curl --noproxy '*' -sf "http://$WEB_HOST:$WEB_PORT/api/auth/features" 2>/dev/null)"; then
         echo "status: healthy"
         echo "pid: $pid"
         echo "url: http://$WEB_HOST:$WEB_PORT"

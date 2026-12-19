@@ -17,6 +17,7 @@
 """
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import pathlib
@@ -59,7 +60,7 @@ def users():
     saved = {}
     if CREDS.exists():
         saved = dict(line.split("=", 1) for line in CREDS.read_text().splitlines() if "=" in line)
-    with connect() as con:
+    with contextlib.closing(connect()) as con:
         present = {r[0] for r in con.execute("SELECT username FROM users")}
     for name, role in HOUSEHOLD.items():
         if name in present:
@@ -73,12 +74,15 @@ def users():
             sys.exit(f"hestia.auth add {name} failed (rc={result.returncode})")
     tmp = CREDS.with_name(CREDS.name + ".tmp")
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    os.chmod(tmp, 0o600)
     with os.fdopen(fd, "w") as fh:
         fh.writelines(f"{k}={v}\n" for k, v in saved.items())
     os.replace(tmp, CREDS)
 
 
 def grants(con, level):
+    if level not in GRANTS:
+        raise ValueError(f"unknown grants level {level!r}")
     con.execute("DELETE FROM permission_grants WHERE username=? AND target_owner IS NULL "
                 "AND permission_id IN ('alarm.view','alarm.control','presence.report')", (OWNER,))
     con.executemany("INSERT INTO permission_grants (username, permission_id, target_owner) VALUES (?,?,NULL)",
@@ -86,6 +90,8 @@ def grants(con, level):
 
 
 def mode(con, value):
+    if value not in ("auto", "armed", "disarmed"):
+        raise ValueError(f"unknown alarm mode {value!r}")
     con.execute("UPDATE alarm_mode SET mode=?, set_by=?, set_at=? WHERE id=1", (value, OWNER, time.time()))
 
 
@@ -108,6 +114,8 @@ def _device(con, now, user, name, platform, state, reported_ago, enrolled_ago):
 
 
 def devices(con, scenario):
+    if scenario not in ("mixed", "arm", "empty"):
+        raise ValueError(f"unknown devices scenario {scenario!r}")
     now = time.time()
     con.execute("DELETE FROM alarm_presence")
     con.execute("DELETE FROM push_tokens WHERE token LIKE 'uat-synthetic-%'")
@@ -129,6 +137,8 @@ def _event(con, ident, at, kind, state, acked):
 
 
 def events(con, scenario):
+    if scenario not in ("many", "empty", "add"):
+        raise ValueError(f"unknown events scenario {scenario!r}")
     now = time.time()
     if scenario == "add":
         return _event(con, uuid.uuid4().hex, now, "motion", "fired", False)
@@ -174,13 +184,16 @@ def run(argv, udid=None):
     if name == "fire":
         return fire()
     if name == "proxy":  # fault_proxy.py reads this flag: off | devices-404 | write-403 | revoke-next
+        if not (DATA / ".vesta-devstack").is_file():
+            sys.exit(f"refusing: {DATA} was not created by scripts/devstack/devstack.sh")
+        if not rest or rest[0] not in ("off", "devices-404", "write-403", "revoke-next"):
+            raise ValueError(f"unknown proxy fault {rest!r}")
         return (DATA / ".uat-fault").write_text(rest[0])
     if name == "location":
         if not udid:
             raise ValueError("no simulator udid")
         return subprocess.run(["xcrun", "simctl", "location", udid, "set", "52.0000,20.0000"], check=True)
-    con = connect()
-    with con:
+    with contextlib.closing(connect()) as con, con:
         if name == "grants": grants(con, rest[0])
         elif name == "mode": mode(con, rest[0])
         elif name == "devices": devices(con, rest[0])
@@ -200,7 +213,6 @@ def run(argv, udid=None):
                 print(*row)
         else:
             raise ValueError(f"unknown command {name}")
-    con.close()
 
 
 def watch(folder, udid):
@@ -216,7 +228,7 @@ def watch(folder, udid):
                     print("run:", line, flush=True)
                     run(line.split(), udid)
                 answer = "ok"
-            except BaseException as error:  # report to the test instead of dying
+            except (Exception, SystemExit) as error:  # report to the test instead of dying, keep KeyboardInterrupt
                 answer = f"error: {type(error).__name__}: {error}"
             tmp = cmd.with_suffix(".tmp")
             tmp.write_text(answer)
