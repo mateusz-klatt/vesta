@@ -1577,6 +1577,108 @@ final class ReceiptFormTests: XCTestCase {
         XCTAssertEqual(reason(empty)?.hasPrefix("Total, currency or type was edited"), true)
     }
 
+    @MainActor
+    func testARefusedMatchIsWithdrawnAndTheReceiptCanBeSavedWithoutIt() async throws {
+        for refusal in [ReceiptError.staleCandidate, .alreadyLinked] {
+            var multi = try parsed()
+            let first = try XCTUnwrap(multi.candidates.first)
+            var second = first
+            second.entryReference = "tx-second"
+            second.candidateToken = "tok-second"
+            multi.candidates = [first, second]
+            let api = MockReceiptsAPI(parseResult: multi)
+            let flow = ReceiptFlow(api: api, janitor: ReceiptDraftJanitor())
+            flow.useText("Receipt text")
+            await flow.send()
+            let firstID = ReceiptForm.CandidateID(first)
+            let secondID = ReceiptForm.CandidateID(second)
+            flow.chooseCandidate(firstID)
+            XCTAssertEqual(flow.offeredChoice, firstID)
+
+            // Refusing the first candidate withdraws only it, leaving the other candidate selectable.
+            await api.failConfirm(refusal)
+            await flow.confirm()
+            XCTAssertEqual(flow.error, refusal)
+            XCTAssertEqual(flow.step, .review)
+            XCTAssertEqual(flow.offeredCandidates.map(ReceiptForm.CandidateID.init), [secondID])
+            XCTAssertNil(flow.offeredChoice)
+
+            // Refusing the remaining candidate leaves no candidates and allows saving unlinked.
+            flow.chooseCandidate(secondID)
+            await flow.confirm()
+            XCTAssertEqual(flow.error, refusal)
+            XCTAssertTrue(flow.offeredCandidates.isEmpty)
+            XCTAssertNil(flow.offeredChoice)
+
+            await api.failConfirm(nil)
+            await flow.confirm()
+            let sent = await api.confirmRequest
+            XCTAssertNotNil(sent)
+            XCTAssertNil(sent?.link)
+            XCTAssertNil(flow.error)
+            XCTAssertEqual(flow.step, .done)
+        }
+    }
+
+    @MainActor
+    func testAnInvalidSaveNamesTheTransactionOnlyWhenOneWasSent() async throws {
+        let api = MockReceiptsAPI(parseResult: try parsed())
+        let flow = ReceiptFlow(api: api, janitor: ReceiptDraftJanitor())
+        flow.useText("Receipt text")
+        await flow.send()
+        let choice = try XCTUnwrap(flow.offeredChoice)
+        let originalDay = flow.form.day
+
+        // Correcting the date makes the match valid again, so the edited date and match stay chosen.
+        let editedDay = ReceiptDay(iso: "2026-12-20")
+        flow.form.day = editedDay
+        await api.failConfirm(.from(status: 400, code: "budget_receipt_invalid_request"))
+        await flow.confirm()
+        XCTAssertEqual(flow.error, .linkMayBeRefused)
+        XCTAssertEqual(flow.error?.title.key, "Receipt rejected")
+        XCTAssertEqual(
+            flow.error?.message.key,
+            "The server may have refused the bank transaction, for example because the date was edited. Check the date, or choose “Don’t link” and save again."
+        )
+        XCTAssertEqual(flow.error?.technical, "budget_receipt_invalid_request")
+        XCTAssertEqual(flow.offeredChoice, choice)
+        XCTAssertEqual(flow.form.day, editedDay)
+
+        // A 409 carrying the same code is not a 400 date refusal.
+        await api.failConfirm(.from(status: 409, code: "budget_receipt_invalid_request"))
+        await flow.confirm()
+        XCTAssertEqual(flow.error, .api(.http(409)))
+
+        // Another 400 has its own cause.
+        await api.failConfirm(.from(status: 400, code: nil))
+        await flow.confirm()
+        XCTAssertEqual(flow.error, .rejected("invalid_request"))
+
+        // An edited total suppresses the link, so the 400 keeps the generic refusal even while form.candidate is held.
+        let originalTotal = flow.form.total
+        flow.form.total = "9.98"
+        await api.failConfirm(.from(status: 400, code: "budget_receipt_invalid_request"))
+        await flow.confirm()
+        XCTAssertEqual(flow.error, .rejected("budget_receipt_invalid_request"))
+        flow.form.total = originalTotal
+
+        // Unlinked saves keep the generic refusal too.
+        flow.chooseCandidate(nil)
+        await api.failConfirm(.from(status: 400, code: "budget_receipt_invalid_request"))
+        await flow.confirm()
+        XCTAssertEqual(flow.error, .rejected("budget_receipt_invalid_request"))
+
+        // Restoring the date and choice lets the linked save succeed.
+        flow.form.day = originalDay
+        flow.chooseCandidate(choice)
+        await api.failConfirm(nil)
+        await flow.confirm()
+        let sent = await api.confirmRequest
+        XCTAssertEqual(sent?.link?.entryReference, choice.entry)
+        XCTAssertNil(flow.error)
+        XCTAssertEqual(flow.step, .done)
+    }
+
     func testWhitespaceOnlyShopEditKeepsTheLink() throws {
         let p = try parsed()
         var form = ReceiptForm(draft: p.draft, candidates: p.candidates)
@@ -1723,6 +1825,7 @@ actor MockReceiptsAPI: ReceiptsAPI {
     private let parseResult: ReceiptParseResult?
     private let confirmResult: ReceiptDetail?
     private var parseError: ReceiptError?
+    private var confirmError: ReceiptError?
     private var deleteError: ReceiptError?
     private var parseGate: CheckedContinuation<Void, Never>?
     private var holdParse = false
@@ -1735,6 +1838,7 @@ actor MockReceiptsAPI: ReceiptsAPI {
     }
 
     func failParse(_ error: ReceiptError) { parseError = error }
+    func failConfirm(_ error: ReceiptError?) { confirmError = error }
     func failDelete(_ error: ReceiptError?) { deleteError = error }
     func holdNextParse() { holdParse = true }
     func releaseParse() { parseGate?.resume(); parseGate = nil }
@@ -1757,6 +1861,7 @@ actor MockReceiptsAPI: ReceiptsAPI {
         calls.append(.confirm(request.link?.entryReference))
         scopes.append(scope)
         confirmRequest = request
+        if let confirmError { throw confirmError }
         if let confirmResult { return confirmResult }
         return try JSONDecoder().decode(ReceiptParseResult.self, from: Data(sampleParseJSON.utf8)).draft
     }

@@ -333,7 +333,7 @@ extension ReceiptError {
             "This receipt or suggested target is no longer available."
         case .versionConflict, .staleCandidate, .alreadyLinked, .alreadySubmitted:
             "This evidence suggestion changed or the receipt was already attached."
-        case .rejected, .ambiguousAuth, .unsupportedContractVersion, .api(.http(409)):
+        case .rejected, .linkMayBeRefused, .ambiguousAuth, .unsupportedContractVersion, .api(.http(409)):
             "This receipt could not be attached as payment evidence."
         default:
             reviewMessage
@@ -373,6 +373,7 @@ extension ReceiptError {
         case .deviceLimit: "device_token_limit_reached"
         case .unsupportedContractVersion: "budget_receipt_contract_version_invalid"
         case .rejected(let code): code
+        case .linkMayBeRefused: Self.invalidRequestCode
         case .unavailable: "unavailable"
         case .api(.unauthorized): "unauthorized"
         case .api(let error): error.technical ?? "request_failed"

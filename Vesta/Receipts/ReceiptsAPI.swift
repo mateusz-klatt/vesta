@@ -159,6 +159,9 @@ enum ReceiptError: LocalizedError, Equatable {
     case alreadySubmitted
     /// 409 `budget_receipt_stale_source`: the bank transaction changed since preview.
     case staleCandidate
+    /// 400 `budget_receipt_invalid_request` for a save with a bank transaction. hestia answers this when the
+    /// receipt's date is too far from the transaction's, but the same code can have another cause.
+    case linkMayBeRefused
     /// The receipt total is missing or cannot be sent in a confirmation request.
     case invalidTotal
     /// 400 `budget_receipt_total_mismatch`: line totals don't add up to the total.
@@ -194,7 +197,7 @@ enum ReceiptError: LocalizedError, Equatable {
         case .totalMismatch: "Totals don’t add up"
         case .redactedLinesEditBlocked: "Receipt rejected"
         case .deviceLimit: "Device limit reached"
-        case .rejected, .unsupportedContractVersion: "Receipt rejected"
+        case .rejected, .linkMayBeRefused, .unsupportedContractVersion: "Receipt rejected"
         case .unavailable: "Budget unavailable"
         case .api(let error): error.title
         }
@@ -212,9 +215,10 @@ enum ReceiptError: LocalizedError, Equatable {
         case .draftQuota: "Confirm or discard some drafts on the server, then try again."
         case .tooLarge: "The receipt is too large for the server. Shorten the text and read it again."
         case .versionConflict: "Scan the receipt again to start from the current version."
-        case .alreadyLinked: "Pick a different transaction or save the receipt without one."
+        case .alreadyLinked, .staleCandidate: "Pick a different transaction or save the receipt without one."
         case .alreadySubmitted: "Receipt saved"
-        case .staleCandidate: "Scan the receipt again to refresh the matching transactions."
+        case .linkMayBeRefused:
+            "The server may have refused the bank transaction, for example because the date was edited. Check the date, or choose “Don’t link” and save again."
         case .invalidTotal: "The receipt total is missing or invalid."
         case .totalMismatch: "Fix the receipt text so the item totals add up to the total, then read it again."
         case .redactedLinesEditBlocked: "Lines with redacted content can’t be edited."
@@ -228,6 +232,7 @@ enum ReceiptError: LocalizedError, Equatable {
     var technical: String? {
         switch self {
         case .rejected(let code): code
+        case .linkMayBeRefused: Self.invalidRequestCode
         case .unsupportedContractVersion: "budget_receipt_contract_version_invalid"
         case .api(let error): error.technical
         default: nil
@@ -235,6 +240,11 @@ enum ReceiptError: LocalizedError, Equatable {
     }
 
     var errorDescription: String? { String(localized: message) }
+
+    static let invalidRequestCode = "budget_receipt_invalid_request"
+
+    /// The same refusal, for a save that carried a bank transaction.
+    var withLinkSent: ReceiptError { self == .rejected(Self.invalidRequestCode) ? .linkMayBeRefused : self }
 
     var requiresPairing: Bool {
         switch self {
@@ -261,6 +271,7 @@ enum ReceiptError: LocalizedError, Equatable {
         case (409, "already_submitted"): .alreadySubmitted
         case (409, "budget_receipt_stale_source"): .staleCandidate
         case (409, "device_token_limit_reached"): .deviceLimit
+        case (409, Self.invalidRequestCode): .api(.http(409))
         case (409, let code?): .rejected(code)
         case (400, "budget_receipt_total_mismatch"): .totalMismatch
         case (400, "budget_auth_ambiguous"): .ambiguousAuth
