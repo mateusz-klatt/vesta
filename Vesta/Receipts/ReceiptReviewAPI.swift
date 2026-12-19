@@ -118,9 +118,18 @@ final class ReceiptDetailCooldown {
 
     private let now: @MainActor () -> ContinuousClock.Instant
     private var deadlines: [(key: Key, deadline: ContinuousClock.Instant)] = []
+    private var recordSequence: UInt64 = 0
+    private var recorded: [(key: Key, sequence: UInt64)] = []
 
     init(now: @escaping @MainActor () -> ContinuousClock.Instant = { .now }) {
         self.now = now
+    }
+
+    /// Monotonic token updated whenever `record(_:for:sessionCommitID:)` is called for this device session,
+    /// including zero or already-expired deadlines, so callers can tell whether the API boundary already recorded a 429.
+    func recordGeneration(for scope: ReceiptSessionScope, sessionCommitID: UUID?) -> UInt64 {
+        let key = Key(scope: scope, sessionCommitID: sessionCommitID)
+        return recorded.first(where: { $0.key == key })?.sequence ?? 0
     }
 
     /// The remaining duration and active deadline for this device session from a single clock read.
@@ -150,6 +159,10 @@ final class ReceiptDetailCooldown {
         let current = now()
         evictExpired(at: current)
         let key = Key(scope: scope, sessionCommitID: sessionCommitID)
+        recordSequence &+= 1
+        recorded.removeAll { $0.key == key }
+        recorded.append((key, recordSequence))
+        if recorded.count > Self.maximumEntries { recorded.removeFirst(recorded.count - Self.maximumEntries) }
         let candidate = current.advanced(by: .seconds(delay))
         if let existing = deadlines.first(where: { $0.key == key })?.deadline, existing >= candidate { return }
         guard candidate > current else { return }
@@ -160,6 +173,7 @@ final class ReceiptDetailCooldown {
 
     func clear() {
         deadlines = []
+        recorded = []
     }
 
     private func evictExpired(at instant: ContinuousClock.Instant) {
