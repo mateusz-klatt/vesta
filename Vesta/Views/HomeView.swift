@@ -503,10 +503,13 @@ private struct AllBlindsSlider: View {
                 if !editing {
                     let command = commands.start(), value = Int(percent)
                     Task {
-                        defer { commands.finish() }
                         let refused = await app.setAllBlinds(percent: value)
-                        guard refused, commands.mayReset(after: command) else { return }
-                        percent = Double(app.averageBlindPercent ?? 50)
+                        let shouldSyncDeferred = commands.finish()
+                        if refused, commands.mayReset(after: command) {
+                            percent = Double(app.averageBlindPercent ?? 50)
+                        } else if shouldSyncDeferred, let average = app.averageBlindPercent {
+                            percent = Double(average)
+                        }
                     }
                 }
             }
@@ -521,7 +524,7 @@ private struct AllBlindsSlider: View {
             // the handle — but never fight an active drag or an in-flight send, or a
             // stray snapshot would yank the handle out from under the user (this mirrors
             // hestia's `busy || activeElement === slider` re-sync skip).
-            guard commands.mayApplyExternalUpdate, let average else { return }
+            guard let average, commands.shouldApplyExternalUpdate() else { return }
             percent = Double(average)
         }
     }
@@ -667,10 +670,14 @@ private struct BlindRow: View {
                 if !editing {
                     let command = commands.start(), value = Int(percent)
                     Task {
-                        defer { commands.finish() }
-                        guard await app.setCover(item, percent: value), commands.mayReset(after: command),
-                              let current = app.allDevices.first(where: { $0.id == item.id }) else { return }
-                        percent = Self.percent(current)
+                        let refused = await app.setCover(item, percent: value)
+                        let shouldSyncDeferred = commands.finish()
+                        guard let current = app.allDevices.first(where: { $0.id == item.id }) else { return }
+                        if refused, commands.mayReset(after: command) {
+                            percent = Self.percent(current)
+                        } else if shouldSyncDeferred, let level = current.device.level {
+                            percent = Double(Control.coverPercent(value: level))
+                        }
                     }
                 }
             }
@@ -679,8 +686,8 @@ private struct BlindRow: View {
         }
         .onChange(of: item.device.level) { _, newLevel in
             // Reflect external changes (e.g. "raise all") in the slider when idle.
-            guard commands.mayApplyExternalUpdate else { return }
-            percent = newLevel.map { Double(Control.coverPercent(value: $0)) } ?? percent
+            guard let newLevel, commands.shouldApplyExternalUpdate() else { return }
+            percent = Double(Control.coverPercent(value: newLevel))
         }
     }
 
@@ -728,18 +735,22 @@ private struct ThermostatRow: View {
             TemperatureSlider(celsius: $target, range: 4...28, onEditing: { commands.isEditing = $0 }) { value in
                 let command = commands.start()
                 Task {
-                    defer { commands.finish() }
-                    guard await app.setThermostat(item, celsius: value), commands.mayReset(after: command),
-                          let current = app.allDevices.first(where: { $0.id == item.id }) else { return }
-                    target = Self.target(current)
+                    let refused = await app.setThermostat(item, celsius: value)
+                    let shouldSyncDeferred = commands.finish()
+                    guard let current = app.allDevices.first(where: { $0.id == item.id }) else { return }
+                    if refused, commands.mayReset(after: command) {
+                        target = Self.target(current)
+                    } else if shouldSyncDeferred, let setpoint = current.device.setpoint {
+                        target = Int(setpoint.rounded())
+                    }
                 }
             }
             .disabled(app.isReadOnly)
         }
         .onChange(of: item.device.setpoint) { _, newSetpoint in
             // Reflect external changes (e.g. turning the thermostat off sets 4°) when idle.
-            guard commands.mayApplyExternalUpdate else { return }
-            if let setpoint = newSetpoint { target = Int(setpoint.rounded()) }
+            guard let setpoint = newSetpoint, commands.shouldApplyExternalUpdate() else { return }
+            target = Int(setpoint.rounded())
         }
     }
 
