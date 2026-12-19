@@ -287,6 +287,15 @@ final class ReceiptReviewMappingTests: XCTestCase {
         let error = ReceiptError.from(status: 409, code: "budget_receipt_stale_source")
         XCTAssertEqual(error.reviewMessage.key, "This match changed. Open the receipt again to choose a transaction.")
         XCTAssertEqual(error.message.key, "Pick a different transaction or save the receipt without one.")
+
+        let suspected = ReceiptError.linkMayBeRefused
+        XCTAssertEqual(suspected.title.key, "Receipt rejected")
+        XCTAssertEqual(
+            suspected.message.key,
+            "The server may have refused the bank transaction, for example because the date was edited. Check the date, or choose “Don’t link” and save again."
+        )
+        XCTAssertEqual(suspected.reviewCode, "budget_receipt_invalid_request")
+        XCTAssertEqual(suspected.evidenceReviewMessage.key, "This receipt could not be attached as payment evidence.")
     }
 
     func testDisplayShopNameInListAndDetailWhenPresentBlankNullOrAbsent() throws {

@@ -271,6 +271,7 @@ enum ReceiptError: LocalizedError, Equatable {
         case (409, "already_submitted"): .alreadySubmitted
         case (409, "budget_receipt_stale_source"): .staleCandidate
         case (409, "device_token_limit_reached"): .deviceLimit
+        case (409, Self.invalidRequestCode): .api(.http(409))
         case (409, let code?): .rejected(code)
         case (400, "budget_receipt_total_mismatch"): .totalMismatch
         case (400, "budget_auth_ambiguous"): .ambiguousAuth
