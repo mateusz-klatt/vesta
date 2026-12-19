@@ -493,7 +493,6 @@ private struct AllBlindsSlider: View {
     @Environment(AppState.self) private var app
     @State private var percent: Double
     @State private var commands = SliderCommands()
-    @State private var isSending = false
 
     init(initial: Int) { _percent = State(initialValue: Double(initial)) }
 
@@ -504,9 +503,8 @@ private struct AllBlindsSlider: View {
                 if !editing {
                     let command = commands.start(), value = Int(percent)
                     Task {
-                        isSending = true
+                        defer { commands.finish() }
                         let refused = await app.setAllBlinds(percent: value)
-                        isSending = false
                         guard refused, commands.mayReset(after: command) else { return }
                         percent = Double(app.averageBlindPercent ?? 50)
                     }
@@ -523,7 +521,7 @@ private struct AllBlindsSlider: View {
             // the handle — but never fight an active drag or an in-flight send, or a
             // stray snapshot would yank the handle out from under the user (this mirrors
             // hestia's `busy || activeElement === slider` re-sync skip).
-            guard !commands.isEditing, !isSending, let average else { return }
+            guard commands.mayApplyExternalUpdate, let average else { return }
             percent = Double(average)
         }
     }
@@ -669,6 +667,7 @@ private struct BlindRow: View {
                 if !editing {
                     let command = commands.start(), value = Int(percent)
                     Task {
+                        defer { commands.finish() }
                         guard await app.setCover(item, percent: value), commands.mayReset(after: command),
                               let current = app.allDevices.first(where: { $0.id == item.id }) else { return }
                         percent = Self.percent(current)
@@ -679,7 +678,8 @@ private struct BlindRow: View {
             .disabled(app.isReadOnly)
         }
         .onChange(of: item.device.level) { _, newLevel in
-            // Reflect external changes (e.g. "raise all") in the slider.
+            // Reflect external changes (e.g. "raise all") in the slider when idle.
+            guard commands.mayApplyExternalUpdate else { return }
             percent = newLevel.map { Double(Control.coverPercent(value: $0)) } ?? percent
         }
     }
@@ -728,6 +728,7 @@ private struct ThermostatRow: View {
             TemperatureSlider(celsius: $target, range: 4...28, onEditing: { commands.isEditing = $0 }) { value in
                 let command = commands.start()
                 Task {
+                    defer { commands.finish() }
                     guard await app.setThermostat(item, celsius: value), commands.mayReset(after: command),
                           let current = app.allDevices.first(where: { $0.id == item.id }) else { return }
                     target = Self.target(current)
@@ -736,7 +737,8 @@ private struct ThermostatRow: View {
             .disabled(app.isReadOnly)
         }
         .onChange(of: item.device.setpoint) { _, newSetpoint in
-            // Reflect external changes (e.g. turning the thermostat off sets 4°).
+            // Reflect external changes (e.g. turning the thermostat off sets 4°) when idle.
+            guard commands.mayApplyExternalUpdate else { return }
             if let setpoint = newSetpoint { target = Int(setpoint.rounded()) }
         }
     }

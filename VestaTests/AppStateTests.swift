@@ -1149,14 +1149,36 @@ final class AppStateTests: XCTestCase {
 
     func testARefusalMovesTheSliderOnlyAfterItsLastCommandAndWithoutAFinger() {
         var commands = SliderCommands()
+        XCTAssertTrue(commands.mayApplyExternalUpdate)
+        XCTAssertFalse(commands.isSending)
+
         let first = commands.start()
+        XCTAssertTrue(commands.isSending)
+        XCTAssertFalse(commands.mayApplyExternalUpdate, "In-flight command blocks external updates")
         XCTAssertTrue(commands.mayReset(after: first))
+
         commands.isEditing = true
         XCTAssertFalse(commands.mayReset(after: first), "Being dragged again")
+        XCTAssertFalse(commands.mayApplyExternalUpdate, "Editing blocks external updates")
         commands.isEditing = false
+
         let second = commands.start()
         XCTAssertFalse(commands.mayReset(after: first), "A newer command is on its way")
         XCTAssertTrue(commands.mayReset(after: second))
+
+        // Finishing the first command while the second is still in flight keeps blocking external updates.
+        commands.finish()
+        XCTAssertTrue(commands.isSending)
+        XCTAssertFalse(commands.mayApplyExternalUpdate, "Overlapping second command is still in flight")
+
+        commands.finish()
+        XCTAssertFalse(commands.isSending)
+        XCTAssertTrue(commands.mayApplyExternalUpdate)
+
+        // An extra finish never underflows below zero.
+        commands.finish()
+        XCTAssertFalse(commands.isSending)
+        XCTAssertTrue(commands.mayApplyExternalUpdate)
     }
 
     func testSliderCommandsReportWhetherTheyWereRefused() async {
