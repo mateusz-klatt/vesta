@@ -330,6 +330,18 @@ final class ReceiptFlow {
     var offeredCandidates: [ReceiptCandidate] { form.amountEdited ? [] : candidates }
     var offeredChoice: ReceiptForm.CandidateID? { form.amountEdited ? nil : form.candidate }
     var candidateRows: [ReceiptCandidateLabels.Row] { ReceiptCandidateLabels.scanRows(for: offeredCandidates) }
+
+    /// Why no match is offered. After an edit hestia hasn't been asked yet whether something matches,
+    /// so the text names the edit instead of saying that nothing was found.
+    var noMatchReason: LocalizedStringResource? {
+        if form.matchFieldsEdited {
+            return "Shop or NIP changed, so these matches no longer apply. Save without a link, or go back, correct the text and read it again."
+        }
+        if form.amountEdited {
+            return "Total, currency or type was edited, so no matches are offered. Save without a link, or go back, correct the text and read it again."
+        }
+        return candidates.isEmpty ? "No matching transaction yet. You can save the receipt without one." : nil
+    }
     var overlapReviewMessage: LocalizedStringResource? {
         switch overlapReview {
         case .textAlignment:
