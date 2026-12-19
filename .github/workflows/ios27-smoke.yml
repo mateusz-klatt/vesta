@@ -45,27 +45,34 @@ jobs:
         run: |
           python3 -I - <<'PY'
           import json, pathlib
+          def mtime(path):
+              try:
+                  return path.stat().st_mtime
+              except OSError:
+                  return 0.0
           def image_name(images, frame):
               idx = frame.get("imageIndex")
-              if isinstance(idx, int) and 0 <= idx < len(images):
+              if isinstance(idx, int) and 0 <= idx < len(images) and isinstance(images[idx], dict):
                   return images[idx].get("name")
               return None
-          for path in sorted(pathlib.Path.home().glob("Library/Logs/DiagnosticReports/Vesta*.ips"))[-3:]:
+          for path in sorted(pathlib.Path.home().glob("Library/Logs/DiagnosticReports/Vesta*.ips"), key=mtime)[-3:]:
               try:
                   header, _, body = path.read_text(errors="replace").partition("\n")
                   report = json.loads(body)
+                  if not isinstance(report, dict):
+                      raise ValueError("top-level .ips JSON is not an object")
                   images = report.get("usedImages") or []
                   print(path.name, report.get("exception"), report.get("asi"))
                   for frame in (report.get("lastExceptionBacktrace") or [])[:40]:
                       if isinstance(frame, dict):
                           print("  ", image_name(images, frame), frame.get("symbol"))
                   threads, faulting = report.get("threads") or [], report.get("faultingThread")
-                  if isinstance(faulting, int) and 0 <= faulting < len(threads):
+                  if isinstance(faulting, int) and 0 <= faulting < len(threads) and isinstance(threads[faulting], dict):
                       print("Faulting thread:")
                       for frame in (threads[faulting].get("frames") or [])[:40]:
                           if isinstance(frame, dict):
                               print("  ", image_name(images, frame), frame.get("symbol"))
-              except (OSError, ValueError, KeyError, IndexError, TypeError) as exc:
+              except (OSError, ValueError, KeyError, IndexError, TypeError, AttributeError) as exc:
                   print(path.name, f"(could not parse .ips: {exc})")
           PY
 

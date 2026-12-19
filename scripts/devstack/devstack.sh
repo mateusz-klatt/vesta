@@ -242,7 +242,7 @@ cmd_up() {
             rm -f "$PID_FILE" "$RUNNING_CFG_HASH_FILE"
             return 1
         fi
-        if curl -sf "http://$WEB_HOST:$WEB_PORT/api/auth/features" >/dev/null 2>&1; then
+        if curl --noproxy '*' -sf --max-time 3 "http://$WEB_HOST:$WEB_PORT/api/auth/features" >/dev/null 2>&1; then
             echo "hestia devstack started (pid $pid) at http://$WEB_HOST:$WEB_PORT"
             return 0
         fi
@@ -417,7 +417,7 @@ cmd_tls_down() {
     kill -TERM "$pid" 2>/dev/null || true
     local attempt=0
     while (( attempt < 25 )) && kill -0 "$pid" 2>/dev/null; do sleep 0.2; attempt=$((attempt + 1)); done
-    kill -KILL "$pid" 2>/dev/null || true
+    if kill -0 "$pid" 2>/dev/null; then kill -KILL "$pid" 2>/dev/null || true; fi
     rm -f "$TLS_PID_FILE"
     echo "tls stopped (pid $pid)"
 }

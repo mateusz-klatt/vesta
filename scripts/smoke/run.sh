@@ -48,10 +48,14 @@ print(max(found)[1] if found else "")')"
 
 python3 -I scripts/smoke/server.py "$work/leaf.crt" "$work/leaf.key" "$port" > "$out/requests.log" 2>&1 &
 server_pid=$!
-if xcrun simctl boot "$sim" 2>/dev/null; then
+boot_err=""
+if boot_err="$(xcrun simctl boot "$sim" 2>&1)"; then
     booted_sim="$sim"
+elif [[ "$boot_err" != *"Unable to boot device in current state: Booted"* ]]; then
+    echo "$boot_err" >&2
+    exit 1
 fi
-xcrun simctl bootstatus "$sim" -b > /dev/null
+xcrun simctl bootstatus "$sim" > /dev/null
 xcrun simctl keychain "$sim" add-root-cert "$work/ca.crt"
 curl --noproxy '*' --silent --fail --max-time 5 --retry 20 --retry-connrefused --retry-delay 1 --cacert "$work/ca.crt" \
     --output /dev/null "https://127.0.0.1:$port/api/auth/features"

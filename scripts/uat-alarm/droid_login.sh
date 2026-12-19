@@ -8,16 +8,19 @@ DATA="$DEV/data"
 CREDS="$DATA/credentials"
 [[ -f "$DATA/.vesta-devstack" ]] || { echo "refusing: $DATA is not a devstack directory" >&2; exit 1; }
 [[ -f "$CREDS" && ! -L "$CREDS" ]] || { echo "refusing: missing regular credentials file $CREDS" >&2; exit 1; }
-mode="$(stat -f '%Lp' "$CREDS" 2>/dev/null || stat -c '%a' "$CREDS")"
+mode="$(stat -c '%a' "$CREDS" 2>/dev/null || stat -f '%Lp' "$CREDS")"
 [[ "$mode" == "600" ]] || { echo "refusing: $CREDS must be mode 600 (got $mode)" >&2; exit 1; }
-[[ "$(id -u)" == "$(stat -f '%u' "$CREDS" 2>/dev/null || stat -c '%u' "$CREDS")" ]] || {
+[[ "$(id -u)" == "$(stat -c '%u' "$CREDS" 2>/dev/null || stat -f '%u' "$CREDS")" ]] || {
     echo "refusing: $CREDS is not owned by the current user" >&2; exit 1
 }
 
 HESTIA_USER=""
 HESTIA_PASSWORD=""
-while IFS='=' read -r k v; do
-    v="${v%$'\r'}"
+while IFS= read -r line || [[ -n "$line" ]]; do
+    line="${line%$'\r'}"
+    [[ "$line" == *=* ]] || continue
+    k="${line%%=*}"
+    v="${line#*=}"
     case "$k" in
         HESTIA_USER) HESTIA_USER="$v" ;;
         HESTIA_PASSWORD) HESTIA_PASSWORD="$v" ;;
@@ -25,7 +28,10 @@ while IFS='=' read -r k v; do
 done < "$CREDS"
 [[ -n "$HESTIA_USER" && -n "$HESTIA_PASSWORD" ]] || { echo "error: credentials missing HESTIA_USER or HESTIA_PASSWORD" >&2; exit 1; }
 
-sq() { printf "'%s'" "${1//\'/\'\\\'\'}"; }
+sq() {
+    local q="'\"'\"'"
+    printf "'%s'" "${1//\'/$q}"
+}
 
 if [ "${1:-}" = server ]; then
     d "tap:Server address"

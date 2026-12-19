@@ -74,8 +74,8 @@ def users():
             sys.exit(f"hestia.auth add {name} failed (rc={result.returncode})")
     tmp = CREDS.with_name(CREDS.name + ".tmp")
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    os.chmod(tmp, 0o600)
     with os.fdopen(fd, "w") as fh:
+        os.fchmod(fh.fileno(), 0o600)
         fh.writelines(f"{k}={v}\n" for k, v in saved.items())
     os.replace(tmp, CREDS)
 
@@ -186,13 +186,15 @@ def run(argv, udid=None):
     if name == "proxy":  # fault_proxy.py reads this flag: off | devices-404 | write-403 | revoke-next
         if not (DATA / ".vesta-devstack").is_file():
             sys.exit(f"refusing: {DATA} was not created by scripts/devstack/devstack.sh")
-        if not rest or rest[0] not in ("off", "devices-404", "write-403", "revoke-next"):
+        if len(rest) != 1 or rest[0] not in ("off", "devices-404", "write-403", "revoke-next"):
             raise ValueError(f"unknown proxy fault {rest!r}")
         return (DATA / ".uat-fault").write_text(rest[0])
     if name == "location":
         if not udid:
             raise ValueError("no simulator udid")
         return subprocess.run(["xcrun", "simctl", "location", udid, "set", "52.0000,20.0000"], check=True)
+    if name in ("grants", "mode", "devices", "events") and len(rest) != 1:
+        raise ValueError(f"{name} requires exactly one argument")
     with contextlib.closing(connect()) as con, con:
         if name == "grants": grants(con, rest[0])
         elif name == "mode": mode(con, rest[0])
