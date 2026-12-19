@@ -26599,274 +26599,6 @@
         }
       }
     },
-    "Scan the receipt again to refresh the matching transactions.": {
-      "localizations": {
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "امسح الإيصال ضوئيًا مرة أخرى لتحديث المعاملات المطابقة."
-          }
-        },
-        "bn": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "মিলে যাওয়া লেনদেনের তালিকা আপডেট করতে রসিদটি আবার স্ক্যান করুন।"
-          }
-        },
-        "bs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ponovno skeniraj račun da osvježiš odgovarajuće transakcije."
-          }
-        },
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Naskenujte znovu účtenku, aby se obnovil seznam odpovídajících transakcí."
-          }
-        },
-        "da": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Scan kvitteringen igen for at opdatere matchende transaktioner."
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Scanne den Beleg erneut, um passende Transaktionen zu aktualisieren."
-          }
-        },
-        "el": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Σαρώστε ξανά την απόδειξη για να ανανεωθούν οι αντίστοιχες συναλλαγές."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Escanea el ticket de nuevo para actualizar las transacciones coincidentes."
-          }
-        },
-        "fa": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "برای به‌روزرسانی تراکنش‌های منطبق، رسید را دوباره اسکن کنید."
-          }
-        },
-        "fi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Skannaa kuitti uudelleen päivittääksesi vastaavat tapahtumat."
-          }
-        },
-        "fil": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "I-scan ulit ang resibo para ma-refresh ang mga tumutugmang transaksyon."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Scannez à nouveau le ticket pour actualiser les transactions correspondantes."
-          }
-        },
-        "ga": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Scan an admháil arís chun na hidirbhearta meaitseála a athnuachan."
-          }
-        },
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "סרוק שוב את הקבלה כדי לרענן את העסקאות התואמות."
-          }
-        },
-        "hi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "मेल खाते लेन-देन रीफ्रेश करने के लिए रसीद फिर से स्कैन करें।"
-          }
-        },
-        "hr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ponovno skeniraj račun da osvježiš odgovarajuće transakcije."
-          }
-        },
-        "hu": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Szkenneld be újra a nyugtát a megfelelő tranzakciók frissítéséhez."
-          }
-        },
-        "hy": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Կրկին սկանավորեք անդորրագիրը՝ համապատասխան գործարքները թարմացնելու համար:"
-          }
-        },
-        "id": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Pindai struk lagi untuk memuat ulang transaksi yang cocok."
-          }
-        },
-        "is": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Skannaðu kvittunina aftur til að endurnýja samsvarandi færslur."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Scansiona di nuovo lo scontrino per aggiornare le transazioni corrispondenti."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "レシートをもう一度スキャンして、一致する取引を更新してください。"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "영수증을 다시 스캔하여 일치하는 거래를 새로고침하세요."
-          }
-        },
-        "lt": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dar kartą nuskenuokite kvitą, kad atnaujintumėte atitinkančias operacijas."
-          }
-        },
-        "lv": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Skenējiet čeku vēlreiz, lai atsvaidzinātu atbilstošos darījumus."
-          }
-        },
-        "ms": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Imbas resit sekali lagi untuk menyegarkan transaksi yang sepadan."
-          }
-        },
-        "my": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ကိုက်ညီသော ငွေပေးငွေယူများကို ပြန်လည်ရယူရန် ပြေစာကို ထပ်စကင်န်ဖတ်ပါ။"
-          }
-        },
-        "nb": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Skann kvitteringen på nytt for å oppdatere samsvarende transaksjoner."
-          }
-        },
-        "nl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Scan de bon opnieuw om overeenkomende transacties te verversen."
-          }
-        },
-        "pl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Zeskanuj paragon ponownie, żeby odświeżyć pasujące transakcje."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Escaneie o recibo novamente para atualizar as transações correspondentes."
-          }
-        },
-        "ro": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Scanează bonul din nou pentru a reîmprospăta tranzacțiile potrivite."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Отсканируйте чек ещё раз, чтобы обновить подходящие операции."
-          }
-        },
-        "sk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Naskenujte účtenku znova, aby sa obnovili zodpovedajúce transakcie."
-          }
-        },
-        "sq": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Skano sërish faturën për të freskuar transaksionet që përputhen."
-          }
-        },
-        "sr-Latn": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ponovo skeniraj račun da osvežiš odgovarajuće transakcije."
-          }
-        },
-        "sv": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Skanna kvittot igen för att uppdatera matchande transaktioner."
-          }
-        },
-        "sw": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Skani risiti tena ili kusasisha miamala inayolingana."
-          }
-        },
-        "th": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "สแกนใบเสร็จอีกครั้งเพื่อรีเฟรชธุรกรรมที่ตรงกัน"
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Eşleşen işlemleri yenilemek için fişi yeniden tarayın."
-          }
-        },
-        "uk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Відскануйте чек ще раз, щоб оновити відповідні операції."
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Quét lại hóa đơn để làm mới các giao dịch phù hợp."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "重新扫描收据以刷新匹配的交易。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "重新掃描收據以重新整理相符的交易。"
-          }
-        }
-      }
-    },
     "Scan the receipt again to start from the current version.": {
       "localizations": {
         "ar": {
@@ -100523,6 +100255,274 @@
           "stringUnit": {
             "state": "translated",
             "value": "總計、貨幣或類型已修改，因此不提供比對結果。請儲存但不建立關聯，或返回更正文字後重新辨識。"
+          }
+        }
+      }
+    },
+    "The server may have refused the bank transaction, for example because the date was edited. Check the date, or choose “Don’t link” and save again.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ربما رفض الخادم المعاملة البنكية، مثلًا بسبب تعديل التاريخ. تحقق من التاريخ، أو اختر «عدم الربط» واحفظ مرة أخرى."
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "সার্ভার সম্ভবত ব্যাংক লেনদেনটি প্রত্যাখ্যান করেছে, যেমন তারিখ সম্পাদনা করার কারণে। তারিখটি যাচাই করুন, অথবা “লিংক করবেন না” বেছে নিয়ে আবার সংরক্ষণ করুন।"
+          }
+        },
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Server je možda odbio bankovnu transakciju, na primjer zato što je datum izmijenjen. Provjeri datum ili odaberi „Ne povezuj“ i sačuvaj ponovo."
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Server možná odmítl bankovní transakci, například proto, že bylo upraveno datum. Zkontrolujte datum, nebo zvolte „Nepropojovat“ a uložte znovu."
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Serveren har muligvis afvist banktransaktionen, for eksempel fordi datoen blev ændret. Kontrollér datoen, eller vælg “Forbind ikke”, og gem igen."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der Server hat möglicherweise die Banktransaktion abgelehnt, zum Beispiel weil das Datum bearbeitet wurde. Prüfe das Datum oder wähle „Nicht verknüpfen“ und speichere erneut."
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ο διακομιστής ίσως απέρριψε την τραπεζική συναλλαγή, για παράδειγμα επειδή άλλαξε η ημερομηνία. Ελέγξτε την ημερομηνία ή επιλέξτε «Χωρίς σύνδεση» και αποθηκεύστε ξανά."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Es posible que el servidor haya rechazado la transacción bancaria, por ejemplo porque se editó la fecha. Comprueba la fecha o elige «No enlazar» y guarda de nuevo."
+          }
+        },
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "شاید سرور تراکنش بانکی را رد کرده باشد، مثلاً چون تاریخ ویرایش شده است. تاریخ را بررسی کنید، یا «پیوند ندهید» را انتخاب کنید و دوباره ذخیره کنید."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Palvelin on ehkä hylännyt pankkitapahtuman, esimerkiksi koska päivämäärää muokattiin. Tarkista päivämäärä tai valitse ”Älä linkitä” ja tallenna uudelleen."
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Maaaring tinanggihan ng server ang transaksyon sa bangko, halimbawa dahil binago ang petsa. Suriin ang petsa, o piliin ang “Huwag ikonekta” at i-save muli."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le serveur a peut-être refusé la transaction bancaire, par exemple parce que la date a été modifiée. Vérifiez la date, ou choisissez « Ne pas associer » et enregistrez à nouveau."
+          }
+        },
+        "ga": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "B’fhéidir gur dhiúltaigh an freastalaí don idirbheart bainc, mar shampla toisc gur athraíodh an dáta. Seiceáil an dáta, nó roghnaigh “Ná nasc” agus sábháil arís."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ייתכן שהשרת דחה את העסקה הבנקאית, למשל כי התאריך נערך. בדוק את התאריך, או בחר „אל תקשר” ושמור שוב."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "हो सकता है कि सर्वर ने बैंक लेन-देन को अस्वीकार कर दिया हो, जैसे तारीख बदले जाने के कारण। तारीख जाँचें, या “लिंक न करें” चुनें और फिर से सहेजें।"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Poslužitelj je možda odbio bankovnu transakciju, na primjer zato što je datum uređen. Provjeri datum ili odaberi „Ne povezuj” i spremi ponovno."
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lehet, hogy a szerver elutasította a banki tranzakciót, például mert módosult a dátum. Ellenőrizd a dátumot, vagy válaszd a „Ne kapcsold össze” lehetőséget, és mentsd újra."
+          }
+        },
+        "hy": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Հնարավոր է՝ սերվերը մերժել է բանկային գործարքը, օրինակ՝ ամսաթիվը փոփոխված լինելու պատճառով։ Ստուգեք ամսաթիվը կամ ընտրեք «Չկապակցել» և նորից պահպանեք։"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Server mungkin menolak transaksi bank, misalnya karena tanggalnya diedit. Periksa tanggalnya, atau pilih “Jangan tautkan” lalu simpan lagi."
+          }
+        },
+        "is": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Þjónninn hafnaði hugsanlega bankafærslunni, til dæmis vegna þess að dagsetningunni var breytt. Athugaðu dagsetninguna eða veldu „Ekki tengja“ og vistaðu aftur."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il server potrebbe aver rifiutato la transazione bancaria, ad esempio perché la data è stata modificata. Controlla la data oppure scegli “Non collegare” e salva di nuovo."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "日付が編集されたなどの理由で、サーバーが銀行取引を拒否した可能性があります。日付を確認するか、「リンクしない」を選択してもう一度保存してください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "날짜가 수정되었거나 하는 이유로 서버가 은행 거래를 거부했을 수 있습니다. 날짜를 확인하거나 ‘연결 안 함’을 선택하고 다시 저장하세요."
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Serveris galėjo atmesti banko operaciją, pavyzdžiui, dėl to, kad data buvo pakeista. Patikrinkite datą arba pasirinkite „Nesusieti“ ir išsaugokite dar kartą."
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Iespējams, serveris noraidīja bankas darījumu, piemēram, tāpēc, ka datums tika labots. Pārbaudiet datumu vai izvēlieties “Nesaistīt” un saglabājiet vēlreiz."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pelayan mungkin menolak transaksi bank, contohnya kerana tarikh telah diedit. Semak tarikh, atau pilih “Jangan pautkan” dan simpan sekali lagi."
+          }
+        },
+        "my": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ဥပမာ ရက်စွဲကို ပြင်ဆင်ထားသောကြောင့် ဆာဗာက ဘဏ်ငွေပေးငွေယူကို ငြင်းပယ်ခဲ့ခြင်း ဖြစ်နိုင်သည်။ ရက်စွဲကို စစ်ဆေးပါ သို့မဟုတ် “မချိတ်ဆက်ပါ” ကို ရွေးပြီး ထပ်မံသိမ်းဆည်းပါ။"
+          }
+        },
+        "nb": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Serveren kan ha avvist banktransaksjonen, for eksempel fordi datoen ble endret. Kontroller datoen, eller velg «Ikke koble» og lagre på nytt."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "De server heeft de banktransactie mogelijk geweigerd, bijvoorbeeld omdat de datum is bewerkt. Controleer de datum, of kies ‘Niet koppelen’ en bewaar opnieuw."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Serwer mógł odrzucić transakcję bankową, na przykład dlatego, że zmieniono datę. Sprawdź datę albo wybierz „Nie łącz” i zapisz ponownie."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O servidor pode ter recusado a transação bancária, por exemplo porque a data foi editada. Confira a data ou escolha “Não vincular” e salve novamente."
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este posibil ca serverul să fi refuzat tranzacția bancară, de exemplu pentru că data a fost modificată. Verifică data sau alege „Nu asocia” și salvează din nou."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Возможно, сервер отклонил банковскую операцию, например потому, что дата была изменена. Проверьте дату или выберите «Не связывать» и сохраните снова."
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Server možno odmietol bankovú transakciu, napríklad preto, že bol upravený dátum. Skontrolujte dátum alebo vyberte „Neprepájať“ a uložte znova."
+          }
+        },
+        "sq": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Serveri mund ta ketë refuzuar transaksionin bankar, për shembull sepse data u ndryshua. Kontrollo datën, ose zgjidh “Mos e lidh” dhe ruaje përsëri."
+          }
+        },
+        "sr-Latn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Server je možda odbio bankovnu transakciju, na primer zato što je datum izmenjen. Proveri datum ili izaberi „Ne povezuj“ i sačuvaj ponovo."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Servern kan ha nekat banktransaktionen, till exempel för att datumet har ändrats. Kontrollera datumet, eller välj ”Länka inte” och spara igen."
+          }
+        },
+        "sw": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Huenda seva imekataa muamala wa benki, kwa mfano kwa sababu tarehe ilibadilishwa. Angalia tarehe, au chagua “Usiunganishe” na uhifadhi tena."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "เซิร์ฟเวอร์อาจปฏิเสธธุรกรรมธนาคาร เช่น เพราะมีการแก้ไขวันที่ โปรดตรวจสอบวันที่ หรือเลือก “ไม่เชื่อมโยง” แล้วบันทึกอีกครั้ง"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sunucu banka işlemini reddetmiş olabilir; örneğin tarih düzenlendiği için. Tarihi kontrol edin veya “Bağlantı kurma” seçeneğini belirleyip yeniden kaydedin."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Можливо, сервер відхилив банківську операцію, наприклад тому, що дату було змінено. Перевірте дату або виберіть «Не пов’язувати» і збережіть знову."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Máy chủ có thể đã từ chối giao dịch ngân hàng, chẳng hạn vì ngày đã được chỉnh sửa. Hãy kiểm tra ngày, hoặc chọn “Không liên kết” rồi lưu lại."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "服务器可能拒绝了这笔银行交易，例如因为日期被修改过。请检查日期，或选择“不关联”后重新保存。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "伺服器可能拒絕了這筆銀行交易，例如因為日期經過修改。請檢查日期，或選擇「不要連結」後重新儲存。"
           }
         }
       }
