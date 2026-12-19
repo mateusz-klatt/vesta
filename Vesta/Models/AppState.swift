@@ -300,6 +300,13 @@ final class AppState {
     /// so an exchange or scope change between confirmation and this call never revokes a newer credential.
     func unpairReceipts(_ target: ReceiptUnpairTarget) async throws {
         guard target.accessGeneration == receiptAccessGeneration else { return }
+        let active: StoredReceiptDeviceToken?
+        do {
+            active = try receiptPairing.currentActiveToken()
+        } catch {
+            throw DevicePairingError.storage
+        }
+        guard active == target.token else { return }
         let pending = presence.pendingWithdrawal
         let wasUnpaired = presence.isUnpaired
         let wasPaused = presence.isPaused
@@ -307,9 +314,8 @@ final class AppState {
         guard presence.stop(clearingOptIn: false) else { throw DevicePairingError.storage }
         requestPresencePair(false)
         var didDetach = false
-        var failedBeforeDetach = false
         defer {
-            if failedBeforeDetach, !wasUnpaired {
+            if !didDetach, !wasUnpaired {
                 presence.restoreAfterFailedUnpair(wasPaused: wasPaused)
             } else {
                 presence.settleUnpaired()
@@ -318,15 +324,10 @@ final class AppState {
         // Unpair also ends alarm push: delete the registration with the session, then unregister from APNs.
         // Only once the credential is gone: an unpair that fails leaves the alerts on.
         let pushTarget = alarmTarget(forPush: true)
-        do {
-            try await receiptPairing.unpair(expected: target.token) {
-                didDetach = true
-                if let pending { endPresenceWithdrawal(pending) }
-                alarmPush.stop(target: pushTarget)
-            }
-        } catch {
-            if !didDetach { failedBeforeDetach = true }
-            throw error
+        try await receiptPairing.unpair(expected: target.token) {
+            didDetach = true
+            if let pending { endPresenceWithdrawal(pending) }
+            alarmPush.stop(target: pushTarget)
         }
     }
 

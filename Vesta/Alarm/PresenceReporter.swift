@@ -545,6 +545,11 @@ final class PresenceReporter {
     func resumeReporting() {
         guard isPaused else { return }
         isPaused = false
+        if isWatching, let home = store.loadHome() {
+            // Rotate the monitored region identifier so a delayed pre-pause
+            // didDetermineState callback from CoreLocation cannot reach report() after resume.
+            location.startMonitoring(home: home, radius: AlarmPresenceContract.homeRadius)
+        }
         refresh()
     }
 

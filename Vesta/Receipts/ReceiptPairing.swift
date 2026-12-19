@@ -494,7 +494,18 @@ final class ReceiptPairing {
                 throw DevicePairingError.storage
             }
             pairingCancelled = true
-            let detached = try detachActive(active)
+            let alreadyPending = try active.map { token in
+                try store.loadPendingRevocations().contains { $0.matchesBearer(token) }
+            } ?? false
+            let detached: StoredReceiptDeviceToken?
+            do {
+                detached = try detachActive(active)
+            } catch {
+                if let active, !alreadyPending, (try? currentActiveToken()) == active {
+                    try? store.removePendingRevocation(active)
+                }
+                throw error
+            }
             // Only once the credential has left the active slot: a kept credential keeps its deadline.
             if occupantLeftActiveSlot(active) { clearDetailCooldowns() }
             if detached == nil, let active, try currentActiveToken() == active {
@@ -758,8 +769,11 @@ extension ReceiptPairing {
         }
 
         let revision = exchangeAuthorizationRevision
+        let priorIsQuarantined = try prior.map { candidate in
+            priorFromRollback || (try store.loadRollbackQuarantine().contains { $0.matchesBearer(candidate) })
+        } ?? false
         let rotationOptIn = prior.map {
-            wantsPresence && Self.carriesPresence($0) && (!priorFromRollback || allowRollbackPresence)
+            wantsPresence && Self.carriesPresence($0) && (!priorIsQuarantined || allowRollbackPresence)
         } ?? false
         isPairing = true
         isPairingPresence = prior != nil ? rotationOptIn : canEnrollFresh
@@ -1266,7 +1280,11 @@ extension ReceiptPairing {
             case "device_token_invalid" where used.provenance == .exchanged:
                 rollbackSession = sessionStore?.currentSnapshot()
                 exchangeAuthorizationRevision += 1
-                try moveToRollbackQuarantine(used)
+                do {
+                    try moveToRollbackQuarantine(used)
+                } catch {
+                    pairingNotice = DevicePairingError.storage.message
+                }
                 self.status = .pairAgain
                 return .rollback
             default:
