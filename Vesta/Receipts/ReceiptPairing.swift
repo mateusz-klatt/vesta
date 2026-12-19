@@ -50,9 +50,6 @@ final class ReceiptPairing {
     /// Exchanged tokens recognized as rolled back whose quarantine persistence threw; kept in memory so
     /// recovery refresh still rotates them instead of stranding the active slot in `.pairAgain`.
     private var pendingRollbackQuarantine: [StoredReceiptDeviceToken] = []
-    /// Active bearers whose explicit unpair failed both slot clear and pending-revocation rollback, so
-    /// session expiry and interrupted-detach retries clean up the stale entry without revoking the active bearer.
-    private var failedUnpairBearers: Set<String> = []
     /// Sessions signed out or replaced by another account while an exchange may still be in flight.
     private var endedSessions: [BoundSession] = []
     /// Set once every device-token item uses the after-first-unlock class (#97).
@@ -209,6 +206,7 @@ final class ReceiptPairing {
         }
         if token.provenance == .exchanged {
             guard let session, supportsExchange(in: session),
+                  !pendingRollbackQuarantine.contains(where: token.matchesBearer),
                   let rollback = try? store.loadRollbackQuarantine(), !rollback.contains(where: token.matchesBearer) else { return nil }
         }
         return isBound(token, to: session) ? token : nil
@@ -238,9 +236,10 @@ final class ReceiptPairing {
               let rollback = try? store.loadRollbackQuarantine(), !rollback.contains(where: token.matchesBearer)
         else { return nil }
         // Without a live session, a token staged for revocation belongs to a sign-out or switch that was interrupted.
+        // Entries staged by a failed explicit unpair carry `fromExplicitUnpair == true` and do not invalidate the active slot.
         if afterSessionExpiry {
             guard let pending = try? store.loadPendingRevocations(),
-                  !pending.contains(where: { token.matchesBearer($0) && !failedUnpairBearers.contains($0.credential.token) })
+                  !pending.contains(where: { token.matchesBearer($0) && $0.fromExplicitUnpair != true })
             else { return nil }
         }
         if let sessionStore {
@@ -325,7 +324,7 @@ final class ReceiptPairing {
     func prepareForLogin(from old: BoundSession?, to new: BoundSession) throws -> StoredReceiptDeviceToken? {
         guard let active = try store.load() else { return nil }
         let alreadyStaged = try store.loadPendingRevocations().contains {
-            active.matchesBearer($0) && !failedUnpairBearers.contains($0.credential.token)
+            active.matchesBearer($0) && $0.fromExplicitUnpair != true
         }
         if alreadyStaged, !isBound(active, to: old), try !isReservedForRotation(active) {
             // Finish a previous reset before the replacement session can make
@@ -391,11 +390,11 @@ final class ReceiptPairing {
 
     /// Save the full issuing credential for exact revocation before clearing
     /// the active slot. A crash after either operation leaves a copy for cleanup.
-    func detachActive(_ expected: StoredReceiptDeviceToken?) throws -> StoredReceiptDeviceToken? {
-        try finishActiveDetachment(stageActiveDetachment(expected))
+    func detachActive(_ expected: StoredReceiptDeviceToken?, fromExplicitUnpair: Bool = false) throws -> StoredReceiptDeviceToken? {
+        try finishActiveDetachment(stageActiveDetachment(expected, fromExplicitUnpair: fromExplicitUnpair))
     }
 
-    func stageActiveDetachment(_ expected: StoredReceiptDeviceToken?) throws -> StoredReceiptDeviceToken? {
+    func stageActiveDetachment(_ expected: StoredReceiptDeviceToken?, fromExplicitUnpair: Bool = false) throws -> StoredReceiptDeviceToken? {
         guard let expected, try store.load() == expected else { return nil }
         // A scoped journal already holds this bearer. A session switch must not
         // revoke proof that may be needed to recover a lost exchange response.
@@ -404,8 +403,8 @@ final class ReceiptPairing {
             try moveToRollbackQuarantine(expected)
             return nil
         }
-        try store.addPendingRevocation(expected, preservingExisting: true)
-        failedUnpairBearers.remove(expected.credential.token)
+        let staged = fromExplicitUnpair ? expected.withExplicitUnpair(true) : expected.withExplicitUnpair(nil)
+        try store.addPendingRevocation(staged, preservingExisting: true)
         return expected
     }
 
@@ -515,12 +514,12 @@ final class ReceiptPairing {
             pairingCancelled = true
             let alreadyPending = try active.map { token in
                 try store.loadPendingRevocations().contains {
-                    token.matchesBearer($0) && !failedUnpairBearers.contains($0.credential.token)
+                    token.matchesBearer($0) && $0.fromExplicitUnpair != true
                 }
             } ?? false
             let detached: StoredReceiptDeviceToken?
             do {
-                detached = try detachActive(active)
+                detached = try detachActive(active, fromExplicitUnpair: true)
             } catch {
                 if let active, !alreadyPending {
                     let stillActive: Bool
@@ -530,12 +529,7 @@ final class ReceiptPairing {
                         stillActive = true
                     }
                     if stillActive {
-                        do {
-                            try store.removePendingRevocation(active)
-                            failedUnpairBearers.remove(active.credential.token)
-                        } catch {
-                            failedUnpairBearers.insert(active.credential.token)
-                        }
+                        try? store.removePendingRevocation(active)
                     }
                 }
                 throw error
@@ -638,11 +632,11 @@ final class ReceiptPairing {
                 guard try store.loadPendingRevocations().contains(where: token.matchesBearer),
                       try !isReservedForRotation(token), !hasInFlightRevoke(for: token) else { continue }
                 if let active = try store.load(), active.matchesDevice(token) {
-                    if failedUnpairBearers.contains(token.credential.token), active.matchesBearer(token) {
+                    if token.fromExplicitUnpair == true, active.matchesBearer(token) {
                         // A failed explicit unpair left this entry after clear and rollback failed;
-                        // clean up the orphaned pending entry without revoking the still-active bearer.
+                        // clean up the orphaned pending entry without revoking the still-active bearer,
+                        // even across an app relaunch.
                         try store.removePendingRevocation(token)
-                        failedUnpairBearers.remove(token.credential.token)
                         updateRevocationNotice()
                         continue
                     }
@@ -1260,6 +1254,12 @@ extension ReceiptPairing {
             guard token.actor == record.capturedActor, token.matchesDevice(replacement),
                   token.ownerKey == replacement.ownerKey else { return true }
             return remaining.contains { token.matchesBearer($0.priorToken) || $0.replacement.map(token.matchesBearer) == true }
+        }
+        pendingRollbackQuarantine.removeAll { token in
+            if token.matchesBearer(record.priorToken) { return true }
+            guard token.actor == record.capturedActor, token.matchesDevice(replacement),
+                  token.ownerKey == replacement.ownerKey else { return false }
+            return !remaining.contains { token.matchesBearer($0.priorToken) || $0.replacement.map(token.matchesBearer) == true }
         }
         // Remove staged duplicates while rollback and journal protection still holds.
         try store.removePendingRevocation(record.priorToken)

@@ -3836,13 +3836,27 @@ final class AlarmPresenceAppTests: XCTestCase {
         app.presence.handle(.exited)
         XCTAssertNil(app.presence.unsentState)
 
-        // When the server recovers, automatic refresh must rotate the rejected token instead of stranding .pairAgain.
+        // Re-authenticating as the same actor resets .pairAgain, yet activeCredential must still hide
+        // the bearer whose quarantine write failed until recovery rotation promotes a replacement.
         await harness.mock.setFeatures(PresenceFixture.features)
         await harness.mock.setCapabilities(PresenceFixture.capabilities(presence: true))
-        await app.refresh()
+        await harness.pairingAPI.hold()
+        let loginTask = Task { await app.login(user: "owner", password: "fake-password") }
+        try await waitUntil("recovery rotation held on re-auth") { await harness.pairingAPI.isHeld }
+        XCTAssertNil(app.receiptPairing.credential(for: PresenceFixture.origin),
+                     "Re-auth must not expose a token whose quarantine write threw before rotation completes")
+        await harness.pairingAPI.release()
+        await loginTask.value
         let optIns = await harness.pairingAPI.optIns
-        XCTAssertEqual(optIns, [true], "Recovery refresh must rotate a token whose quarantine save threw")
+        XCTAssertEqual(optIns, [true], "Recovery must rotate a token whose quarantine save threw")
         XCTAssertEqual(app.receiptPairing.status, .paired)
+
+        // Unpairing the recovered replacement and pairing fresh must not reuse the superseded bearer as prior.
+        try await app.unpairReceipts(XCTUnwrap(app.receiptUnpairTarget()))
+        let installed = try await app.pairReceiptsByExchange()
+        XCTAssertTrue(installed)
+        let priors = await harness.pairingAPI.priors
+        XCTAssertEqual(priors.last, .some(nil), "Superseded in-memory rollback quarantine entry must be retired on promotion")
     }
 
     func testFailedUnpairClearRollsBackPendingRevocationAndKeepsReportingAcrossSessionExpiry() async throws {
@@ -3862,20 +3876,23 @@ final class AlarmPresenceAppTests: XCTestCase {
         XCTAssertFalse(app.presence.isUnpaired)
         XCTAssertNotNil(backing.load())
         XCTAssertEqual(backing.pending.count, 1, "Simulated double failure leaves pending entry for cleanup")
+        XCTAssertEqual(backing.pending.first?.fromExplicitUnpair, true)
 
-        // Session expiry (401 -> .needsAuth) must keep the preserved token installed, report crossings,
-        // and clean up the orphaned pending entry without revoking the active credential.
-        await harness.mock.setCapabilitiesError(.unauthorized)
-        await app.refresh()
-        XCTAssertEqual(app.phase, .needsAuth)
-        try await waitUntil("orphaned pending entry cleaned up without revoking active token") {
+        // Simulate an app relaunch with a fresh ReceiptPairing/AppState backed by the same durable store.
+        let relaunched = try await makeHarness(token: nil, tokenStore: failingStore)
+        await relaunched.mock.setCapabilitiesError(.unauthorized)
+        await relaunched.app.refresh()
+        XCTAssertEqual(relaunched.app.phase, .needsAuth)
+        try await waitUntil("orphaned pending entry cleaned up after relaunch without revoking active token") {
             backing.pending.isEmpty
         }
-        XCTAssertNotNil(backing.load(), "Preserved credential must survive session expiry")
-        let revoked = await harness.pairingAPI.revokedTokens
-        XCTAssertTrue(revoked.isEmpty, "Failed unpair must never revoke the preserved active bearer")
-        app.presence.handle(.entered)
-        try await waitUntil("preserved token reports in needsAuth") { await harness.api.states == [.home] }
+        XCTAssertNotNil(backing.load(), "Preserved credential must survive session expiry across relaunch")
+        let revoked = await relaunched.pairingAPI.revokedTokens
+        XCTAssertTrue(revoked.isEmpty, "Failed unpair must never revoke the preserved active bearer after relaunch")
+        relaunched.app.presence.handle(.entered)
+        try await waitUntil("preserved token reports in needsAuth after relaunch") {
+            await relaunched.api.states == [.home]
+        }
     }
 
     func testFeatureRollbackWhileInNeedsAuthPausesAndRecoversWithoutReplayingStaleAway() async throws {
@@ -5371,11 +5388,15 @@ private final class SlowRegionManager: CLLocationManager {
     var registered: Set<CLRegion> = []
     var stopped: [String] = []
     var stateRequested: [CLRegion] = []
+    var alwaysRequests = 0
+    var whenInUseRequests = 0
     override var authorizationStatus: CLAuthorizationStatus { auth }
     override var monitoredRegions: Set<CLRegion> { registered }
     override func startMonitoring(for region: CLRegion) { requested.append(region) }
     override func stopMonitoring(for region: CLRegion) { stopped.append(region.identifier) }
     override func requestState(for region: CLRegion) { stateRequested.append(region) }
+    override func requestAlwaysAuthorization() { alwaysRequests += 1 }
+    override func requestWhenInUseAuthorization() { whenInUseRequests += 1 }
 }
 
 @MainActor
