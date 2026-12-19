@@ -91,7 +91,7 @@ def _read_flag() -> str:
     return FLAG.read_text().strip()
 
 
-def revoke(authorization):
+def _parse_and_check_revoke(authorization):
     _require_devstack_dir()
     db_path = DATA / "hestia.db"
     db_info = _lstat_no_symlinks(db_path, label="devstack database")
@@ -99,11 +99,20 @@ def revoke(authorization):
         raise RefusedError("refusing: not the local devstack database")
     payload = authorization.removeprefix("Bearer ").split(".")[1]
     claims = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
+    jti = claims["jti"]
+    username = claims["username"]
+    expiry = int(claims["expiry"])
+    if not isinstance(jti, str) or not jti or not isinstance(username, str) or not username:
+        raise ValueError("invalid bearer claims")
+    return db_path, jti, username, expiry
+
+
+def revoke(db_path, jti, username, expiry):
     con = sqlite3.connect(db_path, timeout=10)
     try:
         with con:
             con.execute("INSERT OR IGNORE INTO auth_session_revocations (jti, username, expires_at, revoked_at) "
-                        "VALUES (?,?,?,?)", (claims["jti"], claims["username"], int(claims["expiry"]), time.time()))
+                        "VALUES (?,?,?,?)", (jti, username, expiry, time.time()))
     finally:
         con.close()
 
@@ -119,11 +128,19 @@ async def main():
                 ("PUT", "/api/alarm/mode"), ("POST", "/api/alarm/events/ack")}:
             return web.json_response({"ok": False, "error": "browser_session_required"}, status=403)
         bearer = request.headers.get("Authorization", "")
-        if flag == "revoke-next" and request.path.startswith("/api/alarm/") and bearer.startswith("Bearer v2."):
+        if (flag == "revoke-next" or flag.startswith("revoking:")) and request.path.startswith("/api/alarm/") and bearer.startswith("Bearer v2."):
             try:
-                revoke(bearer)
-                _write_flag("off")
-            except (RefusedError, sqlite3.Error, ValueError, KeyError, IndexError) as exc:
+                db_path, jti, username, expiry = _parse_and_check_revoke(bearer)
+                if flag == "revoke-next":
+                    # Claim this exact session before committing to SQLite so a later reset failure
+                    # cannot leave revoke-next armed for a different session.
+                    _write_flag(f"revoking:{jti}")
+                    revoke(db_path, jti, username, expiry)
+                    _write_flag("off")
+                elif flag == f"revoking:{jti}":
+                    revoke(db_path, jti, username, expiry)
+                    _write_flag("off")
+            except (RefusedError, OSError, sqlite3.Error, ValueError, KeyError, IndexError) as exc:
                 print(f"fault_proxy: revoke-next refused: {exc}", file=sys.stderr, flush=True)
                 return web.json_response({"ok": False, "error": "uat_proxy_refused"}, status=500)
         headers = [(k, v) for k, v in request.headers.items() if k.lower() not in HOP]

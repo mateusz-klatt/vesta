@@ -446,14 +446,14 @@ cmd_tls_down() {
     lstart="${entry#*$'\n'}"
     [[ "$lstart" != "$pid" ]] || lstart=""
     if [[ -z "$lstart" ]]; then
-        lstart="$(pid_lstart "$pid")"
+        lstart="$(pid_lstart "$pid" || true)"
     fi
-    if is_our_tls_proxy "$pid" "$lstart"; then
+    if [[ -n "$lstart" ]] && is_our_tls_proxy "$pid" "$lstart"; then
         kill -TERM "$pid" 2>/dev/null || true
     fi
     local attempt=0
-    while (( attempt < 25 )) && is_our_tls_proxy "$pid" "$lstart"; do sleep 0.2; attempt=$((attempt + 1)); done
-    if is_our_tls_proxy "$pid" "$lstart"; then kill -KILL "$pid" 2>/dev/null || true; fi
+    while [[ -n "$lstart" ]] && (( attempt < 25 )) && is_our_tls_proxy "$pid" "$lstart"; do sleep 0.2; attempt=$((attempt + 1)); done
+    if [[ -n "$lstart" ]] && is_our_tls_proxy "$pid" "$lstart"; then kill -KILL "$pid" 2>/dev/null || true; fi
     rm -f "$TLS_PID_FILE"
     echo "tls stopped (pid $pid)"
 }
