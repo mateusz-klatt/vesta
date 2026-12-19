@@ -123,22 +123,21 @@ final class ReceiptDetailCooldown {
         self.now = now
     }
 
-    /// The time left before this device session may request that detail again, or nil when it may request it now.
-    func remaining(for scope: ReceiptSessionScope, sessionCommitID: UUID?) -> TimeInterval? {
+    /// The remaining duration and active deadline for this device session from a single clock read.
+    func active(
+        for scope: ReceiptSessionScope, sessionCommitID: UUID?
+    ) -> (remaining: TimeInterval, deadline: ContinuousClock.Instant)? {
         let current = now()
         evictExpired(at: current)
         let key = Key(scope: scope, sessionCommitID: sessionCommitID)
         guard let deadline = deadlines.first(where: { $0.key == key })?.deadline else { return nil }
         let parts = current.duration(to: deadline).components
-        return TimeInterval(parts.seconds) + TimeInterval(parts.attoseconds) / 1e18
+        return (TimeInterval(parts.seconds) + TimeInterval(parts.attoseconds) / 1e18, deadline)
     }
 
-    /// The current active deadline for this device session, if any.
-    func deadline(for scope: ReceiptSessionScope, sessionCommitID: UUID?) -> ContinuousClock.Instant? {
-        let current = now()
-        evictExpired(at: current)
-        let key = Key(scope: scope, sessionCommitID: sessionCommitID)
-        return deadlines.first(where: { $0.key == key })?.deadline
+    /// The time left before this device session may request that detail again, or nil when it may request it now.
+    func remaining(for scope: ReceiptSessionScope, sessionCommitID: UUID?) -> TimeInterval? {
+        active(for: scope, sessionCommitID: sessionCommitID)?.remaining
     }
 
     /// Current instant on this cooldown's clock (shared with `record` and `remaining`).

@@ -603,6 +603,80 @@ final class ReceiptReviewStoreTests: XCTestCase {
         waiting.finish()
     }
 
+    func testShorterRetryAfterUsesActiveCooldownReplacesInFlightDelayAndCancelsOnAccessDenial() async throws {
+        var receipt = ReviewFixtures.detail()
+        receipt.summary.linkGroup = ReceiptDeviceGroupFixture.reference
+        let api = MockReceiptReviewAPI()
+        await api.setPage(cursor: nil, receipts: [receipt.summary], next: nil)
+        await api.setDetail(receipt)
+        await api.setGroupDetail(.failure(ReceiptError.rateLimited(retryAfter: 0)))
+        let clock = EvidenceTestClock()
+        let cooldown = ReceiptDetailCooldown(now: { clock.now })
+        let (waits, waiting) = AsyncStream.makeStream(of: Duration.self)
+        let (cancels, cancelled) = AsyncStream.makeStream(of: Duration.self)
+        let store = ReceiptReviewStore(api: api, scope: ReviewFixtures.scope, allowsGroupDetail: { true },
+                                       groupDetailCooldown: cooldown, groupRetrySleep: { duration in
+                                           waiting.yield(duration)
+                                           do {
+                                               try await Task.sleep(for: .seconds(60))
+                                           } catch {
+                                               cancelled.yield(duration)
+                                               throw error
+                                           }
+                                       })
+        await store.load()
+        await store.select(receipt.summary)
+
+        // Start with a 10 s delay from an active cooldown.
+        cooldown.record(10, for: ReviewFixtures.scope, sessionCommitID: nil)
+        await store.loadReceiptGroup()
+        var waitIterator = waits.makeAsyncIterator()
+        var cancelIterator = cancels.makeAsyncIterator()
+        let firstWait = await waitIterator.next()
+        XCTAssertEqual(firstWait, .seconds(10))
+
+        // An overlapping 429 extends the cooldown to 60 s; calling loadReceiptGroup() replaces the 10 s sleep in flight.
+        cooldown.record(60, for: ReviewFixtures.scope, sessionCommitID: nil)
+        await store.loadReceiptGroup()
+        let cancelledFirst = await cancelIterator.next()
+        let replacedWait = await waitIterator.next()
+        XCTAssertEqual(cancelledFirst, .seconds(10))
+        XCTAssertEqual(replacedWait, .seconds(60))
+
+        // Access-denial teardown (publish -> wipe) cancels the active retry timer and clears isGroupRetryDelayed.
+        await api.setGroupDetail(.failure(ReceiptError.expiredDeviceToken))
+        cooldown.clear()
+        await store.loadReceiptGroup()
+        XCTAssertTrue(store.isCleared)
+        XCTAssertFalse(store.isGroupRetryDelayed)
+        let cancelledSecond = await cancelIterator.next()
+        XCTAssertEqual(cancelledSecond, .seconds(60))
+
+        // A 429 catch carrying Retry-After: 0 while a longer cooldown is active still sleeps for the active cooldown.
+        let (waits2, waiting2) = AsyncStream.makeStream(of: Duration.self)
+        let gate = ReviewResponseGate()
+        await api.setGroupDetail(.failure(ReceiptError.rateLimited(retryAfter: 0)), gate: gate)
+        let secondStore = ReceiptReviewStore(api: api, scope: ReviewFixtures.scope, allowsGroupDetail: { true },
+                                             groupDetailCooldown: cooldown, groupRetrySleep: { duration in
+                                                 waiting2.yield(duration)
+                                                 try await Task.sleep(for: .seconds(60))
+                                             })
+        await secondStore.load()
+        await secondStore.select(receipt.summary)
+        let loadTask = Task { await secondStore.loadReceiptGroup() }
+        try await waitForHeldGroupResponse(gate, pending: loadTask)
+        cooldown.record(45, for: ReviewFixtures.scope, sessionCommitID: nil)
+        await gate.release()
+        await loadTask.value
+        var wait2Iterator = waits2.makeAsyncIterator()
+        let effectiveWait = await wait2Iterator.next()
+        XCTAssertEqual(effectiveWait, .seconds(45))
+        secondStore.clear()
+        waiting.finish()
+        cancelled.finish()
+        waiting2.finish()
+    }
+
     func testReceiptGroupPaymentIsRemovedAndDoesNotReappearWithoutFetching() async throws {
         var receipt = ReviewFixtures.detail()
         receipt.summary.linkGroup = ReceiptDeviceGroupFixture.reference

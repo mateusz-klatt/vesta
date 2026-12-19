@@ -546,10 +546,16 @@ final class ReceiptReviewStore {
     }
 
     private func delayGroupRetry(_ retryAfter: TimeInterval?) {
-        let delay = min(max(0, retryAfter ?? ReceiptRateLimit.defaultRetryAfter), ReceiptRateLimit.maximumRetryAfter)
+        let delay: TimeInterval
+        let deadline: ContinuousClock.Instant
+        if let active = groupDetailCooldown.active(for: scope, sessionCommitID: sessionCommitID) {
+            delay = min(max(0, active.remaining), ReceiptRateLimit.maximumRetryAfter)
+            deadline = active.deadline
+        } else {
+            delay = min(max(0, retryAfter ?? ReceiptRateLimit.defaultRetryAfter), ReceiptRateLimit.maximumRetryAfter)
+            deadline = groupDetailCooldown.currentInstant().advanced(by: .seconds(delay))
+        }
         guard delay > 0 else { return }
-        let deadline = groupDetailCooldown.deadline(for: scope, sessionCommitID: sessionCommitID)
-            ?? groupDetailCooldown.currentInstant().advanced(by: .seconds(delay))
         if isGroupRetryDelayed, let groupRetryDeadline, deadline <= groupRetryDeadline { return }
         groupRetryTask?.cancel()
         groupRetryGeneration += 1
@@ -562,12 +568,19 @@ final class ReceiptReviewStore {
             self.groupRetryTask = nil
             self.groupRetryDeadline = nil
             self.isGroupRetryDelayed = false
-            if let remaining = self.groupDetailCooldown.remaining(for: self.scope, sessionCommitID: self.sessionCommitID),
-               let latest = self.groupDetailCooldown.deadline(for: self.scope, sessionCommitID: self.sessionCommitID),
-               latest > deadline {
-                self.delayGroupRetry(remaining)
+            if let latest = self.groupDetailCooldown.active(for: self.scope, sessionCommitID: self.sessionCommitID),
+               latest.deadline > deadline {
+                self.delayGroupRetry(latest.remaining)
             }
         }
+    }
+
+    private func cancelGroupRetry() {
+        groupRetryGeneration += 1
+        groupRetryTask?.cancel()
+        groupRetryTask = nil
+        groupRetryDeadline = nil
+        isGroupRetryDelayed = false
     }
 
     func closeReceiptGroup() {
@@ -739,11 +752,6 @@ final class ReceiptReviewStore {
         generation += 1
         activeTask?.cancel()
         activeTask = nil
-        groupRetryGeneration += 1
-        groupRetryTask?.cancel()
-        groupRetryTask = nil
-        groupRetryDeadline = nil
-        isGroupRetryDelayed = false
         wipe()
         failure = nil
         outcomes = []
@@ -1344,6 +1352,7 @@ final class ReceiptReviewStore {
     }
 
     private func wipe() {
+        cancelGroupRetry()
         closeReceiptGroup()
         closeConfirmedGroupDiscovery()
         cancelTransactionSearch()
