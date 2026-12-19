@@ -579,6 +579,38 @@ final class AlarmPushRegistrarTests: XCTestCase {
         XCTAssertFalse(registrar.acceptsAlert(registrationID: rejectedID, at: AlarmFixture.origin))
     }
 
+    func testTemporarilyDisallowedRejectedScopedUploadRetriesScopedOnceAllowedAgain() async throws {
+        await api.setModernPushError(.pushRegistrationUnsupported)
+        await api.registerGate.arm()
+        let registrar = makeRegistrar()
+        await registrar.setEnabled(true)
+        registrar.didRegister(deviceToken: AlarmFixture.apnsToken)
+        try await waitUntil("scoped upload held") { await self.api.registerGate.isWaiting }
+        let rejectedID = try XCTUnwrap(store.registration?.id)
+
+        // A capability refresh temporarily disallows uploads without changing the sign-in.
+        allowed = false
+        await api.registerGate.release()
+        await registrar.joinPendingWrites()?.value
+        XCTAssertEqual(log.count("POST push"), 1, "Disallowed upload must not send a legacy fallback")
+        XCTAssertEqual(store.registration?.state, .legacyPending)
+        XCTAssertEqual(store.registration?.retryScoped, true)
+        XCTAssertFalse(registrar.acceptsAlert(registrationID: rejectedID, at: AlarmFixture.origin))
+
+        // Once access returns and hestia supports scoped push again, the same session retries scoped (not legacy).
+        allowed = true
+        await api.setModernPushError(nil)
+        registrar.didRegister(deviceToken: AlarmFixture.apnsToken)
+        try await waitUntil("scoped upload succeeds after access returns") {
+            self.store.registration?.state == .registered
+        }
+        await registrar.joinPendingWrites()?.value
+        let registrations = await api.registrations
+        XCTAssertEqual(registrations.last?.0.registrationID, rejectedID)
+        XCTAssertNil(store.registration?.retryScoped)
+        XCTAssertNil(store.registration?.unconfirmed)
+    }
+
     func testNewSignInAfterFailedLegacyFallbackKeepsLostScopedIDInUnconfirmed() async throws {
         await api.setRegisterError(.transient)
         let registrar = makeRegistrar()

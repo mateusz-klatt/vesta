@@ -358,6 +358,7 @@ final class AlarmPushRegistrar {
                            stored.state == .pending {
                             if wasUncertain { stored.unconfirmed = stored.unconfirmedForReplacement }
                             stored.state = .legacyPending
+                            stored.retryScoped = true
                             store.registration = stored
                         }
                         return
