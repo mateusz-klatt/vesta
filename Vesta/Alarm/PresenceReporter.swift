@@ -39,7 +39,7 @@ final class PresenceReporter {
     private(set) var reportingRefused = false
     /// The credential hestia refused. Nothing more is sent with it until the app starts or comes to the foreground.
     @ObservationIgnored private var refusedTarget: PresenceReportTarget?
-    @ObservationIgnored private var isPaused = false
+    @ObservationIgnored private(set) var isPaused = false
     /// The enrollment a manager removed. Nothing is reported for it until a new one replaces it.
     private(set) var withdrawal: PresenceWithdrawal?
     /// The last state hestia accepted in this launch.
@@ -594,6 +594,15 @@ final class PresenceReporter {
             location.stopMonitoring()
             scheduler?.cancel()
         }
+    }
+
+    /// Restores watching after a failed unpair whose credential never left this iPhone.
+    func restoreAfterFailedUnpair(wasPaused: Bool) {
+        guard isEnabled, store.record.isUnpaired == true else { return }
+        isPairedAgain = true
+        store.update { $0.isUnpaired = nil }
+        isPaused = wasPaused
+        startMonitoringIfReady()
     }
 
     // MARK: - Location events

@@ -301,16 +301,32 @@ final class AppState {
     func unpairReceipts(_ target: ReceiptUnpairTarget) async throws {
         guard target.accessGeneration == receiptAccessGeneration else { return }
         let pending = presence.pendingWithdrawal
+        let wasUnpaired = presence.isUnpaired
+        let wasPaused = presence.isPaused
         // Stop before the revocation await. The opt-in and home stay, so pairing again enrolls this iPhone.
         guard presence.stop(clearingOptIn: false) else { throw DevicePairingError.storage }
         requestPresencePair(false)
-        defer { presence.settleUnpaired() }
+        var didDetach = false
+        var failedBeforeDetach = false
+        defer {
+            if failedBeforeDetach, !wasUnpaired {
+                presence.restoreAfterFailedUnpair(wasPaused: wasPaused)
+            } else {
+                presence.settleUnpaired()
+            }
+        }
         // Unpair also ends alarm push: delete the registration with the session, then unregister from APNs.
         // Only once the credential is gone: an unpair that fails leaves the alerts on.
         let pushTarget = alarmTarget(forPush: true)
-        try await receiptPairing.unpair(expected: target.token) {
-            if let pending { endPresenceWithdrawal(pending) }
-            alarmPush.stop(target: pushTarget)
+        do {
+            try await receiptPairing.unpair(expected: target.token) {
+                didDetach = true
+                if let pending { endPresenceWithdrawal(pending) }
+                alarmPush.stop(target: pushTarget)
+            }
+        } catch {
+            if !didDetach { failedBeforeDetach = true }
+            throw error
         }
     }
 
@@ -1511,8 +1527,8 @@ final class AppState {
     }
 
     private func prepareInitialAuth(features: ServerFeatures?) {
-        clearAuthorization(keeping: features)
         phase = .connecting
+        clearAuthorization(keeping: features)
     }
 
     private func finishInitialAuth(using refresh: CapabilityRefresh?) async {
@@ -1639,7 +1655,7 @@ final class AppState {
         // After Unpair, only the user's own action enrolls again, never a foreground or a launch.
         let asked = reason == .presence
         let keepPresence = !suppressPresence && presence.isEnabled(for: binding)
-        let allowRollbackPresence = manual || asked || !presence.isUnpaired
+        let allowRollbackPresence = !presence.isUnpaired || ((manual || asked) && presence.isMonitoringReady)
         let consents: @MainActor () -> Bool = { [presence] in
             !suppressPresence && presence.isEnabled(for: binding)
                 && presence.isMonitoringReady && (manual || asked || !presence.isUnpaired)
@@ -1766,8 +1782,8 @@ final class AppState {
         sessionGeneration += 1
         var featuresToKeep = features ?? serverFeatures
         featuresToKeep?.supportsAlarmMemberAccess = nil
-        clearAuthorization(keeping: featuresToKeep)
         phase = .needsAuth
+        clearAuthorization(keeping: featuresToKeep)
         closeAlarm()
         if !retryInvalidation { receiptPairing.retryInterruptedDetach() }
     }
@@ -1874,7 +1890,7 @@ final class AppState {
         // queued for replay when recovery restores the token.
         if !features.supports(.deviceExchange) {
             updateReceiptPairing(features: features, capabilities: nil)
-            if expectedPhase != .needsAuth { presence.pauseReporting() }
+            presence.pauseReporting()
         } else if var published = serverFeatures,
                   (published.receiptDeviceTransactionSearch && !features.receiptDeviceTransactionSearch)
                     || (published.receiptDeviceEvidence && !features.receiptDeviceEvidence)
@@ -1998,9 +2014,12 @@ final class AppState {
             } else {
                 presence.pauseReporting()
             }
-        } else if receiptsUseExchange, expiredPresenceSession != nil, presenceTarget() != nil {
-            // A 401 session expiry after an auth-off pause leaves an active enrolled device token live
-            // via expiredPresenceSession; unpause so crossings and fresh samples keep working.
+        } else if features?.supports(.deviceExchange) == false {
+            presence.pauseReporting()
+        } else if phase == .needsAuth, sessionStore.currentSnapshot() == nil,
+                  receiptsUseExchange, presenceTarget() != nil {
+            // In .needsAuth (after a 401 session expiry or unlocked relaunch), an active enrolled device
+            // token stays live via expiredPresenceSession or presence.binding; unpause on recovery.
             presence.resumeReporting()
         }
         withdrawPresenceIfNeeded()

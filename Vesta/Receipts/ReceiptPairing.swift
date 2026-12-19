@@ -468,7 +468,6 @@ final class ReceiptPairing {
     }
 
     func unpair() async throws {
-        pairingCancelled = true
         try await detachAndRevoke { try self.currentActiveToken() }
     }
 
@@ -488,8 +487,13 @@ final class ReceiptPairing {
         do {
             let active = try target()
             if let active, try currentActiveToken() != active { return }
-            pairingCancelled = true
             if let active, !isPairing { try releaseFromRotation(active) }
+            if let active, try isReservedForRotation(active) {
+                // A rotation still reserves the token's slot. Leave any in-flight exchange alone
+                // and report the unpair as failed so its outcome or recovery can keep it usable.
+                throw DevicePairingError.storage
+            }
+            pairingCancelled = true
             let detached = try detachActive(active)
             // Only once the credential has left the active slot: a kept credential keeps its deadline.
             if occupantLeftActiveSlot(active) { clearDetailCooldowns() }

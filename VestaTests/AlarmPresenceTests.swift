@@ -3607,7 +3607,7 @@ final class AlarmPresenceAppTests: XCTestCase {
     }
 
     func testFeatureRollbackWithFailedCapabilitiesPausesAndNeverReplaysStaleAway() async throws {
-        let capabilitiesOnly = ServerFeatures(authContract: 2, features: [.capabilities])
+        let capabilitiesOnly = ServerFeatures(authContract: 2, features: [.capabilities], qrOrigin: nil, isLegacy: false)
         for (rolledBackFeatures, capabilitiesError) in [
             (ServerFeatures.legacy, APIError.http(503)),
             (ServerFeatures.legacy, APIError.forbidden),
@@ -3710,14 +3710,88 @@ final class AlarmPresenceAppTests: XCTestCase {
     }
 
     func testManualFreshPairingDoesNotEnrollWithoutAlwaysOrHome() async throws {
-        let harness = try await makeHarness(token: nil,
-                                            location: FakePresenceLocation(authorization: .whenInUse),
-                                            connect: false)
-        await harness.app.connect()
-        try await harness.app.pairReceiptsByExchange()
+        for (authorization, withHome, label) in [
+            (PresenceLocationAuthorization.whenInUse, true, "without Always"),
+            (PresenceLocationAuthorization.always, false, "without a home"),
+        ] {
+            let harness = try await makeHarness(token: nil,
+                                                withHome: withHome,
+                                                location: FakePresenceLocation(authorization: authorization),
+                                                connect: false)
+            await harness.app.connect()
+            try harness.tokens.clear()
+            try await harness.app.pairReceiptsByExchange()
+            let optIns = await harness.pairingAPI.optIns
+            let priors = await harness.pairingAPI.priors
+            XCTAssertEqual(priors.last, .some(nil), "Manual pair must enter fresh issuance (\(label))")
+            XCTAssertEqual(optIns.last, false, "Manual fresh pairing must not enroll a silent device \(label)")
+        }
+    }
+
+    func testFeatureRollbackWhileInNeedsAuthPausesAndRecoversWithoutReplayingStaleAway() async throws {
+        let harness = try await makeHarness(token: PresenceFixture.token(presence: true))
+        let app = harness.app
+        await harness.mock.setCapabilitiesError(.unauthorized)
+        await app.refresh()
+        XCTAssertEqual(app.phase, .needsAuth)
+
+        await harness.api.hold()
+        app.presence.handle(.exited)
+        try await waitUntil("away report in flight in needsAuth") { await harness.api.isHeld }
+
+        await harness.mock.setFeatures(.legacy)
+        app.enterForeground()
+        try await waitUntil("rollback in needsAuth drops pending away") {
+            app.presence.isPaused && app.presence.unsentState == nil
+        }
+        await harness.api.release()
+        app.presence.handle(.entered)
+        XCTAssertNil(app.presence.unsentState, "Crossings while paused in needsAuth stay ignored")
+
+        let samples = harness.location.stateRequests
+        await harness.mock.setFeatures(PresenceFixture.features)
+        app.enterForeground()
+        try await waitUntil("recovery in needsAuth unpauses and requests a fresh place") {
+            !app.presence.isPaused && harness.location.stateRequests > samples
+        }
+        XCTAssertNil(app.presence.unsentState)
+        app.presence.handle(.determined(.home))
+        try await waitUntil("fresh home sent in needsAuth") { app.presence.lastReported == .home }
+        let states = await harness.api.states
+        XCTAssertEqual(states, [.away, .home], "Stale away must not replay after needsAuth rollback recovery")
+    }
+
+    func testFailedUnpairDuringAuthOffRestoresMonitoringAndPreservesEnrollmentAcrossRollback() async throws {
+        let harness = try await makeHarness(token: PresenceFixture.token(presence: true))
+        let app = harness.app
+        await harness.mock.setCapabilities(Capabilities(installation: Permission.legacyAuthOffInstallation, isAuthOff: true))
+        await app.refresh()
+        XCTAssertTrue(app.presence.isPaused)
+
+        let unpairTarget = try XCTUnwrap(app.receiptUnpairTarget())
+        harness.tokens.failNextPendingSave()
+        do {
+            try await app.unpairReceipts(unpairTarget)
+            XCTFail("Expected storage error when staging pending revocation fails")
+        } catch DevicePairingError.storage {
+            // Expected failure before detachment.
+        }
+        XCTAssertFalse(app.presence.isUnpaired, "Failed unpair before detach must clear isUnpaired")
+        XCTAssertTrue(app.presence.isPaused, "Auth-off pause state must survive failed unpair restore")
+        XCTAssertNotNil(harness.location.monitored, "Monitoring must resume after failed unpair")
+        XCTAssertNotNil(harness.tokens.load(), "Active credential stays installed when staging fails")
+
+        // A subsequent rollback + recovery must keep enrollment rather than dropping presence.report.
+        await harness.mock.setFeatures(.legacy)
+        await harness.mock.setCapabilities(Capabilities.fromLegacyRole(role: "admin", user: "owner"))
+        await app.refresh()
+        XCTAssertNil(harness.tokens.load())
+
+        await harness.mock.setFeatures(PresenceFixture.features)
+        await harness.mock.setCapabilities(PresenceFixture.capabilities(presence: true))
+        await app.refresh()
         let optIns = await harness.pairingAPI.optIns
-        XCTAssertFalse(optIns.isEmpty)
-        XCTAssertFalse(optIns.contains(true), "Manual fresh pairing must not enroll a silent device without Always")
+        XCTAssertEqual(optIns, [true], "Rollback recovery after failed unpair must keep enrollment")
     }
 
     func testDeviceTokenInvalidRollbackPausesPresenceEvenWhenProbeFails() async throws {
