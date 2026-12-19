@@ -133,6 +133,17 @@ final class ReceiptDetailCooldown {
         return TimeInterval(parts.seconds) + TimeInterval(parts.attoseconds) / 1e18
     }
 
+    /// The current active deadline for this device session, if any.
+    func deadline(for scope: ReceiptSessionScope, sessionCommitID: UUID?) -> ContinuousClock.Instant? {
+        let current = now()
+        evictExpired(at: current)
+        let key = Key(scope: scope, sessionCommitID: sessionCommitID)
+        return deadlines.first(where: { $0.key == key })?.deadline
+    }
+
+    /// Current instant on this cooldown's clock (shared with `record` and `remaining`).
+    func currentInstant() -> ContinuousClock.Instant { now() }
+
     /// Records hestia's `Retry-After` (60 s when missing, at most 120 s) for this device session only.
     func record(_ retryAfter: TimeInterval?, for scope: ReceiptSessionScope, sessionCommitID: UUID?) {
         let delay = min(max(0, retryAfter ?? ReceiptRateLimit.defaultRetryAfter), ReceiptRateLimit.maximumRetryAfter)

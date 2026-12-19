@@ -41,9 +41,11 @@ enum ReceiptTotalAdjustment: Equatable, Sendable {
     static func money(_ amount: String, _ currency: String?, _ locale: Locale) -> String {
         guard let currency, currency.wholeMatch(of: /[A-Z]{3}/) != nil,
               let value = Decimal(string: amount, locale: Locale(identifier: "en_US_POSIX")) else {
-            return [amount, currency].compactMap { $0 }.joined(separator: " ")
+            let trimmedCurrency = currency?.trimmingCharacters(in: .whitespacesAndNewlines)
+            return [amount, trimmedCurrency?.isEmpty == false ? trimmedCurrency : nil].compactMap { $0 }.joined(separator: " ")
         }
         let formatter = NumberFormatter()
+        formatter.locale = locale
         formatter.numberStyle = .currency
         formatter.currencyCode = currency
         let digits = formatter.maximumFractionDigits

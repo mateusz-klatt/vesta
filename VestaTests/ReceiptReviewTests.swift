@@ -535,6 +535,74 @@ final class ReceiptReviewStoreTests: XCTestCase {
         XCTAssertEqual(groupCalls.count, 2)
     }
 
+    func testGroupRetryExtendsOnLongerCooldownAndCancelsOnClear() async throws {
+        actor Counter {
+            var value = 0
+            func next() -> Int { value += 1; return value }
+        }
+        var receipt = ReviewFixtures.detail()
+        receipt.summary.linkGroup = ReceiptDeviceGroupFixture.reference
+        let api = MockReceiptReviewAPI()
+        await api.setPage(cursor: nil, receipts: [receipt.summary], next: nil)
+        await api.setDetail(receipt)
+        await api.setGroupDetail(.success(try ReceiptDeviceGroupFixture.detail()))
+        let clock = EvidenceTestClock()
+        let cooldown = ReceiptDetailCooldown(now: { clock.now })
+        let (waits, waiting) = AsyncStream.makeStream(of: Duration.self)
+        let (firstRelease, releaseFirst) = AsyncStream.makeStream(of: Void.self)
+        let (cancelledStream, cancelled) = AsyncStream.makeStream(of: Void.self)
+        let counter = Counter()
+        let store = ReceiptReviewStore(api: api, scope: ReviewFixtures.scope, allowsGroupDetail: { true },
+                                       groupDetailCooldown: cooldown, groupRetrySleep: { duration in
+                                           let n = await counter.next()
+                                           waiting.yield(duration)
+                                           if n == 1 {
+                                               for await _ in firstRelease {}
+                                           } else {
+                                               do {
+                                                   try await Task.sleep(for: .seconds(60))
+                                               } catch {
+                                                   cancelled.yield(())
+                                                   cancelled.finish()
+                                                   throw error
+                                               }
+                                           }
+                                       })
+        await store.load()
+        await store.select(receipt.summary)
+        await store.loadReceiptGroup()
+        XCTAssertNotNil(store.receiptGroup)
+
+        // Cooldown early-return clears a previously loaded group and starts a 5 s delay.
+        cooldown.record(5, for: ReviewFixtures.scope, sessionCommitID: nil)
+        await store.loadReceiptGroup()
+        XCTAssertNil(store.receiptGroup)
+        XCTAssertEqual(store.receiptGroupFailure, .rateLimited)
+        XCTAssertTrue(store.isGroupRetryDelayed)
+
+        var iterator = waits.makeAsyncIterator()
+        let firstWait = await iterator.next()
+        XCTAssertEqual(firstWait, .seconds(5))
+
+        // While the 5 s sleep is running, an overlapping 429 extends the cooldown to 60 s.
+        cooldown.record(60, for: ReviewFixtures.scope, sessionCommitID: nil)
+        clock.advance(by: .seconds(5))
+        releaseFirst.finish()
+
+        // Waking after 5 s sees the extended deadline and re-delays for the remaining 55 s.
+        let secondWait = await iterator.next()
+        XCTAssertEqual(secondWait, .seconds(55))
+        XCTAssertTrue(store.isGroupRetryDelayed)
+
+        // Clearing the store cancels the sleep task immediately and resets the delayed state.
+        store.clear()
+        XCTAssertFalse(store.isGroupRetryDelayed)
+        var cancelIterator = cancelledStream.makeAsyncIterator()
+        let didCancel = await cancelIterator.next()
+        XCTAssertNotNil(didCancel)
+        waiting.finish()
+    }
+
     func testReceiptGroupPaymentIsRemovedAndDoesNotReappearWithoutFetching() async throws {
         var receipt = ReviewFixtures.detail()
         receipt.summary.linkGroup = ReceiptDeviceGroupFixture.reference

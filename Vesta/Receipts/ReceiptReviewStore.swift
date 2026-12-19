@@ -154,6 +154,9 @@ final class ReceiptReviewStore {
     private let sessionCommitID: UUID?
     private var receiptGroupGeneration = 0
     private var receiptGroupTask: Task<ReceiptDeviceGroupDetail, any Error>?
+    private var groupRetryGeneration = 0
+    private var groupRetryTask: Task<Void, Never>?
+    private var groupRetryDeadline: ContinuousClock.Instant?
     private var groupPaymentGeneration = 0
     private var selectedReceiptGroup: ReceiptDeviceGroupDetail?
     private var confirmedGroupListGeneration = 0
@@ -488,6 +491,7 @@ final class ReceiptReviewStore {
         guard !Task.isCancelled, !isBusy, canOpenReceiptGroup, !isLoadingReceiptGroup,
               let reference = selectedGroupReference, let receiptID = detailID else { return }
         if let remaining = groupDetailCooldown.remaining(for: scope, sessionCommitID: sessionCommitID) {
+            selectedReceiptGroup = nil
             receiptGroupFailure = .rateLimited
             delayGroupRetry(remaining)
             return
@@ -543,11 +547,26 @@ final class ReceiptReviewStore {
 
     private func delayGroupRetry(_ retryAfter: TimeInterval?) {
         let delay = min(max(0, retryAfter ?? ReceiptRateLimit.defaultRetryAfter), ReceiptRateLimit.maximumRetryAfter)
-        guard delay > 0, !isGroupRetryDelayed else { return }
+        guard delay > 0 else { return }
+        let deadline = groupDetailCooldown.deadline(for: scope, sessionCommitID: sessionCommitID)
+            ?? groupDetailCooldown.currentInstant().advanced(by: .seconds(delay))
+        if isGroupRetryDelayed, let groupRetryDeadline, deadline <= groupRetryDeadline { return }
+        groupRetryTask?.cancel()
+        groupRetryGeneration += 1
+        let token = groupRetryGeneration
+        groupRetryDeadline = deadline
         isGroupRetryDelayed = true
-        Task { [weak self, groupRetrySleep] in
+        groupRetryTask = Task { [weak self, groupRetrySleep] in
             try? await groupRetrySleep(.seconds(delay))
-            self?.isGroupRetryDelayed = false
+            guard let self, !Task.isCancelled, !self.isCleared, self.groupRetryGeneration == token else { return }
+            self.groupRetryTask = nil
+            self.groupRetryDeadline = nil
+            self.isGroupRetryDelayed = false
+            if let remaining = self.groupDetailCooldown.remaining(for: self.scope, sessionCommitID: self.sessionCommitID),
+               let latest = self.groupDetailCooldown.deadline(for: self.scope, sessionCommitID: self.sessionCommitID),
+               latest > deadline {
+                self.delayGroupRetry(remaining)
+            }
         }
     }
 
@@ -720,6 +739,11 @@ final class ReceiptReviewStore {
         generation += 1
         activeTask?.cancel()
         activeTask = nil
+        groupRetryGeneration += 1
+        groupRetryTask?.cancel()
+        groupRetryTask = nil
+        groupRetryDeadline = nil
+        isGroupRetryDelayed = false
         wipe()
         failure = nil
         outcomes = []

@@ -360,9 +360,12 @@ final class ReceiptFlow {
     }
 
     /// The bank-transaction picker's only write path: a conflicting FX candidate can't be chosen,
-    /// whatever the row's disabled state did with the tap (#62).
+    /// whatever the row's disabled state did with the tap (#62). While the amount is edited, no
+    /// matches are offered, so a tap on "Don't link" (or Picker selection sync) keeps the saved
+    /// choice intact in case the edit is undone.
     func chooseCandidate(_ id: ReceiptForm.CandidateID?) {
-        if let id, candidates.first(where: { ReceiptForm.CandidateID($0) == id })?.isFXConflicting != false { return }
+        guard !form.amountEdited else { return }
+        if let id, offeredCandidates.first(where: { ReceiptForm.CandidateID($0) == id })?.isFXConflicting != false { return }
         form.candidate = id
     }
 
