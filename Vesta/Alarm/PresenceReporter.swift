@@ -549,6 +549,10 @@ final class PresenceReporter {
             // Rotate the monitored region identifier so a delayed pre-pause
             // didDetermineState callback from CoreLocation cannot reach report() after resume.
             location.startMonitoring(home: home, radius: AlarmPresenceContract.homeRadius)
+        } else {
+            // If Always access (or home) was lost while paused, still invalidate the old region
+            // identifier so a delayed pre-pause callback cannot reach report() after resume.
+            location.stopMonitoring()
         }
         refresh()
     }
