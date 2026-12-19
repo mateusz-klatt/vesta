@@ -118,18 +118,9 @@ final class ReceiptDetailCooldown {
 
     private let now: @MainActor () -> ContinuousClock.Instant
     private var deadlines: [(key: Key, deadline: ContinuousClock.Instant)] = []
-    private var recordSequence: UInt64 = 0
-    private var recorded: [(key: Key, sequence: UInt64)] = []
 
     init(now: @escaping @MainActor () -> ContinuousClock.Instant = { .now }) {
         self.now = now
-    }
-
-    /// Monotonic token updated whenever `record(_:for:sessionCommitID:)` is called for this device session,
-    /// including zero or already-expired deadlines, so callers can tell whether the API boundary already recorded a 429.
-    func recordGeneration(for scope: ReceiptSessionScope, sessionCommitID: UUID?) -> UInt64 {
-        let key = Key(scope: scope, sessionCommitID: sessionCommitID)
-        return recorded.first(where: { $0.key == key })?.sequence ?? 0
     }
 
     /// The remaining duration and active deadline for this device session from a single clock read.
@@ -140,8 +131,7 @@ final class ReceiptDetailCooldown {
         evictExpired(at: current)
         let key = Key(scope: scope, sessionCommitID: sessionCommitID)
         guard let deadline = deadlines.first(where: { $0.key == key })?.deadline else { return nil }
-        let parts = current.duration(to: deadline).components
-        return (TimeInterval(parts.seconds) + TimeInterval(parts.attoseconds) / 1e18, deadline)
+        return (Self.seconds(from: current, to: deadline), deadline)
     }
 
     /// The time left before this device session may request that detail again, or nil when it may request it now.
@@ -149,8 +139,12 @@ final class ReceiptDetailCooldown {
         active(for: scope, sessionCommitID: sessionCommitID)?.remaining
     }
 
-    /// Current instant on this cooldown's clock (shared with `record` and `remaining`).
-    func currentInstant() -> ContinuousClock.Instant { now() }
+    /// Seconds left until `deadline` on this cooldown's clock, or `nil` if `deadline` has passed.
+    func remaining(until deadline: ContinuousClock.Instant) -> TimeInterval? {
+        let current = now()
+        guard deadline > current else { return nil }
+        return Self.seconds(from: current, to: deadline)
+    }
 
     /// Records hestia's `Retry-After` (60 s when missing, at most 120 s) for this device session only.
     /// Monotonic for active entries so an overlapping shorter/zero 429 never shortens or evicts a live cooldown.
@@ -159,10 +153,6 @@ final class ReceiptDetailCooldown {
         let current = now()
         evictExpired(at: current)
         let key = Key(scope: scope, sessionCommitID: sessionCommitID)
-        recordSequence &+= 1
-        recorded.removeAll { $0.key == key }
-        recorded.append((key, recordSequence))
-        if recorded.count > Self.maximumEntries { recorded.removeFirst(recorded.count - Self.maximumEntries) }
         let candidate = current.advanced(by: .seconds(delay))
         if let existing = deadlines.first(where: { $0.key == key })?.deadline, existing >= candidate { return }
         guard candidate > current else { return }
@@ -173,11 +163,15 @@ final class ReceiptDetailCooldown {
 
     func clear() {
         deadlines = []
-        recorded = []
     }
 
     private func evictExpired(at instant: ContinuousClock.Instant) {
         deadlines.removeAll { $0.deadline <= instant }
+    }
+
+    private static func seconds(from start: ContinuousClock.Instant, to end: ContinuousClock.Instant) -> TimeInterval {
+        let parts = start.duration(to: end).components
+        return TimeInterval(parts.seconds) + TimeInterval(parts.attoseconds) / 1e18
     }
 }
 

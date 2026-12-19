@@ -153,6 +153,9 @@ private actor MockReceiptReviewAPI: ReceiptReviewAPI {
     private var evidenceRateLimitCommitID: UUID?
     private var groupDetail: Result<ReceiptDeviceGroupDetail, ReceiptError> = .failure(.notFound)
     private var groupGate: ReviewResponseGate?
+    /// Stands in for the API boundary, which records a 429 in the paired device's group cooldown.
+    private var groupRateLimitCooldown: ReceiptDetailCooldown?
+    private var groupRateLimitCommitID: UUID?
     private var transactionPages: [String: Result<Components.Schemas.BudgetReceiptTransactionSearchResult, ReceiptError>] = [:]
     private var confirmErrors: [String: ReceiptError] = [:]
     private var detailGates: [String: ReviewResponseGate] = [:]
@@ -177,9 +180,14 @@ private actor MockReceiptReviewAPI: ReceiptReviewAPI {
         evidenceRateLimitPairing = pairing
         evidenceRateLimitCommitID = sessionCommitID
     }
-    func setGroupDetail(_ detail: Result<ReceiptDeviceGroupDetail, ReceiptError>, gate: ReviewResponseGate? = nil) {
+    func setGroupDetail(
+        _ detail: Result<ReceiptDeviceGroupDetail, ReceiptError>, gate: ReviewResponseGate? = nil,
+        recordingIn cooldown: ReceiptDetailCooldown? = nil, sessionCommitID: UUID? = nil
+    ) {
         groupDetail = detail
         groupGate = gate
+        groupRateLimitCooldown = cooldown
+        groupRateLimitCommitID = sessionCommitID
     }
 
     func setTransactionPage(
@@ -233,6 +241,9 @@ private actor MockReceiptReviewAPI: ReceiptReviewAPI {
     func receiptGroupDetail(id: String, scope: ReceiptSessionScope) async throws -> ReceiptDeviceGroupDetail {
         calls.append(.groupDetail(id))
         let detail = groupDetail
+        if case .failure(.rateLimited(let retryAfter)) = detail, let groupRateLimitCooldown {
+            await groupRateLimitCooldown.record(retryAfter, for: scope, sessionCommitID: groupRateLimitCommitID)
+        }
         if let groupGate { await groupGate.wait() }
         return try detail.get()
     }
@@ -483,9 +494,9 @@ final class ReceiptReviewStoreTests: XCTestCase {
         let api = MockReceiptReviewAPI()
         await api.setPage(cursor: nil, receipts: [receipt.summary], next: nil)
         await api.setDetail(receipt)
-        await api.setGroupDetail(.failure(ReceiptError.rateLimited(retryAfter: 30)))
         let clock = EvidenceTestClock()
         let cooldown = ReceiptDetailCooldown(now: { clock.now })
+        await api.setGroupDetail(.failure(ReceiptError.rateLimited(retryAfter: 30)), recordingIn: cooldown)
         let (waits, waiting) = AsyncStream.makeStream(of: Duration.self)
         let (releases, release) = AsyncStream.makeStream(of: Void.self)
         let first = ReceiptReviewStore(api: api, scope: ReviewFixtures.scope, allowsGroupDetail: { true },
@@ -497,8 +508,6 @@ final class ReceiptReviewStoreTests: XCTestCase {
         await first.load()
         await first.select(receipt.summary)
         await first.loadReceiptGroup()
-        // The API boundary records the deadline (ReceiptDeviceGroupTests).
-        cooldown.record(30, for: ReviewFixtures.scope, sessionCommitID: nil)
         XCTAssertEqual(first.receiptGroupFailure, .rateLimited)
         XCTAssertTrue(first.isGroupRetryDelayed)
         var requested: [Duration] = []
@@ -710,7 +719,8 @@ final class ReceiptReviewStoreTests: XCTestCase {
         clock.advance(by: .seconds(50))
         XCTAssertNil(cooldown.active(for: ReviewFixtures.scope, sessionCommitID: nil))
         let expiredGate = ReviewResponseGate()
-        await api.setGroupDetail(.failure(ReceiptError.rateLimited(retryAfter: 5)), gate: expiredGate)
+        await api.setGroupDetail(.failure(ReceiptError.rateLimited(retryAfter: 5)), gate: expiredGate,
+                                 recordingIn: cooldown)
         let expiredStore = ReceiptReviewStore(api: api, scope: ReviewFixtures.scope, allowsGroupDetail: { true },
                                               groupDetailCooldown: cooldown, groupRetrySleep: { _ in
                                                   XCTFail("Already-expired recorded cooldown must not restart Retry-After")
@@ -720,13 +730,27 @@ final class ReceiptReviewStoreTests: XCTestCase {
         await expiredStore.select(receipt.summary)
         let expiredLoadTask = Task { await expiredStore.loadReceiptGroup() }
         try await waitForHeldGroupResponse(expiredGate, pending: expiredLoadTask)
-        cooldown.record(5, for: ReviewFixtures.scope, sessionCommitID: nil)
         clock.advance(by: .seconds(6))
         XCTAssertNil(cooldown.active(for: ReviewFixtures.scope, sessionCommitID: nil))
         await expiredGate.release()
         await expiredLoadTask.value
         XCTAssertEqual(expiredStore.receiptGroupFailure, .rateLimited)
         XCTAssertFalse(expiredStore.isGroupRetryDelayed)
+
+        // A timer task scheduled before expiry that starts running only after the deadline has passed
+        // (for example after app suspension) must skip sleeping and re-enable Try again immediately.
+        let lateStore = ReceiptReviewStore(api: api, scope: ReviewFixtures.scope, allowsGroupDetail: { true },
+                                           groupDetailCooldown: cooldown, groupRetrySleep: { _ in
+                                               XCTFail("Timer starting after deadline must not sleep")
+                                           })
+        defer { lateStore.clear() }
+        await lateStore.load()
+        await lateStore.select(receipt.summary)
+        cooldown.record(5, for: ReviewFixtures.scope, sessionCommitID: nil)
+        await lateStore.loadReceiptGroup()
+        XCTAssertTrue(lateStore.isGroupRetryDelayed)
+        clock.advance(by: .seconds(6))
+        try await waitUntil("late-starting retry timer clears without sleeping") { !lateStore.isGroupRetryDelayed }
     }
 
     func testReceiptGroupPaymentIsRemovedAndDoesNotReappearWithoutFetching() async throws {

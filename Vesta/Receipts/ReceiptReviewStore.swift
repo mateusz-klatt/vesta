@@ -493,11 +493,10 @@ final class ReceiptReviewStore {
         if let active = groupDetailCooldown.active(for: scope, sessionCommitID: sessionCommitID) {
             selectedReceiptGroup = nil
             receiptGroupFailure = .rateLimited
-            delayGroupRetry(remaining: active.remaining, deadline: active.deadline)
+            delayGroupRetry(until: active.deadline)
             return
         }
         let review = generation
-        let cooldownAtStart = groupDetailCooldown.recordGeneration(for: scope, sessionCommitID: sessionCommitID)
         receiptGroupGeneration += 1
         let group = receiptGroupGeneration
         let payment = groupPaymentGeneration
@@ -535,15 +534,11 @@ final class ReceiptReviewStore {
             guard isCurrentReceiptGroup(review, group), !APIError.isCancellation(error) else { return }
             let failure = ReceiptError.wrap(error)
             // The API boundary has already recorded the deadline, also for a sheet closed meanwhile.
-            if case .rateLimited(let retryAfter) = failure {
-                if let active = groupDetailCooldown.active(for: scope, sessionCommitID: sessionCommitID) {
-                    delayGroupRetry(remaining: active.remaining, deadline: active.deadline)
-                } else if groupDetailCooldown.recordGeneration(for: scope, sessionCommitID: sessionCommitID) == cooldownAtStart {
-                    let delay = min(max(0, retryAfter ?? ReceiptRateLimit.defaultRetryAfter),
-                                    ReceiptRateLimit.maximumRetryAfter)
-                    delayGroupRetry(remaining: delay,
-                                    deadline: groupDetailCooldown.currentInstant().advanced(by: .seconds(delay)))
-                }
+            // Use the recorded cooldown as the single source of truth so an already-expired deadline
+            // (or Retry-After: 0) never restarts the timer.
+            if case .rateLimited = failure,
+               let active = groupDetailCooldown.active(for: scope, sessionCommitID: sessionCommitID) {
+                delayGroupRetry(until: active.deadline)
             }
             if failure == .forbidden, isShowingConfirmedGroupReceipt {
                 denyConfirmedGroupDiscovery(.denied(.noAccess))
@@ -555,9 +550,8 @@ final class ReceiptReviewStore {
         }
     }
 
-    private func delayGroupRetry(remaining: TimeInterval, deadline: ContinuousClock.Instant) {
-        let delay = min(max(0, remaining), ReceiptRateLimit.maximumRetryAfter)
-        guard delay > 0 else { return }
+    private func delayGroupRetry(until deadline: ContinuousClock.Instant) {
+        guard groupDetailCooldown.remaining(until: deadline) != nil else { return }
         if isGroupRetryDelayed, let groupRetryDeadline, deadline <= groupRetryDeadline { return }
         groupRetryTask?.cancel()
         groupRetryGeneration += 1
@@ -565,15 +559,21 @@ final class ReceiptReviewStore {
         groupRetryDeadline = deadline
         isGroupRetryDelayed = true
         groupRetryTask = Task { [weak self, groupRetrySleep] in
-            try? await groupRetrySleep(.seconds(delay))
             guard let self, !Task.isCancelled, !self.isCleared, self.groupRetryGeneration == token else { return }
+            // Recompute remaining time when the task starts running so a delayed wake (e.g. after app suspension)
+            // never sleeps past the absolute deadline.
+            if let remaining = self.groupDetailCooldown.remaining(until: deadline) {
+                let delay = min(max(0, remaining), ReceiptRateLimit.maximumRetryAfter)
+                if delay > 0 { try? await groupRetrySleep(.seconds(delay)) }
+            }
+            guard !Task.isCancelled, !self.isCleared, self.groupRetryGeneration == token else { return }
             self.groupRetryTask = nil
             self.groupRetryDeadline = nil
             self.isGroupRetryDelayed = false
             if self.isCurrent(),
                let latest = self.groupDetailCooldown.active(for: self.scope, sessionCommitID: self.sessionCommitID),
                latest.deadline > deadline {
-                self.delayGroupRetry(remaining: latest.remaining, deadline: latest.deadline)
+                self.delayGroupRetry(until: latest.deadline)
             }
         }
     }
