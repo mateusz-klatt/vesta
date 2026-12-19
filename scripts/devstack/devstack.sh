@@ -242,7 +242,7 @@ cmd_up() {
             rm -f "$PID_FILE" "$RUNNING_CFG_HASH_FILE"
             return 1
         fi
-        if curl --noproxy '*' -sf --max-time 3 "http://$WEB_HOST:$WEB_PORT/api/auth/features" >/dev/null 2>&1; then
+        if curl -q --noproxy '*' -sf --max-time 3 "http://$WEB_HOST:$WEB_PORT/api/auth/features" >/dev/null 2>&1; then
             echo "hestia devstack started (pid $pid) at http://$WEB_HOST:$WEB_PORT"
             return 0
         fi
@@ -366,21 +366,48 @@ ensure_local_ca() {
     chmod 644 "$TLS_DIR/ca.crt" "$TLS_DIR/leaf.crt"
 }
 
-read_tls_pid() {
+pid_lstart() {
+    ps -p "$1" -o lstart= 2>/dev/null | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//'
+}
+
+is_our_tls_proxy() {
+    local pid="$1" expected_lstart="${2:-}" cmd actual_lstart
+    [[ "$pid" =~ ^[0-9]+$ ]] || return 1
+    kill -0 "$pid" 2>/dev/null || return 1
+    cmd="$(ps -p "$pid" -o command= 2>/dev/null)" || return 1
+    [[ "$cmd" == *tls_proxy.py* && "$cmd" == *"$TLS_DIR/leaf.crt"* ]] || return 1
+    if [[ -n "$expected_lstart" ]]; then
+        actual_lstart="$(pid_lstart "$pid")"
+        [[ "$actual_lstart" == "$expected_lstart" ]] || return 1
+    fi
+    return 0
+}
+
+read_tls_pid_entry() {
     [[ -f "$TLS_PID_FILE" ]] || return 1
-    local pid
-    pid="$(tr -d '[:space:]' < "$TLS_PID_FILE")"
-    if [[ ! "$pid" =~ ^[0-9]+$ ]] || ! kill -0 "$pid" 2>/dev/null || [[ "$(ps -p "$pid" -o command= 2>/dev/null)" != *tls_proxy.py* ]]; then
+    local pid="" lstart=""
+    {
+        IFS= read -r pid || true
+        IFS= read -r lstart || true
+    } < "$TLS_PID_FILE"
+    pid="${pid//[[:space:]]/}"
+    if ! is_our_tls_proxy "$pid" "$lstart"; then
         rm -f "$TLS_PID_FILE"
         return 1
     fi
-    printf '%s\n' "$pid"
+    printf '%s\n%s\n' "$pid" "$lstart"
+}
+
+read_tls_pid() {
+    local entry
+    entry="$(read_tls_pid_entry)" || return 1
+    printf '%s\n' "${entry%%$'\n'*}"
 }
 
 cmd_tls_up() {
     ensure_venv
     ensure_local_ca
-    local pid
+    local pid lstart
     if pid="$(read_tls_pid)"; then
         if [[ "${UAT_TLS_FORWARDED:-0}" == "1" ]]; then
             echo "error: tls is already running (pid $pid); run tls-down before restarting with UAT_TLS_FORWARDED=1" >&2
@@ -393,10 +420,11 @@ cmd_tls_up() {
     nohup "$VENV_PYTHON" -B "$SCRIPT_DIR/tls_proxy.py" "$TLS_DIR/leaf.crt" "$TLS_DIR/leaf.key" "$TLS_PORT" "$WEB_PORT" \
         < /dev/null >> "$TLS_LOG_FILE" 2>&1 &
     pid=$!
-    printf '%s\n' "$pid" > "$TLS_PID_FILE"
+    lstart="$(pid_lstart "$pid")"
+    printf '%s\n%s\n' "$pid" "$lstart" > "$TLS_PID_FILE"
     local attempt=0
     while (( attempt < 50 )); do
-        if curl --noproxy '*' -sf --max-time 3 --cacert "$TLS_DIR/ca.crt" "https://127.0.0.1:$TLS_PORT/api/auth/features" >/dev/null 2>&1; then
+        if curl -q --noproxy '*' -sf --max-time 3 --cacert "$TLS_DIR/ca.crt" "https://127.0.0.1:$TLS_PORT/api/auth/features" >/dev/null 2>&1; then
             echo "tls up (pid $pid): https://127.0.0.1:$TLS_PORT and https://localhost:$TLS_PORT (CA: $TLS_DIR/ca.crt)"
             return 0
         fi
@@ -409,15 +437,20 @@ cmd_tls_up() {
 }
 
 cmd_tls_down() {
-    local pid
-    if ! pid="$(read_tls_pid)"; then
+    local entry pid lstart
+    if ! entry="$(read_tls_pid_entry)"; then
         echo "tls is not running"
         return 0
     fi
-    kill -TERM "$pid" 2>/dev/null || true
+    pid="${entry%%$'\n'*}"
+    lstart="${entry#*$'\n'}"
+    [[ "$lstart" != "$pid" ]] || lstart=""
+    if is_our_tls_proxy "$pid" "$lstart"; then
+        kill -TERM "$pid" 2>/dev/null || true
+    fi
     local attempt=0
-    while (( attempt < 25 )) && kill -0 "$pid" 2>/dev/null; do sleep 0.2; attempt=$((attempt + 1)); done
-    if kill -0 "$pid" 2>/dev/null; then kill -KILL "$pid" 2>/dev/null || true; fi
+    while (( attempt < 25 )) && is_our_tls_proxy "$pid" "$lstart"; do sleep 0.2; attempt=$((attempt + 1)); done
+    if is_our_tls_proxy "$pid" "$lstart"; then kill -KILL "$pid" 2>/dev/null || true; fi
     rm -f "$TLS_PID_FILE"
     echo "tls stopped (pid $pid)"
 }
@@ -430,7 +463,7 @@ cmd_status() {
     fi
 
     local features
-    if features="$(curl --noproxy '*' -sf "http://$WEB_HOST:$WEB_PORT/api/auth/features" 2>/dev/null)"; then
+    if features="$(curl -q --noproxy '*' -sf "http://$WEB_HOST:$WEB_PORT/api/auth/features" 2>/dev/null)"; then
         echo "status: healthy"
         echo "pid: $pid"
         echo "url: http://$WEB_HOST:$WEB_PORT"

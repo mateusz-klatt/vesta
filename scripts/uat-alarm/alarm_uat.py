@@ -24,8 +24,10 @@ import pathlib
 import secrets
 import socket
 import sqlite3
+import stat
 import subprocess
 import sys
+import tempfile
 import time
 import uuid
 
@@ -43,10 +45,65 @@ NS = uuid.UUID("00000000-0000-4000-8000-000000000abc")
 DAY = 86400.0
 
 
-def connect():
-    if not (DATA / ".vesta-devstack").is_file():
+def _lstat_no_symlinks(path: pathlib.Path, *, label: str) -> os.stat_result:
+    if not path.is_absolute():
+        sys.exit(f"refusing: {label} must be an absolute path")
+    prefix = pathlib.Path("/")
+    info = None
+    for part in path.parts[1:]:
+        prefix = prefix / part
+        try:
+            info = os.lstat(prefix)
+        except OSError:
+            sys.exit(f"refusing: missing {label}: {path}")
+        if stat.S_ISLNK(info.st_mode):
+            sys.exit(f"refusing: {label} contains a symlink: {prefix}")
+    if info is None:
+        sys.exit(f"refusing: invalid {label}: {path}")
+    return info
+
+
+def _require_devstack_dir() -> None:
+    data_info = _lstat_no_symlinks(DATA, label="devstack data directory")
+    if not stat.S_ISDIR(data_info.st_mode) or data_info.st_uid != os.getuid():
+        sys.exit(f"refusing: {DATA} is not a directory owned by the current user")
+    marker_info = _lstat_no_symlinks(DATA / ".vesta-devstack", label="devstack marker")
+    if not stat.S_ISREG(marker_info.st_mode) or marker_info.st_uid != os.getuid():
         sys.exit(f"refusing: {DATA} was not created by scripts/devstack/devstack.sh")
-    if pathlib.Path(os.environ.get("HESTIA_DB", "")).resolve() != DB.resolve() or not DB.is_file():
+
+
+def _atomic_write(path: pathlib.Path, content: str, *, mode: int = 0o600) -> None:
+    _require_devstack_dir()
+    if path.parent != DATA:
+        sys.exit(f"refusing: write target outside devstack data directory: {path}")
+    try:
+        existing = os.lstat(path)
+    except FileNotFoundError:
+        existing = None
+    if existing is not None and (stat.S_ISLNK(existing.st_mode) or not stat.S_ISREG(existing.st_mode)):
+        sys.exit(f"refusing: write target is not a regular file: {path}")
+    fd, tmp_name = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=str(DATA))
+    try:
+        os.fchmod(fd, mode)
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(content)
+        os.replace(tmp_name, path)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.unlink(tmp_name)
+        raise
+
+
+def connect():
+    _require_devstack_dir()
+    env_db_raw = os.environ.get("HESTIA_DB", "")
+    if not env_db_raw:
+        sys.exit("refusing: not the local devstack database")
+    env_info = _lstat_no_symlinks(pathlib.Path(env_db_raw), label="HESTIA_DB")
+    db_info = _lstat_no_symlinks(DB, label="devstack database")
+    if (not stat.S_ISREG(db_info.st_mode) or db_info.st_uid != os.getuid()
+            or not stat.S_ISREG(env_info.st_mode) or env_info.st_uid != os.getuid()
+            or (env_info.st_dev, env_info.st_ino) != (db_info.st_dev, db_info.st_ino)):
         sys.exit("refusing: not the local devstack database")
     con = sqlite3.connect(DB, timeout=15)
     con.execute("PRAGMA foreign_keys=ON")
@@ -57,8 +114,15 @@ def connect():
 
 
 def users():
+    _require_devstack_dir()
     saved = {}
-    if CREDS.exists():
+    try:
+        creds_info = os.lstat(CREDS)
+    except FileNotFoundError:
+        creds_info = None
+    if creds_info is not None:
+        if stat.S_ISLNK(creds_info.st_mode) or not stat.S_ISREG(creds_info.st_mode) or creds_info.st_uid != os.getuid():
+            sys.exit(f"refusing: {CREDS} is not an owned regular file")
         saved = dict(line.split("=", 1) for line in CREDS.read_text().splitlines() if "=" in line)
     with contextlib.closing(connect()) as con:
         present = {r[0] for r in con.execute("SELECT username FROM users")}
@@ -72,12 +136,7 @@ def users():
                                 start_new_session=True, check=False)
         if result.returncode:
             sys.exit(f"hestia.auth add {name} failed (rc={result.returncode})")
-    tmp = CREDS.with_name(CREDS.name + ".tmp")
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w") as fh:
-        os.fchmod(fh.fileno(), 0o600)
-        fh.writelines(f"{k}={v}\n" for k, v in saved.items())
-    os.replace(tmp, CREDS)
+    _atomic_write(CREDS, "".join(f"{k}={v}\n" for k, v in saved.items()), mode=0o600)
 
 
 def grants(con, level):
@@ -165,9 +224,9 @@ def fire():
     except (OSError, ValueError):
         sys.exit("refusing: the devstack is not running")
     counter = DATA / ".uat-alarm-node"
-    last = int(counter.read_text()) if counter.exists() else NODES[0] - 1
+    last = int(counter.read_text()) if counter.exists() and not counter.is_symlink() else NODES[0] - 1
     node = NODES[0] + (last + 1 - NODES[0]) % len(NODES)  # 60 s debounce is per node
-    counter.write_text(str(node))
+    _atomic_write(counter, str(node), mode=0o600)
     frames = b"".join(
         build_frame(0x1E, 0x09, tlv(0x001F, bytes([i + 1])) + tlv(0x0047, bytes([node]))
                     + tlv(0x0046, bytes.fromhex("7105000000ff06") + bytes([state, 0])))
@@ -184,11 +243,10 @@ def run(argv, udid=None):
     if name == "fire":
         return fire()
     if name == "proxy":  # fault_proxy.py reads this flag: off | devices-404 | write-403 | revoke-next
-        if not (DATA / ".vesta-devstack").is_file():
-            sys.exit(f"refusing: {DATA} was not created by scripts/devstack/devstack.sh")
+        _require_devstack_dir()
         if len(rest) != 1 or rest[0] not in ("off", "devices-404", "write-403", "revoke-next"):
             raise ValueError(f"unknown proxy fault {rest!r}")
-        return (DATA / ".uat-fault").write_text(rest[0])
+        return _atomic_write(DATA / ".uat-fault", rest[0], mode=0o600)
     if name == "location":
         if not udid:
             raise ValueError("no simulator udid")
@@ -232,9 +290,16 @@ def watch(folder, udid):
                 answer = "ok"
             except (Exception, SystemExit) as error:  # report to the test instead of dying, keep KeyboardInterrupt
                 answer = f"error: {type(error).__name__}: {error}"
-            tmp = cmd.with_suffix(".tmp")
-            tmp.write_text(answer)
-            tmp.rename(cmd.with_suffix(".done"))
+            fd, tmp_name = tempfile.mkstemp(prefix=f".{cmd.stem}.", suffix=".tmp", dir=str(folder))
+            try:
+                os.fchmod(fd, 0o600)
+                with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                    fh.write(answer)
+                os.replace(tmp_name, cmd.with_suffix(".done"))
+            except BaseException:
+                with contextlib.suppress(OSError):
+                    os.unlink(tmp_name)
+                raise
         time.sleep(0.2)
 
 

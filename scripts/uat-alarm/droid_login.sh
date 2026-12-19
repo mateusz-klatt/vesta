@@ -2,6 +2,7 @@
 # Signs the Android app in as devowner from its sign-in screen. The password reaches the emulator through stdin
 # only, and the UI is never dumped while it is on screen. Pass "server" to enter the server address first.
 set -euo pipefail
+set +x  # never trace credentials or sq() arguments when invoked under bash -x
 d() { python3 "$(dirname "$0")/droid.py" "$@"; }
 DEV="${DEVSTACK_HOME:-$HOME/uat/vesta-dev}"
 DATA="$DEV/data"

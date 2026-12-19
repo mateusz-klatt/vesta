@@ -203,10 +203,14 @@ assert_fail "symlink_db_must_fail"
 
 # --- verify_alarm_disarmed ---------------------------------------------------
 check_alarm() {
-  local name="$1" expected="$2" db="$3" rc=0
+  local name="$1" expected="$2" db="$3" expected_err="${4:-}" rc=0 out=""
   # shellcheck source=scripts/uat.sh
-  ( source "$uat_script"; DEVSTACK_DB="$db"; verify_alarm_disarmed ) >/dev/null 2>&1 || rc=1
-  [[ "$rc" == "$expected" ]] || { echo "FAIL: $name (got $rc, expected $expected)" >&2; exit 1; }
+  out="$( ( source "$uat_script"; DEVSTACK_DB="$db"; verify_alarm_disarmed ) 2>&1 )" || rc=1
+  [[ "$rc" == "$expected" ]] || { echo "FAIL: $name (got $rc, expected $expected): $out" >&2; exit 1; }
+  if [[ -n "$expected_err" && "$out" != *"$expected_err"* ]]; then
+    echo "FAIL: $name (expected stderr containing '$expected_err', got '$out')" >&2
+    exit 1
+  fi
 }
 for mode in armed disarmed auto; do
   python3 -I - "$work/alarm-$mode.db" "$mode" <<'PY'
@@ -226,6 +230,32 @@ check_alarm no_alarm_table_passes 0 "$case6/notable.db"
 check_alarm missing_db_must_fail 1 "$work/alarm-missing.db"
 check_alarm broken_db_must_fail 1 "$work/alarm-broken.db"
 ln -s "$work/alarm-disarmed.db" "$work/alarm-link.db"
-check_alarm symlink_db_must_fail 1 "$work/alarm-link.db"
+check_alarm symlink_db_must_fail 1 "$work/alarm-link.db" "symlink"
+mkdir -p "$work/real-dir"
+cp "$work/alarm-disarmed.db" "$work/real-dir/hestia.db"
+ln -s "$work/real-dir" "$work/link-dir"
+check_alarm parent_symlink_db_must_fail 1 "$work/link-dir/hestia.db" "symlink"
 
-echo "PASS: all verify_session_revoked and verify_alarm_disarmed self-tests passed"
+# --- alarm_uat.py symlink refusal --------------------------------------------
+alarm_dev="$work/alarm-dev"
+mkdir -p "$alarm_dev/data"
+: > "$alarm_dev/data/.vesta-devstack"
+cp "$work/alarm-disarmed.db" "$work/outside.db"
+ln -s "$work/outside.db" "$alarm_dev/data/hestia.db"
+alarm_out=""
+alarm_rc=0
+alarm_out="$(DEVSTACK_HOME="$alarm_dev" HESTIA_DB="$alarm_dev/data/hestia.db" \
+  python3 -I "$repo_root/scripts/uat-alarm/alarm_uat.py" summary 2>&1)" || alarm_rc=$?
+[[ "$alarm_rc" -ne 0 && "$alarm_out" == *"symlink"* ]] || {
+  echo "FAIL: alarm_uat_symlink_db_must_fail (rc=$alarm_rc, out=$alarm_out)" >&2; exit 1
+}
+ln -s "$work/outside.db" "$alarm_dev/data/.uat-fault"
+fault_out=""
+fault_rc=0
+fault_out="$(DEVSTACK_HOME="$alarm_dev" \
+  python3 -I "$repo_root/scripts/uat-alarm/alarm_uat.py" proxy off 2>&1)" || fault_rc=$?
+[[ "$fault_rc" -ne 0 && "$fault_out" == *"not a regular file"* ]] || {
+  echo "FAIL: alarm_uat_symlink_fault_must_fail (rc=$fault_rc, out=$fault_out)" >&2; exit 1
+}
+
+echo "PASS: all verify_session_revoked, verify_alarm_disarmed, and alarm_uat self-tests passed"
