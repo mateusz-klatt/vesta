@@ -367,7 +367,7 @@ ensure_local_ca() {
 }
 
 pid_lstart() {
-    ps -p "$1" -o lstart= 2>/dev/null | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//'
+    LC_ALL=C TZ=UTC ps -p "$1" -o lstart= 2>/dev/null | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//'
 }
 
 is_our_tls_proxy() {
@@ -445,6 +445,9 @@ cmd_tls_down() {
     pid="${entry%%$'\n'*}"
     lstart="${entry#*$'\n'}"
     [[ "$lstart" != "$pid" ]] || lstart=""
+    if [[ -z "$lstart" ]]; then
+        lstart="$(pid_lstart "$pid")"
+    fi
     if is_our_tls_proxy "$pid" "$lstart"; then
         kill -TERM "$pid" 2>/dev/null || true
     fi

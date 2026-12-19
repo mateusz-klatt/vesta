@@ -30,31 +30,35 @@ UPSTREAM = f"http://127.0.0.1:{os.environ.get('HESTIA_WEB_PORT') or 8927}"
 HOP = {"connection", "keep-alive", "te", "trailer", "transfer-encoding", "upgrade", "content-length"}
 
 
+class RefusedError(RuntimeError):
+    pass
+
+
 def _lstat_no_symlinks(path: pathlib.Path, *, label: str) -> os.stat_result:
     if not path.is_absolute():
-        sys.exit(f"refusing: {label} must be an absolute path")
+        raise RefusedError(f"refusing: {label} must be an absolute path")
     prefix = pathlib.Path("/")
     info = None
     for part in path.parts[1:]:
         prefix = prefix / part
         try:
             info = os.lstat(prefix)
-        except OSError:
-            sys.exit(f"refusing: missing {label}: {path}")
+        except OSError as exc:
+            raise RefusedError(f"refusing: missing {label}: {path}") from exc
         if stat.S_ISLNK(info.st_mode):
-            sys.exit(f"refusing: {label} contains a symlink: {prefix}")
+            raise RefusedError(f"refusing: {label} contains a symlink: {prefix}")
     if info is None:
-        sys.exit(f"refusing: invalid {label}: {path}")
+        raise RefusedError(f"refusing: invalid {label}: {path}")
     return info
 
 
 def _require_devstack_dir() -> None:
     data_info = _lstat_no_symlinks(DATA, label="devstack data directory")
     if not stat.S_ISDIR(data_info.st_mode) or data_info.st_uid != os.getuid():
-        sys.exit(f"refusing: {DATA} is not a directory owned by the current user")
+        raise RefusedError(f"refusing: {DATA} is not a directory owned by the current user")
     marker_info = _lstat_no_symlinks(DATA / ".vesta-devstack", label="devstack marker")
     if not stat.S_ISREG(marker_info.st_mode) or marker_info.st_uid != os.getuid():
-        sys.exit(f"refusing: {DATA} was not created by scripts/devstack/devstack.sh")
+        raise RefusedError(f"refusing: {DATA} was not created by scripts/devstack/devstack.sh")
 
 
 def _write_flag(value: str) -> None:
@@ -64,7 +68,7 @@ def _write_flag(value: str) -> None:
     except FileNotFoundError:
         existing = None
     if existing is not None and (stat.S_ISLNK(existing.st_mode) or not stat.S_ISREG(existing.st_mode)):
-        sys.exit(f"refusing: fault flag is not a regular file: {FLAG}")
+        raise RefusedError(f"refusing: fault flag is not a regular file: {FLAG}")
     fd, tmp_name = tempfile.mkstemp(prefix=f".{FLAG.name}.", suffix=".tmp", dir=str(DATA))
     try:
         os.fchmod(fd, 0o600)
@@ -92,14 +96,16 @@ def revoke(authorization):
     db_path = DATA / "hestia.db"
     db_info = _lstat_no_symlinks(db_path, label="devstack database")
     if not stat.S_ISREG(db_info.st_mode) or db_info.st_uid != os.getuid():
-        sys.exit("refusing: not the local devstack database")
+        raise RefusedError("refusing: not the local devstack database")
     payload = authorization.removeprefix("Bearer ").split(".")[1]
     claims = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
     con = sqlite3.connect(db_path, timeout=10)
-    with con:
-        con.execute("INSERT OR IGNORE INTO auth_session_revocations (jti, username, expires_at, revoked_at) "
-                    "VALUES (?,?,?,?)", (claims["jti"], claims["username"], int(claims["expiry"]), time.time()))
-    con.close()
+    try:
+        with con:
+            con.execute("INSERT OR IGNORE INTO auth_session_revocations (jti, username, expires_at, revoked_at) "
+                        "VALUES (?,?,?,?)", (claims["jti"], claims["username"], int(claims["expiry"]), time.time()))
+    finally:
+        con.close()
 
 
 async def main():
@@ -114,8 +120,12 @@ async def main():
             return web.json_response({"ok": False, "error": "browser_session_required"}, status=403)
         bearer = request.headers.get("Authorization", "")
         if flag == "revoke-next" and request.path.startswith("/api/alarm/") and bearer.startswith("Bearer v2."):
-            _write_flag("off")
-            revoke(bearer)
+            try:
+                revoke(bearer)
+                _write_flag("off")
+            except (RefusedError, sqlite3.Error, ValueError, KeyError, IndexError) as exc:
+                print(f"fault_proxy: revoke-next refused: {exc}", file=sys.stderr, flush=True)
+                return web.json_response({"ok": False, "error": "uat_proxy_refused"}, status=500)
         headers = [(k, v) for k, v in request.headers.items() if k.lower() not in HOP]
         async with client.request(request.method, UPSTREAM + str(request.rel_url), headers=headers,
                                   data=await request.read() or None, allow_redirects=False) as up:
@@ -140,5 +150,9 @@ async def main():
     await asyncio.Event().wait()
 
 
-_require_devstack_dir()
-asyncio.run(main())
+if __name__ == "__main__":
+    try:
+        _require_devstack_dir()
+    except RefusedError as exc:
+        sys.exit(str(exc))
+    asyncio.run(main())

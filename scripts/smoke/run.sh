@@ -15,37 +15,42 @@ port=8444
 server_pid=""
 created_sim=""
 cleanup() {
+    local rc=$?
     [ -z "$server_pid" ] || kill "$server_pid" 2>/dev/null || true
     if [ -n "$created_sim" ]; then
         xcrun simctl shutdown "$created_sim" 2>/dev/null || true
-        xcrun simctl delete "$created_sim" 2>/dev/null || true
+        if ! xcrun simctl delete "$created_sim"; then
+            echo "error: failed to delete disposable smoke simulator $created_sim (may still hold the test CA)" >&2
+            [ "$rc" -ne 0 ] || rc=1
+        fi
     fi
     rm -rf "$work"
+    exit "$rc"
 }
 trap cleanup EXIT
 trap 'exit 130' INT TERM HUP
 
-runtime="$(xcrun simctl list runtimes available -j | python3 -I -c '
+pair="$(xcrun simctl list runtimes available -j | python3 -I -c '
 import json, re, sys
-found = []
+candidates = []
 for rt in json.load(sys.stdin).get("runtimes", []):
-    if not rt.get("isAvailable", True):
+    if rt.get("platform") != "iOS" or not rt.get("isAvailable"):
         continue
-    ident = rt.get("identifier", "")
-    match = re.search(r"iOS-(27(?:-\d+)*)$", ident)
-    if match:
-        found.append(([int(part) for part in match[1].split("-")], ident))
-print(max(found)[1] if found else "")')"
-[ -n "$runtime" ] || { echo "No iOS 27 simulator runtime available here" >&2; exit 1; }
-
-device_type="$(xcrun simctl list devicetypes -j | python3 -I -c '
-import json, re, sys
-types = json.load(sys.stdin).get("devicetypes", [])
-pros = [t["identifier"] for t in types if re.fullmatch(r"iPhone \d+ Pro", t.get("name", ""))]
-if not pros:
-    pros = [t["identifier"] for t in types if t.get("name", "").startswith("iPhone")]
-print(pros[-1] if pros else "")')"
-[ -n "$device_type" ] || { echo "No iPhone simulator device type available here" >&2; exit 1; }
+    ver_parts = [int(p) for p in re.findall(r"\d+", rt.get("version", ""))]
+    if not ver_parts or ver_parts[0] != 27:
+        continue
+    phones = [t for t in rt.get("supportedDeviceTypes", [])
+              if t.get("productFamily") == "iPhone" or t.get("name", "").startswith("iPhone")]
+    pros = [t for t in phones if re.fullmatch(r"iPhone \d+ Pro", t.get("name", ""))]
+    chosen = (pros or phones)[-1] if (pros or phones) else None
+    if chosen and rt.get("identifier") and chosen.get("identifier"):
+        candidates.append((ver_parts, bool(pros), rt["identifier"], chosen["identifier"]))
+if candidates:
+    best = max(candidates)
+    print(f"{best[2]}\t{best[3]}")')"
+[ -n "$pair" ] || { echo "No compatible iOS 27 iPhone simulator runtime/device type available here" >&2; exit 1; }
+runtime="${pair%%$'\t'*}"
+device_type="${pair#*$'\t'}"
 
 sim="$(xcrun simctl create "Vesta-Smoke-$$" "$device_type" "$runtime")"
 created_sim="$sim"
