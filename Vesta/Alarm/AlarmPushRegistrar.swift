@@ -32,7 +32,7 @@ protocol AlarmPushPreferenceStoring: AnyObject {
 
 struct AlarmPushBinding: Codable, Equatable {
     enum State: String, Codable {
-        case pending, registered, legacyPending, legacy, retryScoped
+        case pending, registered, legacyPending, legacy
     }
 
     enum Confirmation: Codable, Equatable {
@@ -48,6 +48,9 @@ struct AlarmPushBinding: Codable, Equatable {
     /// IDs sent by earlier sign-ins whose reply never arrived, newest last. hestia may hold one of them until an upload
     /// is confirmed.
     var unconfirmed: [String]? = nil
+    /// Legacy fallback hit `.unavailable`, so the next foreground tries scoped again without marking `id` as pending.
+    /// Kept optional alongside `state == .legacyPending` so older builds decode the binding without losing `confirmed`/`unconfirmed`.
+    var retryScoped: Bool? = nil
 
     private static let maximumUnconfirmed = 4
 
@@ -58,12 +61,7 @@ struct AlarmPushBinding: Codable, Equatable {
         return ids.isEmpty ? nil : Array(ids.suffix(Self.maximumUnconfirmed))
     }
 
-    var scopedID: String? {
-        switch state {
-        case .pending, .registered: return id
-        case .legacyPending, .legacy, .retryScoped: return nil
-        }
-    }
+    var scopedID: String? { state == .legacyPending || state == .legacy ? nil : id }
 
     // Older persisted bindings inferred confirmation from the upload state.
     var lastConfirmed: Confirmation? {
@@ -71,7 +69,7 @@ struct AlarmPushBinding: Codable, Equatable {
         switch state {
         case .registered: return .scoped(id)
         case .legacy: return .legacy
-        case .pending, .legacyPending, .retryScoped: return nil
+        case .pending, .legacyPending: return nil
         }
     }
 }
@@ -339,7 +337,8 @@ final class AlarmPushRegistrar {
             }
             // An earlier upload of this ID may have reached hestia without its reply.
             let wasUncertain = previous?.id == binding.id && previous?.state == .pending
-            let tryScoped = binding.state != .legacyPending && binding.state != .legacy
+            let tryScoped = binding.scopedID != nil || binding.retryScoped == true
+            binding.retryScoped = nil
             binding.state = tryScoped ? .pending : .legacyPending
             store.registration = binding
             var registration = AlarmPushRegistration(installID: store.installID, token: token, environment: environment,
@@ -349,7 +348,20 @@ final class AlarmPushRegistrar {
                 do {
                     try await api.registerAlarmPush(registration, at: target)
                 } catch AlarmAPIError.pushRegistrationUnsupported where registration.registrationID != nil {
-                    guard canFinishUpload(captured, target: target) else { return }
+                    guard canFinishUpload(captured, target: target) else {
+                        // A same-account re-auth can supersede this upload before the rejection returns.
+                        // Clear the rejected .pending state if this exact attempt is still stored, so the next
+                        // sign-in does not copy an explicitly rejected ID into unconfirmed.
+                        if var stored = store.registration,
+                           stored.id == binding.id,
+                           stored.sessionKey == binding.sessionKey,
+                           stored.state == .pending {
+                            if wasUncertain { stored.unconfirmed = stored.unconfirmedForReplacement }
+                            stored.state = .legacyPending
+                            store.registration = stored
+                        }
+                        return
+                    }
                     if wasUncertain { binding.unconfirmed = binding.unconfirmedForReplacement }
                     binding.state = .legacyPending
                     store.registration = binding
@@ -371,10 +383,17 @@ final class AlarmPushRegistrar {
                 switch error as? AlarmAPIError {
                 case .unavailable:
                     // Perhaps only a rollback. The choice stays, and the next foreground tries again, with an ID first.
-                    // If this attempt already fell back to legacy after pushRegistrationUnsupported, retry scoped next
-                    // time without treating the explicitly rejected ID as potentially stored on hestia.
+                    // If this attempt already fell back to legacy after pushRegistrationUnsupported, keep state at
+                    // .legacyPending (backward-compatible for older builds) with retryScoped = true so the next
+                    // foreground retries scoped without treating the explicitly rejected ID as stored on hestia.
                     // A 403 is handled like any failure: only hestia's permission list ends the choice.
-                    binding.state = registration.registrationID == nil ? .retryScoped : .pending
+                    if registration.registrationID == nil {
+                        binding.state = .legacyPending
+                        binding.retryScoped = true
+                    } else {
+                        binding.state = .pending
+                        binding.retryScoped = nil
+                    }
                     store.registration = binding
                     notice = .unavailable
                 case .unauthorized:
