@@ -185,7 +185,7 @@ final class ReceiptReviewStore {
     /// Disables "Try again" until hestia's `Retry-After` for group reads has passed. `groupDetailCooldown` holds the
     /// deadline itself, which outlives the sheet and this store.
     private(set) var isGroupRetryDelayed = false
-    private let groupRetrySleep: @Sendable (Duration) async throws -> Void
+    private let groupRetrySleep: @Sendable (ContinuousClock.Instant) async throws -> Void
     private(set) var confirmedGroupListState: ConfirmedGroupListState = .idle
     private(set) var isRefreshingConfirmedGroups = false
     private(set) var isShowingConfirmedGroupReceipt = false
@@ -289,7 +289,9 @@ final class ReceiptReviewStore {
          transactionSearchDebounce: Duration = .milliseconds(350),
          evidenceDetailCooldown: ReceiptDetailCooldown? = nil, groupDetailCooldown: ReceiptDetailCooldown? = nil,
          sessionCommitID: UUID? = nil,
-         groupRetrySleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }) {
+         groupRetrySleep: @escaping @Sendable (ContinuousClock.Instant) async throws -> Void = {
+             try await Task.sleep(until: $0, clock: .continuous)
+         }) {
         self.api = api
         self.scope = scope
         self.allowsMatching = allowsMatching
@@ -560,11 +562,8 @@ final class ReceiptReviewStore {
         isGroupRetryDelayed = true
         groupRetryTask = Task { [weak self, groupRetrySleep] in
             guard let self, !Task.isCancelled, !self.isCleared, self.groupRetryGeneration == token else { return }
-            // Recompute remaining time when the task starts running so a delayed wake (e.g. after app suspension)
-            // never sleeps past the absolute deadline.
-            if let remaining = self.groupDetailCooldown.remaining(until: deadline) {
-                let delay = min(max(0, remaining), ReceiptRateLimit.maximumRetryAfter)
-                if delay > 0 { try? await groupRetrySleep(.seconds(delay)) }
+            if self.groupDetailCooldown.remaining(until: deadline) != nil {
+                try? await groupRetrySleep(deadline)
             }
             guard !Task.isCancelled, !self.isCleared, self.groupRetryGeneration == token else { return }
             self.groupRetryTask = nil
