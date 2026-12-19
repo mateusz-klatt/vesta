@@ -12,6 +12,7 @@ reverse forward of device port 8927) -> http://127.0.0.1:8927. data/.uat-fault s
 import asyncio
 import base64
 import contextlib
+import fcntl
 import json
 import os
 import pathlib
@@ -59,6 +60,36 @@ def _require_devstack_dir() -> None:
     marker_info = _lstat_no_symlinks(DATA / ".vesta-devstack", label="devstack marker")
     if not stat.S_ISREG(marker_info.st_mode) or marker_info.st_uid != os.getuid():
         raise RefusedError(f"refusing: {DATA} was not created by scripts/devstack/devstack.sh")
+
+
+@contextlib.contextmanager
+def _fault_lock():
+    _require_devstack_dir()
+    lock_path = DATA / ".uat-fault.lock"
+    flags = os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0)
+    try:
+        fd = os.open(lock_path, flags, 0o600)
+    except OSError as exc:
+        raise RefusedError(f"refusing: cannot open fault lock {lock_path}: {exc}") from exc
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid():
+            raise RefusedError(f"refusing: fault lock is not an owned regular file: {lock_path}")
+        os.fchmod(fd, 0o600)
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        with contextlib.suppress(OSError):
+            fcntl.flock(fd, fcntl.LOCK_UN)
+        os.close(fd)
+
+
+def _update_flag_if(expected: str, new_value: str) -> bool:
+    with _fault_lock():
+        if _read_flag() != expected:
+            return False
+        _write_flag(new_value)
+        return True
 
 
 def _write_flag(value: str) -> None:
@@ -131,15 +162,16 @@ async def main():
         if (flag == "revoke-next" or flag.startswith("revoking:")) and request.path.startswith("/api/alarm/") and bearer.startswith("Bearer v2."):
             try:
                 db_path, jti, username, expiry = _parse_and_check_revoke(bearer)
+                claim = f"revoking:{jti}"
                 if flag == "revoke-next":
-                    # Claim this exact session before committing to SQLite so a later reset failure
-                    # cannot leave revoke-next armed for a different session.
-                    _write_flag(f"revoking:{jti}")
+                    # Atomically claim this session under the shared lock before committing to SQLite,
+                    # and clear only if the flag still holds our claim so a concurrent seed proxy command wins.
+                    if _update_flag_if("revoke-next", claim):
+                        revoke(db_path, jti, username, expiry)
+                        _update_flag_if(claim, "off")
+                elif flag == claim:
                     revoke(db_path, jti, username, expiry)
-                    _write_flag("off")
-                elif flag == f"revoking:{jti}":
-                    revoke(db_path, jti, username, expiry)
-                    _write_flag("off")
+                    _update_flag_if(claim, "off")
             except (RefusedError, OSError, sqlite3.Error, ValueError, KeyError, IndexError) as exc:
                 print(f"fault_proxy: revoke-next refused: {exc}", file=sys.stderr, flush=True)
                 return web.json_response({"ok": False, "error": "uat_proxy_refused"}, status=500)

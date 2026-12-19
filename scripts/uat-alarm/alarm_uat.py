@@ -18,6 +18,7 @@
 from __future__ import annotations
 
 import contextlib
+import fcntl
 import json
 import os
 import pathlib
@@ -70,6 +71,25 @@ def _require_devstack_dir() -> None:
     marker_info = _lstat_no_symlinks(DATA / ".vesta-devstack", label="devstack marker")
     if not stat.S_ISREG(marker_info.st_mode) or marker_info.st_uid != os.getuid():
         sys.exit(f"refusing: {DATA} was not created by scripts/devstack/devstack.sh")
+
+
+@contextlib.contextmanager
+def _fault_lock():
+    _require_devstack_dir()
+    lock_path = DATA / ".uat-fault.lock"
+    flags = os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0)
+    fd = os.open(lock_path, flags, 0o600)
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid():
+            sys.exit(f"refusing: fault lock is not an owned regular file: {lock_path}")
+        os.fchmod(fd, 0o600)
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        with contextlib.suppress(OSError):
+            fcntl.flock(fd, fcntl.LOCK_UN)
+        os.close(fd)
 
 
 def _atomic_write(path: pathlib.Path, content: str, *, mode: int = 0o600) -> None:
@@ -246,7 +266,8 @@ def run(argv, udid=None):
         _require_devstack_dir()
         if len(rest) != 1 or rest[0] not in ("off", "devices-404", "write-403", "revoke-next"):
             raise ValueError(f"unknown proxy fault {rest!r}")
-        return _atomic_write(DATA / ".uat-fault", rest[0], mode=0o600)
+        with _fault_lock():
+            return _atomic_write(DATA / ".uat-fault", rest[0], mode=0o600)
     if name == "location":
         if not udid:
             raise ValueError("no simulator udid")
