@@ -170,7 +170,7 @@ final class PresenceReporter {
     var isUnpaired: Bool { store.record.isUnpaired == true && !isPairedAgain }
     private var isWatching: Bool { isMonitoringReady && !isUnpaired }
     private var isReportingAllowed: Bool {
-        isEnabled && !withdrawn && pendingWithdrawal == nil && !isUnpaired && isAllowed()
+        isEnabled && !isPaused && !withdrawn && pendingWithdrawal == nil && !isUnpaired && isAllowed()
     }
 
     // MARK: - Settings
@@ -538,6 +538,7 @@ final class PresenceReporter {
         revision += 1
         cancelDrain()
         dropPending()
+        finishStateRequest()
         retryAfter = nil
     }
 

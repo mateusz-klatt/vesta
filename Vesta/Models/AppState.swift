@@ -753,9 +753,10 @@ final class AppState {
     var showsAwayAlarmSettings: Bool { showsPresenceSettings || showsAlarmPushSettings }
 
     /// hestia's own permission list for the signed-in actor lacks the grant. Capabilities derived from a role are no such
-    /// list and prove nothing, and neither do anonymous ones during same-origin re-authentication.
+    /// list and prove nothing, and neither do anonymous ones during same-origin re-authentication or when auth is off.
     private func hasLostGrant(_ permission: Permission) -> Bool {
-        guard let capabilities, serverFeatures?.supports(.capabilities) == true,
+        guard let capabilities, !capabilities.isAuthOff,
+              serverFeatures?.supports(.capabilities) == true,
               sessionStore.currentSnapshot()?.actor?.isEmpty == false else { return false }
         return !capabilities.installation.contains(permission)
     }
@@ -1629,16 +1630,15 @@ final class AppState {
         }
         // A fresh pair joins the alarm only once this iPhone can report: a silent one blocks auto-arm. A token
         // already enrolled stays so without Always, or Auto could arm with its user at home.
-        // A failed features probe or a rollback may have moved that token aside; the exchange then rotates it from there.
-        // A retired token is replaced by a fresh pair instead, which that older token must not enroll.
-        let rotatesRollbackToken = startingToken == nil && reason != .retired && !presence.isUnpaired
-        let enrolledToken = rotatesRollbackToken ? receiptPairing.rollbackToken(for: session) : startingToken
-        let isEnrolled = enrolledToken?.issuedPermissions?
-            .contains(Permission.presenceReport.rawValue) == true
+        // ReceiptPairing.exchange decides from the session-bound prior token it actually rotates (active, journal,
+        // or rollback quarantine) vs fresh issuance (gated on `consents`), so an unbound active token can neither
+        // leak enrollment across accounts nor hide this session's quarantined token.
         // Pairing by hand after Unpair can reuse the saved home.
         let manual = reason == .manual
         // After Unpair, only the user's own action enrolls again, never a foreground or a launch.
         let asked = reason == .presence
+        let keepPresence = !suppressPresence && presence.isEnabled(for: binding)
+            && (manual || asked || !presence.isUnpaired)
         let consents: @MainActor () -> Bool = { [presence] in
             !suppressPresence && presence.isEnabled(for: binding)
                 && (manual || (presence.isMonitoringReady && (asked || !presence.isUnpaired)))
@@ -1648,7 +1648,7 @@ final class AppState {
                 session: session, capabilities: capabilities, deviceName: ReceiptPairing.deviceName,
                 nativeBudgetEnabled: nativeBudgetEnabled, receiptReviewEnabled: receiptReviewEnabled, reason: reason,
                 deniedCredential: deniedCredential,
-                presenceOptIn: consents() || (!suppressPresence && isEnrolled && presence.isEnabled(for: binding)),
+                presenceOptIn: keepPresence,
                 withdrawingPresence: suppressPresence, replacePresence: replacing,
                 presenceConsent: consents, didInstall: { installedToken = $0 }
             )
@@ -1867,9 +1867,12 @@ final class AppState {
             rollbackClosedAlarm = hadOpenAlarm && !canViewAlarm
         }
         // A confirmed feature rollback is enough to stop sending exchanged bearers,
-        // even if the capability request fails or stays in flight.
+        // even if the capability request fails or stays in flight. Pause presence reporting
+        // immediately too so a follow-up /api/whoami failure cannot leave a stale away place
+        // queued for replay when recovery restores the token.
         if !features.supports(.deviceExchange) {
             updateReceiptPairing(features: features, capabilities: nil)
+            if expectedPhase != .needsAuth { presence.pauseReporting() }
         } else if var published = serverFeatures,
                   (published.receiptDeviceTransactionSearch && !features.receiptDeviceTransactionSearch)
                     || (published.receiptDeviceEvidence && !features.receiptDeviceEvidence)
