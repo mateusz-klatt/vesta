@@ -14,7 +14,6 @@ struct SliderCommands {
     mutating func start() -> Int {
         latest += 1
         inFlight += 1
-        hasDeferredExternalUpdate = false
         return latest
     }
 
@@ -30,9 +29,10 @@ struct SliderCommands {
     }
 
     /// Marks one in-flight command complete. Returns `true` when the slider is now idle and
-    /// must reconcile an external update that was deferred while sending.
+    /// must reconcile an external update that was deferred while dragging or sending.
     mutating func finish() -> Bool {
-        if inFlight > 0 { inFlight -= 1 }
+        guard inFlight > 0 else { return false }
+        inFlight -= 1
         guard mayApplyExternalUpdate, hasDeferredExternalUpdate else { return false }
         hasDeferredExternalUpdate = false
         return true
