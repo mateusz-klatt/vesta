@@ -568,7 +568,8 @@ final class ReceiptReviewStore {
             self.groupRetryTask = nil
             self.groupRetryDeadline = nil
             self.isGroupRetryDelayed = false
-            if let latest = self.groupDetailCooldown.active(for: self.scope, sessionCommitID: self.sessionCommitID),
+            if self.isCurrent(),
+               let latest = self.groupDetailCooldown.active(for: self.scope, sessionCommitID: self.sessionCommitID),
                latest.deadline > deadline {
                 self.delayGroupRetry(latest.remaining)
             }

@@ -144,13 +144,17 @@ final class ReceiptDetailCooldown {
     func currentInstant() -> ContinuousClock.Instant { now() }
 
     /// Records hestia's `Retry-After` (60 s when missing, at most 120 s) for this device session only.
+    /// Monotonic for active entries so an overlapping shorter/zero 429 never shortens or evicts a live cooldown.
     func record(_ retryAfter: TimeInterval?, for scope: ReceiptSessionScope, sessionCommitID: UUID?) {
         let delay = min(max(0, retryAfter ?? ReceiptRateLimit.defaultRetryAfter), ReceiptRateLimit.maximumRetryAfter)
         let current = now()
         evictExpired(at: current)
         let key = Key(scope: scope, sessionCommitID: sessionCommitID)
+        let candidate = current.advanced(by: .seconds(delay))
+        if let existing = deadlines.first(where: { $0.key == key })?.deadline, existing >= candidate { return }
+        guard candidate > current else { return }
         deadlines.removeAll { $0.key == key }
-        deadlines.append((key, current.advanced(by: .seconds(delay))))
+        deadlines.append((key, candidate))
         if deadlines.count > Self.maximumEntries { deadlines.removeFirst(deadlines.count - Self.maximumEntries) }
     }
 

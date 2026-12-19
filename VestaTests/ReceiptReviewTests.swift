@@ -609,7 +609,6 @@ final class ReceiptReviewStoreTests: XCTestCase {
         let api = MockReceiptReviewAPI()
         await api.setPage(cursor: nil, receipts: [receipt.summary], next: nil)
         await api.setDetail(receipt)
-        await api.setGroupDetail(.failure(ReceiptError.rateLimited(retryAfter: 0)))
         let clock = EvidenceTestClock()
         let cooldown = ReceiptDetailCooldown(now: { clock.now })
         let (waits, waiting) = AsyncStream.makeStream(of: Duration.self)
@@ -652,7 +651,21 @@ final class ReceiptReviewStoreTests: XCTestCase {
         let cancelledSecond = await cancelIterator.next()
         XCTAssertEqual(cancelledSecond, .seconds(60))
 
-        // A 429 catch carrying Retry-After: 0 while a longer cooldown is active still sleeps for the active cooldown.
+        // A 429 catch carrying Retry-After: 0 while no cooldown is active does not start a delay timer.
+        await api.setGroupDetail(.failure(ReceiptError.rateLimited(retryAfter: 0)))
+        let zeroStore = ReceiptReviewStore(api: api, scope: ReviewFixtures.scope, allowsGroupDetail: { true },
+                                           groupDetailCooldown: cooldown, groupRetrySleep: { _ in
+                                               XCTFail("Zero delay with no active cooldown must not sleep")
+                                           })
+        await zeroStore.load()
+        await zeroStore.select(receipt.summary)
+        await zeroStore.loadReceiptGroup()
+        XCTAssertFalse(zeroStore.isGroupRetryDelayed)
+        cooldown.record(0, for: ReviewFixtures.scope, sessionCommitID: nil)
+        XCTAssertNil(cooldown.active(for: ReviewFixtures.scope, sessionCommitID: nil))
+
+        // A 429 catch carrying Retry-After: 0 (or a shorter 5 s) while a 45 s cooldown is active
+        // keeps the 45 s deadline through cooldown.record(...) and sleeps for the full 45 s.
         let (waits2, waiting2) = AsyncStream.makeStream(of: Duration.self)
         let gate = ReviewResponseGate()
         await api.setGroupDetail(.failure(ReceiptError.rateLimited(retryAfter: 0)), gate: gate)
@@ -666,12 +679,17 @@ final class ReceiptReviewStoreTests: XCTestCase {
         let loadTask = Task { await secondStore.loadReceiptGroup() }
         try await waitForHeldGroupResponse(gate, pending: loadTask)
         cooldown.record(45, for: ReviewFixtures.scope, sessionCommitID: nil)
+        // Mirror BearerAuthMiddleware recording the overlapping shorter/zero 429s before throwing to the store.
+        cooldown.record(5, for: ReviewFixtures.scope, sessionCommitID: nil)
+        cooldown.record(0, for: ReviewFixtures.scope, sessionCommitID: nil)
+        XCTAssertEqual(cooldown.remaining(for: ReviewFixtures.scope, sessionCommitID: nil), 45)
         await gate.release()
         await loadTask.value
         var wait2Iterator = waits2.makeAsyncIterator()
         let effectiveWait = await wait2Iterator.next()
         XCTAssertEqual(effectiveWait, .seconds(45))
         secondStore.clear()
+        zeroStore.clear()
         waiting.finish()
         cancelled.finish()
         waiting2.finish()

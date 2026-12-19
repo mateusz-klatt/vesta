@@ -1552,13 +1552,15 @@ final class ReceiptFormTests: XCTestCase {
         XCTAssertEqual(flow.candidateRows.count, 1)
         XCTAssertEqual(flow.offeredChoice, choice)
 
-        // Likewise, choosing a hidden candidate while edited has no effect.
+        // Likewise, choosing a hidden candidate while edited has no effect, and choosing works again once undone.
         flow.chooseCandidate(nil)
         XCTAssertNil(flow.offeredChoice)
         flow.form.total = "9.98"
         flow.chooseCandidate(choice)
         flow.form.total = total
         XCTAssertNil(flow.offeredChoice)
+        flow.chooseCandidate(choice)
+        XCTAssertEqual(flow.offeredChoice, choice)
     }
 
     @MainActor
