@@ -656,6 +656,7 @@ extension ReceiptPairing {
                   reason: ExchangeReason = .automatic,
                   deniedCredential: StoredReceiptDeviceToken? = nil,
                   presenceOptIn: Bool = false,
+                  allowRollbackPresence: Bool = true,
                   withdrawingPresence: Bool = false,
                   replacePresence: Bool = false,
                   presenceConsent: @MainActor () -> Bool = { true },
@@ -665,7 +666,7 @@ extension ReceiptPairing {
               capabilities.user == nil || capabilities.user == actor,
               publishedCapabilities.map({ $0 == capabilities }) ?? true else { return false }
         // `presenceOptIn` is the user's persisted intent (used to keep presence.report on an already-enrolled
-        // rotation). A fresh pair additionally requires `presenceConsent()` (Always + Home, or manual/explicit pair)
+        // rotation). A fresh pair additionally requires `presenceConsent()` (Always + Home, respecting unpair)
         // and a presence.report grant (hestia rejects the key before 0.90.0, which never grants it): issuing
         // presence.report enrolls this iPhone in the household quorum, where a silent device blocks auto-arm.
         let wantsPresence = presenceOptIn && capabilities.installation.contains(.presenceReport)
@@ -708,18 +709,20 @@ extension ReceiptPairing {
             && (replacePresence || (reason == .presence && eligibleActive.map(Self.carriesPresence) == false))
         if reason == .presence, !replacesForPresence { return false }
         let prior: StoredReceiptDeviceToken?
+        let priorFromRollback: Bool
         if replacesForPresence {
-            prior = nil
+            (prior, priorFromRollback) = (nil, false)
         } else if reason == .manual, hasUnattributedActive {
-            prior = nil
+            (prior, priorFromRollback) = (nil, false)
         } else if let journal {
-            prior = journal.priorToken
+            (prior, priorFromRollback) = (journal.priorToken, false)
         } else if reason == .retired {
-            prior = nil
+            (prior, priorFromRollback) = (nil, false)
         } else if let eligibleActive {
-            prior = eligibleActive
+            (prior, priorFromRollback) = (eligibleActive, false)
         } else {
-            prior = try store.loadRollbackQuarantine().last { isBound($0, to: session) }
+            let quarantined = try store.loadRollbackQuarantine().last { isBound($0, to: session) }
+            (prior, priorFromRollback) = (quarantined, quarantined != nil)
         }
         if let prior, hasInFlightRevoke(for: prior) { return false }
         // Same-slot rotation keeps this token's ledger. Request a scope only when
@@ -751,8 +754,11 @@ extension ReceiptPairing {
         }
 
         let revision = exchangeAuthorizationRevision
+        let rotationOptIn = prior.map {
+            wantsPresence && Self.carriesPresence($0) && (!priorFromRollback || allowRollbackPresence)
+        } ?? false
         isPairing = true
-        isPairingPresence = prior.map { wantsPresence && Self.carriesPresence($0) } ?? canEnrollFresh
+        isPairingPresence = prior != nil ? rotationOptIn : canEnrollFresh
         pairingCancelled = false
         defer {
             isPairing = false
@@ -778,7 +784,7 @@ extension ReceiptPairing {
                 // A rotation keeps presence.report only with the intent on and the prior token carrying it.
                 // Without the key hestia drops the grant and unenrolls this iPhone (toggle off).
                 result = try await api.exchange(session: session, deviceName: deviceName, priorToken: prior.credential,
-                                                presenceOptIn: wantsPresence && Self.carriesPresence(prior))
+                                                presenceOptIn: rotationOptIn)
             } catch {
                 guard isCurrentExchange(session, revision: revision), try store.load() == active else {
                     try saveRotation(record.transitioning(to: .outcomeUnknown))
@@ -789,9 +795,11 @@ extension ReceiptPairing {
                     // bearer in hand for exact cleanup after a distinct fresh success.
                     try discardInvalidPrior(record)
                     guard mayExchange else { return false }
+                    let fallbackOptIn = wantsPresence && presenceConsent()
+                    isPairingPresence = fallbackOptIn
                     try await issueFresh(session: session, actor: actor, deviceName: deviceName, isOwner: knownOwner,
                                          invalidPrior: prior, revision: revision, startingActive: store.load(),
-                                         presenceOptIn: wantsPresence && presenceConsent(), didInstall: didInstall)
+                                         presenceOptIn: fallbackOptIn, didInstall: didInstall)
                     return true
                 }
                 recordRequestRejection(error, session: session)

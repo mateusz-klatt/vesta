@@ -2363,14 +2363,16 @@ final class AlarmPresenceTests: XCTestCase {
 
     func testPauseEndsAnInFlightStateRequestAndIgnoresCrossings() throws {
         let assertions = FakeBackgroundTasks()
-        let (reporter, location) = try makeReporter(backgroundTasks: assertions)
+        assertions.isInBackground = true
+        let location = FakePresenceLocation()
+        let (reporter, _) = try makeReporter(location: location, backgroundTasks: assertions)
         reporter.refresh()
         XCTAssertEqual(location.stateRequests, 1)
-        XCTAssertEqual(assertions.started.count, 1)
+        XCTAssertEqual(assertions.began.count, 1)
         XCTAssertTrue(assertions.ended.isEmpty)
 
         reporter.pauseReporting()
-        XCTAssertEqual(assertions.ended, assertions.started, "Pause must end any in-flight state assertion")
+        XCTAssertEqual(assertions.ended, assertions.began, "Pause must end any in-flight state assertion")
 
         reporter.handle(.exited)
         XCTAssertNil(reporter.unsentState, "Crossings during a pause must not be recorded")
@@ -3605,20 +3607,29 @@ final class AlarmPresenceAppTests: XCTestCase {
     }
 
     func testFeatureRollbackWithFailedCapabilitiesPausesAndNeverReplaysStaleAway() async throws {
-        for failure in [APIError.http(503), .forbidden] {
+        let capabilitiesOnly = ServerFeatures(authContract: 2, features: [.capabilities])
+        for (rolledBackFeatures, capabilitiesError) in [
+            (ServerFeatures.legacy, APIError.http(503)),
+            (ServerFeatures.legacy, APIError.forbidden),
+            (capabilitiesOnly, nil),
+        ] as [(ServerFeatures, APIError?)] {
             let harness = try await makeHarness(token: PresenceFixture.token(presence: true))
             let app = harness.app
             await harness.api.hold()
             app.presence.handle(.exited)
             try await waitUntil("the report is in flight") { await harness.api.isHeld }
 
-            await harness.mock.setFeatures(.legacy)
-            await harness.mock.setCapabilitiesError(failure)
+            await harness.mock.setFeatures(rolledBackFeatures)
+            if let capabilitiesError {
+                await harness.mock.setCapabilitiesError(capabilitiesError)
+            } else {
+                await harness.mock.setCapabilities(PresenceFixture.capabilities(presence: true))
+            }
             await app.refresh()
-            XCTAssertNil(app.presence.unsentState, "Rollback must drop pending away even when /api/whoami fails (\(failure))")
+            XCTAssertNil(app.presence.unsentState, "Rollback must drop pending away (\(String(describing: capabilitiesError)))")
             await harness.api.release()
             app.presence.handle(.exited)
-            XCTAssertNil(app.presence.unsentState, "Mid-outage crossings must stay ignored (\(failure))")
+            XCTAssertNil(app.presence.unsentState, "Mid-outage crossings must stay ignored (\(String(describing: capabilitiesError)))")
 
             let samples = harness.location.stateRequests
             await harness.mock.setFeatures(PresenceFixture.features)
@@ -3630,7 +3641,7 @@ final class AlarmPresenceAppTests: XCTestCase {
             app.presence.handle(.determined(.home))
             try await waitUntil("fresh home sent") { app.presence.lastReported == .home }
             let states = await harness.api.states
-            XCTAssertEqual(states, [.away, .home], "Stale away must not replay before the fresh sample (\(failure))")
+            XCTAssertEqual(states, [.away, .home], "Stale away must not replay before the fresh sample (\(String(describing: capabilitiesError)))")
         }
     }
 
@@ -3669,18 +3680,21 @@ final class AlarmPresenceAppTests: XCTestCase {
         let keepOptIns = await keepHarness.pairingAPI.optIns
         let keepPriors = await keepHarness.pairingAPI.priors
         XCTAssertEqual(keepOptIns, [true], "This account's quarantined enrollment must stay enrolled")
-        XCTAssertEqual(keepPriors, [ownQuarantined.credential])
+        XCTAssertEqual(keepPriors, [ownQuarantined.credential.token])
     }
 
     func testARetiredTokenWithAnUnresolvedRotationJournalKeepsEnrollmentWithoutAlways() async throws {
         let prior = PresenceFixture.token(presence: true, credential: ReceiptDeviceToken(
             token: "hdt1.journal-prior", tokenID: "journal-prior-id", expiresAt: .string("e")
         ))
+        let active = PresenceFixture.token(presence: false, credential: ReceiptDeviceToken(
+            token: "hdt1.active-to-retire", tokenID: "active-retire-id", expiresAt: .string("e")
+        ))
         let journal = RotationJournalRecord(
             state: .outcomeUnknown, server: PresenceFixture.origin, capturedActor: "owner",
             expectedOwnerKey: PresenceFixture.ownerKey, slotTokenID: prior.credential.tokenID, priorToken: prior
         )
-        let harness = try await makeHarness(token: prior,
+        let harness = try await makeHarness(token: active,
                                             location: FakePresenceLocation(authorization: .whenInUse),
                                             connect: false)
         await harness.app.connect()
@@ -3692,7 +3706,62 @@ final class AlarmPresenceAppTests: XCTestCase {
         let optIns = await harness.pairingAPI.optIns
         let priors = await harness.pairingAPI.priors
         XCTAssertEqual(optIns, [true])
-        XCTAssertEqual(priors, [prior.credential])
+        XCTAssertEqual(priors, [prior.credential.token])
+    }
+
+    func testManualFreshPairingDoesNotEnrollWithoutAlwaysOrHome() async throws {
+        let harness = try await makeHarness(token: nil,
+                                            location: FakePresenceLocation(authorization: .whenInUse),
+                                            connect: false)
+        await harness.app.connect()
+        try await harness.app.pairReceiptsByExchange()
+        let optIns = await harness.pairingAPI.optIns
+        XCTAssertFalse(optIns.isEmpty)
+        XCTAssertFalse(optIns.contains(true), "Manual fresh pairing must not enroll a silent device without Always")
+    }
+
+    func testDeviceTokenInvalidRollbackPausesPresenceEvenWhenProbeFails() async throws {
+        let harness = try await makeHarness(token: PresenceFixture.token(presence: true))
+        let app = harness.app
+        await harness.api.hold()
+        app.presence.handle(.exited)
+        try await waitUntil("the report is in flight") { await harness.api.isHeld }
+
+        await harness.mock.setProbeError(APIError.http(503))
+        await harness.mock.setReceiptParseError(.invalidDeviceToken)
+        _ = try? await XCTUnwrap(app.receiptsAPI).parseReceiptText("test", source: .paste)
+        XCTAssertNil(app.presence.unsentState, "401 device_token_invalid rollback must drop pending away")
+        await harness.api.release()
+        app.presence.handle(.exited)
+        XCTAssertNil(app.presence.unsentState, "Crossings stay ignored while quarantined after rollback")
+
+        let samples = harness.location.stateRequests
+        await harness.mock.setFeatures(PresenceFixture.features)
+        await harness.mock.setCapabilities(PresenceFixture.capabilities(presence: true))
+        await app.refresh()
+        XCTAssertGreaterThan(harness.location.stateRequests, samples)
+        app.presence.handle(.determined(.home))
+        try await waitUntil("fresh home sent") { app.presence.lastReported == .home }
+        let states = await harness.api.states
+        XCTAssertEqual(states, [.away, .home])
+    }
+
+    func testSessionExpiryAfterAuthOffUnpausesActiveDeviceToken() async throws {
+        let harness = try await makeHarness(token: PresenceFixture.token(presence: true))
+        let app = harness.app
+        await harness.mock.setCapabilities(Capabilities(installation: Permission.legacyAuthOffInstallation, isAuthOff: true))
+        await app.refresh()
+        app.presence.handle(.exited)
+        XCTAssertNil(app.presence.unsentState, "Paused during auth-off")
+
+        // Auth turns back on with an expired session (401): active enrolled device token stays live in .needsAuth.
+        let samples = harness.location.stateRequests
+        await harness.mock.setCapabilitiesError(.unauthorized)
+        await app.refresh()
+        XCTAssertEqual(app.phase, .needsAuth)
+        XCTAssertGreaterThan(harness.location.stateRequests, samples, "Resume must sample CoreLocation on .needsAuth")
+        app.presence.handle(.entered)
+        try await waitUntil("crossing delivered after 401 session expiry") { await harness.api.states == [.home] }
     }
 
     func testAFailedProbeKeepsEverythingAndAFirstConnectionCanRetry() async throws {

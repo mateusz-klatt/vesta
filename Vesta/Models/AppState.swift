@@ -696,6 +696,7 @@ final class AppState {
     }
 
     private var presenceAllowedByCapabilities: Bool {
+        if serverFeatures?.supports(.deviceExchange) == false { return false }
         guard let capabilities else { return true }
         return !capabilities.isAuthOff && capabilities.installation.contains(.presenceReport)
     }
@@ -1638,10 +1639,10 @@ final class AppState {
         // After Unpair, only the user's own action enrolls again, never a foreground or a launch.
         let asked = reason == .presence
         let keepPresence = !suppressPresence && presence.isEnabled(for: binding)
-            && (manual || asked || !presence.isUnpaired)
+        let allowRollbackPresence = manual || asked || !presence.isUnpaired
         let consents: @MainActor () -> Bool = { [presence] in
             !suppressPresence && presence.isEnabled(for: binding)
-                && (manual || (presence.isMonitoringReady && (asked || !presence.isUnpaired)))
+                && presence.isMonitoringReady && (manual || asked || !presence.isUnpaired)
         }
         do {
             return try await receiptPairing.exchange(
@@ -1649,6 +1650,7 @@ final class AppState {
                 nativeBudgetEnabled: nativeBudgetEnabled, receiptReviewEnabled: receiptReviewEnabled, reason: reason,
                 deniedCredential: deniedCredential,
                 presenceOptIn: keepPresence,
+                allowRollbackPresence: allowRollbackPresence,
                 withdrawingPresence: suppressPresence, replacePresence: replacing,
                 presenceConsent: consents, didInstall: { installedToken = $0 }
             )
@@ -1990,12 +1992,16 @@ final class AppState {
             presence.stop(clearingOptIn: true)
         } else if let published {
             resumePresence(presenceBinding)
-            if published.installation.contains(.presenceReport), !published.isAuthOff {
+            if receiptsUseExchange, published.installation.contains(.presenceReport), !published.isAuthOff {
                 presence.deliverPending()
                 presence.resumeReporting()
             } else {
                 presence.pauseReporting()
             }
+        } else if receiptsUseExchange, expiredPresenceSession != nil, presenceTarget() != nil {
+            // A 401 session expiry after an auth-off pause leaves an active enrolled device token live
+            // via expiredPresenceSession; unpause so crossings and fresh samples keep working.
+            presence.resumeReporting()
         }
         withdrawPresenceIfNeeded()
         updateAlarmAccess()
@@ -2097,6 +2103,7 @@ final class AppState {
             switch rejection {
             case .retired: reason = .retired
             case .rollback:
+                presence.pauseReporting()
                 _ = beginCapabilityRefresh(source: .denial)
                 return
             }
