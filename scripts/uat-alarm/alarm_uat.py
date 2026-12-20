@@ -197,14 +197,17 @@ def devices(con, scenario):
         raise ValueError(f"unknown devices scenario {scenario!r}")
     now = time.time()
     con.execute("DELETE FROM alarm_presence")
+    if con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='alarm_household_members'").fetchone():
+        con.execute("DELETE FROM alarm_household_members")
     con.execute("DELETE FROM push_tokens WHERE token LIKE 'uat-synthetic-%'")
     if scenario == "mixed":
         _device(con, now, "devpartner", "Example iPhone", "ios", "home", 300, 10 * DAY)
         _device(con, now, "devpartner", "Example tablet with a deliberately long device name", None, None, None, 3600)
         _device(con, now, "devteen", "Example Pixel", "android", "away", 1200, 5 * DAY)
         _device(con, now, "devgran", "Example old phone", "android", "home", 12 * DAY, 40 * DAY)
-    elif scenario == "arm":  # removing the only device at home leaves everyone away, so auto arms
+    elif scenario == "arm":  # removing Example iPhone (home) leaves every counted member away, so Auto arms
         _device(con, now, "devpartner", "Example iPhone", "ios", "home", 300, 10 * DAY)
+        _device(con, now, "devpartner", "Example spare phone", "android", "away", 900, 8 * DAY)
         _device(con, now, "devteen", "Example Pixel", "android", "away", 1200, 5 * DAY)
 
 
@@ -296,13 +299,41 @@ def run(argv, udid=None):
             raise ValueError(f"unknown command {name}")
 
 
+def _require_control_dir(folder: pathlib.Path) -> None:
+    if not folder.is_absolute():
+        sys.exit(f"refusing: control directory must be an absolute path: {folder}")
+    if ".." in folder.parts:
+        sys.exit(f"refusing: control directory must not contain '..': {folder}")
+    # Ensure no existing ancestor is a symlink before creating missing leaf directories.
+    prefix = pathlib.Path("/")
+    for part in folder.parts[1:]:
+        prefix = prefix / part
+        try:
+            info = os.lstat(prefix)
+        except FileNotFoundError:
+            break
+        if stat.S_ISLNK(info.st_mode):
+            sys.exit(f"refusing: control directory contains a symlink: {prefix}")
+    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    info = _lstat_no_symlinks(folder, label="control directory")
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) != 0o700:
+        sys.exit(f"refusing: control directory must be a private 0700 directory you own: {folder}")
+
+
 def watch(folder, udid):
     folder = pathlib.Path(folder)
-    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    _require_control_dir(folder)
     print(f"watching {folder}", flush=True)
     while True:
         for cmd in sorted(folder.glob("*.cmd")):
-            lines = [line for line in cmd.read_text().splitlines() if line.strip()]
+            try:
+                cmd_info = os.lstat(cmd)
+            except FileNotFoundError:
+                continue
+            if stat.S_ISLNK(cmd_info.st_mode) or not stat.S_ISREG(cmd_info.st_mode) or cmd_info.st_uid != os.getuid():
+                print(f"refusing unsafe command entry: {cmd.name}", file=sys.stderr, flush=True)
+                continue
+            lines = [line for line in cmd.read_text(encoding="utf-8").splitlines() if line.strip()]
             cmd.unlink()
             try:
                 for line in lines:

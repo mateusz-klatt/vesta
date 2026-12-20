@@ -56,6 +56,8 @@ make uat
 | `UAT_DEVSTACK_DB` | Optional path to the devstack SQLite database (default `$HOME/uat/vesta-dev/data/hestia.db`): a regular file you own, no symlinks; opened read-only after the run to confirm session revocation and that the alarm is not armed |
 | `UAT_RESULT_BUNDLE` | Optional **new** path (must not exist, ends in `.xcresult`) to keep the result bundle; kept only after a clean credential scan |
 | `UAT_APPEARANCE` | `light` (default) or `dark`: the simulator's appearance for the whole run |
+| `UAT_ALARM_PLAN` | Optional: `main`, `refusals`, `expiry`, or `all`. Runs `VestaAlarmUATTests` instead of the default parity walk (`VestaUATFlowTests`). Requires `UAT_ALARM_CONTROL_DIR` |
+| `UAT_ALARM_CONTROL_DIR` | Private `0700` host directory (no symlinks) shared with `scripts/uat-alarm/uatctl.sh seed watch`; required iff `UAT_ALARM_PLAN` is set |
 | `UAT_SCAN_CONTEXT` | `1` prints the masked surroundings of a credential-scan hit (debugging) |
 
 xcodebuild runs under `env -i` with an allowlist: `PATH`, `HOME`, `TMPDIR`, `USER`,
@@ -308,6 +310,55 @@ lock is released last.
   `UAT_RESULT_BUNDLE`, treat it as sensitive and don't share it.
 - Screens and docs use synthetic seed data only; use `https://hestia.example` as the
   placeholder origin anywhere outside the local run.
+
+## Extended alarm scenarios (`UAT_ALARM_PLAN`)
+
+`VestaAlarmUATTests` sits beside `VestaUATFlowTests` in `VestaUATTests` and exercises
+extended alarm flows that require server-side state mutations or simulated faults:
+permission gating (`none` / `presence` / `view` / `full`), arm/disarm/automatic mode
+taps, single-event acknowledgement and persistence, 3-page `Load more` pagination,
+pull-to-refresh and live `0x7e` door-open events, presence device removal (including
+auto-arming when removing the last device at home, empty list, and 404 unsupported),
+presence/notifications Settings toggles, Polish alarm/device/settings screens,
+refused writes (`write-403`) and live grant withdrawal, and server-side `401` session
+expiry (`revoke-next`).
+
+The default `make uat` runs `VestaUATFlowTests` only. To run `VestaAlarmUATTests`:
+
+1. Start the local devstack without its default TLS proxy, then start the alarm fault
+   proxy (which serves `https://127.0.0.1:8443` using the devstack leaf certificate):
+   ```sh
+   scripts/uat-alarm/uatctl.sh stack local-up
+   scripts/uat-alarm/uatctl.sh stack seed
+   scripts/uat-alarm/uatctl.sh stack tls-down
+   scripts/uat-alarm/uatctl.sh seed users
+   scripts/uat-alarm/uatctl.sh seed reset
+   scripts/uat-alarm/uatctl.sh proxy
+   ```
+2. Create a private `0700` control directory (no symlinks) and start the host watcher
+   with the target simulator UDID:
+   ```sh
+   mkdir -m 700 ~/uat/alarm-control
+   scripts/uat-alarm/uatctl.sh seed watch ~/uat/alarm-control <sim-udid>
+   ```
+3. Run `make uat` with `UAT_ALARM_PLAN` (`main`, `refusals`, `expiry`, or `all`) and
+   `UAT_ALARM_CONTROL_DIR`:
+   ```sh
+   UAT_DEVICE_UDID=<sim-udid> \
+   UAT_CREDENTIALS_FILE=~/uat/vesta-dev/data/credentials \
+   UAT_CA_CERT=~/uat/vesta-dev/data/tls/ca.crt \
+   UAT_OUT_DIR=~/uat/out/ios-alarm \
+   UAT_ALARM_PLAN=all \
+   UAT_ALARM_CONTROL_DIR=~/uat/alarm-control \
+   make uat
+   ```
+
+The run enforces the same handshake, TLS CA pinning, post-run alarm-disarmed check,
+device-token and session `jti` revocation checks, simulator erase, and fail-closed
+credential scan as the default flow. Screenshots are numbered `43`–`81` (after
+canonical parity screen `42-alarm-devices`), and `alarm-report-ios.txt` summarizes
+every `PASS`/`FAIL` check (published to `UAT_OUT_DIR` only after the credential scan
+passes).
 
 ## Live receipts E2E
 
