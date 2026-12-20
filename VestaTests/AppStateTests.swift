@@ -1149,14 +1149,75 @@ final class AppStateTests: XCTestCase {
 
     func testARefusalMovesTheSliderOnlyAfterItsLastCommandAndWithoutAFinger() {
         var commands = SliderCommands()
-        let first = commands.start()
-        XCTAssertTrue(commands.mayReset(after: first))
+        XCTAssertTrue(commands.mayApplyExternalUpdate)
+        XCTAssertTrue(commands.shouldApplyExternalUpdate())
+        XCTAssertFalse(commands.isSending)
+
+        // Editing while idle (isSending == false) blocks external updates on its own.
         commands.isEditing = true
-        XCTAssertFalse(commands.mayReset(after: first), "Being dragged again")
+        XCTAssertFalse(commands.isSending)
+        XCTAssertFalse(commands.mayApplyExternalUpdate, "Editing while idle blocks external updates")
+        XCTAssertFalse(commands.shouldApplyExternalUpdate())
         commands.isEditing = false
-        let second = commands.start()
-        XCTAssertFalse(commands.mayReset(after: first), "A newer command is on its way")
-        XCTAssertTrue(commands.mayReset(after: second))
+        XCTAssertTrue(commands.mayApplyExternalUpdate)
+        XCTAssertFalse(commands.finish(), "Extra finish with nothing in flight does not consume a deferred update")
+
+        // Starting a command preserves a deferred external update so the slider reconciles once idle.
+        let first = commands.start()
+        XCTAssertTrue(commands.isSending)
+        XCTAssertFalse(commands.mayApplyExternalUpdate, "In-flight command blocks external updates")
+        XCTAssertTrue(commands.mayReset(after: first))
+        XCTAssertTrue(commands.finish(), "External update deferred during drag reconciles once the send finishes")
+        XCTAssertFalse(commands.finish(), "Extra finish neither underflows nor reconciles twice")
+
+        // Without any external update while dragging or sending, finishing leaves the optimistic value in place.
+        let quiet = commands.start()
+        XCTAssertTrue(commands.mayReset(after: quiet))
+        XCTAssertFalse(commands.finish(), "No external update arrived mid-flight, so optimistic value stays")
+
+        // An external update arriving while a command is in flight is deferred and reconciled once idle.
+        let tracked = commands.start()
+        XCTAssertTrue(commands.mayReset(after: tracked))
+        XCTAssertFalse(commands.shouldApplyExternalUpdate())
+        XCTAssertTrue(commands.finish(), "Deferred external update reconciles once the last command finishes")
+        XCTAssertFalse(commands.finish(), "Extra finish neither underflows nor reconciles twice")
+
+        // Overlapping commands: an external update deferred before a second send survives start() and reconciles after both finish.
+        let preOverlap1 = commands.start()
+        XCTAssertFalse(commands.shouldApplyExternalUpdate(), "Defer external update during first in-flight send")
+        commands.isEditing = true
+        XCTAssertFalse(commands.mayReset(after: preOverlap1), "Being dragged again")
+        commands.isEditing = false
+        let preOverlap2 = commands.start()
+        XCTAssertFalse(commands.mayReset(after: preOverlap1), "A newer command is on its way")
+        XCTAssertTrue(commands.mayReset(after: preOverlap2))
+        XCTAssertFalse(commands.finish(), "First command completing still leaves second in flight")
+        XCTAssertTrue(commands.isSending)
+        XCTAssertTrue(commands.finish(), "Second command completing reconciles the update deferred before start()")
+        XCTAssertFalse(commands.finish())
+
+        // Overlapping commands: finishing while editing does not yank or consume the deferred flag.
+        let overlap1 = commands.start()
+        commands.isEditing = true
+        XCTAssertFalse(commands.mayReset(after: overlap1), "Being dragged again")
+        commands.isEditing = false
+        let overlap2 = commands.start()
+        XCTAssertFalse(commands.mayReset(after: overlap1), "A newer command is on its way")
+        XCTAssertTrue(commands.mayReset(after: overlap2))
+
+        XCTAssertFalse(commands.shouldApplyExternalUpdate(), "Defer external update during overlapping sends")
+        XCTAssertFalse(commands.finish(), "First command completing still leaves second in flight")
+        XCTAssertTrue(commands.isSending)
+        XCTAssertFalse(commands.mayApplyExternalUpdate)
+
+        // If the user starts dragging again before the second finishes, finish() must not consume the deferred flag.
+        commands.isEditing = true
+        XCTAssertFalse(commands.finish(), "Never reconcile while user is dragging")
+        XCTAssertFalse(commands.isSending)
+        XCTAssertFalse(commands.mayApplyExternalUpdate, "Still editing even with zero in-flight commands")
+        commands.isEditing = false
+        XCTAssertTrue(commands.mayApplyExternalUpdate)
+        XCTAssertTrue(commands.shouldApplyExternalUpdate())
     }
 
     func testSliderCommandsReportWhetherTheyWereRefused() async {
