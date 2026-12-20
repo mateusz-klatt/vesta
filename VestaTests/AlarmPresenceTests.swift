@@ -3915,7 +3915,7 @@ final class AlarmPresenceAppTests: XCTestCase {
         let active = PresenceFixture.token(presence: true)
         let backing = MemoryDeviceTokenStore(active)
         try backing.savePendingRevocations([older, active.withExplicitUnpair(true)])
-        let harness = try await makeHarness(token: nil, tokenStore: backing, connect: false)
+        let harness = try await makeHarness(token: nil, connect: false, tokenStore: backing)
         await harness.mock.setCapabilitiesError(.unauthorized)
         await harness.pairingAPI.holdRevoke()
         await harness.app.connect()
@@ -3959,7 +3959,7 @@ final class AlarmPresenceAppTests: XCTestCase {
         let backing = MemoryDeviceTokenStore(replacement)
         backing.saveRollbackQuarantine([replacement])
         try backing.saveRotationJournal([journal])
-        let harness = try await makeHarness(token: nil, tokenStore: backing, connect: false)
+        let harness = try await makeHarness(token: nil, connect: false, tokenStore: backing)
         await harness.pairingAPI.hold()
         let connectTask = Task { await harness.app.connect() }
         try await waitUntil("recovery rotation held for quarantined replacement") {
