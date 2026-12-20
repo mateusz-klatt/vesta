@@ -47,6 +47,9 @@ final class ReceiptPairing {
     private var pairingCancelled = false
     private var detachedRevocations: [StoredReceiptDeviceToken] = []
     private var pendingExchangeWrites: [ExchangeWrite] = []
+    /// Exchanged tokens recognized as rolled back whose quarantine persistence threw; kept in memory so
+    /// recovery refresh still rotates them instead of stranding the active slot in `.pairAgain`.
+    private var pendingRollbackQuarantine: [StoredReceiptDeviceToken] = []
     /// Sessions signed out or replaced by another account while an exchange may still be in flight.
     private var endedSessions: [BoundSession] = []
     /// Set once every device-token item uses the after-first-unlock class (#97).
@@ -137,7 +140,14 @@ final class ReceiptPairing {
             showNewDeviceAlert = false
             do {
                 if let active = try store.load(), active.provenance == .exchanged, isBound(active, to: session) {
-                    try moveToRollbackQuarantine(active)
+                    do {
+                        try moveToRollbackQuarantine(active)
+                    } catch {
+                        if !pendingRollbackQuarantine.contains(where: active.matchesBearer) {
+                            pendingRollbackQuarantine.append(active)
+                        }
+                        pairingNotice = DevicePairingError.storage.message
+                    }
                     status = .pairAgain
                 }
             } catch {
@@ -196,6 +206,7 @@ final class ReceiptPairing {
         }
         if token.provenance == .exchanged {
             guard let session, supportsExchange(in: session),
+                  !pendingRollbackQuarantine.contains(where: token.matchesBearer),
                   let rollback = try? store.loadRollbackQuarantine(), !rollback.contains(where: token.matchesBearer) else { return nil }
         }
         return isBound(token, to: session) ? token : nil
@@ -221,11 +232,15 @@ final class ReceiptPairing {
               token.issuedPermissions?.contains(Permission.presenceReport.rawValue) == true,
               OriginMatcher.matches(token.server, session.origin),
               let protected = try? protectsFromUse(token), !protected,
+              !pendingRollbackQuarantine.contains(where: token.matchesBearer),
               let rollback = try? store.loadRollbackQuarantine(), !rollback.contains(where: token.matchesBearer)
         else { return nil }
         // Without a live session, a token staged for revocation belongs to a sign-out or switch that was interrupted.
+        // Entries staged by a failed explicit unpair carry `fromExplicitUnpair == true` and do not invalidate the active slot.
         if afterSessionExpiry {
-            guard let pending = try? store.loadPendingRevocations(), !pending.contains(where: token.matchesBearer) else { return nil }
+            guard let pending = try? store.loadPendingRevocations(),
+                  !pending.contains(where: { token.matchesBearer($0) && $0.fromExplicitUnpair != true })
+            else { return nil }
         }
         if let sessionStore {
             let current = sessionStore.currentSnapshot()
@@ -308,7 +323,9 @@ final class ReceiptPairing {
 
     func prepareForLogin(from old: BoundSession?, to new: BoundSession) throws -> StoredReceiptDeviceToken? {
         guard let active = try store.load() else { return nil }
-        let alreadyStaged = try store.loadPendingRevocations().contains(where: active.matchesBearer)
+        let alreadyStaged = try store.loadPendingRevocations().contains {
+            active.matchesBearer($0) && $0.fromExplicitUnpair != true
+        }
         if alreadyStaged, !isBound(active, to: old), try !isReservedForRotation(active) {
             // Finish a previous reset before the replacement session can make
             // the pending credential usable again (for example for the same actor).
@@ -373,11 +390,11 @@ final class ReceiptPairing {
 
     /// Save the full issuing credential for exact revocation before clearing
     /// the active slot. A crash after either operation leaves a copy for cleanup.
-    func detachActive(_ expected: StoredReceiptDeviceToken?) throws -> StoredReceiptDeviceToken? {
-        try finishActiveDetachment(stageActiveDetachment(expected))
+    func detachActive(_ expected: StoredReceiptDeviceToken?, fromExplicitUnpair: Bool = false) throws -> StoredReceiptDeviceToken? {
+        try finishActiveDetachment(stageActiveDetachment(expected, fromExplicitUnpair: fromExplicitUnpair))
     }
 
-    func stageActiveDetachment(_ expected: StoredReceiptDeviceToken?) throws -> StoredReceiptDeviceToken? {
+    func stageActiveDetachment(_ expected: StoredReceiptDeviceToken?, fromExplicitUnpair: Bool = false) throws -> StoredReceiptDeviceToken? {
         guard let expected, try store.load() == expected else { return nil }
         // A scoped journal already holds this bearer. A session switch must not
         // revoke proof that may be needed to recover a lost exchange response.
@@ -386,7 +403,8 @@ final class ReceiptPairing {
             try moveToRollbackQuarantine(expected)
             return nil
         }
-        try store.addPendingRevocation(expected, preservingExisting: true)
+        let staged = fromExplicitUnpair ? expected.withExplicitUnpair(true) : expected.withExplicitUnpair(nil)
+        try store.addPendingRevocation(staged, preservingExisting: true)
         return expected
     }
 
@@ -468,7 +486,6 @@ final class ReceiptPairing {
     }
 
     func unpair() async throws {
-        pairingCancelled = true
         try await detachAndRevoke { try self.currentActiveToken() }
     }
 
@@ -484,13 +501,42 @@ final class ReceiptPairing {
                                  onDetached: @MainActor () -> Void = {}) async throws {
         guard !isRevoking else { return }
         isRevoking = true
-        defer { isRevoking = false }
+        defer {
+            isRevoking = false
+            refreshDisplayedStatus()
+        }
         do {
             let active = try target()
             if let active, try currentActiveToken() != active { return }
-            pairingCancelled = true
             if let active, !isPairing { try releaseFromRotation(active) }
-            let detached = try detachActive(active)
+            if let active, try isReservedForRotation(active) {
+                // A rotation still reserves the token's slot. Leave any in-flight exchange alone
+                // and report the unpair as failed so its outcome or recovery can keep it usable.
+                throw DevicePairingError.storage
+            }
+            pairingCancelled = true
+            let alreadyPending = try active.map { token in
+                try store.loadPendingRevocations().contains {
+                    token.matchesBearer($0) && $0.fromExplicitUnpair != true
+                }
+            } ?? false
+            let detached: StoredReceiptDeviceToken?
+            do {
+                detached = try detachActive(active, fromExplicitUnpair: true)
+            } catch {
+                if let active, !alreadyPending {
+                    let stillActive: Bool
+                    do {
+                        stillActive = try currentActiveToken() == active
+                    } catch {
+                        stillActive = true
+                    }
+                    if stillActive {
+                        try? store.removePendingRevocation(active)
+                    }
+                }
+                throw error
+            }
             // Only once the credential has left the active slot: a kept credential keeps its deadline.
             if occupantLeftActiveSlot(active) { clearDetailCooldowns() }
             if detached == nil, let active, try currentActiveToken() == active {
@@ -586,16 +632,24 @@ final class ReceiptPairing {
         defer { isRetryingPendingRevocations = false }
         for token in pending {
             do {
-                guard try store.loadPendingRevocations().contains(where: token.matchesBearer),
-                      try !isReservedForRotation(token), !hasInFlightRevoke(for: token) else { continue }
-                if let active = try store.load(), active.matchesDevice(token) {
+                guard let current = try store.loadPendingRevocations().first(where: token.matchesBearer),
+                      try !isReservedForRotation(current), !hasInFlightRevoke(for: current) else { continue }
+                if let active = try store.load(), active.matchesDevice(current) {
+                    if current.fromExplicitUnpair == true, active.matchesBearer(current) {
+                        // A failed explicit unpair left this entry after clear and rollback failed;
+                        // clean up the orphaned pending entry without revoking the still-active bearer,
+                        // even across an app relaunch.
+                        try store.removePendingRevocation(current)
+                        updateRevocationNotice()
+                        continue
+                    }
                     // A staged detach must leave the old credential alone while its
                     // session is still authoritative (for example after a failed reset).
-                    guard active.matchesBearer(token), sessionStore != nil,
+                    guard active.matchesBearer(current), sessionStore != nil,
                           !isBound(active, to: sessionStore?.currentSnapshot()) else { continue }
                     guard try finishActiveDetachment(active) != nil else { continue }
                 }
-                try await revokeDetached(token, onlyIfPending: true)
+                try await revokeDetached(current, onlyIfPending: true)
             } catch {
                 revocationNotice = DevicePairingError.storage.message
                 return
@@ -656,6 +710,7 @@ extension ReceiptPairing {
                   reason: ExchangeReason = .automatic,
                   deniedCredential: StoredReceiptDeviceToken? = nil,
                   presenceOptIn: Bool = false,
+                  allowRollbackPresence: Bool = true,
                   withdrawingPresence: Bool = false,
                   replacePresence: Bool = false,
                   presenceConsent: @MainActor () -> Bool = { true },
@@ -664,14 +719,16 @@ extension ReceiptPairing {
               sessionStore?.currentSnapshot() == session, supportsExchange(in: session),
               capabilities.user == nil || capabilities.user == actor,
               publishedCapabilities.map({ $0 == capabilities }) ?? true else { return false }
-        // `presenceOptIn` is the user's persisted intent. A fresh pair asks for presence only with the intent
-        // on and a presence.report grant (hestia rejects the key before 0.90.0, which never grants it): issuing
+        // `presenceOptIn` is the user's persisted intent (used to keep presence.report on an already-enrolled
+        // rotation). A fresh pair additionally requires `presenceConsent()` (Always + Home, respecting unpair)
+        // and a presence.report grant (hestia rejects the key before 0.90.0, which never grants it): issuing
         // presence.report enrolls this iPhone in the household quorum, where a silent device blocks auto-arm.
-        let freshOptIn = presenceOptIn && capabilities.installation.contains(.presenceReport)
+        let wantsPresence = presenceOptIn && capabilities.installation.contains(.presenceReport)
+        let canEnrollFresh = wantsPresence && presenceConsent()
         let budgetEligible = NativeBudgetGate.isEligible(enabled: nativeBudgetEnabled, features: publishedFeatures,
                                                          capabilities: capabilities)
         let reviewEligible = ReceiptReviewGate.isEligible(enabled: receiptReviewEnabled, capabilities: capabilities)
-        let mayExchange = capabilities.canUseReceipts || budgetEligible || (replacePresence && freshOptIn)
+        let mayExchange = capabilities.canUseReceipts || budgetEligible || (replacePresence && canEnrollFresh)
         guard mayExchange || withdrawingPresence else { return false }
         let retryingRejectedRequest = rejectedRequestSession == session
         if retryingRejectedRequest, reason != .manual, reason != .refresh { return false }
@@ -702,22 +759,25 @@ extension ReceiptPairing {
             isBound(token, to: session) && (token.provenance == .exchanged || selfSlotEligible) ? token : nil
         }
         // A rotation cannot add presence.report, so turning reporting on replaces a token without it.
-        let replacesForPresence = freshOptIn && journal == nil
+        let replacesForPresence = canEnrollFresh && journal == nil
             && (replacePresence || (reason == .presence && eligibleActive.map(Self.carriesPresence) == false))
         if reason == .presence, !replacesForPresence { return false }
         let prior: StoredReceiptDeviceToken?
+        let priorFromRollback: Bool
         if replacesForPresence {
-            prior = nil
+            (prior, priorFromRollback) = (nil, false)
         } else if reason == .manual, hasUnattributedActive {
-            prior = nil
+            (prior, priorFromRollback) = (nil, false)
         } else if let journal {
-            prior = journal.priorToken
+            (prior, priorFromRollback) = (journal.priorToken, false)
         } else if reason == .retired {
-            prior = nil
+            (prior, priorFromRollback) = (nil, false)
         } else if let eligibleActive {
-            prior = eligibleActive
+            (prior, priorFromRollback) = (eligibleActive, false)
         } else {
-            prior = try store.loadRollbackQuarantine().last { isBound($0, to: session) }
+            let persisted = try store.loadRollbackQuarantine().last { isBound($0, to: session) }
+            let quarantined = persisted ?? pendingRollbackQuarantine.last { isBound($0, to: session) }
+            (prior, priorFromRollback) = (quarantined, quarantined != nil)
         }
         if let prior, hasInFlightRevoke(for: prior) { return false }
         // Same-slot rotation keeps this token's ledger. Request a scope only when
@@ -725,7 +785,7 @@ extension ReceiptPairing {
         // rotate a delegated receipts token on every refresh.
         if journal == nil, let eligibleActive, eligibleActive.provenance == .exchanged,
            !retryingRejectedRequest, reason == .automatic || reason == .refresh,
-           try !store.loadRollbackQuarantine().contains(where: eligibleActive.matchesBearer),
+           try !isInRollbackQuarantine(eligibleActive),
            !needsSameLedgerScopeUpgrade(eligibleActive, capabilities: capabilities,
                                         budgetEligible: budgetEligible, reviewEligible: reviewEligible),
            !(Self.carriesPresence(eligibleActive) && !presenceOptIn && !withdrawingPresence) { return false }
@@ -749,8 +809,19 @@ extension ReceiptPairing {
         }
 
         let revision = exchangeAuthorizationRevision
+        let priorIsQuarantined: Bool
+        if priorFromRollback {
+            priorIsQuarantined = true
+        } else if let prior {
+            priorIsQuarantined = try isInRollbackQuarantine(prior)
+        } else {
+            priorIsQuarantined = false
+        }
+        let rotationOptIn = prior.map {
+            wantsPresence && Self.carriesPresence($0) && (!priorIsQuarantined || allowRollbackPresence)
+        } ?? false
         isPairing = true
-        isPairingPresence = freshOptIn
+        isPairingPresence = prior != nil ? rotationOptIn : canEnrollFresh
         pairingCancelled = false
         defer {
             isPairing = false
@@ -776,7 +847,7 @@ extension ReceiptPairing {
                 // A rotation keeps presence.report only with the intent on and the prior token carrying it.
                 // Without the key hestia drops the grant and unenrolls this iPhone (toggle off).
                 result = try await api.exchange(session: session, deviceName: deviceName, priorToken: prior.credential,
-                                                presenceOptIn: freshOptIn && Self.carriesPresence(prior))
+                                                presenceOptIn: rotationOptIn)
             } catch {
                 guard isCurrentExchange(session, revision: revision), try store.load() == active else {
                     try saveRotation(record.transitioning(to: .outcomeUnknown))
@@ -787,9 +858,11 @@ extension ReceiptPairing {
                     // bearer in hand for exact cleanup after a distinct fresh success.
                     try discardInvalidPrior(record)
                     guard mayExchange else { return false }
+                    let fallbackOptIn = wantsPresence && presenceConsent()
+                    isPairingPresence = fallbackOptIn
                     try await issueFresh(session: session, actor: actor, deviceName: deviceName, isOwner: knownOwner,
                                          invalidPrior: prior, revision: revision, startingActive: store.load(),
-                                         presenceOptIn: freshOptIn && presenceConsent(), didInstall: didInstall)
+                                         presenceOptIn: fallbackOptIn, didInstall: didInstall)
                     return true
                 }
                 recordRequestRejection(error, session: session)
@@ -829,7 +902,8 @@ extension ReceiptPairing {
             try promoteRotation(replaced, didInstall: didInstall)
         } else {
             try await issueFresh(session: session, actor: actor, deviceName: deviceName, isOwner: knownOwner,
-                                 invalidPrior: nil, revision: revision, startingActive: active, presenceOptIn: freshOptIn,
+                                 invalidPrior: nil, revision: revision, startingActive: active,
+                                 presenceOptIn: canEnrollFresh,
                                  upgradesPresence: replacesForPresence, didInstall: didInstall)
         }
         return true
@@ -1120,9 +1194,16 @@ extension ReceiptPairing {
         case .outcomeUnknown:
             status = .pairAgain
         case .replaced:
-            try promoteRotation(record) { replacement in
-                // Replaying cleanup for the already installed bearer does not install a new one.
-                if active?.matchesBearer(replacement) != true { didInstall(replacement) }
+            if let replacement = record.replacement, try isInRollbackQuarantine(replacement) {
+                // This replacement was already quarantined after a rollback; remove the stale journal
+                // without republishing it or dropping its quarantine entry so recovery rotates it.
+                try removeSupersededRotations(after: record, replacement: replacement)
+                status = .pairAgain
+            } else {
+                try promoteRotation(record) { replacement in
+                    // Replaying cleanup for the already installed bearer does not install a new one.
+                    if active?.matchesBearer(replacement) != true { didInstall(replacement) }
+                }
             }
         }
     }
@@ -1178,11 +1259,20 @@ extension ReceiptPairing {
             return !sameLedger || candidate.priorToken.matchesBearer(replacement) ||
                 candidate.replacement?.matchesBearer(replacement) == true
         }
+        let replacementQuarantined = try isInRollbackQuarantine(replacement)
         let rollback = try store.loadRollbackQuarantine()
         let retained = rollback.filter { token in
+            if replacementQuarantined, token.matchesBearer(replacement) { return true }
             guard token.actor == record.capturedActor, token.matchesDevice(replacement),
                   token.ownerKey == replacement.ownerKey else { return true }
             return remaining.contains { token.matchesBearer($0.priorToken) || $0.replacement.map(token.matchesBearer) == true }
+        }
+        pendingRollbackQuarantine.removeAll { token in
+            if replacementQuarantined, token.matchesBearer(replacement) { return false }
+            if token.matchesBearer(record.priorToken) { return true }
+            guard token.actor == record.capturedActor, token.matchesDevice(replacement),
+                  token.ownerKey == replacement.ownerKey else { return false }
+            return !remaining.contains { token.matchesBearer($0.priorToken) || $0.replacement.map(token.matchesBearer) == true }
         }
         // Remove staged duplicates while rollback and journal protection still holds.
         try store.removePendingRevocation(record.priorToken)
@@ -1200,6 +1290,11 @@ extension ReceiptPairing {
         status = .pairAgain
     }
 
+    private func isInRollbackQuarantine(_ token: StoredReceiptDeviceToken) throws -> Bool {
+        if pendingRollbackQuarantine.contains(where: token.matchesBearer) { return true }
+        return try store.loadRollbackQuarantine().contains(where: token.matchesBearer)
+    }
+
     private func moveToRollbackQuarantine(_ token: StoredReceiptDeviceToken) throws {
         var tokens = try store.loadRollbackQuarantine()
         if !tokens.contains(where: token.matchesBearer) {
@@ -1208,14 +1303,11 @@ extension ReceiptPairing {
         }
         if let active = try store.load(), active.matchesBearer(token) { try store.clear() }
         try store.removePendingRevocation(token)
-    }
-
-    /// The token a feature rollback moved out of the active slot for this session, if any.
-    func rollbackToken(for session: BoundSession) -> StoredReceiptDeviceToken? {
-        (try? store.loadRollbackQuarantine())?.last { isBound($0, to: session) }
+        pendingRollbackQuarantine.removeAll(where: token.matchesBearer)
     }
 
     private func removeRollbackToken(_ token: StoredReceiptDeviceToken) throws {
+        pendingRollbackQuarantine.removeAll(where: token.matchesBearer)
         var tokens = try store.loadRollbackQuarantine()
         let count = tokens.count
         tokens.removeAll(where: token.matchesBearer)
@@ -1256,7 +1348,14 @@ extension ReceiptPairing {
             case "device_token_invalid" where used.provenance == .exchanged:
                 rollbackSession = sessionStore?.currentSnapshot()
                 exchangeAuthorizationRevision += 1
-                try moveToRollbackQuarantine(used)
+                do {
+                    try moveToRollbackQuarantine(used)
+                } catch {
+                    if !pendingRollbackQuarantine.contains(where: used.matchesBearer) {
+                        pendingRollbackQuarantine.append(used)
+                    }
+                    pairingNotice = DevicePairingError.storage.message
+                }
                 self.status = .pairAgain
                 return .rollback
             default:

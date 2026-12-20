@@ -2847,6 +2847,25 @@ final class AlarmAppTests: XCTestCase {
         app.enterBackground()
     }
 
+    func testAuthOffKeepsAlarmPushOptInWhileHidingForegroundAlerts() async throws {
+        let caps = AlarmFixture.capabilities(view: true)
+        let harness = try await makeHarness(capabilities: caps)
+        let app = harness.app
+        let id = try await registerPushForRouting(harness)
+
+        // Real auth-off capabilities omit alarm.view; preserve opt-in while hiding foreground alerts.
+        await harness.mock.setCapabilities(Capabilities(installation: Permission.legacyAuthOffInstallation, isAuthOff: true))
+        await app.refresh()
+        XCTAssertTrue(app.alarmPush.isEnabled)
+        XCTAssertEqual(harness.log.count("unregister"), 0)
+        XCTAssertFalse(app.handleAlarmPush(.received(registrationID: id)))
+
+        await harness.mock.setCapabilities(caps)
+        await app.refresh()
+        XCTAssertTrue(app.alarmPush.isEnabled)
+        XCTAssertTrue(app.handleAlarmPush(.received(registrationID: id)))
+    }
+
     func testAnAlertShowsWhileTheConnectionCheckHasFailed() async throws {
         let harness = try await makeHarness(capabilities: AlarmFixture.capabilities(view: true))
         let app = harness.app
@@ -3353,7 +3372,12 @@ final class AlarmAppTests: XCTestCase {
 
     func testForegroundSamplesPresenceAndRefreshesPush() async throws {
         let (presence, _, location) = try makeEnrolledPresence()
-        let harness = try await makeHarness(capabilities: AlarmFixture.capabilities(view: true, presence: true), presence: presence)
+        let features = ServerFeatures(
+            authContract: 2, features: [.capabilities, .deviceExchange], qrOrigin: nil,
+            isLegacy: false, supportsAlarmMemberAccess: true
+        )
+        let harness = try await makeHarness(capabilities: AlarmFixture.capabilities(view: true, presence: true),
+                                            features: features, presence: presence)
         try await enablePush(harness)
         let samples = location.stateRequests
         let registrations = harness.log.count("register")

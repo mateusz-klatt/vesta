@@ -300,15 +300,32 @@ final class AppState {
     /// so an exchange or scope change between confirmation and this call never revokes a newer credential.
     func unpairReceipts(_ target: ReceiptUnpairTarget) async throws {
         guard target.accessGeneration == receiptAccessGeneration else { return }
+        let active: StoredReceiptDeviceToken?
+        do {
+            active = try receiptPairing.currentActiveToken()
+        } catch {
+            throw DevicePairingError.storage
+        }
+        guard active == target.token else { return }
         let pending = presence.pendingWithdrawal
+        let wasUnpaired = presence.isUnpaired
+        let wasPaused = presence.isPaused
         // Stop before the revocation await. The opt-in and home stay, so pairing again enrolls this iPhone.
         guard presence.stop(clearingOptIn: false) else { throw DevicePairingError.storage }
         requestPresencePair(false)
-        defer { presence.settleUnpaired() }
+        var didDetach = false
+        defer {
+            if !didDetach, !wasUnpaired {
+                presence.restoreAfterFailedUnpair(wasPaused: wasPaused)
+            } else {
+                presence.settleUnpaired()
+            }
+        }
         // Unpair also ends alarm push: delete the registration with the session, then unregister from APNs.
         // Only once the credential is gone: an unpair that fails leaves the alerts on.
         let pushTarget = alarmTarget(forPush: true)
         try await receiptPairing.unpair(expected: target.token) {
+            didDetach = true
             if let pending { endPresenceWithdrawal(pending) }
             alarmPush.stop(target: pushTarget)
         }
@@ -696,6 +713,7 @@ final class AppState {
     }
 
     private var presenceAllowedByCapabilities: Bool {
+        if serverFeatures?.supports(.deviceExchange) == false { return false }
         guard let capabilities else { return true }
         return !capabilities.isAuthOff && capabilities.installation.contains(.presenceReport)
     }
@@ -753,9 +771,10 @@ final class AppState {
     var showsAwayAlarmSettings: Bool { showsPresenceSettings || showsAlarmPushSettings }
 
     /// hestia's own permission list for the signed-in actor lacks the grant. Capabilities derived from a role are no such
-    /// list and prove nothing, and neither do anonymous ones during same-origin re-authentication.
+    /// list and prove nothing, and neither do anonymous ones during same-origin re-authentication or when auth is off.
     private func hasLostGrant(_ permission: Permission) -> Bool {
-        guard let capabilities, serverFeatures?.supports(.capabilities) == true,
+        guard let capabilities, !capabilities.isAuthOff,
+              serverFeatures?.supports(.capabilities) == true,
               sessionStore.currentSnapshot()?.actor?.isEmpty == false else { return false }
         return !capabilities.installation.contains(permission)
     }
@@ -1509,8 +1528,8 @@ final class AppState {
     }
 
     private func prepareInitialAuth(features: ServerFeatures?) {
-        clearAuthorization(keeping: features)
         phase = .connecting
+        clearAuthorization(keeping: features)
     }
 
     private func finishInitialAuth(using refresh: CapabilityRefresh?) async {
@@ -1629,26 +1648,26 @@ final class AppState {
         }
         // A fresh pair joins the alarm only once this iPhone can report: a silent one blocks auto-arm. A token
         // already enrolled stays so without Always, or Auto could arm with its user at home.
-        // A failed features probe or a rollback may have moved that token aside; the exchange then rotates it from there.
-        // A retired token is replaced by a fresh pair instead, which that older token must not enroll.
-        let rotatesRollbackToken = startingToken == nil && reason != .retired && !presence.isUnpaired
-        let enrolledToken = rotatesRollbackToken ? receiptPairing.rollbackToken(for: session) : startingToken
-        let isEnrolled = enrolledToken?.issuedPermissions?
-            .contains(Permission.presenceReport.rawValue) == true
+        // ReceiptPairing.exchange decides from the session-bound prior token it actually rotates (active, journal,
+        // or rollback quarantine) vs fresh issuance (gated on `consents`), so an unbound active token can neither
+        // leak enrollment across accounts nor hide this session's quarantined token.
         // Pairing by hand after Unpair can reuse the saved home.
         let manual = reason == .manual
         // After Unpair, only the user's own action enrolls again, never a foreground or a launch.
         let asked = reason == .presence
+        let keepPresence = !suppressPresence && presence.isEnabled(for: binding)
+        let allowRollbackPresence = !presence.isUnpaired || ((manual || asked) && presence.isMonitoringReady)
         let consents: @MainActor () -> Bool = { [presence] in
             !suppressPresence && presence.isEnabled(for: binding)
-                && (manual || (presence.isMonitoringReady && (asked || !presence.isUnpaired)))
+                && presence.isMonitoringReady && (manual || asked || !presence.isUnpaired)
         }
         do {
             return try await receiptPairing.exchange(
                 session: session, capabilities: capabilities, deviceName: ReceiptPairing.deviceName,
                 nativeBudgetEnabled: nativeBudgetEnabled, receiptReviewEnabled: receiptReviewEnabled, reason: reason,
                 deniedCredential: deniedCredential,
-                presenceOptIn: consents() || (!suppressPresence && isEnrolled && presence.isEnabled(for: binding)),
+                presenceOptIn: keepPresence,
+                allowRollbackPresence: allowRollbackPresence,
                 withdrawingPresence: suppressPresence, replacePresence: replacing,
                 presenceConsent: consents, didInstall: { installedToken = $0 }
             )
@@ -1764,8 +1783,8 @@ final class AppState {
         sessionGeneration += 1
         var featuresToKeep = features ?? serverFeatures
         featuresToKeep?.supportsAlarmMemberAccess = nil
-        clearAuthorization(keeping: featuresToKeep)
         phase = .needsAuth
+        clearAuthorization(keeping: featuresToKeep)
         closeAlarm()
         if !retryInvalidation { receiptPairing.retryInterruptedDetach() }
     }
@@ -1867,9 +1886,12 @@ final class AppState {
             rollbackClosedAlarm = hadOpenAlarm && !canViewAlarm
         }
         // A confirmed feature rollback is enough to stop sending exchanged bearers,
-        // even if the capability request fails or stays in flight.
+        // even if the capability request fails or stays in flight. Pause presence reporting
+        // immediately too so a follow-up /api/whoami failure cannot leave a stale away place
+        // queued for replay when recovery restores the token.
         if !features.supports(.deviceExchange) {
             updateReceiptPairing(features: features, capabilities: nil)
+            presence.pauseReporting()
         } else if var published = serverFeatures,
                   (published.receiptDeviceTransactionSearch && !features.receiptDeviceTransactionSearch)
                     || (published.receiptDeviceEvidence && !features.receiptDeviceEvidence)
@@ -1987,12 +2009,19 @@ final class AppState {
             presence.stop(clearingOptIn: true)
         } else if let published {
             resumePresence(presenceBinding)
-            if published.installation.contains(.presenceReport), !published.isAuthOff {
+            if receiptsUseExchange, published.installation.contains(.presenceReport), !published.isAuthOff {
                 presence.deliverPending()
                 presence.resumeReporting()
             } else {
                 presence.pauseReporting()
             }
+        } else if features?.supports(.deviceExchange) == false {
+            presence.pauseReporting()
+        } else if phase == .needsAuth, sessionStore.currentSnapshot() == nil,
+                  receiptsUseExchange, presenceTarget() != nil {
+            // In .needsAuth (after a 401 session expiry or unlocked relaunch), an active enrolled device
+            // token stays live via expiredPresenceSession or presence.binding; unpause on recovery.
+            presence.resumeReporting()
         }
         withdrawPresenceIfNeeded()
         updateAlarmAccess()
@@ -2094,6 +2123,7 @@ final class AppState {
             switch rejection {
             case .retired: reason = .retired
             case .rollback:
+                presence.pauseReporting()
                 _ = beginCapabilityRefresh(source: .denial)
                 return
             }

@@ -23,12 +23,16 @@ struct StoredReceiptDeviceToken: Codable, Equatable, Sendable {
     // redeemed it without claiming the credential belongs to that actor.
     let sessionCommitID: UUID?
     let codeSessionHandoff: ReceiptCodeSessionHandoff?
+    /// Persisted on a pending-revocation entry staged by an explicit Unpair so a failed active-slot
+    /// clear + rollback never lets a relaunched retry revoke a credential the app told the user stayed paired.
+    let fromExplicitUnpair: Bool?
     let credential: ReceiptDeviceToken
 
     init(server: URL, provenance: DeviceTokenProvenance = .legacyMigrated1x,
          actor: String? = nil, owner: String? = nil, ownerKey: String? = nil,
          issuedPermissions: [String]? = nil, lastUsableCeiling: [String]? = nil, deviceScope: DeviceTokenScope? = nil,
          sessionCommitID: UUID? = nil, codeSessionHandoff: ReceiptCodeSessionHandoff? = nil,
+         fromExplicitUnpair: Bool? = nil,
          credential: ReceiptDeviceToken) {
         self.server = server
         self.provenance = provenance
@@ -40,11 +44,12 @@ struct StoredReceiptDeviceToken: Codable, Equatable, Sendable {
         self.lastUsableCeiling = lastUsableCeiling
         self.sessionCommitID = sessionCommitID
         self.codeSessionHandoff = codeSessionHandoff
+        self.fromExplicitUnpair = fromExplicitUnpair
         self.credential = credential
     }
 
     private enum CodingKeys: String, CodingKey {
-        case server, provenance, actor, owner, ownerKey, deviceScope, issuedPermissions, lastUsableCeiling, sessionCommitID, codeSessionHandoff, credential
+        case server, provenance, actor, owner, ownerKey, deviceScope, issuedPermissions, lastUsableCeiling, sessionCommitID, codeSessionHandoff, fromExplicitUnpair, credential
     }
 
     init(from decoder: any Decoder) throws {
@@ -59,13 +64,22 @@ struct StoredReceiptDeviceToken: Codable, Equatable, Sendable {
         lastUsableCeiling = try container.decodeIfPresent([String].self, forKey: .lastUsableCeiling)
         sessionCommitID = try container.decodeIfPresent(UUID.self, forKey: .sessionCommitID)
         codeSessionHandoff = try container.decodeIfPresent(ReceiptCodeSessionHandoff.self, forKey: .codeSessionHandoff)
+        fromExplicitUnpair = try container.decodeIfPresent(Bool.self, forKey: .fromExplicitUnpair)
         credential = try container.decode(ReceiptDeviceToken.self, forKey: .credential)
     }
 
     func withScope(actor: String?, sessionCommitID: UUID? = nil, codeSessionHandoff: ReceiptCodeSessionHandoff? = nil) -> Self {
         Self(server: server, provenance: provenance, actor: actor, owner: owner, ownerKey: ownerKey,
              issuedPermissions: issuedPermissions, lastUsableCeiling: lastUsableCeiling, deviceScope: deviceScope,
-             sessionCommitID: sessionCommitID, codeSessionHandoff: codeSessionHandoff, credential: credential)
+             sessionCommitID: sessionCommitID, codeSessionHandoff: codeSessionHandoff,
+             fromExplicitUnpair: fromExplicitUnpair, credential: credential)
+    }
+
+    func withExplicitUnpair(_ value: Bool?) -> Self {
+        Self(server: server, provenance: provenance, actor: actor, owner: owner, ownerKey: ownerKey,
+             issuedPermissions: issuedPermissions, lastUsableCeiling: lastUsableCeiling, deviceScope: deviceScope,
+             sessionCommitID: sessionCommitID, codeSessionHandoff: codeSessionHandoff,
+             fromExplicitUnpair: value, credential: credential)
     }
 
     func isCodeBound(to commitID: UUID) -> Bool {
@@ -120,8 +134,12 @@ extension DeviceTokenStoring {
 
     func addPendingRevocation(_ token: StoredReceiptDeviceToken, preservingExisting: Bool = false) throws {
         var pending = try loadPendingRevocations()
-        if pending.contains(where: token.matchesBearer) {
-            if preservingExisting || pending.count <= pendingRevocationLimit { return }
+        if let index = pending.firstIndex(where: token.matchesBearer) {
+            if token.fromExplicitUnpair != true, pending[index].fromExplicitUnpair == true {
+                pending[index] = token
+            } else if preservingExisting || pending.count <= pendingRevocationLimit {
+                return
+            }
         } else {
             pending.append(token)
         }

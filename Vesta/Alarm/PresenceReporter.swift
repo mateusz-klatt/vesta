@@ -39,7 +39,7 @@ final class PresenceReporter {
     private(set) var reportingRefused = false
     /// The credential hestia refused. Nothing more is sent with it until the app starts or comes to the foreground.
     @ObservationIgnored private var refusedTarget: PresenceReportTarget?
-    @ObservationIgnored private var isPaused = false
+    @ObservationIgnored private(set) var isPaused = false
     /// The enrollment a manager removed. Nothing is reported for it until a new one replaces it.
     private(set) var withdrawal: PresenceWithdrawal?
     /// The last state hestia accepted in this launch.
@@ -170,7 +170,7 @@ final class PresenceReporter {
     var isUnpaired: Bool { store.record.isUnpaired == true && !isPairedAgain }
     private var isWatching: Bool { isMonitoringReady && !isUnpaired }
     private var isReportingAllowed: Bool {
-        isEnabled && !withdrawn && pendingWithdrawal == nil && !isUnpaired && isAllowed()
+        isEnabled && !isPaused && !withdrawn && pendingWithdrawal == nil && !isUnpaired && isAllowed()
     }
 
     // MARK: - Settings
@@ -538,12 +538,22 @@ final class PresenceReporter {
         revision += 1
         cancelDrain()
         dropPending()
+        finishStateRequest()
         retryAfter = nil
     }
 
     func resumeReporting() {
         guard isPaused else { return }
         isPaused = false
+        if isWatching, let home = store.loadHome() {
+            // Rotate the monitored region identifier so a delayed pre-pause
+            // didDetermineState callback from CoreLocation cannot reach report() after resume.
+            location.startMonitoring(home: home, radius: AlarmPresenceContract.homeRadius)
+        } else {
+            // If Always access (or home) was lost while paused, still invalidate the old region
+            // identifier so a delayed pre-pause callback cannot reach report() after resume.
+            location.stopMonitoring()
+        }
         refresh()
     }
 
@@ -593,6 +603,15 @@ final class PresenceReporter {
             location.stopMonitoring()
             scheduler?.cancel()
         }
+    }
+
+    /// Restores watching after a failed unpair whose credential never left this iPhone.
+    func restoreAfterFailedUnpair(wasPaused: Bool) {
+        guard isEnabled, store.record.isUnpaired == true else { return }
+        isPairedAgain = true
+        store.update { $0.isUnpaired = nil }
+        isPaused = wasPaused
+        startMonitoringIfReady()
     }
 
     // MARK: - Location events
