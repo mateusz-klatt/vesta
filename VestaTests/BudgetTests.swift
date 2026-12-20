@@ -122,6 +122,38 @@ final class BudgetMappingTests: XCTestCase {
         XCTAssertEqual(monthly.categories[1].id, "uncategorised")
     }
 
+    func testCategoryDisplayedSpendingUsesTheLimitBasisForOneOffAndChildSpending() {
+        let cases: [(name: String, direct: Decimal, limit: Decimal, overBy: Decimal, percent: Decimal, used: Decimal)] = [
+            ("Separate one-off", 20, 100, 20, 120, 120),
+            ("Child category", 0, 30, 20, 166, 50),
+        ]
+        for item in cases {
+            let limit = BudgetCategoryLimit(
+                monthlyLimit: item.limit, remaining: 0, overBy: item.overBy,
+                percentUsedFloor: item.percent, warningPercent: 80, status: .exceeded
+            )
+            let category = BudgetCategory(
+                categoryID: "fixture-category", name: item.name, expenses: item.direct, refunds: 0,
+                netSpending: item.direct, limit: limit
+            )
+            XCTAssertEqual(category.displayedSpending, item.used, item.name)
+        }
+    }
+
+    func testCategoryDisplayedSpendingPreservesNegativeLimitUsageFromRefunds() throws {
+        let remaining = try XCTUnwrap(Decimal(string: "60.25", locale: Locale(identifier: "en_US_POSIX")))
+        let refundNet = try XCTUnwrap(Decimal(string: "-10.25", locale: Locale(identifier: "en_US_POSIX")))
+        let limit = BudgetCategoryLimit(
+            monthlyLimit: 50, remaining: remaining, overBy: 0, percentUsedFloor: 0,
+            warningPercent: 80, status: .within
+        )
+        let category = BudgetCategory(
+            categoryID: "fixture-parent", name: "Parent with child refund", expenses: 0, refunds: 0,
+            netSpending: 0, limit: limit
+        )
+        XCTAssertEqual(category.displayedSpending, refundNet)
+    }
+
     func testMonthlyMappingReadsCoverageLedgerAsOf() throws {
         var object = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(Self.monthlyJSON.utf8)) as? [String: Any])
         var coverage = try XCTUnwrap(object["coverage"] as? [String: Any])
@@ -173,6 +205,7 @@ final class BudgetMappingTests: XCTestCase {
         XCTAssertEqual(monthly.categories[1].oneOffKey, keyA)
         XCTAssertEqual(monthly.categories[1].categoryID, "groceries")
         XCTAssertTrue(monthly.categories[1].isOneOff)
+        XCTAssertEqual(monthly.categories[1].displayedSpending, 50)
         XCTAssertEqual(monthly.categories[2].id, keyB)
         XCTAssertEqual(monthly.categories[2].oneOffKey, keyB)
         XCTAssertTrue(monthly.categories[2].isOneOff)
