@@ -3874,9 +3874,22 @@ final class AlarmPresenceAppTests: XCTestCase {
             // Expected failure before detachment completes; rollback removal also failed.
         }
         XCTAssertFalse(app.presence.isUnpaired)
+        XCTAssertEqual(app.receiptPairing.status, .paired, "Failed unpair clear must restore .paired status once isRevoking ends")
+        XCTAssertNotNil(app.receiptsAPI, "Receipt capture must stay available after a failed unpair clear")
         XCTAssertNotNil(backing.load())
         XCTAssertEqual(backing.pending.count, 1, "Simulated double failure leaves pending entry for cleanup")
-        XCTAssertEqual(backing.pending.first?.fromExplicitUnpair, true)
+        let staged = try XCTUnwrap(backing.pending.first)
+        XCTAssertEqual(staged.fromExplicitUnpair, true)
+
+        // Verify Codable backward/forward compatibility for the persisted fromExplicitUnpair marker.
+        let encoded = try JSONEncoder().encode(staged)
+        let decoded = try JSONDecoder().decode(StoredReceiptDeviceToken.self, from: encoded)
+        XCTAssertEqual(decoded.fromExplicitUnpair, true)
+        var legacyDict = try XCTUnwrap(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+        legacyDict.removeValue(forKey: "fromExplicitUnpair")
+        let legacyData = try JSONSerialization.data(withJSONObject: legacyDict)
+        let decodedLegacy = try JSONDecoder().decode(StoredReceiptDeviceToken.self, from: legacyData)
+        XCTAssertNil(decodedLegacy.fromExplicitUnpair)
 
         // Simulate an app relaunch with a fresh ReceiptPairing/AppState backed by the same durable store.
         let relaunched = try await makeHarness(token: nil, tokenStore: failingStore)
@@ -3893,6 +3906,75 @@ final class AlarmPresenceAppTests: XCTestCase {
         try await waitUntil("preserved token reports in needsAuth after relaunch") {
             await relaunched.api.states == [.home]
         }
+    }
+
+    func testPendingRevocationRetryUsesReloadedSignOutUpgradeInsteadOfStaleExplicitUnpairMarker() async throws {
+        let older = PresenceFixture.token(presence: false, credential: ReceiptDeviceToken(
+            token: "hdt1.older-detached", tokenID: "older-detached-id", expiresAt: .string("e")
+        ))
+        let active = PresenceFixture.token(presence: true)
+        let backing = MemoryDeviceTokenStore(active)
+        try backing.savePendingRevocations([older, active.withExplicitUnpair(true)])
+        let harness = try await makeHarness(token: nil, tokenStore: backing, connect: false)
+        await harness.pairingAPI.holdRevoke()
+        await harness.app.connect()
+        try await waitUntil("older pending revocation is held") { await harness.pairingAPI.isRevokeHeld }
+
+        // While the retry loop is awaiting the older token's revoke, sign-out upgrades active's
+        // pending entry from fromExplicitUnpair=true to nil, while clear fails leaving active installed.
+        backing.failNextClear()
+        let signedOut = await harness.app.signOut()
+        XCTAssertTrue(signedOut)
+        XCTAssertNotNil(backing.load(), "Simulated clear failure keeps active in slot for retry")
+        XCTAssertNil(backing.pending.first(where: active.matchesBearer)?.fromExplicitUnpair,
+                     "Sign-out must upgrade the explicit-unpair marker to an executable revocation")
+
+        // Releasing the first revoke lets the retry loop reach active; it must reload the upgraded entry
+        // and finish detaching + revoking active rather than discarding it as a failed unpair.
+        await harness.pairingAPI.releaseRevoke()
+        try await waitUntil("upgraded sign-out revocation finishes detaching and revoking active") {
+            backing.pending.isEmpty && backing.load() == nil
+        }
+        let revokedTokens = await harness.pairingAPI.revokedTokens
+        XCTAssertEqual(revokedTokens, [older.credential.token, active.credential.token])
+    }
+
+    func testReconcileRotationDoesNotRepublishQuarantinedReplacement() async throws {
+        let prior = PresenceFixture.token(presence: true, credential: ReceiptDeviceToken(
+            token: "hdt1.prior-slot", tokenID: "slot-1", expiresAt: .string("e")
+        ))
+        let replacement = PresenceFixture.token(presence: true, credential: ReceiptDeviceToken(
+            token: "hdt1.quarantined-replacement", tokenID: "slot-1", expiresAt: .string("e")
+        ))
+        let journal = RotationJournalRecord(
+            state: .replaced, server: PresenceFixture.origin, capturedActor: "owner",
+            expectedOwnerKey: PresenceFixture.ownerKey, slotTokenID: "slot-1",
+            priorToken: prior, replacement: replacement
+        )
+        let backing = MemoryDeviceTokenStore(replacement)
+        backing.saveRollbackQuarantine([replacement])
+        try backing.saveRotationJournal([journal])
+        let harness = try await makeHarness(token: nil, tokenStore: backing, connect: false)
+        await harness.pairingAPI.hold()
+        let connectTask = Task { await harness.app.connect() }
+        try await waitUntil("recovery rotation held for quarantined replacement") {
+            await harness.pairingAPI.isHeld
+        }
+
+        // reconcileRotation cleaned up the stale .replaced journal without republishing replacement
+        // or dropping its quarantine entry, so recovery exchange started a fresh .sent rotation of replacement.
+        XCTAssertEqual(backing.loadRotationJournal().map(\.state), [.sent])
+        XCTAssertEqual(backing.loadRotationJournal().first?.priorToken, replacement)
+        XCTAssertEqual(backing.loadRollbackQuarantine(), [replacement])
+        XCTAssertNil(harness.app.receiptPairing.credential(for: PresenceFixture.origin))
+
+        await harness.pairingAPI.release()
+        await connectTask.value
+        let priors = await harness.pairingAPI.priors
+        let optIns = await harness.pairingAPI.optIns
+        XCTAssertEqual(priors, [replacement.credential.token], "Recovery must rotate the quarantined replacement")
+        XCTAssertEqual(optIns, [true])
+        XCTAssertEqual(harness.app.receiptPairing.status, .paired)
     }
 
     func testFeatureRollbackWhileInNeedsAuthPausesAndRecoversWithoutReplayingStaleAway() async throws {

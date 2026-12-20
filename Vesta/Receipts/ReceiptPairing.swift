@@ -501,7 +501,10 @@ final class ReceiptPairing {
                                  onDetached: @MainActor () -> Void = {}) async throws {
         guard !isRevoking else { return }
         isRevoking = true
-        defer { isRevoking = false }
+        defer {
+            isRevoking = false
+            refreshDisplayedStatus()
+        }
         do {
             let active = try target()
             if let active, try currentActiveToken() != active { return }
@@ -629,24 +632,24 @@ final class ReceiptPairing {
         defer { isRetryingPendingRevocations = false }
         for token in pending {
             do {
-                guard try store.loadPendingRevocations().contains(where: token.matchesBearer),
-                      try !isReservedForRotation(token), !hasInFlightRevoke(for: token) else { continue }
-                if let active = try store.load(), active.matchesDevice(token) {
-                    if token.fromExplicitUnpair == true, active.matchesBearer(token) {
+                guard let current = try store.loadPendingRevocations().first(where: token.matchesBearer),
+                      try !isReservedForRotation(current), !hasInFlightRevoke(for: current) else { continue }
+                if let active = try store.load(), active.matchesDevice(current) {
+                    if current.fromExplicitUnpair == true, active.matchesBearer(current) {
                         // A failed explicit unpair left this entry after clear and rollback failed;
                         // clean up the orphaned pending entry without revoking the still-active bearer,
                         // even across an app relaunch.
-                        try store.removePendingRevocation(token)
+                        try store.removePendingRevocation(current)
                         updateRevocationNotice()
                         continue
                     }
                     // A staged detach must leave the old credential alone while its
                     // session is still authoritative (for example after a failed reset).
-                    guard active.matchesBearer(token), sessionStore != nil,
+                    guard active.matchesBearer(current), sessionStore != nil,
                           !isBound(active, to: sessionStore?.currentSnapshot()) else { continue }
                     guard try finishActiveDetachment(active) != nil else { continue }
                 }
-                try await revokeDetached(token, onlyIfPending: true)
+                try await revokeDetached(current, onlyIfPending: true)
             } catch {
                 revocationNotice = DevicePairingError.storage.message
                 return
@@ -1191,9 +1194,16 @@ extension ReceiptPairing {
         case .outcomeUnknown:
             status = .pairAgain
         case .replaced:
-            try promoteRotation(record) { replacement in
-                // Replaying cleanup for the already installed bearer does not install a new one.
-                if active?.matchesBearer(replacement) != true { didInstall(replacement) }
+            if let replacement = record.replacement, try isInRollbackQuarantine(replacement) {
+                // This replacement was already quarantined after a rollback; remove the stale journal
+                // without republishing it or dropping its quarantine entry so recovery rotates it.
+                try removeSupersededRotations(after: record, replacement: replacement)
+                status = .pairAgain
+            } else {
+                try promoteRotation(record) { replacement in
+                    // Replaying cleanup for the already installed bearer does not install a new one.
+                    if active?.matchesBearer(replacement) != true { didInstall(replacement) }
+                }
             }
         }
     }
@@ -1249,13 +1259,16 @@ extension ReceiptPairing {
             return !sameLedger || candidate.priorToken.matchesBearer(replacement) ||
                 candidate.replacement?.matchesBearer(replacement) == true
         }
+        let replacementQuarantined = try isInRollbackQuarantine(replacement)
         let rollback = try store.loadRollbackQuarantine()
         let retained = rollback.filter { token in
+            if replacementQuarantined, token.matchesBearer(replacement) { return true }
             guard token.actor == record.capturedActor, token.matchesDevice(replacement),
                   token.ownerKey == replacement.ownerKey else { return true }
             return remaining.contains { token.matchesBearer($0.priorToken) || $0.replacement.map(token.matchesBearer) == true }
         }
         pendingRollbackQuarantine.removeAll { token in
+            if replacementQuarantined, token.matchesBearer(replacement) { return false }
             if token.matchesBearer(record.priorToken) { return true }
             guard token.actor == record.capturedActor, token.matchesDevice(replacement),
                   token.ownerKey == replacement.ownerKey else { return false }
