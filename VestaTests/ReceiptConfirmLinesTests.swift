@@ -238,7 +238,12 @@ final class ReceiptConfirmLinesTests: XCTestCase {
         XCTAssertEqual(ReceiptTotalAdjustment.money("4.5", "USD", us), "$4.50")
         XCTAssertEqual(ReceiptTotalAdjustment.money("0.0125", "USD", us), "$0.0125", "Not rounded")
         XCTAssertEqual(ReceiptTotalAdjustment.money("1234", "JPY", us), "¥1,234")
+        XCTAssertTrue(ReceiptTotalAdjustment.money("4.5", "BHD", us).contains("4.500"), "3-decimal currency")
+        let pl = ReceiptTotalAdjustment.money("4.5", "PLN", Locale(identifier: "pl_PL"))
+        XCTAssertTrue(pl.contains("4,50") && pl.contains("zł"), "Polish locale formatting: \(pl)")
         XCTAssertEqual(ReceiptTotalAdjustment.money("4.5", nil, us), "4.5")
+        XCTAssertEqual(ReceiptTotalAdjustment.money("4.5", "", us), "4.5", "Empty currency adds no trailing space")
+        XCTAssertEqual(ReceiptTotalAdjustment.money("4.5", "  ", us), "4.5", "Blank currency adds no trailing space")
         XCTAssertEqual(ReceiptTotalAdjustment.money("4.5", "us", us), "4.5 us", "While the currency is being typed")
 
         func text(_ adjustment: ReceiptTotalAdjustment) -> String {

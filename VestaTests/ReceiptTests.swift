@@ -1546,8 +1546,20 @@ final class ReceiptFormTests: XCTestCase {
         XCTAssertTrue(flow.candidateRows.isEmpty)
         XCTAssertNil(flow.offeredChoice)
 
+        // Tapping "Don't link" (or Picker selection sync) while edited must not erase the saved match.
+        flow.chooseCandidate(nil)
         flow.form.total = total
         XCTAssertEqual(flow.candidateRows.count, 1)
+        XCTAssertEqual(flow.offeredChoice, choice)
+
+        // Likewise, choosing a hidden candidate while edited has no effect, and choosing works again once undone.
+        flow.chooseCandidate(nil)
+        XCTAssertNil(flow.offeredChoice)
+        flow.form.total = "9.98"
+        flow.chooseCandidate(choice)
+        flow.form.total = total
+        XCTAssertNil(flow.offeredChoice)
+        flow.chooseCandidate(choice)
         XCTAssertEqual(flow.offeredChoice, choice)
     }
 

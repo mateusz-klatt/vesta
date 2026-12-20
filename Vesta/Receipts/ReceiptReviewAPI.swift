@@ -123,24 +123,41 @@ final class ReceiptDetailCooldown {
         self.now = now
     }
 
-    /// The time left before this device session may request that detail again, or nil when it may request it now.
-    func remaining(for scope: ReceiptSessionScope, sessionCommitID: UUID?) -> TimeInterval? {
+    /// The remaining duration and active deadline for this device session from a single clock read.
+    func active(
+        for scope: ReceiptSessionScope, sessionCommitID: UUID?
+    ) -> (remaining: TimeInterval, deadline: ContinuousClock.Instant)? {
         let current = now()
         evictExpired(at: current)
         let key = Key(scope: scope, sessionCommitID: sessionCommitID)
         guard let deadline = deadlines.first(where: { $0.key == key })?.deadline else { return nil }
-        let parts = current.duration(to: deadline).components
-        return TimeInterval(parts.seconds) + TimeInterval(parts.attoseconds) / 1e18
+        return (Self.seconds(from: current, to: deadline), deadline)
+    }
+
+    /// The time left before this device session may request that detail again, or nil when it may request it now.
+    func remaining(for scope: ReceiptSessionScope, sessionCommitID: UUID?) -> TimeInterval? {
+        active(for: scope, sessionCommitID: sessionCommitID)?.remaining
+    }
+
+    /// Seconds left until `deadline` on this cooldown's clock, or `nil` if `deadline` has passed.
+    func remaining(until deadline: ContinuousClock.Instant) -> TimeInterval? {
+        let current = now()
+        guard deadline > current else { return nil }
+        return Self.seconds(from: current, to: deadline)
     }
 
     /// Records hestia's `Retry-After` (60 s when missing, at most 120 s) for this device session only.
+    /// Monotonic for active entries so an overlapping shorter/zero 429 never shortens or evicts a live cooldown.
     func record(_ retryAfter: TimeInterval?, for scope: ReceiptSessionScope, sessionCommitID: UUID?) {
         let delay = min(max(0, retryAfter ?? ReceiptRateLimit.defaultRetryAfter), ReceiptRateLimit.maximumRetryAfter)
         let current = now()
         evictExpired(at: current)
         let key = Key(scope: scope, sessionCommitID: sessionCommitID)
+        let candidate = current.advanced(by: .seconds(delay))
+        if let existing = deadlines.first(where: { $0.key == key })?.deadline, existing >= candidate { return }
+        guard candidate > current else { return }
         deadlines.removeAll { $0.key == key }
-        deadlines.append((key, current.advanced(by: .seconds(delay))))
+        deadlines.append((key, candidate))
         if deadlines.count > Self.maximumEntries { deadlines.removeFirst(deadlines.count - Self.maximumEntries) }
     }
 
@@ -150,6 +167,11 @@ final class ReceiptDetailCooldown {
 
     private func evictExpired(at instant: ContinuousClock.Instant) {
         deadlines.removeAll { $0.deadline <= instant }
+    }
+
+    private static func seconds(from start: ContinuousClock.Instant, to end: ContinuousClock.Instant) -> TimeInterval {
+        let parts = start.duration(to: end).components
+        return TimeInterval(parts.seconds) + TimeInterval(parts.attoseconds) / 1e18
     }
 }
 
