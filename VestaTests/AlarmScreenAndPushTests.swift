@@ -3245,7 +3245,12 @@ final class AlarmAppTests: XCTestCase {
 
     func testForegroundSamplesPresenceAndRefreshesPush() async throws {
         let (presence, _, location) = try makeEnrolledPresence()
-        let harness = try await makeHarness(capabilities: AlarmFixture.capabilities(view: true, presence: true), presence: presence)
+        let features = ServerFeatures(
+            authContract: 2, features: [.capabilities, .deviceExchange], qrOrigin: nil,
+            isLegacy: false, supportsAlarmMemberAccess: true
+        )
+        let harness = try await makeHarness(capabilities: AlarmFixture.capabilities(view: true, presence: true),
+                                            features: features, presence: presence)
         try await enablePush(harness)
         let samples = location.stateRequests
         let registrations = harness.log.count("register")
