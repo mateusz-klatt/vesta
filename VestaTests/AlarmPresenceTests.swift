@@ -3908,7 +3908,7 @@ final class AlarmPresenceAppTests: XCTestCase {
         }
     }
 
-    func testPendingRevocationRetryUsesReloadedSignOutUpgradeInsteadOfStaleExplicitUnpairMarker() async throws {
+    func testPendingRevocationRetryUsesReloadedAccountSwitchUpgradeInsteadOfStaleExplicitUnpairMarker() async throws {
         let older = PresenceFixture.token(presence: false, credential: ReceiptDeviceToken(
             token: "hdt1.older-detached", tokenID: "older-detached-id", expiresAt: .string("e")
         ))
@@ -3916,23 +3916,28 @@ final class AlarmPresenceAppTests: XCTestCase {
         let backing = MemoryDeviceTokenStore(active)
         try backing.savePendingRevocations([older, active.withExplicitUnpair(true)])
         let harness = try await makeHarness(token: nil, tokenStore: backing, connect: false)
+        await harness.mock.setCapabilitiesError(.unauthorized)
         await harness.pairingAPI.holdRevoke()
         await harness.app.connect()
+        XCTAssertEqual(harness.app.phase, .needsAuth)
         try await waitUntil("older pending revocation is held") { await harness.pairingAPI.isRevokeHeld }
 
-        // While the retry loop is awaiting the older token's revoke, sign-out upgrades active's
-        // pending entry from fromExplicitUnpair=true to nil, while clear fails leaving active installed.
+        // While the retry loop (which snapshotted both older and active with fromExplicitUnpair=true)
+        // is awaiting older's revoke, another account signs in and upgrades active's pending entry to
+        // fromExplicitUnpair=nil while clear fails, leaving active installed in the active slot.
+        await harness.mock.setCapabilities(Capabilities(user: "second"))
         backing.failNextClear()
-        let signedOut = await harness.app.signOut()
-        XCTAssertTrue(signedOut)
-        XCTAssertNotNil(backing.load(), "Simulated clear failure keeps active in slot for retry")
-        XCTAssertNil(backing.pending.first(where: active.matchesBearer)?.fromExplicitUnpair,
-                     "Sign-out must upgrade the explicit-unpair marker to an executable revocation")
+        await harness.app.login(user: "second", password: "fake-password")
+        XCTAssertEqual(backing.load(), active, "Simulated clear failure keeps active in slot for retry")
+        let upgraded = try XCTUnwrap(backing.pending.first(where: active.matchesBearer),
+                                     "Upgraded pending entry for active must remain queued")
+        XCTAssertNil(upgraded.fromExplicitUnpair,
+                     "Account switch must upgrade the explicit-unpair marker to an executable revocation")
 
         // Releasing the first revoke lets the retry loop reach active; it must reload the upgraded entry
         // and finish detaching + revoking active rather than discarding it as a failed unpair.
         await harness.pairingAPI.releaseRevoke()
-        try await waitUntil("upgraded sign-out revocation finishes detaching and revoking active") {
+        try await waitUntil("upgraded account-switch revocation finishes detaching and revoking active") {
             backing.pending.isEmpty && backing.load() == nil
         }
         let revokedTokens = await harness.pairingAPI.revokedTokens
