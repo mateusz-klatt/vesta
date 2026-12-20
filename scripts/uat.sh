@@ -87,7 +87,8 @@ parts = urlsplit(base)
 context = ssl.create_default_context(cafile=ca)
 
 def post_json(route, body_obj, token):
-    connection = http.client.HTTPSConnection(parts.hostname, parts.port or 443, context=context, timeout=15)
+    port = 443 if parts.port is None else parts.port
+    connection = http.client.HTTPSConnection(parts.hostname, port, context=context, timeout=15)
     try:
         connection.request("POST", route, body=json.dumps(body_obj),
                            headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"})
@@ -275,10 +276,29 @@ PY
 # none, so read the mode from the DB (read-only). An older hestia without the table has no alarm.
 verify_alarm_disarmed() {
   python3 -I - "$DEVSTACK_DB" <<'PY'
-import pathlib, sqlite3, sys
+import os, pathlib, sqlite3, stat, sys
+db_path = sys.argv[1]
+if not os.path.isabs(db_path):
+    sys.exit("uat: FAILED: could not read the devstack's alarm mode")
+prefix = ""
+info = None
+for part in pathlib.PurePosixPath(db_path).parts:
+    if part == "/":
+        prefix = "/"
+        continue
+    prefix = os.path.join(prefix, part) if prefix else part
+    try:
+        info = os.lstat(prefix)
+    except OSError:
+        sys.exit("uat: FAILED: could not read the devstack's alarm mode")
+    if stat.S_ISLNK(info.st_mode):
+        sys.exit("uat: FAILED: devstack database path contains a symlink")
+if info is None or not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid():
+    sys.exit("uat: FAILED: could not read the devstack's alarm mode")
+
 conn = None
 try:
-    conn = sqlite3.connect(pathlib.Path(sys.argv[1]).as_uri() + "?mode=ro", uri=True, timeout=5.0)
+    conn = sqlite3.connect(pathlib.Path(db_path).as_uri() + "?mode=ro", uri=True, timeout=5.0)
     table = conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'alarm_mode'").fetchone()
     row = conn.execute("SELECT mode FROM alarm_mode").fetchone() if table else None
 except (sqlite3.Error, ValueError):
@@ -384,9 +404,11 @@ if parts.scheme != "https":
 if url != f"{parts.scheme}://{parts.netloc}" or "@" in parts.netloc:
     reject("UAT_BASE_URL must be an origin (no user info, path, query or fragment)")
 try:
-    parts.port
+    port = parts.port
 except ValueError:
     reject("UAT_BASE_URL has an invalid port")
+if port == 0:
+    reject("UAT_BASE_URL must not use port 0")
 try:
     ip = ipaddress.ip_address(parts.hostname or "")
 except ValueError:
@@ -501,7 +523,7 @@ xcrun simctl keychain "$UDID" add-root-cert "$CA_CERT"
 # through the devstack CA (a devstack-only marker: only the devstack holds that CA's key), with
 # no proxy and no redirect followed. The test repeats this probe from inside the simulator.
 probe="$tmp/probe.json"
-code="$(curl -sS --noproxy '*' --max-time 10 --proto '=https' --max-redirs 0 --cacert "$CA_CERT" \
+code="$(curl -q -sS --noproxy '*' --max-time 10 --proto '=https' --max-redirs 0 --cacert "$CA_CERT" \
   -o "$probe" -w '%{http_code}' "$BASE_URL/api/auth/features")" \
   || die "$BASE_URL is not reachable through the devstack CA (devstack.sh status / tls-up)"
 [[ "$code" == 200 ]] || die "$BASE_URL answered $code to the devstack probe"
