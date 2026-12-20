@@ -325,7 +325,7 @@ private struct BudgetCategoryRow: View {
                 }
             }
             HStack {
-                Text(verbatim: category.netSpending.formatted(.currency(code: currency).locale(locale)))
+                Text(verbatim: category.displayedSpending.formatted(.currency(code: currency).locale(locale)))
                 if let limit = category.limit {
                     Text(verbatim: "/ \(limit.monthlyLimit.formatted(.currency(code: currency).locale(locale)))")
                         .foregroundStyle(Theme.textSecondary)

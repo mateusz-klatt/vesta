@@ -58,6 +58,12 @@ struct BudgetCategory: Identifiable, Hashable, Sendable {
         return categoryID ?? "uncategorised"
     }
 
+    // The limit can include one-offs and descendant categories outside this row's net spending.
+    var displayedSpending: Decimal {
+        guard let limit else { return netSpending }
+        return limit.monthlyLimit - limit.remaining + limit.overBy
+    }
+
     init(
         categoryID: String?,
         name: String?,
