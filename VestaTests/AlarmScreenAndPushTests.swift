@@ -511,8 +511,135 @@ final class AlarmPushRegistrarTests: XCTestCase {
             await registrar.joinPendingWrites()?.value
         }
         XCTAssertEqual(registrar.notice, .unavailable)
+        XCTAssertEqual(store.registration?.state, .legacyPending)
+        XCTAssertEqual(store.registration?.retryScoped, true)
         XCTAssertTrue(registrar.acceptsAlert(registrationID: lost, at: AlarmFixture.origin))
-        XCTAssertLessThanOrEqual(store.registration?.unconfirmed?.count ?? 0, 2)
+        XCTAssertEqual(store.registration?.unconfirmed, [lost], "Rejected IDs must never enter unconfirmed")
+        let rejectedID = try XCTUnwrap(store.registration?.id)
+        XCTAssertFalse(registrar.acceptsAlert(registrationID: rejectedID, at: AlarmFixture.origin),
+                       "An ID rejected with pushRegistrationUnsupported must not be accepted")
+
+        await registrar.setEnabled(false)
+        await registrar.joinPendingWrites()?.value
+        let deletes = await api.deletedRegistrationIDs
+        XCTAssertEqual(deletes, [nil], "Stopping from retryScoped deletes by install ID without sending the rejected ID")
+    }
+
+    func testRetryScopedBindingRemainsBackwardCompatibleInJSON() throws {
+        let binding = AlarmPushBinding(
+            sessionKey: "session-1", id: "id-1", state: .legacyPending,
+            origin: AlarmFixture.origin, confirmed: .scoped("confirmed-1"),
+            unconfirmed: ["lost-1"], retryScoped: true
+        )
+        let data = try JSONEncoder().encode(binding)
+        let raw = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        XCTAssertEqual(raw["state"] as? String, "legacyPending",
+                       "Persisted state must remain a legacy-compatible case so older builds keep the binding")
+        XCTAssertEqual(raw["retryScoped"] as? Bool, true)
+
+        let roundTripped = try JSONDecoder().decode(AlarmPushBinding.self, from: data)
+        XCTAssertEqual(roundTripped, binding)
+
+        var withoutFlag = raw
+        withoutFlag.removeValue(forKey: "retryScoped")
+        let legacyData = try JSONSerialization.data(withJSONObject: withoutFlag)
+        let decodedLegacy = try JSONDecoder().decode(AlarmPushBinding.self, from: legacyData)
+        XCTAssertEqual(decodedLegacy.state, .legacyPending)
+        XCTAssertNil(decodedLegacy.retryScoped)
+        XCTAssertEqual(decodedLegacy.confirmed, .scoped("confirmed-1"))
+        XCTAssertEqual(decodedLegacy.unconfirmed, ["lost-1"])
+    }
+
+    func testRejectedScopedUploadSupersededBySameAccountReauthDoesNotEnterUnconfirmed() async throws {
+        await api.setModernPushError(.pushRegistrationUnsupported)
+        await api.registerGate.arm()
+        let registrar = makeRegistrar()
+        await registrar.setEnabled(true)
+        registrar.didRegister(deviceToken: AlarmFixture.apnsToken)
+        try await waitUntil("scoped upload held") { await self.api.registerGate.isWaiting }
+        let rejectedID = try XCTUnwrap(store.registration?.id)
+        XCTAssertEqual(store.registration?.state, .pending)
+
+        // Same-account re-auth supersedes the in-flight upload before pushRegistrationUnsupported arrives.
+        currentTarget = AlarmSessionTarget(origin: AlarmFixture.origin, token: "reauth-session")
+        registrar.sessionDidChange()
+        await api.registerGate.release()
+        await registrar.joinPendingWrites()?.value
+        XCTAssertEqual(log.count("POST push"), 1, "Superseded upload must not send a legacy fallback")
+        XCTAssertEqual(store.registration?.state, .legacyPending)
+        XCTAssertFalse(registrar.acceptsAlert(registrationID: rejectedID, at: AlarmFixture.origin))
+
+        // The new sign-in replaces the binding while failing transiently: rejectedID must never enter unconfirmed.
+        await api.setModernPushError(nil)
+        await api.setRegisterError(.transient)
+        registrar.didRegister(deviceToken: AlarmFixture.apnsToken)
+        try await waitUntil("new sign-in upload failed") { self.log.count("POST done") == 2 }
+        await registrar.joinPendingWrites()?.value
+        XCTAssertNil(store.registration?.unconfirmed)
+        XCTAssertFalse(registrar.acceptsAlert(registrationID: rejectedID, at: AlarmFixture.origin))
+    }
+
+    func testTemporarilyDisallowedRejectedScopedUploadRetriesScopedOnceAllowedAgain() async throws {
+        await api.setModernPushError(.pushRegistrationUnsupported)
+        await api.registerGate.arm()
+        let registrar = makeRegistrar()
+        await registrar.setEnabled(true)
+        registrar.didRegister(deviceToken: AlarmFixture.apnsToken)
+        try await waitUntil("scoped upload held") { await self.api.registerGate.isWaiting }
+        let rejectedID = try XCTUnwrap(store.registration?.id)
+
+        // A capability refresh temporarily disallows uploads without changing the sign-in.
+        allowed = false
+        await api.registerGate.release()
+        await registrar.joinPendingWrites()?.value
+        XCTAssertEqual(log.count("POST push"), 1, "Disallowed upload must not send a legacy fallback")
+        XCTAssertEqual(store.registration?.state, .legacyPending)
+        XCTAssertEqual(store.registration?.retryScoped, true)
+        XCTAssertFalse(registrar.acceptsAlert(registrationID: rejectedID, at: AlarmFixture.origin))
+
+        // Once access returns and hestia supports scoped push again, the same session retries scoped (not legacy).
+        allowed = true
+        await api.setModernPushError(nil)
+        registrar.didRegister(deviceToken: AlarmFixture.apnsToken)
+        try await waitUntil("scoped upload succeeds after access returns") {
+            self.store.registration?.state == .registered
+        }
+        await registrar.joinPendingWrites()?.value
+        let registrations = await api.registrations
+        XCTAssertEqual(registrations.last?.0.registrationID, rejectedID)
+        XCTAssertNil(store.registration?.retryScoped)
+        XCTAssertNil(store.registration?.unconfirmed)
+    }
+
+    func testNewSignInAfterFailedLegacyFallbackKeepsLostScopedIDInUnconfirmed() async throws {
+        await api.setRegisterError(.transient)
+        let registrar = makeRegistrar()
+        await registrar.setEnabled(true)
+        registrar.didRegister(deviceToken: AlarmFixture.apnsToken)
+        try await waitUntil("first scoped reply lost") { registrar.notice == .failed }
+        let lostID = try XCTUnwrap(store.registration?.scopedID)
+
+        // Same session retries during a rollback: scoped gets pushRegistrationUnsupported (moves lostID to unconfirmed
+        // and transitions state to .legacyPending), then legacy fails transiently.
+        await api.setModernPushError(.pushRegistrationUnsupported)
+        await api.setRegisterError(.transient)
+        registrar.didRegister(deviceToken: AlarmFixture.apnsToken)
+        try await waitUntil("legacy fallback failed") { self.log.count("POST done") == 3 }
+        await registrar.joinPendingWrites()?.value
+        XCTAssertEqual(store.registration?.state, .legacyPending)
+        XCTAssertEqual(store.registration?.unconfirmed, [lostID])
+
+        // A new sign-in replaces the binding while the upload still fails: lostID must remain accepted.
+        currentTarget = AlarmSessionTarget(origin: AlarmFixture.origin, token: "newer-session")
+        registrar.sessionDidChange()
+        await api.setModernPushError(nil)
+        await api.setRegisterError(.transient)
+        registrar.didRegister(deviceToken: AlarmFixture.apnsToken)
+        try await waitUntil("new sign-in upload failed") { self.log.count("POST done") == 4 }
+        await registrar.joinPendingWrites()?.value
+        XCTAssertTrue(registrar.acceptsAlert(registrationID: lostID, at: AlarmFixture.origin),
+                      "Replacing a legacyPending binding must not drop its own unconfirmed ID")
+        XCTAssertEqual(store.registration?.unconfirmed, [lostID])
     }
 
     func testAServerWithoutAnyPushGetsAnIDAgainAfterItsUpgrade() async throws {
