@@ -82,6 +82,7 @@ struct BearerAuthMiddleware: ClientMiddleware {
         Operations.MeCapabilities.id: delegatedBudgetContractVersion,
         Operations.ExchangeNativeSession.id: delegatedBudgetContractVersion,
         Operations.GetBudgetAnalyticsTransactions.id: receiptLinkContractVersion,
+        Operations.GetBudgetAnalyticsMoney.id: BudgetMoneyNotOffered.contractVersion,
     ]
 
     /// Alarm requests use a captured session in AlarmSessionMiddleware.
@@ -103,6 +104,7 @@ struct BearerAuthMiddleware: ClientMiddleware {
         Operations.GetBudgetAnalyticsMonthlyBudgetCharts.id: "/api/budget/analytics/monthly-budget/charts",
         Operations.GetBudgetAnalyticsOverview.id: "/api/budget/analytics/overview",
         Operations.GetBudgetAnalyticsCategories.id: "/api/budget/analytics/categories",
+        Operations.GetBudgetAnalyticsMoney.id: "/api/budget/analytics/money",
     ]
 
     func intercept(
@@ -209,6 +211,9 @@ struct BearerAuthMiddleware: ClientMiddleware {
             }
             let (response, responseBody) = try await next(request, body, baseURL)
             guard response.status.code == 200 else {
+                if operationID == Operations.GetBudgetAnalyticsMoney.id, [403, 404].contains(response.status.code) {
+                    throw BudgetMoneyNotOffered()
+                }
                 let code = await Self.errorCode(in: responseBody)
                 throw BudgetError.from(status: response.status.code, code: code)
             }

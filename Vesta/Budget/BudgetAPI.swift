@@ -8,6 +8,8 @@ protocol BudgetAPI: Sendable {
     func overview(period: String, currency: String?) async throws -> BudgetOverview
     func categories() async throws -> [BudgetCategoryDefinition]
     func charts(period: String, currency: String?, history: Int) async throws -> BudgetChartSeries?
+    /// Nil when this hestia doesn't offer the balances.
+    func money() async throws -> BudgetMoney?
 }
 
 protocol ScopeBindingBudgetAPI: Sendable {

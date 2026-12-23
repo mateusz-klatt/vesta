@@ -293,6 +293,8 @@ private actor HeldBudgetStub: BudgetAPI {
     func categories() async throws -> [BudgetCategoryDefinition] { [] }
 
     func charts(period: String, currency: String?, history: Int) async throws -> BudgetChartSeries? { nil }
+
+    func money() async throws -> BudgetMoney? { nil }
 }
 
 /// Returns the requested period and a fixed current month so next/previous can both load.
@@ -322,6 +324,8 @@ private actor EchoPeriodBudgetStub: BudgetAPI {
     func categories() async throws -> [BudgetCategoryDefinition] { [] }
 
     func charts(period: String, currency: String?, history: Int) async throws -> BudgetChartSeries? { nil }
+
+    func money() async throws -> BudgetMoney? { nil }
 }
 
 /// Holds every in-flight budget read until `release`.
@@ -378,6 +382,11 @@ private actor GatedBudgetStub: BudgetAPI {
     }
 
     func charts(period: String, currency: String?, history: Int) async throws -> BudgetChartSeries? {
+        await waitIfHeld()
+        return nil
+    }
+
+    func money() async throws -> BudgetMoney? {
         await waitIfHeld()
         return nil
     }

@@ -55,6 +55,16 @@ extension APIClient: BudgetAPI, ScopeBindingBudgetAPI {
         }
     }
 
+    func money() async throws -> BudgetMoney? {
+        try await read { client in
+            do {
+                return try await BudgetMoney(wire: client.getBudgetAnalyticsMoney(.init()).ok.body.json)
+            } catch let error as ClientError where error.underlyingError is BudgetMoneyNotOffered {
+                return nil
+            }
+        }
+    }
+
     private func read<Value: Sendable>(_ operation: (Client) async throws -> Value) async throws -> Value {
         guard budgetEnabled() else { throw BudgetError.forbidden }
         guard let scope = await currentBudgetScope() else { throw BudgetError.forbidden }

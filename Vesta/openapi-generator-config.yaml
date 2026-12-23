@@ -42,6 +42,8 @@ typeOverrides:
     BudgetAnalyticsMonthlyBudgetCategorySpend: BudgetAnalyticsMonthlyBudgetCategorySpendWire
     BudgetAnalyticsMonthlyBudgetCharts: BudgetAnalyticsMonthlyBudgetChartsWire
     BudgetAnalyticsMonthlyBudgetSeriesCategory: BudgetAnalyticsMonthlyBudgetSeriesCategoryWire
+    # Preserve the nullable balances, and holders from 0.110.0.
+    BudgetAnalyticsMoney: BudgetAnalyticsMoneyWire
     # Delegated status omits request_limits. The pinned schema keeps the field required.
     BudgetConnectionStatus: BudgetConnectionStatusWire
     # Preserve the optional receipt and its required nullable fields from 0.60.0.

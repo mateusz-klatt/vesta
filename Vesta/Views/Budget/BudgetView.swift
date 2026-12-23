@@ -2,7 +2,6 @@ import SwiftUI
 
 struct BudgetView: View {
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.locale) private var locale
     let store: BudgetStore
     var onClose: () -> Void = {}
     @State private var shownCategory: BudgetCategory?
@@ -91,7 +90,8 @@ struct BudgetView: View {
                         .foregroundStyle(Theme.textSecondary)
                         .accessibilityIdentifier("budget.sharedReadOnly")
                 }
-                BudgetSummaryCard(overview: overview)
+                BudgetSummaryCard(overview: overview, dataAsOf: store.dataAsOf)
+                BudgetBalancesCard(balances: store.balances)
                 if let pace = overview.pace {
                     BudgetPaceCard(pace: pace, currency: overview.currency)
                 }
@@ -101,17 +101,6 @@ struct BudgetView: View {
                     BudgetNativeCategoriesCard(overview: analytics, definitions: store.categoryCatalog)
                 }
                 BudgetTransactionsCard(store: store)
-                if let dataAsOf = store.dataAsOf {
-                    LabeledContent {
-                        Text(dataAsOf.formatted(
-                            .dateTime.day().month(.abbreviated).year().hour().minute().locale(locale)
-                        ))
-                    } label: {
-                        Text("Data as of")
-                    }
-                    .font(.caption)
-                    .foregroundStyle(Theme.textSecondary)
-                }
             }
             .padding()
         }
@@ -133,7 +122,7 @@ struct BudgetView: View {
             if overview.categories.isEmpty {
                 Text("No categories").foregroundStyle(Theme.textSecondary)
             }
-            ForEach(overview.categories) { category in
+            ForEach(overview.categoriesBySpending) { category in
                 if category.isOneOff {
                     BudgetCategoryRow(
                         category: category, currency: overview.currency,
@@ -235,6 +224,7 @@ private struct BudgetMonthSwitcher: View {
 private struct BudgetSummaryCard: View {
     @Environment(\.locale) private var locale
     let overview: BudgetMonthly
+    let dataAsOf: Date?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -247,6 +237,17 @@ private struct BudgetSummaryCard: View {
             } else {
                 Text("No budget configured for this month.")
                     .foregroundStyle(Theme.textSecondary)
+            }
+            if let dataAsOf {
+                LabeledContent {
+                    Text(dataAsOf.formatted(
+                        .dateTime.day().month(.abbreviated).year().hour().minute().locale(locale)
+                    ))
+                } label: {
+                    Text("Data as of")
+                }
+                .font(.caption)
+                .foregroundStyle(Theme.textSecondary)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -459,7 +460,7 @@ private struct BudgetNativeCategoriesCard: View {
 
     private var rows: [Row] {
         let byID = Dictionary(definitions.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        var result = overview.categories.map { total in
+        var result = overview.categories.sorted { $0.netSpending > $1.netSpending }.map { total in
             let definition = total.categoryID.flatMap { byID[$0] }
             return Row(
                 id: total.id, title: total.name ?? definition?.title, total: total,

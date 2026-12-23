@@ -97,6 +97,11 @@ struct BudgetMonthly: Equatable, Sendable {
     let pace: BudgetPace?
     let categories: [BudgetCategory]
 
+    /// Largest first, by the amount each row shows.
+    var categoriesBySpending: [BudgetCategory] {
+        categories.sorted { $0.displayedSpending > $1.displayedSpending }
+    }
+
     init(
         period: String,
         currentMonth: String? = nil,
@@ -236,7 +241,7 @@ struct BudgetChartSeries: Equatable, Sendable {
     let months: [BudgetChartMonth]
 }
 
-private enum BudgetWire {
+enum BudgetWire {
     static let posix = Locale(identifier: "en_US_POSIX")
 
     static func decimal(_ raw: String) throws -> Decimal {
