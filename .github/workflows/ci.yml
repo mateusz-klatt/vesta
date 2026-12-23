@@ -4,12 +4,16 @@ on:
   push:
     branches: [master]
   pull_request:
+  workflow_dispatch:
 
 # One run per ref: a newer push to a PR cancels its superseded run (the shared macOS runners are scarce).
 # master runs get a per-commit group, so no master run is ever cancelled or superseded.
 concurrency:
   group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
 
 jobs:
   build-test:
@@ -29,4 +33,40 @@ jobs:
           echo "SIMULATOR_ID=$id" >> "$GITHUB_ENV"
 
       - name: Build & test
-        run: make test
+        run: make coverage
+
+      - name: Keep the coverage report for the scan
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: coverage
+          path: build/sonarqube-generic-coverage.xml
+          if-no-files-found: error
+          retention-days: 1
+
+  # The scan needs no Mac, only the coverage report of the tests above.
+  sonarcloud:
+    name: SonarCloud scan
+    needs: build-test
+    if: github.event_name != 'pull_request' || github.base_ref == 'master'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10  # v6.0.3
+        with:
+          fetch-depth: 0
+
+      - name: Get the coverage report
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131  # v7.0.0
+        with:
+          name: coverage
+          path: build
+
+      - name: SonarQube scan
+        uses: SonarSource/sonarqube-scan-action@7006c4492b2e0ee0f816d36501671557c97f5995  # v8.1.0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          SONAR_HOST_URL: https://sonarcloud.io

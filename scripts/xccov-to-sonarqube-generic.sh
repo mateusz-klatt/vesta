@@ -19,7 +19,7 @@ set -euo pipefail
 # switches, guards, and closures.
 
 function convert_xccov_to_xml {
-  awk '
+  awk -v root="$PWD/" '
     BEGIN {
       current_file = ""
       in_branch_block = 0
@@ -33,6 +33,8 @@ function convert_xccov_to_xml {
       }
       # Extract path (remove trailing colon) and escape ampersands for XML
       path = substr($0, 1, length($0) - 1)
+      # Relative to the repository, so that another computer can read the report too
+      if (index(path, root) == 1) path = substr(path, length(root) + 1)
       gsub(/&/, "\\&amp;", path)
       print "  <file path=\"" path "\">"
       current_file = path
