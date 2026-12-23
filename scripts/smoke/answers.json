@@ -481,7 +481,93 @@
     "display_label": "Example Team Lunch"
    }
   ],
-  "pass_through": null
+  "pass_through": null,
+  "forecast": {
+   "status": "within_budget",
+   "budget": "8500",
+   "expected_income": "0",
+   "spent": "977.64",
+   "unsettled": {
+    "amount": "124.45",
+    "complete": false
+   },
+   "fixed": {
+    "amount": "3100",
+    "budget_amount": "2400",
+    "items": [
+     {
+      "source": "mortgage",
+      "schedule_id": null,
+      "label": "Example loan",
+      "amount": "2500",
+      "budget_amount": "1800",
+      "expected_date": "2026-12-28",
+      "overdue": false,
+      "approximate": false
+     },
+     {
+      "source": "recurring",
+      "schedule_id": null,
+      "label": "Example rent",
+      "amount": "600",
+      "budget_amount": "600",
+      "expected_date": "2026-12-20",
+      "overdue": false,
+      "approximate": true
+     }
+    ]
+   },
+   "everyday": {
+    "start": "2026-11-12",
+    "end": "2026-12-11",
+    "days": 30,
+    "spent": "2850",
+    "daily": "95",
+    "days_left": 19,
+    "expected": "1805"
+   },
+   "month_end": {
+    "spent": "5307.09",
+    "remaining": "3192.91"
+   },
+   "runs_out_on": null,
+   "days": [],
+   "savings": {
+    "status": "available",
+    "left_now": "5861.05",
+    "still_to_pay": "4905",
+    "spare": "956.05",
+    "holders": [
+     {
+      "holder": {
+       "kind": "joint",
+       "name": null
+      },
+      "left_now": "4210.55",
+      "still_to_pay": "3500",
+      "spare": "710.55"
+     },
+     {
+      "holder": {
+       "kind": "person",
+       "name": "Anna Example"
+      },
+      "left_now": "1010.5",
+      "still_to_pay": "765",
+      "spare": "245.5"
+     },
+     {
+      "holder": {
+       "kind": "person",
+       "name": "Jan Example"
+      },
+      "left_now": "640",
+      "still_to_pay": "640",
+      "spare": "0"
+     }
+    ]
+   }
+  }
  },
  "GET /api/budget/analytics/transactions": {
   "period": "2026-12",

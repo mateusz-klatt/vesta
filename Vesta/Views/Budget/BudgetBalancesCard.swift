@@ -34,8 +34,11 @@ struct BudgetBalancesCard: View {
                 .font(.subheadline.weight(.semibold))
             ForEach(section.groups) { group in
                 if section.showsHolders {
-                    row(holderName(group.holder), totals: section.showsSubtotal(of: group) ? group.totals : [])
-                        .font(.subheadline.weight(.medium))
+                    row(
+                        BudgetHolderName(holder: group.holder),
+                        totals: section.showsSubtotal(of: group) ? group.totals : []
+                    )
+                    .font(.subheadline.weight(.medium))
                 }
                 ForEach(group.accounts) { account($0) }
             }
@@ -50,7 +53,7 @@ struct BudgetBalancesCard: View {
         return layout { content() }
     }
 
-    private func row(_ title: Text, totals: [BudgetMoney.Amount], isIncomplete: Bool = false) -> some View {
+    private func row(_ title: some View, totals: [BudgetMoney.Amount], isIncomplete: Bool = false) -> some View {
         line(spacing: 12) {
             line(spacing: 8) {
                 title.fixedSize(horizontal: false, vertical: true)
@@ -100,15 +103,6 @@ struct BudgetBalancesCard: View {
 
     private func warning(_ text: LocalizedStringResource) -> some View {
         Text(text).font(.caption).foregroundStyle(Theme.accentText)
-    }
-
-    private func holderName(_ holder: BudgetMoney.Holder?) -> Text {
-        switch holder {
-        case .joint: Text("Joint")
-        case .person(let name) where !name.isEmpty: Text(verbatim: name)
-        case .other(let name): Text(verbatim: name)
-        case .person, nil: Text("Not set")
-        }
     }
 
     private func format(_ amount: BudgetMoney.Amount) -> String {

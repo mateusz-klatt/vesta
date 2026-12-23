@@ -42,6 +42,8 @@ typeOverrides:
     BudgetAnalyticsMonthlyBudgetCategorySpend: BudgetAnalyticsMonthlyBudgetCategorySpendWire
     BudgetAnalyticsMonthlyBudgetCharts: BudgetAnalyticsMonthlyBudgetChartsWire
     BudgetAnalyticsMonthlyBudgetSeriesCategory: BudgetAnalyticsMonthlyBudgetSeriesCategoryWire
+    # Reads the month's forecast from 0.111.0, which the pinned contract doesn't have yet.
+    BudgetAnalyticsMonthlyBudget: BudgetAnalyticsMonthlyBudgetWire
     # Preserve the nullable balances, and holders from 0.110.0.
     BudgetAnalyticsMoney: BudgetAnalyticsMoneyWire
     # Delegated status omits request_limits. The pinned schema keeps the field required.
