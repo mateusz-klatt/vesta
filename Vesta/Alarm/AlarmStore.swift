@@ -229,6 +229,7 @@ final class AlarmStore {
                 refusal.isRefused = false
             }
             status = loadedStatus
+            dropOutdatedQuestion()
             events = page.events
             if startsOver { exhaustedCursor = nil }
             nextCursor = page.nextCursor == exhaustedCursor ? nil : page.nextCursor
@@ -354,6 +355,7 @@ final class AlarmStore {
                     effectiveArmed: result.effectiveArmed, household: result.household,
                     members: status.members, lastEvent: status.lastEvent, uncountedMembers: status.uncountedMembers
                 )
+                dropOutdatedQuestion()
             }
             if failure != .acknowledgeRefused, failure != .forbidden { failure = nil }
             // Who set it and when come from hestia's status.
@@ -402,8 +404,11 @@ final class AlarmStore {
         defer { if captured == generation { changingMember = nil } }
         guard isLive(captured), canManageMembers else { return }
         do {
-            try await api.leaveAlarmMemberOut(choice, at: target)
+            let isArmed = try await api.leaveAlarmMemberOut(choice, at: target)
             guard isLive(captured) else { return }
+            // Shown at once, as after a mode change: the read below can fail.
+            status?.effectiveArmed = isArmed
+            status?.autoIdleReason = nil
         } catch {
             guard isLive(captured), !(error is CancellationError) else { return }
             switch error as? AlarmAPIError {
@@ -419,6 +424,11 @@ final class AlarmStore {
         await reload()
         // Saved after all, or not needed any more: "Try again" would do nothing, or the opposite.
         if isLive(captured), failure == .member, !isOffered(choice) { failure = nil }
+    }
+
+    /// The member was counted again meanwhile, or the mode isn't Auto any more: there is nothing left to ask.
+    private func dropOutdatedQuestion() {
+        if let choice = pendingLeaveOut, !isOffered(choice) { pendingLeaveOut = nil }
     }
 
     /// The list on the screen has a button for this very choice.

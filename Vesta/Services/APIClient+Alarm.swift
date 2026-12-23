@@ -114,7 +114,7 @@ extension APIClient: AlarmAPI, AlarmPushAPI {
         return result.acknowledged
     }
 
-    func leaveAlarmMemberOut(_ choice: AlarmLeaveOut, at target: AlarmSessionTarget) async throws {
+    func leaveAlarmMemberOut(_ choice: AlarmLeaveOut, at target: AlarmSessionTarget) async throws -> Bool {
         let result = try await alarmCall {
             try await alarmClient(target).leaveAlarmMemberOut(
                 headers: .init(xHestiaContractVersion: AlarmContract.membersVersion),
@@ -124,6 +124,7 @@ extension APIClient: AlarmAPI, AlarmPushAPI {
         guard result.ok, result.username == choice.username, result.leftOut == choice.leftOut else {
             throw AlarmAPIError.transient
         }
+        return result.effectiveArmed
     }
 
     func registerAlarmPush(_ registration: AlarmPushRegistration, at target: AlarmSessionTarget) async throws {

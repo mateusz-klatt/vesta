@@ -878,14 +878,16 @@ final class AlarmDevicesAppTests: XCTestCase {
         let devices = try XCTUnwrap(alarm.devices)
         await alarm.load()
         alarm.requestMode(.armed)
+        alarm.requestLeaveOut(.init(username: "gone", leftOut: true))
         devices.requestRemoval(AlarmDevicesAPIStub.device("test-phone"))
-        XCTAssertTrue(alarm.isConfirming && devices.isConfirmingRemoval)
+        XCTAssertTrue(alarm.isConfirming && alarm.isConfirmingLeaveOut && devices.isConfirmingRemoval)
         await harness.mock.setCapabilities(Self.capabilities(control: false))
         await app.refresh()
         await harness.mock.setCapabilities(Self.capabilities(control: true))
         await app.refresh()
         XCTAssertTrue(alarm.canControl && devices.canManage)
         XCTAssertNil(alarm.pendingConfirmation)
+        XCTAssertNil(alarm.pendingLeaveOut)
         XCTAssertNil(devices.pendingRemoval)
     }
 

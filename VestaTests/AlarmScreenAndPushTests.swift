@@ -220,10 +220,12 @@ private actor AlarmAPIStub: AlarmAPI, AlarmPushAPI, AlarmDevicesAPI {
         return acknowledgedCount
     }
 
-    func leaveAlarmMemberOut(_ choice: AlarmLeaveOut, at target: AlarmSessionTarget) async throws {
+    /// With the last member left out, Auto arms an empty home. Taking that back disarms it.
+    func leaveAlarmMemberOut(_ choice: AlarmLeaveOut, at target: AlarmSessionTarget) async throws -> Bool {
         log.append("POST leave-out \(choice.username) \(choice.leftOut)")
         await leaveOutGate.passIfArmed()
         if let leaveOutError { throw leaveOutError }
+        return choice.leftOut
     }
 
     func registerAlarmPush(_ registration: AlarmPushRegistration, at target: AlarmSessionTarget) async throws {
@@ -1888,6 +1890,53 @@ final class AlarmStoreTests: XCTestCase {
         XCTAssertNil(store.failure)
     }
 
+    func testASavedChoiceSaysWhetherTheAlarmIsArmedEvenIfTheNextReadFails() async throws {
+        let store = await makeManagerStore()
+        await api.setStatus(.success(AlarmFixture.status(idle: .memberNotCounted, uncounted: AlarmFixture.uncounted)))
+        await store.load()
+        XCTAssertEqual(store.status?.idleReason, .memberNotCounted)
+        await api.setStatus(.failure(.transient))
+
+        await store.confirmLeaveOut(.init(username: "gone", leftOut: true))?.value
+        XCTAssertEqual(store.status?.effectiveArmed, true)
+        XCTAssertNil(store.status?.idleReason, "Why Auto couldn't arm doesn't hold any more")
+        XCTAssertEqual(store.failure, .load)
+
+        await store.confirmLeaveOut(.init(username: "excused", leftOut: false))?.value
+        XCTAssertEqual(store.status?.effectiveArmed, false)
+        XCTAssertEqual(store.failure, .load)
+    }
+
+    func testAReadStartedBeforeAChoiceCannotShowTheOldList() async throws {
+        let store = await makeManagerStore()
+        await api.statusGate.arm()
+        let early = Task { await store.load() }
+        try await waitUntil("held read") { await self.api.statusGate.isWaiting }
+        let after = AlarmFixture.status(uncounted: [.init(username: "gone", status: .leftOut)])
+        await api.setStatus(.success(after))
+        await store.confirmLeaveOut(.init(username: "gone", leftOut: true))?.value
+        XCTAssertEqual(store.status, after)
+        await api.statusGate.release()
+        await early.value
+        XCTAssertEqual(store.status, after)
+    }
+
+    func testTheQuestionGoesAwayOnceThereIsNothingToAsk() async throws {
+        let choice = AlarmLeaveOut(username: "gone", leftOut: true)
+        let counted = await makeManagerStore()
+        counted.requestLeaveOut(choice)
+        await counted.refreshLive()
+        XCTAssertEqual(counted.pendingLeaveOut, choice, "The same list changes nothing")
+        await api.setStatus(.success(AlarmFixture.status(uncounted: [.init(username: "kept", status: .held)])))
+        await counted.refreshLive()
+        XCTAssertNil(counted.pendingLeaveOut, "Counted again")
+
+        let changed = await makeManagerStore()
+        changed.requestLeaveOut(choice)
+        await changed.setMode(.disarmed)
+        XCTAssertNil(changed.pendingLeaveOut, "Not in Auto any more")
+    }
+
     func testAStaleChoiceReadsTheListWithoutANotice() async throws {
         for error in [AlarmAPIError.conflict, .notFound] {
             let store = await makeManagerStore()
@@ -2429,7 +2478,8 @@ final class AlarmClientTests: XCTestCase {
         let client = APIClient(transport: transport)
         let choice = AlarmLeaveOut(username: "gone", leftOut: true)
         transport.json = #"{"ok":true,"username":"gone","left_out":true,"effective_armed":true}"#
-        try await client.leaveAlarmMemberOut(choice, at: AlarmFixture.target)
+        let isArmed = try await client.leaveAlarmMemberOut(choice, at: AlarmFixture.target)
+        XCTAssertTrue(isArmed)
         let record = try XCTUnwrap(transport.records.first)
         XCTAssertEqual(record.method, .post)
         XCTAssertEqual(record.path, "/api/alarm/members/leave-out")
@@ -2465,7 +2515,7 @@ final class AlarmClientTests: XCTestCase {
     private func assertLeaveOut(_ client: APIClient, _ choice: AlarmLeaveOut, throws expected: AlarmAPIError,
                                 _ message: String, line: UInt = #line) async {
         do {
-            try await client.leaveAlarmMemberOut(choice, at: AlarmFixture.target)
+            _ = try await client.leaveAlarmMemberOut(choice, at: AlarmFixture.target)
             XCTFail("Should throw: \(message)", line: line)
         } catch {
             XCTAssertEqual(error as? AlarmAPIError, expected, message, line: line)
