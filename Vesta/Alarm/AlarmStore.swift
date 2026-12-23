@@ -424,7 +424,6 @@ final class AlarmStore {
                 handle(error, as: .member) // hestia may have saved it although its answer was lost.
             }
         }
-        invalidateReads()
         await reload()
         // Saved after all, or not needed any more: "Try again" would do nothing, or the opposite.
         if isLive(captured), failure == .member, !isOffered(choice) { failure = nil }

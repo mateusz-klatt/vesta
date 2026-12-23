@@ -2026,7 +2026,7 @@ final class AlarmStoreTests: XCTestCase {
         await store.setMode(.armed)
         await api.setStatus(.success(AlarmFixture.status()))
         await store.confirmLeaveOut(choice)?.value
-        XCTAssertEqual(choices(store), [])
+        XCTAssertEqual(store.status?.uncountedInAuto, [], "Nothing is offered any more")
         XCTAssertEqual(store.failure, .modeRefused)
     }
 
