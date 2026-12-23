@@ -88,7 +88,8 @@ struct BudgetBalancesCard: View {
                 if let amount = account.amount {
                     Text(verbatim: format(amount))
                 } else {
-                    Text("No balance from the bank").multilineTextAlignment(.trailing)
+                    Text(account.lacksLimit ? "Card limit not set" : "No balance from the bank")
+                        .multilineTextAlignment(.trailing)
                 }
             }
             .layoutPriority(1)

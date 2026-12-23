@@ -486,6 +486,23 @@ final class BudgetMappingTests: XCTestCase {
         XCTAssertTrue(cards.showsHolders)
         XCTAssertFalse(cards.showsSubtotal(of: cards.groups[0]))
         XCTAssertFalse(cards.isIncomplete)
+        let accounts = money.sections.flatMap(\.groups).flatMap(\.accounts)
+        XCTAssertEqual(accounts.filter(\.lacksLimit), [], "Only a card has a limit, and this one's is set")
+    }
+
+    func testACardWithoutALimitIsToldApartFromOneWithoutABalance() throws {
+        let noDebt = Self.moneyJSON.replacingOccurrences(of: #""debt":"321.09""#, with: #""debt":null"#)
+        for (json, lacksLimit) in [
+            (noDebt, true), (noDebt.replacingOccurrences(of: #""available":"678.91""#, with: #""available":null"#), false),
+        ] {
+            let cards = try decodeMoney(json).sections[1]
+            XCTAssertEqual(cards.kind, .creditCard)
+            XCTAssertTrue(cards.isIncomplete)
+            XCTAssertEqual(cards.totals, [], "A total of nothing would read as no debt")
+            let card = cards.groups[0].accounts[0]
+            XCTAssertNil(card.amount)
+            XCTAssertEqual(card.lacksLimit, lacksLimit)
+        }
     }
 
     func testMoneyWithoutHoldersIsOneGroupPerKind() throws {
