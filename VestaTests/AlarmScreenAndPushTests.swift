@@ -1942,13 +1942,15 @@ final class AlarmStoreTests: XCTestCase {
 
     func testClosingTheScreenOrLosingAccessEndsAChoice() async throws {
         let choice = AlarmLeaveOut(username: "gone", leftOut: true)
+        let asked = await makeManagerStore()
+        asked.requestLeaveOut(choice)
+        asked.clear()
+        XCTAssertNil(asked.pendingLeaveOut)
+
         let closed = await makeManagerStore()
-        closed.requestLeaveOut(choice)
         let unsent = closed.confirmLeaveOut(choice)
-        closed.requestLeaveOut(choice)
         closed.clear()
         await unsent?.value
-        XCTAssertNil(closed.pendingLeaveOut)
         XCTAssertNil(closed.changingMember)
         XCTAssertEqual(log.count("POST leave-out"), 0, "Closed before sending")
         XCTAssertEqual(choices(closed), [nil, nil, nil, nil, nil])

@@ -115,7 +115,7 @@ final class AlarmStore {
     var canControl: Bool { !isCleared && !isRefused && canControlNow() }
     var showsPresenceDevices: Bool { !isCleared && !isRefused && devices?.hasManagementAccess == true }
     /// Leaving a member out takes the same grants as managing presence devices.
-    private var canManageMembers: Bool { canControl && showsPresenceDevices }
+    private var canManageMembers: Bool { showsPresenceDevices }
     var isConfirmingLeaveOut: Bool { pendingLeaveOut != nil && canManageMembers }
     /// The arm or disarm dialog. It goes away with the grant.
     var isConfirming: Bool { pendingConfirmation != nil && canControl }
@@ -583,7 +583,6 @@ final class AlarmStore {
         events = []
         nextCursor = nil
         devices?.cancelRemoval()
-        cancelLeaveOut()
         cancelAcknowledgeAll()
         invalidateReads()
         // Asked for while the refused read ran. It is one more read, not a loop: only a new trigger asks again.
