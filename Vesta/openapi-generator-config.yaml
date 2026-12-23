@@ -20,6 +20,7 @@ typeOverrides:
     # nullable anyOf fields the generator drops are preserved.
     AlarmStatus: AlarmStatusWire
     AlarmMemberPresence: AlarmMemberPresenceWire
+    AlarmUncountedMember: AlarmUncountedMemberWire
     AlarmEventRecord: AlarmEventRecordWire
     AlarmEventsPage: AlarmEventsPageWire
     AlarmModeRequest: AlarmModeRequestWire

@@ -603,7 +603,7 @@ private final class DevicesTransport: ClientTransport, @unchecked Sendable {
 final class AlarmDevicesClientTests: XCTestCase {
     private let target = AlarmDevicesAPIStub.target
 
-    func testBothCallsUseTheSessionBearerAndOnlyTheySendTheDevicesContract() async throws {
+    func testBothCallsUseTheSessionBearerAndTheDevicesContract() async throws {
         let transport = DevicesTransport()
         let client = APIClient(transport: transport)
         transport.json = """
@@ -624,7 +624,7 @@ final class AlarmDevicesClientTests: XCTestCase {
         let records = transport.records
         XCTAssertEqual(records.map(\.method), [.get, .post, .get])
         XCTAssertEqual(records.map(\.path), ["/api/alarm/devices", "/api/alarm/devices/unenroll", "/api/alarm/status"])
-        XCTAssertEqual(records.map(\.contract), ["0.94.0", "0.94.0", nil], "The shared default is not bumped")
+        XCTAssertEqual(records.map(\.contract), ["0.94.0", "0.94.0", "0.104.0"], "The status keeps its own")
         XCTAssertTrue(records.allSatisfy { $0.authorization == "Bearer v2.devices.session" && $0.cookie == nil })
         XCTAssertEqual(records[0].body, [:])
         XCTAssertEqual(records[1].body, ["device_id": "test-phone"])
@@ -878,14 +878,16 @@ final class AlarmDevicesAppTests: XCTestCase {
         let devices = try XCTUnwrap(alarm.devices)
         await alarm.load()
         alarm.requestMode(.armed)
+        alarm.requestLeaveOut(.init(username: "gone", leftOut: true))
         devices.requestRemoval(AlarmDevicesAPIStub.device("test-phone"))
-        XCTAssertTrue(alarm.isConfirming && devices.isConfirmingRemoval)
+        XCTAssertTrue(alarm.isConfirming && alarm.isConfirmingLeaveOut && devices.isConfirmingRemoval)
         await harness.mock.setCapabilities(Self.capabilities(control: false))
         await app.refresh()
         await harness.mock.setCapabilities(Self.capabilities(control: true))
         await app.refresh()
         XCTAssertTrue(alarm.canControl && devices.canManage)
         XCTAssertNil(alarm.pendingConfirmation)
+        XCTAssertNil(alarm.pendingLeaveOut)
         XCTAssertNil(devices.pendingRemoval)
     }
 

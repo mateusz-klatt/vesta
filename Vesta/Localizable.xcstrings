@@ -104010,6 +104010,5212 @@
           }
         }
       }
+    },
+    "Automatic mode can’t arm the alarm: there is no active presence device.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "لا يمكن للوضع التلقائي تفعيل الإنذار: لا يوجد جهاز حضور نشط."
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "স্বয়ংক্রিয় মোড অ্যালার্ম সক্রিয় করতে পারছে না: উপস্থিতি জানানো কোনো ডিভাইস সক্রিয় নেই।"
+          }
+        },
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "U automatskom načinu rada alarm se ne može uključiti: nema aktivnog uređaja za prisustvo."
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "V automatickém režimu nelze alarm zapnout: žádné zařízení hlásící přítomnost není aktivní."
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatisk tilstand kan ikke tilkoble alarmen: Der er ingen aktiv tilstedeværelsesenhed."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Im automatischen Modus kann die Alarmanlage nicht scharf geschaltet werden: Es gibt kein aktives Anwesenheitsgerät."
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Η αυτόματη λειτουργία δεν μπορεί να οπλίσει τον συναγερμό: δεν υπάρχει ενεργή συσκευή παρουσίας."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatic mode can’t arm the alarm: there is no active presence device."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El modo automático no puede armar la alarma: no hay ningún dispositivo de presencia activo."
+          }
+        },
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "حالت خودکار نمی‌تواند هشدار را مسلح کند: هیچ دستگاه حضور فعالی وجود ندارد."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automaattitila ei voi virittää hälytystä: aktiivista läsnäololaitetta ei ole."
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hindi ma-arm ng awtomatikong mode ang alarm: walang aktibong device ng presensya."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le mode automatique ne peut pas activer l’alarme : aucun appareil de présence n’est actif."
+          }
+        },
+        "ga": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ní féidir leis an mód uathoibríoch an t-aláram a armáil: níl aon ghléas láithreachta gníomhach ann."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "המצב האוטומטי אינו יכול לדרוך את האזעקה: אין מכשיר נוכחות פעיל."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "स्वचालित मोड अलार्म सक्रिय नहीं कर सकता: मौजूदगी बताने वाला कोई डिवाइस चालू नहीं है।"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "U automatskom načinu rada alarm se ne može uključiti: nema aktivnog uređaja za prisutnost."
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Az automatikus mód nem tudja élesíteni a riasztót: nincs aktív jelenléti eszköz."
+          }
+        },
+        "hy": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ավտոմատ ռեժիմը չի կարող զինել ահազանգը՝ ներկայության ակտիվ սարք չկա։"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mode otomatis tidak dapat mengaktifkan alarm: tidak ada perangkat kehadiran yang aktif."
+          }
+        },
+        "is": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sjálfvirk stilling getur ekki virkjað viðvörunarkerfið: ekkert viðverutæki er virkt."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La modalità automatica non può inserire l’allarme: non c’è alcun dispositivo di presenza attivo."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自動モードではアラームを警戒にできません。在宅状況を通知する有効なデバイスがありません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "자동 모드에서 경보를 경계로 설정할 수 없습니다: 활성 상태인 재실 알림 기기가 없습니다."
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatinis režimas negali įjungti signalizacijos: nėra aktyvaus buvimo įrenginio."
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automātiskais režīms nevar ieslēgt signalizāciju: nav nevienas aktīvas klātbūtnes ierīces."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mod automatik tidak dapat mengaktifkan penggera: tiada peranti kehadiran yang aktif."
+          }
+        },
+        "my": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "အလိုအလျောက်မုဒ်က အချက်ပေးစနစ်ကို အသက်သွင်း၍ မရပါ။ အလုပ်လုပ်နေသော ရှိ/မရှိ အသိပေးသည့် စက် မရှိပါ။"
+          }
+        },
+        "nb": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatisk modus kan ikke aktivere alarmen: Det finnes ingen aktiv tilstedeværelsesenhet."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "De automatische modus kan het alarm niet inschakelen: er is geen actief aanwezigheidsapparaat."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tryb automatyczny nie może uzbroić alarmu: nie ma aktywnego urządzenia zgłaszającego obecność."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O modo automático não consegue armar o alarme: não há nenhum dispositivo de presença ativo."
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modul automat nu poate arma alarma: nu există niciun dispozitiv de prezență activ."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Автоматический режим не может поставить сигнализацию на охрану: нет активного устройства присутствия."
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatický režim nemôže zapnúť alarm: žiadne zariadenie hlásiace prítomnosť nie je aktívne."
+          }
+        },
+        "sq": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modaliteti automatik nuk mund ta aktivizojë alarmin: nuk ka asnjë pajisje pranie aktive."
+          }
+        },
+        "sr-Latn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatski režim ne može da uključi alarm: nema aktivnog uređaja za prisustvo."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatiskt läge kan inte slå på larmet: det finns ingen aktiv närvaroenhet."
+          }
+        },
+        "sw": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hali ya kiotomatiki haiwezi kuwasha kengele: hakuna kifaa cha uwepo kinachotumika."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "โหมดอัตโนมัติเปิดใช้งานสัญญาณกันขโมยไม่ได้ เนื่องจากไม่มีอุปกรณ์ที่รายงานสถานะซึ่งใช้งานอยู่"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Otomatik mod alarmı kuramıyor: durum bildiren etkin bir cihaz yok."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Автоматичний режим не може поставити сигналізацію на охорону: немає активного пристрою присутності."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chế độ tự động không thể bật báo động: không có thiết bị báo có mặt nào đang hoạt động."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自动模式无法布防警报：没有可用的在家状态设备。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自動模式無法布防警報：沒有可用的在家狀態裝置。"
+          }
+        }
+      }
+    },
+    "Automatic mode can’t arm the alarm: the presence devices have been silent for too long.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "لا يمكن للوضع التلقائي تفعيل الإنذار: أجهزة الحضور صامتة منذ مدة طويلة جدًا."
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "স্বয়ংক্রিয় মোড অ্যালার্ম সক্রিয় করতে পারছে না: উপস্থিতি জানানো ডিভাইসগুলো অনেক সময় ধরে নীরব।"
+          }
+        },
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "U automatskom načinu rada alarm se ne može uključiti: uređaji za prisustvo predugo se ne javljaju."
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "V automatickém režimu nelze alarm zapnout: zařízení hlásící přítomnost příliš dlouho mlčí."
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatisk tilstand kan ikke tilkoble alarmen: Tilstedeværelsesenhederne har været tavse for længe."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Im automatischen Modus kann die Alarmanlage nicht scharf geschaltet werden: Die Anwesenheitsgeräte haben sich zu lange nicht gemeldet."
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Η αυτόματη λειτουργία δεν μπορεί να οπλίσει τον συναγερμό: οι συσκευές παρουσίας είναι σιωπηλές εδώ και πολύ καιρό."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatic mode can’t arm the alarm: the presence devices have been silent for too long."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El modo automático no puede armar la alarma: los dispositivos de presencia llevan demasiado tiempo en silencio."
+          }
+        },
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "حالت خودکار نمی‌تواند هشدار را مسلح کند: دستگاه‌های حضور مدت زیادی است گزارشی نداده‌اند."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automaattitila ei voi virittää hälytystä: läsnäololaitteet ovat olleet liian kauan hiljaa."
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hindi ma-arm ng awtomatikong mode ang alarm: masyado nang matagal na tahimik ang mga device ng presensya."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le mode automatique ne peut pas activer l’alarme : les appareils de présence sont silencieux depuis trop longtemps."
+          }
+        },
+        "ga": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ní féidir leis an mód uathoibríoch an t-aláram a armáil: tá na gléasanna láithreachta ciúin le rófhada."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "המצב האוטומטי אינו יכול לדרוך את האזעקה: מכשירי הנוכחות שקטים זמן רב מדי."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "स्वचालित मोड अलार्म सक्रिय नहीं कर सकता: मौजूदगी बताने वाले डिवाइसों से बहुत समय से कोई सूचना नहीं मिली है।"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "U automatskom načinu rada alarm se ne može uključiti: uređaji za prisutnost predugo se ne javljaju."
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Az automatikus mód nem tudja élesíteni a riasztót: a jelenléti eszközök túl régóta némák."
+          }
+        },
+        "hy": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ավտոմատ ռեժիմը չի կարող զինել ահազանգը՝ ներկայության սարքերը շատ երկար ժամանակ լուռ են։"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mode otomatis tidak dapat mengaktifkan alarm: perangkat kehadiran sudah terlalu lama tidak melapor."
+          }
+        },
+        "is": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sjálfvirk stilling getur ekki virkjað viðvörunarkerfið: viðverutækin hafa verið þögul of lengi."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La modalità automatica non può inserire l’allarme: i dispositivi di presenza sono silenziosi da troppo tempo."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自動モードではアラームを警戒にできません。在宅状況を通知するデバイスからの応答が長い間ありません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "자동 모드에서 경보를 경계로 설정할 수 없습니다: 재실 알림 기기가 너무 오랫동안 응답하지 않았습니다."
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatinis režimas negali įjungti signalizacijos: buvimo įrenginiai pernelyg ilgai tyli."
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automātiskais režīms nevar ieslēgt signalizāciju: klātbūtnes ierīces pārāk ilgi klusē."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mod automatik tidak dapat mengaktifkan penggera: peranti kehadiran sudah terlalu lama tidak melapor."
+          }
+        },
+        "my": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "အလိုအလျောက်မုဒ်က အချက်ပေးစနစ်ကို အသက်သွင်း၍ မရပါ။ ရှိ/မရှိ အသိပေးသည့် စက်များ တိတ်ဆိတ်နေသည်မှာ ကြာလွန်းပါပြီ။"
+          }
+        },
+        "nb": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatisk modus kan ikke aktivere alarmen: Tilstedeværelsesenhetene har vært stille for lenge."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "De automatische modus kan het alarm niet inschakelen: de aanwezigheidsapparaten zijn te lang stil."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tryb automatyczny nie może uzbroić alarmu: urządzenia zgłaszające obecność zbyt długo milczą."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O modo automático não consegue armar o alarme: os dispositivos de presença estão em silêncio há tempo demais."
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modul automat nu poate arma alarma: dispozitivele de prezență nu au mai raportat de prea mult timp."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Автоматический режим не может поставить сигнализацию на охрану: устройства присутствия слишком долго молчат."
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatický režim nemôže zapnúť alarm: zariadenia hlásiace prítomnosť príliš dlho mlčia."
+          }
+        },
+        "sq": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modaliteti automatik nuk mund ta aktivizojë alarmin: pajisjet e pranisë nuk kanë njoftuar prej shumë kohësh."
+          }
+        },
+        "sr-Latn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatski režim ne može da uključi alarm: uređaji za prisustvo se predugo ne javljaju."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatiskt läge kan inte slå på larmet: närvaroenheterna har varit tysta för länge."
+          }
+        },
+        "sw": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hali ya kiotomatiki haiwezi kuwasha kengele: vifaa vya uwepo vimekuwa kimya kwa muda mrefu mno."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "โหมดอัตโนมัติเปิดใช้งานสัญญาณกันขโมยไม่ได้ เนื่องจากอุปกรณ์ที่รายงานสถานะเงียบไปนานเกินไป"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Otomatik mod alarmı kuramıyor: durum bildiren cihazlar çok uzun süredir sessiz."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Автоматичний режим не може поставити сигналізацію на охорону: пристрої присутності занадто довго мовчать."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chế độ tự động không thể bật báo động: các thiết bị báo có mặt đã im lặng quá lâu."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自动模式无法布防警报：在家状态设备静默时间过长。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自動模式無法布防警報：在家狀態裝置靜默時間過長。"
+          }
+        }
+      }
+    },
+    "Automatic mode can’t arm the alarm: it isn’t known whether everyone is away.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "لا يمكن للوضع التلقائي تفعيل الإنذار: لا يُعرف ما إذا كان الجميع خارج المنزل."
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "স্বয়ংক্রিয় মোড অ্যালার্ম সক্রিয় করতে পারছে না: সবাই বাইরে আছেন কি না তা জানা নেই।"
+          }
+        },
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "U automatskom načinu rada alarm se ne može uključiti: ne zna se jesu li svi odsutni."
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "V automatickém režimu nelze alarm zapnout: není známo, zda jsou všichni pryč."
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatisk tilstand kan ikke tilkoble alarmen: Det vides ikke, om alle er væk."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Im automatischen Modus kann die Alarmanlage nicht scharf geschaltet werden: Es ist nicht bekannt, ob alle unterwegs sind."
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Η αυτόματη λειτουργία δεν μπορεί να οπλίσει τον συναγερμό: δεν είναι γνωστό αν λείπουν όλοι."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatic mode can’t arm the alarm: it isn’t known whether everyone is away."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El modo automático no puede armar la alarma: no se sabe si todos están fuera."
+          }
+        },
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "حالت خودکار نمی‌تواند هشدار را مسلح کند: معلوم نیست که همه بیرون هستند یا نه."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automaattitila ei voi virittää hälytystä: ei tiedetä, ovatko kaikki poissa."
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hindi ma-arm ng awtomatikong mode ang alarm: hindi alam kung wala sa bahay ang lahat."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le mode automatique ne peut pas activer l’alarme : on ne sait pas si tout le monde est absent."
+          }
+        },
+        "ga": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ní féidir leis an mód uathoibríoch an t-aláram a armáil: ní fios an bhfuil gach duine as baile."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "המצב האוטומטי אינו יכול לדרוך את האזעקה: לא ידוע אם כולם מחוץ לבית."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "स्वचालित मोड अलार्म सक्रिय नहीं कर सकता: यह पता नहीं है कि सभी बाहर हैं या नहीं।"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "U automatskom načinu rada alarm se ne može uključiti: ne zna se jesu li svi odsutni."
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Az automatikus mód nem tudja élesíteni a riasztót: nem tudni, hogy mindenki távol van-e."
+          }
+        },
+        "hy": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ավտոմատ ռեժիմը չի կարող զինել ահազանգը՝ հայտնի չէ, թե արդյոք բոլորը բացակայում են։"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mode otomatis tidak dapat mengaktifkan alarm: tidak diketahui apakah semua orang sedang pergi."
+          }
+        },
+        "is": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sjálfvirk stilling getur ekki virkjað viðvörunarkerfið: ekki er vitað hvort allir eru að heiman."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La modalità automatica non può inserire l’allarme: non si sa se sono tutti fuori casa."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自動モードではアラームを警戒にできません。全員が外出しているかどうかわかりません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "자동 모드에서 경보를 경계로 설정할 수 없습니다: 모두 외출했는지 알 수 없습니다."
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatinis režimas negali įjungti signalizacijos: nežinoma, ar visi išvykę."
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automātiskais režīms nevar ieslēgt signalizāciju: nav zināms, vai visi ir prom."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mod automatik tidak dapat mengaktifkan penggera: tidak diketahui sama ada semua orang tiada di rumah."
+          }
+        },
+        "my": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "အလိုအလျောက်မုဒ်က အချက်ပေးစနစ်ကို အသက်သွင်း၍ မရပါ။ အားလုံး အပြင်ရောက်နေသလား မသိရပါ။"
+          }
+        },
+        "nb": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatisk modus kan ikke aktivere alarmen: Det er ukjent om alle er borte."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "De automatische modus kan het alarm niet inschakelen: het is niet bekend of iedereen weg is."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tryb automatyczny nie może uzbroić alarmu: nie wiadomo, czy wszyscy są poza domem."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O modo automático não consegue armar o alarme: não se sabe se todos estão fora."
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modul automat nu poate arma alarma: nu se știe dacă toată lumea este plecată."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Автоматический режим не может поставить сигнализацию на охрану: неизвестно, все ли отсутствуют."
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatický režim nemôže zapnúť alarm: nie je známe, či sú všetci preč."
+          }
+        },
+        "sq": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modaliteti automatik nuk mund ta aktivizojë alarmin: nuk dihet nëse të gjithë janë larg."
+          }
+        },
+        "sr-Latn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatski režim ne može da uključi alarm: ne zna se da li su svi odsutni."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatiskt läge kan inte slå på larmet: det är inte känt om alla är borta."
+          }
+        },
+        "sw": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hali ya kiotomatiki haiwezi kuwasha kengele: haijulikani kama kila mtu yuko mbali."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "โหมดอัตโนมัติเปิดใช้งานสัญญาณกันขโมยไม่ได้ เนื่องจากไม่ทราบว่าทุกคนออกจากบ้านแล้วหรือไม่"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Otomatik mod alarmı kuramıyor: herkesin dışarıda olup olmadığı bilinmiyor."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Автоматичний режим не може поставити сигналізацію на охорону: невідомо, чи всі відсутні."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chế độ tự động không thể bật báo động: không rõ mọi người đã đi vắng hết hay chưa."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自动模式无法布防警报：无法确定是否全员外出。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自動模式無法布防警報：無法確定是否全員外出。"
+          }
+        }
+      }
+    },
+    "Automatic mode can’t arm the alarm: someone who used to be counted no longer is.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "لا يمكن للوضع التلقائي تفعيل الإنذار: شخص كان محسوبًا من قبل لم يعد كذلك."
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "স্বয়ংক্রিয় মোড অ্যালার্ম সক্রিয় করতে পারছে না: আগে গণনা করা হতো এমন একজনকে আর গণনা করা হচ্ছে না।"
+          }
+        },
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "U automatskom načinu rada alarm se ne može uključiti: neko ko se ranije računao više se ne računa."
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "V automatickém režimu nelze alarm zapnout: někdo, kdo se dříve započítával, se už nezapočítává."
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatisk tilstand kan ikke tilkoble alarmen: En person, der før blev talt med, bliver det ikke længere."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Im automatischen Modus kann die Alarmanlage nicht scharf geschaltet werden: Eine Person, die bisher mitgezählt wurde, wird nicht mehr mitgezählt."
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Η αυτόματη λειτουργία δεν μπορεί να οπλίσει τον συναγερμό: κάποιος που υπολογιζόταν παλαιότερα δεν υπολογίζεται πλέον."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatic mode can’t arm the alarm: someone who used to be counted no longer is."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El modo automático no puede armar la alarma: alguien que antes contaba ya no cuenta."
+          }
+        },
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "حالت خودکار نمی‌تواند هشدار را مسلح کند: کسی که پیش‌تر به حساب می‌آمد دیگر به حساب نمی‌آید."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automaattitila ei voi virittää hälytystä: joku aiemmin mukaan laskettu ei enää ole mukana."
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hindi ma-arm ng awtomatikong mode ang alarm: may taong dating ibinibilang na hindi na ibinibilang."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le mode automatique ne peut pas activer l’alarme : une personne qui était prise en compte ne l’est plus."
+          }
+        },
+        "ga": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ní féidir leis an mód uathoibríoch an t-aláram a armáil: tá duine a bhíodh san áireamh nach bhfuil a thuilleadh."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "המצב האוטומטי אינו יכול לדרוך את האזעקה: מישהו שנספר בעבר כבר לא נספר."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "स्वचालित मोड अलार्म सक्रिय नहीं कर सकता: जिसे पहले गिना जाता था, उसे अब नहीं गिना जा रहा है।"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "U automatskom načinu rada alarm se ne može uključiti: netko tko se prije računao više se ne računa."
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Az automatikus mód nem tudja élesíteni a riasztót: valaki, aki korábban beleszámított, már nem számít bele."
+          }
+        },
+        "hy": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ավտոմատ ռեժիմը չի կարող զինել ահազանգը՝ նախկինում հաշվառվող մեկն այլևս չի հաշվառվում։"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mode otomatis tidak dapat mengaktifkan alarm: seseorang yang sebelumnya dihitung kini tidak lagi dihitung."
+          }
+        },
+        "is": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sjálfvirk stilling getur ekki virkjað viðvörunarkerfið: einhver sem var áður talinn með er það ekki lengur."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La modalità automatica non può inserire l’allarme: una persona che prima veniva considerata non lo è più."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自動モードではアラームを警戒にできません。以前は対象だった人が対象から外れています。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "자동 모드에서 경보를 경계로 설정할 수 없습니다: 이전에 집계되던 사람이 더 이상 집계되지 않습니다."
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatinis režimas negali įjungti signalizacijos: žmogus, kuris anksčiau buvo įskaičiuojamas, nebeįskaičiuojamas."
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automātiskais režīms nevar ieslēgt signalizāciju: kāds, kurš iepriekš tika ņemts vērā, vairs netiek."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mod automatik tidak dapat mengaktifkan penggera: seseorang yang dahulunya dikira kini tidak lagi dikira."
+          }
+        },
+        "my": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "အလိုအလျောက်မုဒ်က အချက်ပေးစနစ်ကို အသက်သွင်း၍ မရပါ။ ယခင်က ထည့်တွက်ထားသူတစ်ဦးကို ယခု ထည့်မတွက်တော့ပါ။"
+          }
+        },
+        "nb": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatisk modus kan ikke aktivere alarmen: En person som tidligere ble regnet med, blir ikke det lenger."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "De automatische modus kan het alarm niet inschakelen: iemand die eerder werd meegeteld, telt niet meer mee."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tryb automatyczny nie może uzbroić alarmu: ktoś z domowników przestał być uwzględniany."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O modo automático não consegue armar o alarme: alguém que antes era considerado não é mais."
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modul automat nu poate arma alarma: cineva care era luat în calcul nu mai este."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Автоматический режим не может поставить сигнализацию на охрану: кто-то, кто раньше учитывался, больше не учитывается."
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatický režim nemôže zapnúť alarm: niekto, kto sa predtým započítaval, sa už nezapočítava."
+          }
+        },
+        "sq": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modaliteti automatik nuk mund ta aktivizojë alarmin: dikush që më parë llogaritej nuk llogaritet më."
+          }
+        },
+        "sr-Latn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatski režim ne može da uključi alarm: neko ko se ranije računao više se ne računa."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatiskt läge kan inte slå på larmet: någon som tidigare räknades med gör det inte längre."
+          }
+        },
+        "sw": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hali ya kiotomatiki haiwezi kuwasha kengele: mtu aliyekuwa akihesabiwa hahesabiwi tena."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "โหมดอัตโนมัติเปิดใช้งานสัญญาณกันขโมยไม่ได้ เนื่องจากคนที่เคยถูกนับไม่ถูกนับแล้ว"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Otomatik mod alarmı kuramıyor: daha önce sayılan biri artık sayılmıyor."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Автоматичний режим не може поставити сигналізацію на охорону: хтось, хто раніше враховувався, більше не враховується."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chế độ tự động không thể bật báo động: một người trước đây được tính nay không còn được tính."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自动模式无法布防警报：之前计入的某人已不再计入。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自動模式無法布防警報：先前計入的某人已不再計入。"
+          }
+        }
+      }
+    },
+    "Automatic mode can’t arm the alarm right now.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "لا يمكن للوضع التلقائي تفعيل الإنذار الآن."
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "স্বয়ংক্রিয় মোড এখন অ্যালার্ম সক্রিয় করতে পারছে না।"
+          }
+        },
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "U automatskom načinu rada alarm se trenutno ne može uključiti."
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "V automatickém režimu teď nelze alarm zapnout."
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatisk tilstand kan ikke tilkoble alarmen lige nu."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Im automatischen Modus kann die Alarmanlage derzeit nicht scharf geschaltet werden."
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Η αυτόματη λειτουργία δεν μπορεί να οπλίσει τον συναγερμό αυτή τη στιγμή."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatic mode can’t arm the alarm right now."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El modo automático no puede armar la alarma en este momento."
+          }
+        },
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "حالت خودکار اکنون نمی‌تواند هشدار را مسلح کند."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automaattitila ei voi juuri nyt virittää hälytystä."
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hindi ma-arm ng awtomatikong mode ang alarm sa ngayon."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le mode automatique ne peut pas activer l’alarme pour le moment."
+          }
+        },
+        "ga": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ní féidir leis an mód uathoibríoch an t-aláram a armáil faoi láthair."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "המצב האוטומטי אינו יכול לדרוך את האזעקה כרגע."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "स्वचालित मोड अभी अलार्म सक्रिय नहीं कर सकता।"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "U automatskom načinu rada alarm se trenutačno ne može uključiti."
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Az automatikus mód jelenleg nem tudja élesíteni a riasztót."
+          }
+        },
+        "hy": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ավտոմատ ռեժիմն այժմ չի կարող զինել ահազանգը։"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mode otomatis saat ini tidak dapat mengaktifkan alarm."
+          }
+        },
+        "is": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sjálfvirk stilling getur ekki virkjað viðvörunarkerfið núna."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Al momento la modalità automatica non può inserire l’allarme."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "現在、自動モードではアラームを警戒にできません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "지금은 자동 모드에서 경보를 경계로 설정할 수 없습니다."
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Šiuo metu automatinis režimas negali įjungti signalizacijos."
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automātiskais režīms pašlaik nevar ieslēgt signalizāciju."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mod automatik tidak dapat mengaktifkan penggera sekarang."
+          }
+        },
+        "my": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "အလိုအလျောက်မုဒ်က အချက်ပေးစနစ်ကို ယခု အသက်သွင်း၍ မရပါ။"
+          }
+        },
+        "nb": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatisk modus kan ikke aktivere alarmen akkurat nå."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "De automatische modus kan het alarm nu niet inschakelen."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tryb automatyczny nie może teraz uzbroić alarmu."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O modo automático não consegue armar o alarme no momento."
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modul automat nu poate arma alarma în acest moment."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сейчас автоматический режим не может поставить сигнализацию на охрану."
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatický režim teraz nemôže zapnúť alarm."
+          }
+        },
+        "sq": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modaliteti automatik nuk mund ta aktivizojë alarmin tani."
+          }
+        },
+        "sr-Latn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatski režim trenutno ne može da uključi alarm."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatiskt läge kan inte slå på larmet just nu."
+          }
+        },
+        "sw": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hali ya kiotomatiki haiwezi kuwasha kengele kwa sasa."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ขณะนี้โหมดอัตโนมัติเปิดใช้งานสัญญาณกันขโมยไม่ได้"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Otomatik mod şu anda alarmı kuramıyor."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Зараз автоматичний режим не може поставити сигналізацію на охорону."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hiện chế độ tự động không thể bật báo động."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自动模式目前无法布防警报。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自動模式目前無法布防警報。"
+          }
+        }
+      }
+    },
+    "Not counted in automatic mode": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "غير محسوبين في الوضع التلقائي"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "স্বয়ংক্রিয় মোডে গণনা করা হয় না"
+          }
+        },
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ne računaju se u automatskom načinu rada"
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nezapočítávají se v automatickém režimu"
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tælles ikke med i automatisk tilstand"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Im automatischen Modus nicht mitgezählt"
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Δεν υπολογίζονται στην αυτόματη λειτουργία"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not counted in automatic mode"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se tienen en cuenta en el modo automático"
+          }
+        },
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "در حالت خودکار به حساب نمی‌آیند"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ei lasketa mukaan automaattitilassa"
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hindi ibinibilang sa awtomatikong mode"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Non pris en compte en mode automatique"
+          }
+        },
+        "ga": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gan a bheith san áireamh sa mhód uathoibríoch"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "לא נספרים במצב אוטומטי"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "स्वचालित मोड में नहीं गिने जाते"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ne računaju se u automatskom načinu rada"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatikus módban nem számítanak bele"
+          }
+        },
+        "hy": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Չեն հաշվառվում ավտոմատ ռեժիմում"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tidak dihitung dalam mode otomatis"
+          }
+        },
+        "is": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ekki talin með í sjálfvirkri stillingu"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Non considerati in modalità automatica"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自動モードの対象外"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "자동 모드에서 집계되지 않음"
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Neįskaičiuojami automatiniu režimu"
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Netiek ņemti vērā automātiskajā režīmā"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tidak dikira dalam mod automatik"
+          }
+        },
+        "my": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "အလိုအလျောက်မုဒ်တွင် ထည့်မတွက်သူများ"
+          }
+        },
+        "nb": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Regnes ikke med i automatisk modus"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Niet meegeteld in de automatische modus"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nieuwzględniani w trybie automatycznym"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não considerados no modo automático"
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Neluați în calcul în modul automat"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не учитываются в автоматическом режиме"
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nezapočítavajú sa v automatickom režime"
+          }
+        },
+        "sq": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nuk llogariten në modalitetin automatik"
+          }
+        },
+        "sr-Latn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ne računaju se u automatskom režimu"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Räknas inte med i automatiskt läge"
+          }
+        },
+        "sw": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hawahesabiwi katika hali ya kiotomatiki"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ไม่ถูกนับในโหมดอัตโนมัติ"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Otomatik modda sayılmayanlar"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не враховуються в автоматичному режимі"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không được tính trong chế độ tự động"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自动模式未计入的成员"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自動模式未計入的成員"
+          }
+        }
+      }
+    },
+    "Their phone no longer reports whether they’re home. Automatic mode won’t arm the alarm until it does or a manager leaves them out.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "لم يعد هاتف هذا الشخص يبلّغ عمّا إذا كان في المنزل. لن يفعّل الوضع التلقائي الإنذار حتى يعود الهاتف إلى الإبلاغ أو يستثني أحد المديرين هذا الشخص."
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "এই ব্যক্তি বাড়িতে আছেন কি না তা তাঁর ফোন আর জানাচ্ছে না। ফোনটি আবার না জানানো পর্যন্ত বা কোনো ম্যানেজার তাঁকে বাদ না দেওয়া পর্যন্ত স্বয়ংক্রিয় মোড অ্যালার্ম সক্রিয় করবে না।"
+          }
+        },
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Telefon ove osobe više ne javlja je li ona kod kuće. Automatski način rada neće uključiti alarm dok telefon to ponovo ne počne javljati ili dok upravitelj ne izostavi ovu osobu."
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Telefon této osoby už nehlásí, zda je doma. Automatický režim alarm nezapne, dokud to telefon nezačne znovu hlásit nebo dokud správce tuto osobu nevynechá."
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Personens telefon melder ikke længere, om vedkommende er hjemme. Automatisk tilstand tilkobler ikke alarmen, før telefonen gør det igen, eller en administrator udelader personen."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das Telefon dieser Person meldet nicht mehr, ob sie zu Hause ist. Der automatische Modus schaltet die Alarmanlage erst wieder scharf, wenn es das tut oder ein Verwalter die Person auslässt."
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Το τηλέφωνο αυτού του ατόμου δεν αναφέρει πλέον αν βρίσκεται στο σπίτι. Η αυτόματη λειτουργία δεν θα οπλίσει τον συναγερμό μέχρι να το αναφέρει ξανά ή μέχρι ένας διαχειριστής να εξαιρέσει το άτομο."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Their phone no longer reports whether they’re home. Automatic mode won’t arm the alarm until it does or a manager leaves them out."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El teléfono de esta persona ya no informa de si está en casa. El modo automático no armará la alarma hasta que vuelva a hacerlo o un administrador excluya a la persona."
+          }
+        },
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تلفن این شخص دیگر گزارش نمی‌دهد که او در خانه است یا نه. حالت خودکار هشدار را مسلح نمی‌کند تا وقتی که تلفن دوباره گزارش دهد یا یک مدیر این شخص را کنار بگذارد."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Henkilön puhelin ei enää ilmoita, onko hän kotona. Automaattitila ei viritä hälytystä, ennen kuin puhelin taas ilmoittaa sen tai ylläpitäjä jättää henkilön pois."
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hindi na iniuulat ng telepono ng taong ito kung nasa bahay siya. Hindi ia-arm ng awtomatikong mode ang alarm hangga’t hindi ito muling nag-uulat o hangga’t hindi siya inaalis sa bilang ng isang manager."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le téléphone de cette personne n’indique plus si elle est à la maison. Le mode automatique n’activera pas l’alarme tant qu’il ne le fera pas de nouveau ou qu’un gestionnaire n’aura pas exclu cette personne."
+          }
+        },
+        "ga": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ní thuairiscíonn fón an duine seo a thuilleadh an bhfuil siad sa bhaile. Ní armálfaidh an mód uathoibríoch an t-aláram go dtí go dtuairisceoidh sé arís nó go bhfágfaidh bainisteoir an duine ar lár."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "הטלפון של אדם זה כבר לא מדווח אם הוא בבית. המצב האוטומטי לא ידרוך את האזעקה עד שהטלפון ידווח שוב או עד שמנהל יחריג את האדם."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "इस व्यक्ति का फ़ोन अब यह नहीं बता रहा कि वे घर पर हैं या नहीं। जब तक फ़ोन फिर से नहीं बताता या कोई प्रबंधक इस व्यक्ति को छोड़ नहीं देता, स्वचालित मोड अलार्म सक्रिय नहीं करेगा।"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Telefon ove osobe više ne javlja je li ona kod kuće. Automatski način rada neće uključiti alarm dok telefon to ponovno ne počne javljati ili dok upravitelj ne izostavi ovu osobu."
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ennek a személynek a telefonja már nem jelzi, hogy otthon van-e. Az automatikus mód addig nem élesíti a riasztót, amíg a telefon újra nem jelez, vagy egy kezelő ki nem hagyja ezt a személyt."
+          }
+        },
+        "hy": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Այս անձի հեռախոսն այլևս չի հաղորդում՝ արդյոք նա տանն է։ Ավտոմատ ռեժիմը չի զինի ահազանգը, մինչև հեռախոսը նորից չհաղորդի կամ կառավարիչը բաց չթողնի այս անձին։"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ponsel orang ini tidak lagi melaporkan apakah ia ada di rumah. Mode otomatis tidak akan mengaktifkan alarm sampai ponsel itu melapor lagi atau pengelola mengecualikan orang ini."
+          }
+        },
+        "is": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sími viðkomandi lætur ekki lengur vita hvort hann er heima. Sjálfvirk stilling virkjar viðvörunarkerfið ekki fyrr en síminn gerir það aftur eða stjórnandi undanskilur viðkomandi."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il telefono di questa persona non comunica più se è in casa. La modalità automatica non inserirà l’allarme finché non riprenderà a farlo o finché un gestore non escluderà la persona."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この人のスマートフォンから、在宅かどうかの通知が届かなくなりました。通知が再開されるか、管理者がこの人を除外するまで、自動モードはアラームを警戒にしません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 사람의 휴대전화가 더 이상 재실 여부를 알리지 않습니다. 휴대전화가 다시 알리거나 관리자가 이 사람을 제외할 때까지 자동 모드는 경보를 경계로 설정하지 않습니다."
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Šio žmogaus telefonas nebepraneša, ar jis namuose. Automatinis režimas neįjungs signalizacijos, kol telefonas vėl nepraneš arba kol valdytojas nepraleis šio žmogaus."
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Šīs personas tālrunis vairs neziņo, vai tā ir mājās. Automātiskais režīms neieslēgs signalizāciju, kamēr tālrunis atkal nesāks ziņot vai pārvaldnieks neizlaidīs šo personu."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Telefon orang ini tidak lagi melaporkan sama ada dia di rumah. Mod automatik tidak akan mengaktifkan penggera sehingga telefon itu melapor semula atau pengurus mengecualikan orang ini."
+          }
+        },
+        "my": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ဤသူ၏ဖုန်းက အိမ်တွင် ရှိ/မရှိ အသိမပေးတော့ပါ။ ဖုန်းက ပြန်အသိပေးသည်အထိ သို့မဟုတ် စီမံသူက ဤသူကို ချန်လှပ်သည်အထိ အလိုအလျောက်မုဒ်က အချက်ပေးစနစ်ကို အသက်သွင်းမည်မဟုတ်ပါ။"
+          }
+        },
+        "nb": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Telefonen til denne personen melder ikke lenger om vedkommende er hjemme. Automatisk modus aktiverer ikke alarmen før telefonen gjør det igjen, eller en administrator utelater personen."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "De telefoon van deze persoon meldt niet meer of die thuis is. De automatische modus schakelt het alarm pas weer in als de telefoon dat wel doet of als een beheerder deze persoon weglaat."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Telefon tej osoby nie zgłasza już, czy jest ona w domu. Tryb automatyczny nie uzbroi alarmu, dopóki telefon znów tego nie zgłosi albo menedżer nie pominie tej osoby."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O telefone desta pessoa não informa mais se ela está em casa. O modo automático só vai armar o alarme quando o telefone voltar a informar ou quando um gestor desconsiderar esta pessoa."
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Telefonul acestei persoane nu mai anunță dacă este acasă. Modul automat nu va arma alarma până când telefonul nu anunță din nou sau un administrator nu exclude persoana."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Телефон этого человека больше не сообщает, дома ли он. Автоматический режим не поставит сигнализацию на охрану, пока телефон снова не начнёт сообщать или пока управляющий не исключит этого человека."
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Telefón tejto osoby už nehlási, či je doma. Automatický režim nezapne alarm, kým to telefón nezačne znova hlásiť alebo kým správca túto osobu nevynechá."
+          }
+        },
+        "sq": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Telefoni i këtij personi nuk njofton më nëse ai është në shtëpi. Modaliteti automatik nuk do ta aktivizojë alarmin derisa telefoni të njoftojë përsëri ose derisa një administrues ta përjashtojë këtë person."
+          }
+        },
+        "sr-Latn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Telefon ove osobe više ne javlja da li je ona kod kuće. Automatski režim neće uključiti alarm dok telefon to ponovo ne počne da javlja ili dok upravnik ne izostavi ovu osobu."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Personens telefon meddelar inte längre om personen är hemma. Automatiskt läge slår inte på larmet förrän telefonen gör det igen eller en administratör utelämnar personen."
+          }
+        },
+        "sw": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Simu ya mtu huyu haitoi tena taarifa kama yuko nyumbani. Hali ya kiotomatiki haitawasha kengele hadi simu itoe taarifa tena au msimamizi amwache nje mtu huyu."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "โทรศัพท์ของคนนี้ไม่รายงานแล้วว่าเขาอยู่บ้านหรือไม่ โหมดอัตโนมัติจะไม่เปิดใช้งานสัญญาณกันขโมยจนกว่าโทรศัพท์จะรายงานอีกครั้งหรือผู้จัดการจะยกเว้นคนนี้"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu kişinin telefonu artık evde olup olmadığını bildirmiyor. Telefon yeniden bildirene veya bir yönetici bu kişiyi hariç tutana kadar otomatik mod alarmı kurmaz."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Телефон цієї людини більше не повідомляє, чи вона вдома. Автоматичний режим не поставить сигналізацію на охорону, доки телефон знову не почне повідомляти або доки керівник не виключить цю людину."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Điện thoại của người này không còn báo họ có ở nhà hay không. Chế độ tự động sẽ không bật báo động cho đến khi điện thoại báo lại hoặc người quản lý loại trừ người này."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此人的手机不再报告是否在家。在手机恢复报告或管理员排除此人之前，自动模式不会布防警报。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此人的手機不再回報是否在家。在手機恢復回報或管理員排除此人之前，自動模式不會布防警報。"
+          }
+        }
+      }
+    },
+    "Their phone stopped reporting while the alarm was armed. Automatic mode can still arm the alarm without them until a counted person comes home or the mode is changed.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "توقف هاتف هذا الشخص عن الإبلاغ بينما كان الإنذار مُفعَّلًا. لا يزال بإمكان الوضع التلقائي تفعيل الإنذار من دونه حتى يعود شخص محسوب إلى المنزل أو يتغيّر الوضع."
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "অ্যালার্ম সক্রিয় থাকার সময় এই ব্যক্তির ফোন তথ্য জানানো বন্ধ করেছে। গণনায় থাকা কেউ বাড়িতে না ফেরা বা মোড না বদলানো পর্যন্ত স্বয়ংক্রিয় মোড এই ব্যক্তিকে ছাড়াই অ্যালার্ম সক্রিয় করতে পারবে।"
+          }
+        },
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Telefon ove osobe prestao je javljati dok je alarm bio uključen. Automatski način rada i dalje može uključiti alarm bez te osobe dok se neko ko se računa ne vrati kući ili dok se način rada ne promijeni."
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Telefon této osoby přestal hlásit, když byl alarm zapnutý. Automatický režim může alarm zapnout i bez ní, dokud se někdo ze započítávaných nevrátí domů nebo dokud se nezmění režim."
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Personens telefon holdt op med at melde, mens alarmen var tilkoblet. Automatisk tilstand kan stadig tilkoble alarmen uden vedkommende, indtil en person, der tælles med, kommer hjem, eller tilstanden ændres."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das Telefon dieser Person hat aufgehört zu melden, während die Alarmanlage scharf war. Der automatische Modus kann sie auch ohne diese Person scharf schalten, bis eine mitgezählte Person nach Hause kommt oder der Modus geändert wird."
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Το τηλέφωνο αυτού του ατόμου σταμάτησε να στέλνει αναφορές ενώ ο συναγερμός ήταν οπλισμένος. Η αυτόματη λειτουργία μπορεί ακόμη να οπλίζει τον συναγερμό χωρίς αυτό το άτομο μέχρι να επιστρέψει στο σπίτι κάποιο άτομο που υπολογίζεται ή να αλλάξει η λειτουργία."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Their phone stopped reporting while the alarm was armed. Automatic mode can still arm the alarm without them until a counted person comes home or the mode is changed."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El teléfono de esta persona dejó de informar mientras la alarma estaba armada. El modo automático puede seguir armando la alarma sin esta persona hasta que vuelva a casa alguien que se tenga en cuenta o se cambie el modo."
+          }
+        },
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تلفن این شخص هنگامی که هشدار مسلح بود از گزارش دادن بازماند. حالت خودکار همچنان می‌تواند بدون او هشدار را مسلح کند تا کسی که به حساب می‌آید به خانه برگردد یا حالت تغییر کند."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Henkilön puhelin lakkasi ilmoittamasta hälytyksen ollessa viritettynä. Automaattitila voi yhä virittää hälytyksen ilman häntä, kunnes joku mukaan laskettu palaa kotiin tai tilaa vaihdetaan."
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tumigil sa pag-uulat ang telepono ng taong ito habang naka-arm ang alarm. Maaari pa rin itong i-arm ng awtomatikong mode nang wala ang taong ito hanggang may umuwing taong ibinibilang o hanggang palitan ang mode."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le téléphone de cette personne a cessé d’envoyer des informations alors que l’alarme était activée. Le mode automatique peut encore activer l’alarme sans cette personne jusqu’au retour d’une personne prise en compte ou jusqu’au changement de mode."
+          }
+        },
+        "ga": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stop fón an duine seo de thuairisciú agus an t-aláram armáilte. Is féidir leis an mód uathoibríoch an t-aláram a armáil gan an duine sin go dtí go dtiocfaidh duine atá san áireamh abhaile nó go n-athrófar an mód."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "הטלפון של אדם זה הפסיק לדווח בזמן שהאזעקה הייתה דרוכה. המצב האוטומטי עדיין יכול לדרוך את האזעקה בלי האדם הזה עד שמישהו שנספר יחזור הביתה או עד שהמצב ישתנה."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "अलार्म सक्रिय रहने के दौरान इस व्यक्ति के फ़ोन ने जानकारी भेजना बंद कर दिया। जब तक गिना जाने वाला कोई व्यक्ति घर नहीं आता या मोड नहीं बदला जाता, स्वचालित मोड इस व्यक्ति के बिना भी अलार्म सक्रिय कर सकता है।"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Telefon ove osobe prestao je javljati dok je alarm bio uključen. Automatski način rada i dalje može uključiti alarm bez te osobe dok se netko tko se računa ne vrati kući ili dok se način rada ne promijeni."
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ennek a személynek a telefonja élesített riasztó mellett hagyta abba a jelzést. Az automatikus mód nélküle is élesítheti a riasztót, amíg egy beszámított személy haza nem ér, vagy meg nem változtatják a módot."
+          }
+        },
+        "hy": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Այս անձի հեռախոսը դադարել է հաղորդել, երբ ահազանգը զինված էր։ Ավտոմատ ռեժիմը դեռ կարող է այն զինել առանց այս անձի, մինչև հաշվառվող որևէ մեկը տուն վերադառնա կամ ռեժիմը փոխվի։"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ponsel orang ini berhenti melapor saat alarm aktif. Mode otomatis masih dapat mengaktifkan alarm tanpa orang ini sampai seseorang yang dihitung pulang atau mode diubah."
+          }
+        },
+        "is": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sími viðkomandi hætti að láta vita á meðan viðvörunarkerfið var virkt. Sjálfvirk stilling getur áfram virkjað kerfið án viðkomandi þar til einhver sem er talinn með kemur heim eða stillingunni er breytt."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il telefono di questa persona ha smesso di comunicare mentre l’allarme era inserito. La modalità automatica può ancora inserire l’allarme senza tenerne conto finché una persona considerata non torna a casa o la modalità non viene cambiata."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "アラームの警戒中に、この人のスマートフォンからの通知が止まりました。対象の人が帰宅するか、モードが変更されるまで、自動モードはこの人を数えずにアラームを警戒にできます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "경보가 경계 중일 때 이 사람의 휴대전화가 알림을 멈췄습니다. 집계되는 사람이 귀가하거나 모드를 변경할 때까지 자동 모드는 이 사람 없이도 경보를 경계로 설정할 수 있습니다."
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Šio žmogaus telefonas nustojo pranešti, kai signalizacija buvo įjungta. Automatinis režimas vis dar gali ją įjungti be šio žmogaus, kol kas nors iš įskaičiuojamų žmonių grįš namo arba bus pakeistas režimas."
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Šīs personas tālrunis pārstāja ziņot, kamēr signalizācija bija ieslēgta. Automātiskais režīms joprojām var to ieslēgt bez šīs personas, līdz mājās atgriezīsies kāds, kurš tiek ņemts vērā, vai tiks mainīts režīms."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Telefon orang ini berhenti melapor semasa penggera diaktifkan. Mod automatik masih boleh mengaktifkan penggera tanpa orang ini sehingga seseorang yang dikira pulang atau mod ditukar."
+          }
+        },
+        "my": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "အချက်ပေးစနစ် အသက်ဝင်နေစဉ် ဤသူ၏ဖုန်းက အသိပေးခြင်း ရပ်သွားသည်။ ထည့်တွက်ထားသူတစ်ဦး အိမ်ပြန်ရောက်သည်အထိ သို့မဟုတ် မုဒ်ပြောင်းသည်အထိ အလိုအလျောက်မုဒ်က ဤသူမပါဘဲ အချက်ပေးစနစ်ကို အသက်သွင်းနိုင်သေးသည်။"
+          }
+        },
+        "nb": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Telefonen til denne personen sluttet å melde mens alarmen var aktivert. Automatisk modus kan fortsatt aktivere alarmen uten personen til en person som regnes med, kommer hjem, eller modusen endres."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "De telefoon van deze persoon stopte met melden terwijl het alarm was ingeschakeld. De automatische modus kan het alarm nog steeds zonder deze persoon inschakelen totdat iemand die meetelt thuiskomt of de modus wordt gewijzigd."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Telefon tej osoby przestał zgłaszać obecność, gdy alarm był uzbrojony. Tryb automatyczny może nadal uzbrajać alarm bez tej osoby, dopóki ktoś z uwzględnianych nie wróci do domu albo tryb nie zostanie zmieniony."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O telefone desta pessoa parou de informar enquanto o alarme estava armado. O modo automático ainda pode armar o alarme sem esta pessoa até que alguém considerado chegue em casa ou o modo seja alterado."
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Telefonul acestei persoane a încetat să anunțe în timp ce alarma era armată. Modul automat poate arma în continuare alarma fără această persoană până când o persoană luată în calcul ajunge acasă sau se schimbă modul."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Телефон этого человека перестал сообщать, когда сигнализация была на охране. Автоматический режим может ставить её на охрану без этого человека, пока кто-то из учитываемых не вернётся домой или пока не изменят режим."
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Telefón tejto osoby prestal hlásiť, keď bol alarm zapnutý. Automatický režim môže alarm zapnúť aj bez nej, kým sa niekto zo započítavaných nevráti domov alebo kým sa nezmení režim."
+          }
+        },
+        "sq": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Telefoni i këtij personi pushoi së njoftuari ndërsa alarmi ishte aktiv. Modaliteti automatik mund ta aktivizojë ende alarmin pa këtë person derisa një person që llogaritet të kthehet në shtëpi ose të ndryshohet modaliteti."
+          }
+        },
+        "sr-Latn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Telefon ove osobe prestao je da javlja dok je alarm bio uključen. Automatski režim i dalje može da uključi alarm bez te osobe dok se neko ko se računa ne vrati kući ili dok se režim ne promeni."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Personens telefon slutade rapportera medan larmet var på. Automatiskt läge kan fortfarande slå på larmet utan personen tills någon som räknas med kommer hem eller läget ändras."
+          }
+        },
+        "sw": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Simu ya mtu huyu iliacha kutoa taarifa wakati kengele ilikuwa imewashwa. Hali ya kiotomatiki bado inaweza kuwasha kengele bila mtu huyo hadi mtu anayehesabiwa arudi nyumbani au hali ibadilishwe."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "โทรศัพท์ของคนนี้หยุดรายงานขณะที่สัญญาณกันขโมยเปิดใช้งานอยู่ โหมดอัตโนมัติยังเปิดใช้งานสัญญาณกันขโมยได้โดยไม่ต้องนับคนนี้จนกว่าคนที่ถูกนับจะกลับบ้านหรือมีการเปลี่ยนโหมด"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alarm kuruluyken bu kişinin telefonu bildirim göndermeyi bıraktı. Sayılan biri eve dönene veya mod değiştirilene kadar otomatik mod bu kişi olmadan da alarmı kurabilir."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Телефон цієї людини перестав повідомляти, коли сигналізація була на охороні. Автоматичний режим може ставити її на охорону без цієї людини, доки хтось із тих, кого враховано, не повернеться додому або доки не змінять режим."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Điện thoại của người này ngừng báo khi báo động đang bật. Chế độ tự động vẫn có thể bật báo động mà không cần người này cho đến khi một người được tính về nhà hoặc chế độ được thay đổi."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "警报布防期间，此人的手机停止报告。在计入的成员回家或模式更改之前，自动模式仍可在不计入此人的情况下布防。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "警報布防期間，此人的手機停止回報。在計入的成員回家或模式變更之前，自動模式仍可在不計入此人的情況下布防。"
+          }
+        }
+      }
+    },
+    "Left out by a manager. Automatic mode can arm the alarm even while they’re home.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "استثناه أحد المديرين. يمكن للوضع التلقائي تفعيل الإنذار حتى أثناء وجود هذا الشخص في المنزل."
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "একজন ম্যানেজার বাদ দিয়েছেন। এই ব্যক্তি বাড়িতে থাকলেও স্বয়ংক্রিয় মোড অ্যালার্ম সক্রিয় করতে পারে।"
+          }
+        },
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Osobu je izostavio upravitelj. Automatski način rada može uključiti alarm i dok je ona kod kuće."
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Osobu vynechal správce. Automatický režim může alarm zapnout, i když je doma."
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Udeladt af en administrator. Automatisk tilstand kan tilkoble alarmen, selvom personen er hjemme."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Von einem Verwalter ausgelassen. Der automatische Modus kann die Alarmanlage auch dann scharf schalten, wenn die Person zu Hause ist."
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Εξαιρέθηκε από διαχειριστή. Η αυτόματη λειτουργία μπορεί να οπλίσει τον συναγερμό ακόμη και όταν το άτομο είναι στο σπίτι."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Left out by a manager. Automatic mode can arm the alarm even while they’re home."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un administrador excluyó a esta persona. El modo automático puede armar la alarma aunque esté en casa."
+          }
+        },
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "یک مدیر این شخص را کنار گذاشته است. حالت خودکار می‌تواند حتی وقتی او در خانه است هشدار را مسلح کند."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ylläpitäjä on jättänyt henkilön pois. Automaattitila voi virittää hälytyksen, vaikka hän olisi kotona."
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inalis sa bilang ng isang manager. Maaaring i-arm ng awtomatikong mode ang alarm kahit nasa bahay siya."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Personne exclue par un gestionnaire. Le mode automatique peut activer l’alarme même si elle est à la maison."
+          }
+        },
+        "ga": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "D’fhág bainisteoir an duine seo ar lár. Is féidir leis an mód uathoibríoch an t-aláram a armáil fiú má tá siad sa bhaile."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "אדם זה הוחרג על ידי מנהל. המצב האוטומטי יכול לדרוך את האזעקה גם כשהוא בבית."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "एक प्रबंधक ने इस व्यक्ति को छोड़ दिया है। उनके घर पर होने पर भी स्वचालित मोड अलार्म सक्रिय कर सकता है।"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Osobu je izostavio upravitelj. Automatski način rada može uključiti alarm i dok je ona kod kuće."
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Egy kezelő kihagyta. Az automatikus mód akkor is élesítheti a riasztót, ha ez a személy otthon van."
+          }
+        },
+        "hy": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Այս անձին բաց է թողել կառավարիչը։ Ավտոմատ ռեժիմը կարող է զինել ահազանգը, նույնիսկ երբ նա տանն է։"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dikecualikan oleh pengelola. Mode otomatis dapat mengaktifkan alarm meskipun orang ini ada di rumah."
+          }
+        },
+        "is": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stjórnandi hefur undanskilið viðkomandi. Sjálfvirk stilling getur virkjað viðvörunarkerfið þótt viðkomandi sé heima."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Persona esclusa da un gestore. La modalità automatica può inserire l’allarme anche quando è in casa."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "管理者が除外しました。この人が在宅中でも、自動モードはアラームを警戒にすることがあります。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "관리자가 제외했습니다. 이 사람이 집에 있어도 자동 모드가 경보를 경계로 설정할 수 있습니다."
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Praleido valdytojas. Automatinis režimas gali įjungti signalizaciją, net kai šis žmogus namuose."
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Izlaidis pārvaldnieks. Automātiskais režīms var ieslēgt signalizāciju arī tad, ja šī persona ir mājās."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dikecualikan oleh pengurus. Mod automatik boleh mengaktifkan penggera walaupun orang ini di rumah."
+          }
+        },
+        "my": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "စီမံသူက ချန်လှပ်ထားသည်။ ဤသူ အိမ်တွင်ရှိနေသော်လည်း အလိုအလျောက်မုဒ်က အချက်ပေးစနစ်ကို အသက်သွင်းနိုင်သည်။"
+          }
+        },
+        "nb": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Utelatt av en administrator. Automatisk modus kan aktivere alarmen selv om personen er hjemme."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Weggelaten door een beheerder. De automatische modus kan het alarm inschakelen, ook als deze persoon thuis is."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Osoba pominięta przez menedżera. Tryb automatyczny może uzbroić alarm, nawet gdy jest ona w domu."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Um gestor desconsiderou esta pessoa. O modo automático pode armar o alarme mesmo que ela esteja em casa."
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Persoană exclusă de un administrator. Modul automat poate arma alarma chiar dacă este acasă."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Этого человека исключил управляющий. Автоматический режим может поставить сигнализацию на охрану, даже когда он дома."
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Osobu vynechal správca. Automatický režim môže zapnúť alarm, aj keď je doma."
+          }
+        },
+        "sq": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Një administrues e ka përjashtuar këtë person. Modaliteti automatik mund ta aktivizojë alarmin edhe kur ky person është në shtëpi."
+          }
+        },
+        "sr-Latn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Osobu je izostavio upravnik. Automatski režim može da uključi alarm i dok je ona kod kuće."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Utelämnad av en administratör. Automatiskt läge kan slå på larmet även när personen är hemma."
+          }
+        },
+        "sw": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ameachwa nje na msimamizi. Hali ya kiotomatiki inaweza kuwasha kengele hata mtu huyu akiwa nyumbani."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ผู้จัดการยกเว้นคนนี้ไว้ โหมดอัตโนมัติอาจเปิดใช้งานสัญญาณกันขโมยได้แม้เขาจะอยู่บ้าน"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bir yönetici tarafından hariç tutuldu. Otomatik mod, bu kişi evdeyken bile alarmı kurabilir."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Цю людину виключив керівник. Автоматичний режим може поставити сигналізацію на охорону, навіть коли вона вдома."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã được người quản lý loại trừ. Chế độ tự động có thể bật báo động ngay cả khi người này ở nhà."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已由管理员排除。即使此人在家，自动模式也可能布防警报。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已由管理員排除。即使此人在家，自動模式也可能布防警報。"
+          }
+        }
+      }
+    },
+    "They’ve never had a phone that counts. Automatic mode can arm the alarm even while they’re home.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "لم يكن لهذا الشخص هاتف محسوب قط. يمكن للوضع التلقائي تفعيل الإنذار حتى أثناء وجوده في المنزل."
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "এই ব্যক্তির গণনাযোগ্য কোনো ফোন কখনও ছিল না। তিনি বাড়িতে থাকলেও স্বয়ংক্রিয় মোড অ্যালার্ম সক্রিয় করতে পারে।"
+          }
+        },
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ova osoba nikada nije imala telefon koji se računa. Automatski način rada može uključiti alarm i dok je ona kod kuće."
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tato osoba nikdy neměla telefon, který se započítává. Automatický režim může alarm zapnout, i když je doma."
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Personen har aldrig haft en telefon, der tælles med. Automatisk tilstand kan tilkoble alarmen, selvom personen er hjemme."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diese Person hatte noch nie ein Telefon, das mitgezählt wird. Der automatische Modus kann die Alarmanlage auch dann scharf schalten, wenn sie zu Hause ist."
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Αυτό το άτομο δεν είχε ποτέ τηλέφωνο που να υπολογίζεται. Η αυτόματη λειτουργία μπορεί να οπλίσει τον συναγερμό ακόμη και όταν είναι στο σπίτι."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "They’ve never had a phone that counts. Automatic mode can arm the alarm even while they’re home."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta persona nunca ha tenido un teléfono que se tenga en cuenta. El modo automático puede armar la alarma aunque esté en casa."
+          }
+        },
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "این شخص هرگز تلفنی نداشته که به حساب بیاید. حالت خودکار می‌تواند حتی وقتی او در خانه است هشدار را مسلح کند."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Henkilöllä ei ole koskaan ollut mukaan laskettavaa puhelinta. Automaattitila voi virittää hälytyksen, vaikka hän olisi kotona."
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hindi pa nagkaroon ang taong ito ng teleponong ibinibilang. Maaaring i-arm ng awtomatikong mode ang alarm kahit nasa bahay siya."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cette personne n’a jamais eu de téléphone pris en compte. Le mode automatique peut activer l’alarme même si elle est à la maison."
+          }
+        },
+        "ga": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ní raibh fón san áireamh ag an duine seo riamh. Is féidir leis an mód uathoibríoch an t-aláram a armáil fiú má tá siad sa bhaile."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "לאדם זה מעולם לא היה טלפון שנספר. המצב האוטומטי יכול לדרוך את האזעקה גם כשהוא בבית."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "इस व्यक्ति के पास कभी ऐसा फ़ोन नहीं था जिसे गिना जाए। उनके घर पर होने पर भी स्वचालित मोड अलार्म सक्रिय कर सकता है।"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ova osoba nikada nije imala telefon koji se računa. Automatski način rada može uključiti alarm i dok je ona kod kuće."
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ennek a személynek sosem volt beszámított telefonja. Az automatikus mód akkor is élesítheti a riasztót, ha otthon van."
+          }
+        },
+        "hy": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Այս անձը երբեք չի ունեցել հաշվառվող հեռախոս։ Ավտոմատ ռեժիմը կարող է զինել ահազանգը, նույնիսկ երբ նա տանն է։"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Orang ini belum pernah memiliki ponsel yang dihitung. Mode otomatis dapat mengaktifkan alarm meskipun ia ada di rumah."
+          }
+        },
+        "is": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Viðkomandi hefur aldrei átt síma sem er talinn með. Sjálfvirk stilling getur virkjað viðvörunarkerfið þótt viðkomandi sé heima."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questa persona non ha mai avuto un telefono considerato. La modalità automatica può inserire l’allarme anche quando è in casa."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この人には対象となるスマートフォンが一度もありません。在宅中でも、自動モードはアラームを警戒にすることがあります。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 사람에게는 집계되는 휴대전화가 한 번도 없었습니다. 집에 있어도 자동 모드가 경보를 경계로 설정할 수 있습니다."
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Šis žmogus niekada neturėjo įskaičiuojamo telefono. Automatinis režimas gali įjungti signalizaciją, net kai jis namuose."
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Šai personai nekad nav bijis tālruņa, kas tiek ņemts vērā. Automātiskais režīms var ieslēgt signalizāciju arī tad, ja tā ir mājās."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Orang ini tidak pernah mempunyai telefon yang dikira. Mod automatik boleh mengaktifkan penggera walaupun dia di rumah."
+          }
+        },
+        "my": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ဤသူတွင် ထည့်တွက်သည့်ဖုန်း တစ်ခါမျှ မရှိခဲ့ပါ။ အိမ်တွင်ရှိနေသော်လည်း အလိုအလျောက်မုဒ်က အချက်ပေးစနစ်ကို အသက်သွင်းနိုင်သည်။"
+          }
+        },
+        "nb": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Denne personen har aldri hatt en telefon som regnes med. Automatisk modus kan aktivere alarmen selv om personen er hjemme."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deze persoon heeft nooit een telefoon gehad die meetelt. De automatische modus kan het alarm inschakelen, ook als die thuis is."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Żaden telefon tej osoby nie był jeszcze uwzględniany. Tryb automatyczny może uzbroić alarm, nawet gdy jest ona w domu."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta pessoa nunca teve um telefone considerado. O modo automático pode armar o alarme mesmo que ela esteja em casa."
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Această persoană nu a avut niciodată un telefon luat în calcul. Modul automat poate arma alarma chiar dacă este acasă."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "У этого человека никогда не было учитываемого телефона. Автоматический режим может поставить сигнализацию на охрану, даже когда он дома."
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Táto osoba nikdy nemala telefón, ktorý sa započítava. Automatický režim môže zapnúť alarm, aj keď je doma."
+          }
+        },
+        "sq": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ky person nuk ka pasur kurrë një telefon që llogaritet. Modaliteti automatik mund ta aktivizojë alarmin edhe kur ai është në shtëpi."
+          }
+        },
+        "sr-Latn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ova osoba nikada nije imala telefon koji se računa. Automatski režim može da uključi alarm i dok je ona kod kuće."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Personen har aldrig haft en telefon som räknas med. Automatiskt läge kan slå på larmet även när personen är hemma."
+          }
+        },
+        "sw": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mtu huyu hajawahi kuwa na simu inayohesabiwa. Hali ya kiotomatiki inaweza kuwasha kengele hata akiwa nyumbani."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "คนนี้ไม่เคยมีโทรศัพท์ที่ถูกนับ โหมดอัตโนมัติอาจเปิดใช้งานสัญญาณกันขโมยได้แม้เขาจะอยู่บ้าน"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu kişinin hiçbir zaman sayılan bir telefonu olmadı. Otomatik mod, bu kişi evdeyken bile alarmı kurabilir."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ця людина ніколи не мала телефона, який враховується. Автоматичний режим може поставити сигналізацію на охорону, навіть коли вона вдома."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Người này chưa từng có điện thoại nào được tính. Chế độ tự động có thể bật báo động ngay cả khi họ ở nhà."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此人从未有过计入的手机。即使此人在家，自动模式也可能布防警报。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此人從未有過計入的手機。即使此人在家，自動模式也可能布防警報。"
+          }
+        }
+      }
+    },
+    "Automatic mode doesn’t check whether they’re home.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "لا يتحقق الوضع التلقائي مما إذا كان هذا الشخص في المنزل."
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "এই ব্যক্তি বাড়িতে আছেন কি না তা স্বয়ংক্রিয় মোড যাচাই করে না।"
+          }
+        },
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatski način rada ne provjerava je li ova osoba kod kuće."
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatický režim nekontroluje, zda je tato osoba doma."
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatisk tilstand kontrollerer ikke, om personen er hjemme."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der automatische Modus prüft nicht, ob diese Person zu Hause ist."
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Η αυτόματη λειτουργία δεν ελέγχει αν αυτό το άτομο είναι στο σπίτι."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatic mode doesn’t check whether they’re home."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El modo automático no comprueba si esta persona está en casa."
+          }
+        },
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "حالت خودکار بررسی نمی‌کند که این شخص در خانه است یا نه."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automaattitila ei tarkista, onko henkilö kotona."
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hindi tinitingnan ng awtomatikong mode kung nasa bahay ang taong ito."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le mode automatique ne vérifie pas si cette personne est à la maison."
+          }
+        },
+        "ga": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ní sheiceálann an mód uathoibríoch an bhfuil an duine seo sa bhaile."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "המצב האוטומטי אינו בודק אם אדם זה בבית."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "स्वचालित मोड यह नहीं जाँचता कि यह व्यक्ति घर पर है या नहीं।"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatski način rada ne provjerava je li ova osoba kod kuće."
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Az automatikus mód nem ellenőrzi, hogy ez a személy otthon van-e."
+          }
+        },
+        "hy": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ավտոմատ ռեժիմը չի ստուգում՝ արդյոք այս անձը տանն է։"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mode otomatis tidak memeriksa apakah orang ini ada di rumah."
+          }
+        },
+        "is": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sjálfvirk stilling athugar ekki hvort viðkomandi er heima."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La modalità automatica non controlla se questa persona è in casa."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自動モードは、この人が在宅かどうかを確認しません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "자동 모드는 이 사람이 집에 있는지 확인하지 않습니다."
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatinis režimas netikrina, ar šis žmogus namuose."
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automātiskais režīms nepārbauda, vai šī persona ir mājās."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mod automatik tidak menyemak sama ada orang ini di rumah."
+          }
+        },
+        "my": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ဤသူ အိမ်တွင် ရှိ/မရှိကို အလိုအလျောက်မုဒ်က မစစ်ဆေးပါ။"
+          }
+        },
+        "nb": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatisk modus sjekker ikke om denne personen er hjemme."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "De automatische modus controleert niet of deze persoon thuis is."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tryb automatyczny nie sprawdza, czy ta osoba jest w domu."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O modo automático não verifica se esta pessoa está em casa."
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modul automat nu verifică dacă această persoană este acasă."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Автоматический режим не проверяет, дома ли этот человек."
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatický režim nekontroluje, či je táto osoba doma."
+          }
+        },
+        "sq": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modaliteti automatik nuk kontrollon nëse ky person është në shtëpi."
+          }
+        },
+        "sr-Latn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatski režim ne proverava da li je ova osoba kod kuće."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatiskt läge kontrollerar inte om personen är hemma."
+          }
+        },
+        "sw": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hali ya kiotomatiki haikagui kama mtu huyu yuko nyumbani."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "โหมดอัตโนมัติไม่ตรวจสอบว่าคนนี้อยู่บ้านหรือไม่"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Otomatik mod bu kişinin evde olup olmadığını kontrol etmez."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Автоматичний режим не перевіряє, чи ця людина вдома."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chế độ tự động không kiểm tra người này có ở nhà hay không."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自动模式不会检查此人是否在家。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自動模式不會檢查此人是否在家。"
+          }
+        }
+      }
+    },
+    "To start afresh, switch to Disarmed and back to Automatic. Automatic mode then waits until these people are counted again or left out.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "للبدء من جديد، بدّل إلى «معطَّل» ثم عُد إلى «تلقائي». سينتظر الوضع التلقائي بعدها حتى يُحتسب هؤلاء الأشخاص مجددًا أو يُستثنوا."
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "নতুন করে শুরু করতে “নিষ্ক্রিয়” বেছে নিন, তারপর আবার “স্বয়ংক্রিয়” বেছে নিন। এরপর এই ব্যক্তিরা আবার গণনায় না আসা বা বাদ না পড়া পর্যন্ত স্বয়ংক্রিয় মোড অপেক্ষা করবে।"
+          }
+        },
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Za novi početak prebacite na „Isključen“ pa nazad na „Automatski“. Automatski način rada tada čeka dok se te osobe ponovo ne počnu računati ili ne budu izostavljene."
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chcete-li začít znovu, přepněte na „Vypnuto“ a zpět na „Automaticky“. Automatický režim pak čeká, dokud tyto osoby nebudou znovu započítány nebo vynechány."
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Skift til “Frakoblet” og tilbage til “Automatisk” for at begynde forfra. Automatisk tilstand venter derefter, til disse personer igen tælles med eller udelades."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wechsle für einen Neuanfang zu „Unscharf“ und zurück zu „Automatisch“. Der automatische Modus wartet dann, bis diese Personen wieder mitgezählt oder ausgelassen werden."
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Για νέα αρχή, αλλάξτε σε «Αφοπλισμένος» και ξανά σε «Αυτόματα». Έπειτα η αυτόματη λειτουργία περιμένει μέχρι αυτά τα άτομα να υπολογίζονται ξανά ή να εξαιρεθούν."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "To start afresh, switch to Disarmed and back to Automatic. Automatic mode then waits until these people are counted again or left out."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Para empezar de nuevo, cambia a «Desarmada» y vuelve a «Automático». El modo automático esperará entonces hasta que estas personas vuelvan a tenerse en cuenta o se excluyan."
+          }
+        },
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "برای شروع دوباره، «غیرمسلح» را انتخاب کنید و سپس به «خودکار» برگردید. پس از آن حالت خودکار منتظر می‌ماند تا این افراد دوباره به حساب بیایند یا کنار گذاشته شوند."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aloita alusta vaihtamalla tilaan ”Pois päältä” ja takaisin tilaan ”Automaattinen”. Automaattitila odottaa sitten, kunnes nämä henkilöt lasketaan taas mukaan tai jätetään pois."
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Para magsimulang muli, lumipat sa “Naka-disarm” at bumalik sa “Awtomatiko”. Maghihintay ang awtomatikong mode hanggang ibilang muli ang mga taong ito o alisin sila sa bilang."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pour repartir de zéro, passez à « Désactivée », puis revenez à « Automatique ». Le mode automatique attend alors que ces personnes soient de nouveau prises en compte ou exclues."
+          }
+        },
+        "ga": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chun tosú as an nua, athraigh go “Díarmáilte” agus ar ais go “Uathoibríoch”. Fanfaidh an mód uathoibríoch ansin go dtí go mbeidh na daoine seo san áireamh arís nó fágtha ar lár."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "כדי להתחיל מחדש, עברו אל „מנוטרלת” וחזרו אל „אוטומטי”. לאחר מכן המצב האוטומטי ימתין עד שאנשים אלה ייספרו שוב או יוחרגו."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "नए सिरे से शुरू करने के लिए “निष्क्रिय” चुनें और फिर “स्वचालित” पर लौटें। इसके बाद स्वचालित मोड तब तक इंतज़ार करेगा जब तक ये लोग फिर से गिने नहीं जाते या छोड़े नहीं जाते।"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Za novi početak prebacite na „Isključen” pa natrag na „Automatski”. Automatski način rada tada čeka dok se te osobe ponovno ne počnu računati ili ne budu izostavljene."
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Az újrakezdéshez válts erre: „Hatástalanítva”, majd vissza erre: „Automatikus”. Az automatikus mód ezután megvárja, amíg ezek a személyek újra beleszámítanak, vagy kihagyják őket."
+          }
+        },
+        "hy": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Նորից սկսելու համար ընտրեք «Զինաթափված», ապա կրկին ընտրեք «Ավտոմատ»։ Դրանից հետո ավտոմատ ռեժիմը կսպասի, մինչև այս մարդիկ նորից հաշվառվեն կամ բաց թողնվեն։"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Untuk memulai dari awal, beralihlah ke “Nonaktif” lalu kembali ke “Otomatis”. Mode otomatis kemudian menunggu sampai orang-orang ini dihitung lagi atau dikecualikan."
+          }
+        },
+        "is": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Til að byrja upp á nýtt skaltu skipta yfir í „Óvirkt“ og aftur í „Sjálfvirkt“. Sjálfvirk stilling bíður þá þar til þetta fólk er aftur talið með eða undanskilið."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Per ricominciare, passa a “Disinserito” e poi di nuovo a “Automatico”. La modalità automatica attende quindi che queste persone siano di nuovo considerate o escluse."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "最初からやり直すには、「解除」に切り替えてから「自動」に戻します。その後、自動モードは、この人たちが再び対象になるか除外されるまで待ちます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "새로 시작하려면 ‘해제’로 바꿨다가 ‘자동’으로 돌아오세요. 그러면 자동 모드는 이 사람들이 다시 집계되거나 제외될 때까지 기다립니다."
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Norėdami pradėti iš naujo, perjunkite į „Išjungta“ ir vėl į „Automatinis“. Tada automatinis režimas lauks, kol šie žmonės vėl bus įskaičiuojami arba praleisti."
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lai sāktu no jauna, pārslēdziet uz “Izslēgta” un atpakaļ uz “Automātiski”. Pēc tam automātiskais režīms gaida, līdz šīs personas atkal tiek ņemtas vērā vai izlaistas."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Untuk bermula semula, tukar kepada “Dinyahaktifkan” dan kembali kepada “Automatik”. Mod automatik kemudian menunggu sehingga mereka ini dikira semula atau dikecualikan."
+          }
+        },
+        "my": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "အစမှ ပြန်စရန် “ပိတ်ထား” သို့ပြောင်းပြီး “အလိုအလျောက်” သို့ ပြန်ပြောင်းပါ။ ထို့နောက် ဤသူများကို ပြန်ထည့်တွက်သည်အထိ သို့မဟုတ် ချန်လှပ်သည်အထိ အလိုအလျောက်မုဒ်က စောင့်မည်။"
+          }
+        },
+        "nb": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bytt til «Deaktivert» og tilbake til «Automatisk» for å begynne på nytt. Automatisk modus venter da til disse personene regnes med igjen eller utelates."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schakel naar ‘Uitgeschakeld’ en terug naar ‘Automatisch’ om opnieuw te beginnen. De automatische modus wacht dan totdat deze personen weer meetellen of worden weggelaten."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aby zacząć od nowa, przełącz na „Rozbrojony”, a potem z powrotem na „Automatyczny”. Tryb automatyczny poczeka wtedy, aż te osoby znów będą uwzględniane albo zostaną pominięte."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Para recomeçar, mude para “Desarmado” e volte para “Automático”. O modo automático então espera até que estas pessoas voltem a ser consideradas ou sejam desconsideradas."
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pentru a începe din nou, treci la „Dezarmată” și înapoi la „Automat”. Modul automat așteaptă apoi până când aceste persoane sunt din nou luate în calcul sau excluse."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Чтобы начать заново, переключите на «Снято с охраны» и обратно на «Автоматически». После этого автоматический режим будет ждать, пока этих людей снова не начнут учитывать или не исключат."
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ak chcete začať odznova, prepnite na „Vypnutý“ a späť na „Automaticky“. Automatický režim potom čaká, kým sa tieto osoby znova nezačnú započítavať alebo sa nevynechajú."
+          }
+        },
+        "sq": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Për të filluar nga e para, kalo te “Joaktiv” dhe kthehu te “Automatik”. Modaliteti automatik pastaj pret derisa këta persona të llogariten përsëri ose të përjashtohen."
+          }
+        },
+        "sr-Latn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Za novi početak prebacite na „Isključen“ pa nazad na „Automatski“. Automatski režim tada čeka dok te osobe ponovo ne počnu da se računaju ili ne budu izostavljene."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Växla till ”Avlarmat” och tillbaka till ”Automatiskt” för att börja om. Automatiskt läge väntar sedan tills dessa personer räknas med igen eller utelämnas."
+          }
+        },
+        "sw": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ili kuanza upya, badilisha hadi “Imezimwa” kisha urudi “Kiotomatiki”. Hali ya kiotomatiki kisha itasubiri hadi watu hawa wahesabiwe tena au waachwe nje."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "หากต้องการเริ่มใหม่ ให้เปลี่ยนเป็น “ปิดใช้งาน” แล้วกลับมาที่ “อัตโนมัติ” จากนั้นโหมดอัตโนมัติจะรอจนกว่าคนเหล่านี้จะถูกนับอีกครั้งหรือถูกยกเว้น"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Baştan başlamak için “Devre dışı” seçeneğine geçip “Otomatik” seçeneğine dönün. Otomatik mod bundan sonra bu kişiler yeniden sayılana veya hariç tutulana kadar bekler."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Щоб почати заново, перемкніть на «Знято з охорони» і назад на «Автоматично». Після цього автоматичний режим чекатиме, доки цих людей знову не враховуватимуть або не виключать."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Để bắt đầu lại, hãy chuyển sang “Đã tắt” rồi quay lại “Tự động”. Sau đó chế độ tự động sẽ chờ cho đến khi những người này được tính lại hoặc bị loại trừ."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "如需重新开始，请切换到“撤防”，再切换回“自动”。之后自动模式会等待，直到这些人重新被计入或被排除。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "如需重新開始，請切換到「撤防」，再切換回「自動」。之後自動模式會等待，直到這些人重新被計入或被排除。"
+          }
+        }
+      }
+    },
+    "Leave out": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "استثناء"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "বাদ দিন"
+          }
+        },
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Izostavi"
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vynechat"
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Udelad"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Auslassen"
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Εξαίρεση"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Leave out"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Excluir"
+          }
+        },
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "کنار گذاشتن"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jätä pois"
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alisin sa bilang"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exclure"
+          }
+        },
+        "ga": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fág ar lár"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "החרגה"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "छोड़ दें"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Izostavi"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kihagyás"
+          }
+        },
+        "hy": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Բաց թողնել"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kecualikan"
+          }
+        },
+        "is": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Undanskilja"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escludi"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "除外する"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "제외"
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Praleisti"
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Izlaist"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kecualikan"
+          }
+        },
+        "my": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ချန်လှပ်ရန်"
+          }
+        },
+        "nb": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Utelat"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Weglaten"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pomiń"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Desconsiderar"
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exclude"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Исключить"
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vynechať"
+          }
+        },
+        "sq": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Përjashto"
+          }
+        },
+        "sr-Latn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Izostavi"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Utelämna"
+          }
+        },
+        "sw": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mwache nje"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ยกเว้น"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hariç tut"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Виключити"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Loại trừ"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "排除"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "排除"
+          }
+        }
+      }
+    },
+    "Don’t leave out": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "إلغاء الاستثناء"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "আর বাদ দেবেন না"
+          }
+        },
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ne izostavljaj više"
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Už nevynechávat"
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Udelad ikke længere"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nicht mehr auslassen"
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Κατάργηση εξαίρεσης"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Don’t leave out"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dejar de excluir"
+          }
+        },
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "دیگر کنار گذاشته نشود"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Älä jätä enää pois"
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ibalik sa bilang"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ne plus exclure"
+          }
+        },
+        "ga": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ná fág ar lár níos mó"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ביטול ההחרגה"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "अब न छोड़ें"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Više ne izostavljaj"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kihagyás megszüntetése"
+          }
+        },
+        "hy": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Այլևս բաց չթողնել"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jangan kecualikan lagi"
+          }
+        },
+        "is": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hætta að undanskilja"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Non escludere più"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "除外をやめる"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "제외 취소"
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nebepraleisti"
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vairs neizlaist"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jangan kecualikan lagi"
+          }
+        },
+        "my": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ဆက်မချန်လှပ်ရန်"
+          }
+        },
+        "nb": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ikke utelat lenger"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Niet meer weglaten"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nie pomijaj"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Voltar a considerar"
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nu mai exclude"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Больше не исключать"
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Už nevynechávať"
+          }
+        },
+        "sq": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mos e përjashto më"
+          }
+        },
+        "sr-Latn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Više ne izostavljaj"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Utelämna inte längre"
+          }
+        },
+        "sw": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usimwache nje tena"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "เลิกยกเว้น"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Artık hariç tutma"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Більше не виключати"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không loại trừ nữa"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "取消排除"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "取消排除"
+          }
+        }
+      }
+    },
+    "Leave %@ out?": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "هل تريد استثناء %@؟"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@-কে বাদ দেবেন?"
+          }
+        },
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Izostaviti korisnika %@?"
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vynechat uživatele %@?"
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vil du udelade %@?"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ auslassen?"
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Να εξαιρεθεί ο χρήστης %@;"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Leave %@ out?"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Excluir a %@?"
+          }
+        },
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ کنار گذاشته شود؟"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jätetäänkö %@ pois?"
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alisin sa bilang si %@?"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exclure %@ ?"
+          }
+        },
+        "ga": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "An bhfuil tú ag iarraidh %@ a fhágáil ar lár?"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "להחריג את %@?"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ को छोड़ दें?"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Izostaviti korisnika %@?"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kihagyod %@ felhasználót?"
+          }
+        },
+        "hy": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Բաց թողնե՞լ %@ օգտատիրոջը"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kecualikan %@?"
+          }
+        },
+        "is": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Undanskilja %@?"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escludere %@?"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@さんを除外しますか？"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 님을 제외할까요?"
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Praleisti naudotoją %@?"
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vai izlaist lietotāju %@?"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kecualikan %@?"
+          }
+        },
+        "my": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ ကို ချန်လှပ်မလား။"
+          }
+        },
+        "nb": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Utelate %@?"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ weglaten?"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pominąć użytkownika %@?"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Desconsiderar %@?"
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Excluzi utilizatorul %@?"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Исключить пользователя %@?"
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vynechať používateľa %@?"
+          }
+        },
+        "sq": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Të përjashtohet %@?"
+          }
+        },
+        "sr-Latn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Izostaviti korisnika %@?"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vill du utelämna %@?"
+          }
+        },
+        "sw": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Umwache nje %@?"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ยกเว้น %@ ไหม"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ hariç tutulsun mu?"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Виключити користувача %@?"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Loại trừ %@?"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "要排除 %@ 吗？"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "要排除 %@ 嗎？"
+          }
+        }
+      }
+    },
+    "Stop leaving %@ out?": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "هل تريد إلغاء استثناء %@؟"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@-কে আর বাদ দেবেন না?"
+          }
+        },
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prestati izostavljati korisnika %@?"
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Přestat vynechávat uživatele %@?"
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vil du ikke længere udelade %@?"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ nicht mehr auslassen?"
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Να σταματήσει η εξαίρεση του χρήστη %@;"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stop leaving %@ out?"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Dejar de excluir a %@?"
+          }
+        },
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ دیگر کنار گذاشته نشود؟"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lopetetaanko käyttäjän %@ pois jättäminen?"
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ibalik sa bilang si %@?"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ne plus exclure %@ ?"
+          }
+        },
+        "ga": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "An bhfuil tú ag iarraidh stopadh de %@ a fhágáil ar lár?"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "להפסיק להחריג את %@?"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ को छोड़ना बंद करें?"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prestati izostavljati korisnika %@?"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Megszünteted %@ felhasználó kihagyását?"
+          }
+        },
+        "hy": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Այլևս բաց չթողնե՞լ %@ օգտատիրոջը"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Berhenti mengecualikan %@?"
+          }
+        },
+        "is": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hætta að undanskilja %@?"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Non escludere più %@?"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@さんの除外をやめますか？"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 님을 더 이상 제외하지 않을까요?"
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nebepraleisti naudotojo %@?"
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vai vairs neizlaist lietotāju %@?"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Berhenti mengecualikan %@?"
+          }
+        },
+        "my": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ ကို ချန်လှပ်ထားခြင်း ရပ်မလား။"
+          }
+        },
+        "nb": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Slutte å utelate %@?"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ niet meer weglaten?"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Przestać pomijać użytkownika %@?"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Voltar a considerar %@?"
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nu mai excluzi utilizatorul %@?"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Больше не исключать пользователя %@?"
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prestať vynechávať používateľa %@?"
+          }
+        },
+        "sq": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Të mos përjashtohet më %@?"
+          }
+        },
+        "sr-Latn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prestati sa izostavljanjem korisnika %@?"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vill du sluta utelämna %@?"
+          }
+        },
+        "sw": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uache kumwacha nje %@?"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "เลิกยกเว้น %@ ไหม"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ artık hariç tutulmasın mı?"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Більше не виключати користувача %@?"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ngừng loại trừ %@?"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "要停止排除 %@ 吗？"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "要停止排除 %@ 嗎？"
+          }
+        }
+      }
+    },
+    "Automatic mode will arm the alarm without checking whether they’re home, possibly right away. If they’re home then, they can set it off.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "سيفعّل الوضع التلقائي الإنذار دون التحقق من وجود هذا الشخص في المنزل، وربما فورًا. وإذا كان في المنزل حينها فقد يتسبب في إطلاق الإنذار."
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "এই ব্যক্তি বাড়িতে আছেন কি না তা যাচাই না করেই স্বয়ংক্রিয় মোড অ্যালার্ম সক্রিয় করবে, হয়তো এখনই। তখন তিনি বাড়িতে থাকলে তাঁর কারণে অ্যালার্ম বেজে উঠতে পারে।"
+          }
+        },
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatski način rada uključivat će alarm bez provjere je li ta osoba kod kuće, možda i odmah. Ako tada bude kod kuće, može pokrenuti alarm."
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatický režim bude alarm zapínat bez ověření, zda je tato osoba doma, možná i hned. Pokud v tu chvíli bude doma, může alarm spustit."
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatisk tilstand tilkobler alarmen uden at kontrollere, om personen er hjemme, muligvis med det samme. Er personen hjemme på det tidspunkt, kan vedkommende udløse alarmen."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der automatische Modus schaltet die Alarmanlage dann scharf, ohne zu prüfen, ob diese Person zu Hause ist, möglicherweise sofort. Ist sie dann zu Hause, kann sie den Alarm auslösen."
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Η αυτόματη λειτουργία θα οπλίζει τον συναγερμό χωρίς να ελέγχει αν αυτό το άτομο είναι στο σπίτι, ίσως και αμέσως. Αν είναι τότε στο σπίτι, μπορεί να προκαλέσει συναγερμό."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatic mode will arm the alarm without checking whether they’re home, possibly right away. If they’re home then, they can set it off."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El modo automático armará la alarma sin comprobar si esta persona está en casa, quizá de inmediato. Si está en casa en ese momento, puede hacerla saltar."
+          }
+        },
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "حالت خودکار بدون بررسی اینکه این شخص در خانه است یا نه هشدار را مسلح می‌کند، شاید همین حالا. اگر آن زمان در خانه باشد، ممکن است هشدار را به صدا درآورد."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automaattitila virittää hälytyksen tarkistamatta, onko henkilö kotona, mahdollisesti heti. Jos hän on silloin kotona, hän voi laukaista hälytyksen."
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ia-arm ng awtomatikong mode ang alarm nang hindi tinitingnan kung nasa bahay siya, posibleng kaagad. Kung nasa bahay siya noon, maaari niyang mapatunog ang alarm."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le mode automatique activera l’alarme sans vérifier si cette personne est à la maison, peut-être immédiatement. Si elle est alors à la maison, elle peut déclencher l’alarme."
+          }
+        },
+        "ga": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Armálfaidh an mód uathoibríoch an t-aláram gan seiceáil an bhfuil an duine seo sa bhaile, láithreach b’fhéidir. Má tá siad sa bhaile ansin, d’fhéadfaidís an t-aláram a spreagadh."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "המצב האוטומטי ידרוך את האזעקה בלי לבדוק אם אדם זה בבית, אולי מייד. אם הוא יהיה אז בבית, הוא עלול להפעיל את האזעקה."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "स्वचालित मोड यह जाँचे बिना अलार्म सक्रिय करेगा कि यह व्यक्ति घर पर है या नहीं, शायद तुरंत। अगर वे उस समय घर पर हुए, तो उनसे अलार्म बज सकता है।"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatski način rada uključivat će alarm bez provjere je li ta osoba kod kuće, možda i odmah. Ako tada bude kod kuće, može pokrenuti alarm."
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Az automatikus mód anélkül élesíti a riasztót, hogy ellenőrizné, otthon van-e ez a személy, akár azonnal is. Ha akkor otthon van, kiválthatja a riasztást."
+          }
+        },
+        "hy": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ավտոմատ ռեժիմը կզինի ահազանգը՝ առանց ստուգելու, թե արդյոք այս անձը տանն է, հնարավոր է՝ անմիջապես։ Եթե նա այդ պահին տանը լինի, կարող է գործարկել ահազանգը։"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mode otomatis akan mengaktifkan alarm tanpa memeriksa apakah orang ini ada di rumah, mungkin saat ini juga. Jika saat itu ia ada di rumah, ia dapat memicu alarm."
+          }
+        },
+        "is": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sjálfvirk stilling virkjar viðvörunarkerfið án þess að athuga hvort viðkomandi er heima, hugsanlega strax. Ef viðkomandi er heima þá getur hann sett viðvörunina af stað."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La modalità automatica inserirà l’allarme senza controllare se questa persona è in casa, forse subito. Se in quel momento è in casa, può farlo scattare."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自動モードは、この人が在宅かどうかを確認せずにアラームを警戒にします。すぐに警戒になることもあります。そのとき在宅していると、アラームを作動させてしまう可能性があります。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "자동 모드는 이 사람이 집에 있는지 확인하지 않고 경보를 경계로 설정하며, 바로 설정될 수도 있습니다. 그때 집에 있으면 경보를 울리게 할 수 있습니다."
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatinis režimas įjungs signalizaciją netikrindamas, ar šis žmogus namuose, galbūt iš karto. Jei tuo metu jis bus namuose, gali sukelti pavojaus signalą."
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automātiskais režīms ieslēgs signalizāciju, nepārbaudot, vai šī persona ir mājās, iespējams, uzreiz. Ja tā tobrīd būs mājās, tā var izraisīt trauksmi."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mod automatik akan mengaktifkan penggera tanpa menyemak sama ada orang ini di rumah, mungkin serta-merta. Jika dia di rumah ketika itu, dia boleh mencetuskan penggera."
+          }
+        },
+        "my": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ဤသူ အိမ်တွင် ရှိ/မရှိ မစစ်ဆေးဘဲ အလိုအလျောက်မုဒ်က အချက်ပေးစနစ်ကို အသက်သွင်းမည်ဖြစ်ပြီး ချက်ချင်းလည်း ဖြစ်နိုင်သည်။ ထိုအချိန်တွင် အိမ်၌ရှိနေပါက အချက်ပေးသံ မြည်စေနိုင်သည်။"
+          }
+        },
+        "nb": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatisk modus aktiverer alarmen uten å sjekke om personen er hjemme, kanskje med en gang. Er personen hjemme da, kan vedkommende utløse alarmen."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "De automatische modus schakelt het alarm dan in zonder te controleren of deze persoon thuis is, mogelijk meteen. Als die dan thuis is, kan het alarm afgaan."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tryb automatyczny będzie uzbrajać alarm bez sprawdzania, czy ta osoba jest w domu, być może od razu. Jeśli będzie wtedy w domu, może wywołać alarm."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O modo automático vai armar o alarme sem verificar se esta pessoa está em casa, talvez imediatamente. Se ela estiver em casa nesse momento, pode disparar o alarme."
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modul automat va arma alarma fără să verifice dacă această persoană este acasă, posibil imediat. Dacă este acasă în acel moment, o poate declanșa."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Автоматический режим будет ставить сигнализацию на охрану, не проверяя, дома ли этот человек, возможно, сразу. Если он в это время будет дома, сигнализация может сработать."
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatický režim bude zapínať alarm bez overenia, či je táto osoba doma, možno aj hneď. Ak vtedy bude doma, môže alarm spustiť."
+          }
+        },
+        "sq": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modaliteti automatik do ta aktivizojë alarmin pa kontrolluar nëse ky person është në shtëpi, ndoshta menjëherë. Nëse atëherë është në shtëpi, mund ta bëjë alarmin të bjerë."
+          }
+        },
+        "sr-Latn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatski režim će uključivati alarm bez provere da li je ta osoba kod kuće, možda i odmah. Ako tada bude kod kuće, može da pokrene alarm."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatiskt läge slår på larmet utan att kontrollera om personen är hemma, kanske direkt. Om personen är hemma då kan larmet utlösas."
+          }
+        },
+        "sw": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hali ya kiotomatiki itawasha kengele bila kukagua kama mtu huyu yuko nyumbani, huenda mara moja. Akiwa nyumbani wakati huo, anaweza kuisababisha ilie."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "โหมดอัตโนมัติจะเปิดใช้งานสัญญาณกันขโมยโดยไม่ตรวจสอบว่าคนนี้อยู่บ้านหรือไม่ และอาจเปิดทันที หากตอนนั้นเขาอยู่บ้าน อาจทำให้สัญญาณดังได้"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Otomatik mod, bu kişinin evde olup olmadığını kontrol etmeden, belki de hemen, alarmı kurar. O sırada evdeyse alarmı tetikleyebilir."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Автоматичний режим ставитиме сигналізацію на охорону, не перевіряючи, чи ця людина вдома, можливо, одразу. Якщо вона тоді буде вдома, сигналізація може спрацювати."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chế độ tự động sẽ bật báo động mà không kiểm tra người này có ở nhà hay không, có thể ngay lập tức. Nếu lúc đó họ ở nhà, họ có thể làm báo động kêu."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自动模式将不检查此人是否在家就布防警报，可能会立即布防。如果此人当时在家，可能会触发警报。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自動模式將不檢查此人是否在家就布防警報，可能會立即布防。如果此人當時在家，可能會觸發警報。"
+          }
+        }
+      }
+    },
+    "If the alarm is armed, this can turn it off, and automatic mode may not arm it again until their phone is counted.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "إذا كان الإنذار مُفعَّلًا فقد يؤدي ذلك إلى تعطيله، وقد لا يفعّله الوضع التلقائي مجددًا حتى يُحتسب هاتف هذا الشخص."
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "অ্যালার্ম সক্রিয় থাকলে এতে তা নিষ্ক্রিয় হয়ে যেতে পারে, এবং এই ব্যক্তির ফোন গণনায় না আসা পর্যন্ত স্বয়ংক্রিয় মোড তা আবার সক্রিয় নাও করতে পারে।"
+          }
+        },
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ako je alarm uključen, to ga može isključiti, a automatski način rada ga možda neće ponovo uključiti dok se telefon te osobe ne počne računati."
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pokud je alarm zapnutý, může se tím vypnout a automatický režim ho možná znovu nezapne, dokud se telefon této osoby nezačne započítávat."
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hvis alarmen er tilkoblet, kan det frakoble den, og automatisk tilstand tilkobler den måske ikke igen, før personens telefon tælles med."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ist die Alarmanlage scharf, kann sie dadurch unscharf geschaltet werden, und der automatische Modus schaltet sie eventuell erst wieder scharf, wenn das Telefon dieser Person mitgezählt wird."
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Αν ο συναγερμός είναι οπλισμένος, αυτό μπορεί να τον αφοπλίσει, και η αυτόματη λειτουργία ίσως δεν τον οπλίσει ξανά μέχρι να υπολογίζεται το τηλέφωνο αυτού του ατόμου."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "If the alarm is armed, this can turn it off, and automatic mode may not arm it again until their phone is counted."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Si la alarma está armada, esto puede desarmarla, y es posible que el modo automático no vuelva a armarla hasta que se tenga en cuenta el teléfono de esta persona."
+          }
+        },
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "اگر هشدار مسلح باشد، این کار ممکن است آن را غیرمسلح کند و شاید حالت خودکار تا وقتی تلفن این شخص به حساب نیاید دوباره آن را مسلح نکند."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jos hälytys on viritetty, se voi poistua käytöstä, eikä automaattitila ehkä viritä sitä uudelleen ennen kuin henkilön puhelin lasketaan mukaan."
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kung naka-arm ang alarm, maaari itong ma-disarm, at maaaring hindi ito muling i-arm ng awtomatikong mode hangga’t hindi ibinibilang ang telepono niya."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Si l’alarme est activée, cela peut la désactiver, et le mode automatique pourrait ne pas la réactiver tant que le téléphone de cette personne n’est pas pris en compte."
+          }
+        },
+        "ga": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Má tá an t-aláram armáilte, d’fhéadfadh sé seo é a dhíarmáil, agus seans nach n-armálfaidh an mód uathoibríoch arís é go dtí go mbeidh fón an duine seo san áireamh."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "אם האזעקה דרוכה, הדבר עלול לנטרל אותה, וייתכן שהמצב האוטומטי לא ידרוך אותה שוב עד שהטלפון של אדם זה ייספר."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "अगर अलार्म सक्रिय है, तो इससे वह निष्क्रिय हो सकता है, और जब तक इस व्यक्ति का फ़ोन गिना नहीं जाता, स्वचालित मोड शायद उसे फिर सक्रिय न करे।"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ako je alarm uključen, to ga može isključiti, a automatski način rada ga možda neće ponovno uključiti dok se telefon te osobe ne počne računati."
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ha a riasztó élesítve van, ez hatástalaníthatja, és az automatikus mód esetleg nem élesíti újra, amíg ennek a személynek a telefonja bele nem számít."
+          }
+        },
+        "hy": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Եթե ահազանգը զինված է, սա կարող է զինաթափել այն, և ավտոմատ ռեժիմը գուցե նորից չզինի այն, մինչև այս անձի հեռախոսը չհաշվառվի։"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jika alarm aktif, tindakan ini dapat menonaktifkannya, dan mode otomatis mungkin tidak mengaktifkannya lagi sampai ponsel orang ini dihitung."
+          }
+        },
+        "is": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ef viðvörunarkerfið er virkt getur þetta afvirkjað það og sjálfvirk stilling virkjar það hugsanlega ekki aftur fyrr en sími viðkomandi er talinn með."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se l’allarme è inserito, questo può disinserirlo e la modalità automatica potrebbe non reinserirlo finché il telefono di questa persona non viene considerato."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "アラームが警戒中の場合、解除されることがあります。この人のスマートフォンが対象になるまで、自動モードはアラームを再び警戒にしないことがあります。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "경보가 경계 중이면 해제될 수 있으며, 이 사람의 휴대전화가 집계될 때까지 자동 모드가 경보를 다시 경계로 설정하지 않을 수 있습니다."
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jei signalizacija įjungta, ji gali išsijungti, o automatinis režimas gali jos vėl neįjungti, kol šio žmogaus telefonas nebus įskaičiuojamas."
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ja signalizācija ir ieslēgta, tā var izslēgties, un automātiskais režīms, iespējams, to atkal neieslēgs, līdz šīs personas tālrunis tiks ņemts vērā."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jika penggera diaktifkan, tindakan ini boleh menyahaktifkannya, dan mod automatik mungkin tidak mengaktifkannya semula sehingga telefon orang ini dikira."
+          }
+        },
+        "my": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "အချက်ပေးစနစ် အသက်ဝင်နေပါက ၎င်း ပိတ်သွားနိုင်ပြီး ဤသူ၏ဖုန်းကို ထည့်မတွက်မချင်း အလိုအလျောက်မုဒ်က ပြန်အသက်မသွင်းဘဲ နေနိုင်သည်။"
+          }
+        },
+        "nb": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hvis alarmen er aktivert, kan dette deaktivere den, og automatisk modus aktiverer den kanskje ikke igjen før telefonen til personen regnes med."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Als het alarm is ingeschakeld, kan dit het uitschakelen, en de automatische modus schakelt het mogelijk pas weer in als de telefoon van deze persoon meetelt."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jeśli alarm jest uzbrojony, może się przez to rozbroić, a tryb automatyczny może nie uzbroić go ponownie, dopóki telefon tej osoby nie będzie uwzględniany."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se o alarme estiver armado, isso pode desarmá-lo, e o modo automático talvez não volte a armá-lo até que o telefone desta pessoa seja considerado."
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dacă alarma este armată, acest lucru o poate dezarma, iar modul automat s-ar putea să nu o mai armeze până când telefonul acestei persoane este luat în calcul."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Если сигнализация на охране, это может снять её с охраны, и автоматический режим может не поставить её снова, пока телефон этого человека не будет учитываться."
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ak je alarm zapnutý, môže sa tým vypnúť a automatický režim ho možno znova nezapne, kým sa telefón tejto osoby nezačne započítavať."
+          }
+        },
+        "sq": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nëse alarmi është aktiv, kjo mund ta çaktivizojë, dhe modaliteti automatik mund të mos e aktivizojë përsëri derisa të llogaritet telefoni i këtij personi."
+          }
+        },
+        "sr-Latn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ako je alarm uključen, to može da ga isključi, a automatski režim ga možda neće ponovo uključiti dok telefon te osobe ne počne da se računa."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Om larmet är på kan detta stänga av det, och automatiskt läge kanske inte slår på det igen förrän personens telefon räknas med."
+          }
+        },
+        "sw": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ikiwa kengele imewashwa, hili linaweza kuizima, na hali ya kiotomatiki huenda isiiwashe tena hadi simu ya mtu huyu ihesabiwe."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "หากสัญญาณกันขโมยเปิดใช้งานอยู่ การทำเช่นนี้อาจปิดใช้งานสัญญาณ และโหมดอัตโนมัติอาจไม่เปิดใช้งานอีกจนกว่าโทรศัพท์ของคนนี้จะถูกนับ"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alarm kuruluysa bu işlem onu devre dışı bırakabilir ve otomatik mod, bu kişinin telefonu sayılana kadar alarmı yeniden kurmayabilir."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Якщо сигналізація на охороні, це може зняти її з охорони, і автоматичний режим може не поставити її знову, доки телефон цієї людини не враховуватиметься."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nếu báo động đang bật, việc này có thể tắt báo động, và chế độ tự động có thể không bật lại cho đến khi điện thoại của người này được tính."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "如果警报已布防，这可能会使其撤防，并且在此人的手机被计入之前，自动模式可能不会再次布防。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "如果警報已布防，這可能會使其撤防，而且在此人的手機被計入之前，自動模式可能不會再次布防。"
+          }
+        }
+      }
+    },
+    "Couldn’t save the change. Try again.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تعذّر حفظ التغيير. حاول مرة أخرى."
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "পরিবর্তনটি সংরক্ষণ করা যায়নি। আবার চেষ্টা করুন।"
+          }
+        },
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Promjena nije sačuvana. Pokušajte ponovo."
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Změnu se nepodařilo uložit. Zkuste to znovu."
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ændringen kunne ikke gemmes. Prøv igen."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Änderung konnte nicht gespeichert werden. Versuche es erneut."
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Η αλλαγή δεν αποθηκεύτηκε. Δοκιμάστε ξανά."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn’t save the change. Try again."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo guardar el cambio. Inténtalo de nuevo."
+          }
+        },
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تغییر ذخیره نشد. دوباره امتحان کنید."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Muutosta ei voitu tallentaa. Yritä uudelleen."
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hindi na-save ang pagbabago. Subukang muli."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible d’enregistrer la modification. Réessayez."
+          }
+        },
+        "ga": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Níorbh fhéidir an t-athrú a shábháil. Bain triail eile as."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "לא ניתן היה לשמור את השינוי. נסו שוב."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "बदलाव सहेजा नहीं जा सका। फिर से कोशिश करें।"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Promjena nije spremljena. Pokušajte ponovno."
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A módosítást nem sikerült menteni. Próbáld újra."
+          }
+        },
+        "hy": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Չհաջողվեց պահել փոփոխությունը։ Կրկին փորձեք։"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Perubahan tidak dapat disimpan. Coba lagi."
+          }
+        },
+        "is": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ekki tókst að vista breytinguna. Reyndu aftur."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossibile salvare la modifica. Riprova."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "変更を保存できませんでした。もう一度お試しください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "변경 사항을 저장하지 못했습니다. 다시 시도하세요."
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pakeitimo išsaugoti nepavyko. Bandykite dar kartą."
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Izmaiņas neizdevās saglabāt. Mēģiniet vēlreiz."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Perubahan tidak dapat disimpan. Cuba lagi."
+          }
+        },
+        "my": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ပြောင်းလဲမှုကို မသိမ်းနိုင်ပါ။ ထပ်စမ်းကြည့်ပါ။"
+          }
+        },
+        "nb": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Endringen kunne ikke lagres. Prøv igjen."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "De wijziging is niet opgeslagen. Probeer het opnieuw."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nie udało się zapisać zmiany. Spróbuj ponownie."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível salvar a alteração. Tente novamente."
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modificarea nu a putut fi salvată. Încearcă din nou."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось сохранить изменение. Попробуйте ещё раз."
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zmenu sa nepodarilo uložiť. Skúste to znova."
+          }
+        },
+        "sq": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ndryshimi nuk u ruajt. Provo përsëri."
+          }
+        },
+        "sr-Latn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Promena nije sačuvana. Pokušajte ponovo."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Det gick inte att spara ändringen. Försök igen."
+          }
+        },
+        "sw": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mabadiliko hayakuhifadhiwa. Jaribu tena."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "บันทึกการเปลี่ยนแปลงไม่สำเร็จ โปรดลองอีกครั้ง"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Değişiklik kaydedilemedi. Tekrar deneyin."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не вдалося зберегти зміну. Спробуйте ще раз."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không thể lưu thay đổi. Hãy thử lại."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法保存更改。请重试。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無法儲存變更。請再試一次。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

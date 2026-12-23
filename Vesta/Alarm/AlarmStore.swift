@@ -13,6 +13,8 @@ final class AlarmStore {
         case load, mode, acknowledge, rateLimited, unavailable
         /// hestia refused a read, a mode change, or an acknowledgement with 403.
         case forbidden, modeRefused, acknowledgeRefused
+        /// A choice about a member that Auto doesn't count was not saved, or was refused with 403.
+        case member, memberRefused
     }
 
     enum AckAllNotice: Equatable {
@@ -36,6 +38,10 @@ final class AlarmStore {
     private(set) var failure: Failure?
     /// Arming or disarming waits for this confirmation.
     private(set) var pendingConfirmation: AlarmSettableMode?
+    /// Leaving a member out, or taking that back, waits for this confirmation.
+    private(set) var pendingLeaveOut: AlarmLeaveOut?
+    /// The member a choice is in flight for, until the status after it is read. Other such taps are ignored meanwhile.
+    private(set) var changingMember: String?
     private(set) var pendingAckAll: AckAllConfirmation?
     private(set) var ackAllNotice: AckAllNotice?
     @ObservationIgnored private var ackAllFeatureRevision = 0
@@ -108,6 +114,9 @@ final class AlarmStore {
     /// `alarm.control`: without it the mode and acknowledgements are read-only.
     var canControl: Bool { !isCleared && !isRefused && canControlNow() }
     var showsPresenceDevices: Bool { !isCleared && !isRefused && devices?.hasManagementAccess == true }
+    /// Leaving a member out takes the same grants as managing presence devices.
+    private var canManageMembers: Bool { showsPresenceDevices }
+    var isConfirmingLeaveOut: Bool { pendingLeaveOut != nil && canManageMembers }
     /// The arm or disarm dialog. It goes away with the grant.
     var isConfirming: Bool { pendingConfirmation != nil && canControl }
     private var supportsAckAll: Bool { supportsMemberContract() && !ackAll.isUnsupported }
@@ -220,6 +229,7 @@ final class AlarmStore {
                 refusal.isRefused = false
             }
             status = loadedStatus
+            dropOutdatedQuestion()
             events = page.events
             if startsOver { exhaustedCursor = nil }
             nextCursor = page.nextCursor == exhaustedCursor ? nil : page.nextCursor
@@ -343,8 +353,9 @@ final class AlarmStore {
                 self.status = AlarmStatusWire(
                     mode: result.mode, modeSetBy: status.modeSetBy, modeSetAt: status.modeSetAt,
                     effectiveArmed: result.effectiveArmed, household: result.household,
-                    members: status.members, lastEvent: status.lastEvent
+                    members: status.members, lastEvent: status.lastEvent, uncountedMembers: status.uncountedMembers
                 )
+                dropOutdatedQuestion()
             }
             if failure != .acknowledgeRefused, failure != .forbidden { failure = nil }
             // Who set it and when come from hestia's status.
@@ -353,6 +364,76 @@ final class AlarmStore {
             guard isLive(captured) else { return }
             handle(error, as: .mode)
         }
+    }
+
+    // MARK: - Members that Auto doesn't count
+
+    /// What the button beside a member would change. Nil means no button: nobody has to confirm a member who never
+    /// counted, and with nobody counted Auto can't arm, whoever is left out.
+    func leaveOutChoice(for member: AlarmUncountedMemberWire) -> AlarmLeaveOut? {
+        guard canManageMembers, let status else { return nil }
+        switch member.status {
+        case .leftOut: return .init(username: member.username, leftOut: false)
+        case .missing, .held: return status.isNobodyCounted ? nil : .init(username: member.username, leftOut: true)
+        case .neverCounted, .unknown: return nil
+        }
+    }
+
+    func requestLeaveOut(_ choice: AlarmLeaveOut) {
+        guard canManageMembers, changingMember == nil else { return }
+        pendingLeaveOut = choice
+    }
+
+    func cancelLeaveOut() {
+        pendingLeaveOut = nil
+    }
+
+    /// The dialog's button. The choice comes from the button and is reserved before this returns, as for a mode.
+    @discardableResult
+    func confirmLeaveOut(_ choice: AlarmLeaveOut) -> Task<Void, Never>? {
+        pendingLeaveOut = nil
+        guard canManageMembers, changingMember == nil else { return nil }
+        // An earlier try's notice says nothing about this one.
+        if failure == .member || failure == .memberRefused { failure = nil }
+        changingMember = choice.username
+        let captured = generation
+        return Task { await sendLeaveOut(choice, generation: captured) }
+    }
+
+    private func sendLeaveOut(_ choice: AlarmLeaveOut, generation captured: Int) async {
+        defer { if captured == generation { changingMember = nil } }
+        guard isLive(captured), canManageMembers else { return }
+        do {
+            let isArmed = try await api.leaveAlarmMemberOut(choice, at: target)
+            guard isLive(captured) else { return }
+            // Shown at once, as after a mode change: the read below can fail.
+            status?.effectiveArmed = isArmed
+            status?.autoIdleReason = nil
+        } catch {
+            guard isLive(captured), !(error is CancellationError) else { return }
+            switch error as? AlarmAPIError {
+            case .conflict, .notFound:
+                break // Counted again or gone meanwhile: the current list says so.
+            case .unauthorized, .forbidden, .rateLimited, .rejected:
+                return handle(error, as: .member) // Nothing was saved.
+            default:
+                handle(error, as: .member) // hestia may have saved it although its answer was lost.
+            }
+        }
+        invalidateReads()
+        await reload()
+        // Saved after all, or not needed any more: "Try again" would do nothing, or the opposite.
+        if isLive(captured), failure == .member, !isOffered(choice) { failure = nil }
+    }
+
+    /// The member was counted again meanwhile, or the mode isn't Auto any more: there is nothing left to ask.
+    private func dropOutdatedQuestion() {
+        if let choice = pendingLeaveOut, !isOffered(choice) { pendingLeaveOut = nil }
+    }
+
+    /// The list on the screen has a button for this very choice.
+    private func isOffered(_ choice: AlarmLeaveOut) -> Bool {
+        status?.uncountedInAuto.contains { leaveOutChoice(for: $0) == choice } == true
     }
 
     // MARK: - Acknowledge
@@ -486,7 +567,8 @@ final class AlarmStore {
             self.status = AlarmStatusWire(
                 mode: status.mode, modeSetBy: status.modeSetBy, modeSetAt: status.modeSetAt,
                 effectiveArmed: status.effectiveArmed, household: status.household,
-                members: status.members, lastEvent: event
+                members: status.members, lastEvent: event, autoIdleReason: status.autoIdleReason,
+                uncountedMembers: status.uncountedMembers
             )
         }
     }
@@ -503,6 +585,8 @@ final class AlarmStore {
         changingMode = nil
         acknowledging = []
         pendingConfirmation = nil
+        changingMember = nil
+        cancelLeaveOut()
         cancelAcknowledgeAll()
     }
 
@@ -543,12 +627,15 @@ final class AlarmStore {
             switch kind {
             case .mode: failure = .modeRefused
             case .acknowledge: failure = .acknowledgeRefused
+            case .member: failure = .memberRefused
             default: hideRefusedData()
             }
             pendingConfirmation = nil
+            cancelLeaveOut()
             onForbidden()
         case .unavailable:
-            failure = .unavailable
+            // Without the route for members the rest of the alarm still works.
+            failure = kind == .member ? .member : .unavailable
         case .rateLimited:
             failure = .rateLimited
         default:
@@ -605,7 +692,8 @@ extension AlarmStore.Failure {
         case .rateLimited: "Too many changes. Wait a moment and try again."
         case .unavailable: "The alarm isn’t available on this server."
         case .forbidden: APIError.forbidden.message
-        case .modeRefused, .acknowledgeRefused: "The server refused the change."
+        case .member: "Couldn’t save the change. Try again."
+        case .modeRefused, .acknowledgeRefused, .memberRefused: "The server refused the change."
         }
     }
 }
