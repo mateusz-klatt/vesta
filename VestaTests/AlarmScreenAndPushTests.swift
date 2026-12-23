@@ -1924,15 +1924,41 @@ final class AlarmStoreTests: XCTestCase {
         XCTAssertEqual(AlarmStore.Failure.memberRefused.message.key, "The server refused the change.")
     }
 
-    func testASavedChoiceClearsOnlyItsOwnNotice() async throws {
+    func testALostAnswerLeavesANoticeOnlyWhileTheListStillOffersTheChoice() async throws {
+        let gone = AlarmLeaveOut(username: "gone", leftOut: true)
+        let back = AlarmLeaveOut(username: "excused", leftOut: false)
+        let cases: [(AlarmLeaveOut, AlarmMode, [AlarmUncountedMemberWire], AlarmStore.Failure?)] = [
+            (gone, .auto, [.init(username: "gone", status: .leftOut)], nil),
+            (gone, .auto, [], nil),
+            (gone, .armed, [.init(username: "gone", status: .missing)], nil),
+            (gone, .auto, [.init(username: "gone", status: .held), .init(username: "kept", status: .leftOut)], .member),
+            (back, .auto, [.init(username: "excused", status: .missing)], nil),
+            (back, .auto, [.init(username: "excused", status: .leftOut)], .member),
+        ]
+        for (choice, mode, list, notice) in cases {
+            let store = await makeManagerStore()
+            await api.setLeaveOutError(.transient)
+            await api.setStatus(.success(AlarmFixture.status(mode: mode, uncounted: list)))
+            await store.confirmLeaveOut(choice)?.value
+            XCTAssertEqual(store.status?.uncountedMembers, list)
+            XCTAssertEqual(store.failure, notice, "\(choice), then \(mode) \(list)")
+        }
+    }
+
+    func testANewChoiceClearsOnlyTheNoticeOfAnEarlierOne() async throws {
         let store = await makeManagerStore()
         let choice = AlarmLeaveOut(username: "gone", leftOut: true)
-        await api.setLeaveOutError(.forbidden)
-        await store.confirmLeaveOut(choice)?.value
-        XCTAssertEqual(store.failure, .memberRefused)
+        for (error, notice) in [(AlarmAPIError.forbidden, AlarmStore.Failure.memberRefused), (.transient, .member)] {
+            await api.setLeaveOutError(error)
+            await store.confirmLeaveOut(choice)?.value
+            XCTAssertEqual(store.failure, notice)
+            await api.setLeaveOutError(.conflict)
+            let again = store.confirmLeaveOut(choice)
+            XCTAssertNil(store.failure, "Gone before the answer")
+            await again?.value
+            XCTAssertNil(store.failure)
+        }
         await api.setLeaveOutError(nil)
-        await store.confirmLeaveOut(choice)?.value
-        XCTAssertNil(store.failure)
 
         await api.setModeError(.forbidden)
         await store.setMode(.armed)

@@ -391,6 +391,8 @@ final class AlarmStore {
     func confirmLeaveOut(_ choice: AlarmLeaveOut) -> Task<Void, Never>? {
         pendingLeaveOut = nil
         guard canManageMembers, changingMember == nil else { return nil }
+        // An earlier try's notice says nothing about this one.
+        if failure == .member || failure == .memberRefused { failure = nil }
         changingMember = choice.username
         let captured = generation
         return Task { await sendLeaveOut(choice, generation: captured) }
@@ -402,7 +404,6 @@ final class AlarmStore {
         do {
             try await api.leaveAlarmMemberOut(choice, at: target)
             guard isLive(captured) else { return }
-            if failure == .member || failure == .memberRefused { failure = nil }
         } catch {
             guard isLive(captured), !(error is CancellationError) else { return }
             switch error as? AlarmAPIError {
@@ -416,6 +417,13 @@ final class AlarmStore {
         }
         invalidateReads()
         await reload()
+        // Saved after all, or not needed any more: "Try again" would do nothing, or the opposite.
+        if isLive(captured), failure == .member, !isOffered(choice) { failure = nil }
+    }
+
+    /// The list on the screen has a button for this very choice.
+    private func isOffered(_ choice: AlarmLeaveOut) -> Bool {
+        status?.uncountedInAuto.contains { leaveOutChoice(for: $0) == choice } == true
     }
 
     // MARK: - Acknowledge
