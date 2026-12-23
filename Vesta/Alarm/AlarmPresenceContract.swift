@@ -44,8 +44,12 @@ struct AlarmPresenceResultWire: Codable, Hashable, Sendable {
 
 /// How a presence report failed, mapped before generated decoding.
 enum PresenceReportFailure: Error, Equatable {
-    /// The device token cannot report presence (not opted in, revoked, or the grant was removed).
+    /// The device token cannot report presence (unknown, revoked, or bound to another server).
     case unauthorized
+    /// The token is good, but this device isn't enrolled, for example after a manager removed it.
+    case forbidden
+    /// The device token has ended. Rotating it is impossible: only a fresh one can report again.
+    case expired
     /// hestia rejected the body. Resending the same body cannot succeed.
     case rejected
     /// A transient failure. `delay` is the server's Retry-After, when it sent one.
