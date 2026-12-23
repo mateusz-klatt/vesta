@@ -258,4 +258,47 @@ fault_out="$(DEVSTACK_HOME="$alarm_dev" \
   echo "FAIL: alarm_uat_symlink_fault_must_fail (rc=$fault_rc, out=$fault_out)" >&2; exit 1
 }
 
-echo "PASS: all verify_session_revoked, verify_alarm_disarmed, and alarm_uat self-tests passed"
+# --- alarm_uat.py watch directory safety -------------------------------------
+mkdir -p "$work/watch-real"
+chmod 700 "$work/watch-real"
+ln -s "$work/watch-real" "$work/watch-link"
+watch_out=""
+watch_rc=0
+watch_out="$(DEVSTACK_HOME="$alarm_dev" \
+  python3 -I "$repo_root/scripts/uat-alarm/alarm_uat.py" watch "$work/watch-link" 2>&1)" || watch_rc=$?
+[[ "$watch_rc" -ne 0 && "$watch_out" == *"symlink"* ]] || {
+  echo "FAIL: alarm_uat_watch_symlink_must_fail (rc=$watch_rc, out=$watch_out)" >&2; exit 1
+}
+mkdir -p "$work/watch-wide"
+chmod 755 "$work/watch-wide"
+watch_out=""
+watch_rc=0
+watch_out="$(DEVSTACK_HOME="$alarm_dev" \
+  python3 -I "$repo_root/scripts/uat-alarm/alarm_uat.py" watch "$work/watch-wide" 2>&1)" || watch_rc=$?
+[[ "$watch_rc" -ne 0 && "$watch_out" == *"0700"* ]] || {
+  echo "FAIL: alarm_uat_watch_mode_must_fail (rc=$watch_rc, out=$watch_out)" >&2; exit 1
+}
+
+# --- scripts/uat.sh UAT_ALARM_PLAN / UAT_ALARM_CONTROL_DIR validation --------
+dummy_udid="00000000-0000-4000-8000-000000000001"
+check_uat_input_fail() {
+  local name="$1" expected_err="$2"
+  shift 2
+  local rc=0 out=""
+  out="$(env "$@" bash "$uat_script" 2>&1)" || rc=$?
+  [[ "$rc" -ne 0 && "$out" == *"$expected_err"* ]] || {
+    echo "FAIL [$name]: expected failure containing '$expected_err', got rc=$rc: $out" >&2; exit 1
+  }
+}
+check_uat_input_fail alarm_plan_invalid "UAT_ALARM_PLAN must be" \
+  UAT_DEVICE_UDID="$dummy_udid" UAT_ALARM_PLAN="bogus"
+check_uat_input_fail alarm_plan_without_control "UAT_ALARM_PLAN requires UAT_ALARM_CONTROL_DIR" \
+  UAT_DEVICE_UDID="$dummy_udid" UAT_ALARM_PLAN="main"
+check_uat_input_fail alarm_control_without_plan "UAT_ALARM_CONTROL_DIR requires UAT_ALARM_PLAN" \
+  UAT_DEVICE_UDID="$dummy_udid" UAT_ALARM_CONTROL_DIR="$work/watch-real"
+check_uat_input_fail alarm_control_symlink "must not contain a symlink" \
+  UAT_DEVICE_UDID="$dummy_udid" UAT_ALARM_PLAN="main" UAT_ALARM_CONTROL_DIR="$work/watch-link"
+check_uat_input_fail alarm_control_bad_mode "must have mode 0700" \
+  UAT_DEVICE_UDID="$dummy_udid" UAT_ALARM_PLAN="main" UAT_ALARM_CONTROL_DIR="$work/watch-wide"
+
+echo "PASS: all verify_session_revoked, verify_alarm_disarmed, alarm_uat, and alarm-plan input self-tests passed"
