@@ -85,6 +85,7 @@ struct AlarmSessionMiddleware: ClientMiddleware {
         switch path {
         case "/api/alarm/events/ack": "alarm_event_missing"
         case AlarmDevicesContract.unenrollPath: "alarm_device_missing"
+        case "/api/alarm/members/leave-out": "alarm_member_missing"
         default: nil
         }
     }

@@ -19,6 +19,44 @@ enum AlarmPresentation {
         }
     }
 
+    /// Why Auto can't arm the alarm.
+    static func idle(_ reason: AlarmIdleReason) -> LocalizedStringResource {
+        switch reason {
+        case .noDevice: "Automatic mode can’t arm the alarm: there is no active presence device."
+        case .silentDevices:
+            "Automatic mode can’t arm the alarm: the presence devices have been silent for too long."
+        case .locationUnknown: "Automatic mode can’t arm the alarm: it isn’t known whether everyone is away."
+        case .memberNotCounted:
+            "Automatic mode can’t arm the alarm: someone who used to be counted no longer is."
+        case .unknown: "Automatic mode can’t arm the alarm right now."
+        }
+    }
+
+    /// What it means that Auto doesn't count a member. With nobody counted the reasons don't matter.
+    static func uncounted(_ status: AlarmUncountedStatus, nobodyCounted: Bool) -> LocalizedStringResource {
+        switch nobodyCounted ? .unknown : status {
+        case .missing:
+            "Their phone no longer reports whether they’re home. Automatic mode won’t arm the alarm until it does or a manager leaves them out."
+        case .held:
+            "Their phone stopped reporting while the alarm was armed. Automatic mode can still arm the alarm without them until a counted person comes home or the mode is changed."
+        case .leftOut: "Left out by a manager. Automatic mode can arm the alarm even while they’re home."
+        case .neverCounted:
+            "They’ve never had a phone that counts. Automatic mode can arm the alarm even while they’re home."
+        case .unknown: "Automatic mode doesn’t check whether they’re home."
+        }
+    }
+
+    static func leaveOutTitle(_ choice: AlarmLeaveOut) -> LocalizedStringResource {
+        choice.leftOut ? "Leave \(choice.username) out?" : "Stop leaving \(choice.username) out?"
+    }
+
+    /// Either choice can change at once whether the alarm is armed.
+    static func leaveOutMessage(_ choice: AlarmLeaveOut) -> LocalizedStringResource {
+        choice.leftOut
+            ? "Automatic mode will arm the alarm without checking whether they’re home, possibly right away. If they’re home then, they can set it off."
+            : "If the alarm is armed, this can turn it off, and automatic mode may not arm it again until their phone is counted."
+    }
+
     static func presence(_ presence: PresenceState) -> LocalizedStringResource {
         switch presence {
         case .home: "At home"

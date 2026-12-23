@@ -114,6 +114,18 @@ extension APIClient: AlarmAPI, AlarmPushAPI {
         return result.acknowledged
     }
 
+    func leaveAlarmMemberOut(_ choice: AlarmLeaveOut, at target: AlarmSessionTarget) async throws {
+        let result = try await alarmCall {
+            try await alarmClient(target).leaveAlarmMemberOut(
+                headers: .init(xHestiaContractVersion: AlarmContract.membersVersion),
+                body: .json(.init(leftOut: choice.leftOut, username: choice.username))
+            ).ok.body.json
+        }
+        guard result.ok, result.username == choice.username, result.leftOut == choice.leftOut else {
+            throw AlarmAPIError.transient
+        }
+    }
+
     func registerAlarmPush(_ registration: AlarmPushRegistration, at target: AlarmSessionTarget) async throws {
         let request = AlarmPushRegisterRequestWire(deviceInstallId: registration.installID, provider: "apns",
                                                    token: registration.token, env: registration.environment.rawValue,

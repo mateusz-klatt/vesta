@@ -92,6 +92,9 @@ struct BearerAuthMiddleware: ClientMiddleware {
             request.headerFields[contractHeader] = legacyPush ? AlarmContract.pushVersion : AlarmContract.pushRegistrationVersion
         case Operations.AckAllAlarmEvents.id, Operations.ListAlarmEvents.id:
             request.headerFields[contractHeader] = AlarmContract.memberAccessProbeVersion
+        case Operations.GetAlarmStatus.id:
+            // Only adds fields. An older hestia ignores a version it doesn't know here.
+            request.headerFields[contractHeader] = AlarmContract.membersVersion
         default:
             break
         }

@@ -12,6 +12,7 @@ struct AlarmView: View {
                     statusSection(status)
                     modeSection(status)
                     if !status.members.isEmpty { membersSection(status) }
+                    if !status.uncountedInAuto.isEmpty { uncountedSection(status) }
                 }
                 if store.showsPresenceDevices { devicesSection }
                 eventsSection
@@ -52,6 +53,17 @@ struct AlarmView: View {
                 }
                 Button("Cancel", role: .cancel) { store.cancelPendingMode() }
             }
+            .alert(
+                store.pendingLeaveOut.map { Text(AlarmPresentation.leaveOutTitle($0)) } ?? Text("Leave out"),
+                isPresented: Binding(get: { store.isConfirmingLeaveOut },
+                                     set: { if !$0 { store.cancelLeaveOut() } }),
+                presenting: store.pendingLeaveOut
+            ) { choice in
+                Button(choice.leftOut ? "Leave out" : "Don’t leave out") { store.confirmLeaveOut(choice) }
+                Button("Cancel", role: .cancel) { store.cancelLeaveOut() }
+            } message: { choice in
+                Text(AlarmPresentation.leaveOutMessage(choice))
+            }
             .alert("Acknowledge all",
                    isPresented: Binding(get: { store.isConfirmingAckAll },
                                         set: { if !$0 { store.cancelAcknowledgeAll() } }),
@@ -79,6 +91,11 @@ struct AlarmView: View {
             .accessibilityIdentifier("alarm.armed")
             Text(AlarmPresentation.household(status.household))
                 .foregroundStyle(Theme.textSecondary)
+            if let reason = status.idleReason {
+                Text(AlarmPresentation.idle(reason))
+                    .font(.footnote).foregroundStyle(Theme.textSecondary)
+                    .accessibilityIdentifier("alarm.idle")
+            }
         }
     }
 
@@ -113,6 +130,36 @@ struct AlarmView: View {
                 } label: {
                     Text(verbatim: member.username)
                 }
+            }
+        }
+    }
+
+    /// The sentences are long, so the button stands below them.
+    private func uncountedSection(_ status: AlarmStatusWire) -> some View {
+        Section {
+            ForEach(status.uncountedInAuto, id: \.username) { member in
+                VStack(alignment: .leading, spacing: 8) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(verbatim: member.username)
+                        Text(AlarmPresentation.uncounted(member.status, nobodyCounted: status.isNobodyCounted))
+                            .font(.footnote).foregroundStyle(Theme.textSecondary)
+                    }
+                    .accessibilityElement(children: .combine)
+                    if let choice = store.leaveOutChoice(for: member) {
+                        Button(choice.leftOut ? "Leave out" : "Don’t leave out") { store.requestLeaveOut(choice) }
+                            .buttonStyle(.bordered)
+                            .disabled(store.changingMember != nil)
+                    }
+                }
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("alarm.uncounted")
+            }
+        } header: {
+            Text("Not counted in automatic mode")
+        } footer: {
+            // Choosing Automatic while it is on ends no hold, so say what does.
+            if status.canStartAfresh {
+                Text("To start afresh, switch to Disarmed and back to Automatic. Automatic mode then waits until these people are counted again or left out.")
             }
         }
     }

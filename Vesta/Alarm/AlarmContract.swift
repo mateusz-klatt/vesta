@@ -1,7 +1,8 @@
 import Foundation
 
 /// hestia's away-alarm screen and push registration (#436, #441, contract 0.91.0).
-/// Status, mode, and single-event ack take the actor's session and no contract header.
+/// Mode and single-event ack take the actor's session and no contract header. The status asks for the members
+/// that Auto doesn't count (hestia #525); an older hestia leaves them out.
 /// `POST`/`DELETE /api/alarm/push-token` require `X-Hestia-Contract-Version` ≥ 0.91.0.
 /// The live `alarm` SSE frame is sent only to clients that negotiate ≥ 0.90.0.
 enum AlarmContract {
@@ -9,6 +10,7 @@ enum AlarmContract {
     static let pushRegistrationVersion = "0.102.0"
     static let liveEventVersion = "0.90.0"
     static let memberAccessProbeVersion = "0.103.0"
+    static let membersVersion = "0.104.0"
     static let eventsPageSize = 50
 }
 
@@ -29,6 +31,27 @@ enum AlarmHousehold: String, Codable, Hashable, Sendable, APIResponseStringEnum 
     case empty, occupied, unknown
 }
 
+/// Why Auto can't arm the alarm. Future values degrade to `.unknown`.
+enum AlarmIdleReason: String, Codable, Hashable, Sendable, APIResponseStringEnum {
+    case noDevice = "no_device"
+    case silentDevices = "silent_devices"
+    case locationUnknown = "location_unknown"
+    case memberNotCounted = "member_not_counted"
+    case unknown
+}
+
+/// Why Auto doesn't count a member. Future values degrade to `.unknown`: not counted.
+enum AlarmUncountedStatus: String, Codable, Hashable, Sendable, APIResponseStringEnum {
+    /// Counted before, so Auto doesn't arm until they are counted again or left out.
+    case missing
+    /// Dropped out while the alarm was armed, so Auto can stay armed or arm again without them.
+    case held
+    /// A manager confirmed that Auto may arm without them.
+    case leftOut = "left_out"
+    case neverCounted = "never_counted"
+    case unknown
+}
+
 enum AlarmEventKind: String, Codable, Hashable, Sendable, APIResponseStringEnum {
     case door, motion, unknown
 }
@@ -40,6 +63,11 @@ enum AlarmEventState: String, Codable, Hashable, Sendable, APIResponseStringEnum
 struct AlarmMemberPresenceWire: Codable, Hashable, Sendable {
     let username: String
     let presence: PresenceState
+}
+
+struct AlarmUncountedMemberWire: Codable, Hashable, Sendable {
+    let username: String
+    let status: AlarmUncountedStatus
 }
 
 struct AlarmEventRecordWire: Codable, Hashable, Sendable, Identifiable {
@@ -103,6 +131,10 @@ struct AlarmStatusWire: Codable, Hashable, Sendable {
     let household: AlarmHousehold
     let members: [AlarmMemberPresenceWire]
     let lastEvent: AlarmEventRecordWire?
+    /// Nil in another mode, while Auto can arm, and from an older hestia.
+    var autoIdleReason: AlarmIdleReason?
+    /// Nil from an older hestia. They matter only in Auto.
+    var uncountedMembers: [AlarmUncountedMemberWire]?
 
     enum CodingKeys: String, CodingKey {
         case mode, household, members
@@ -110,7 +142,18 @@ struct AlarmStatusWire: Codable, Hashable, Sendable {
         case modeSetAt = "mode_set_at"
         case effectiveArmed = "effective_armed"
         case lastEvent = "last_event"
+        case autoIdleReason = "auto_idle_reason"
+        case uncountedMembers = "uncounted_members"
     }
+
+    /// Why Auto can't arm the alarm right now.
+    var idleReason: AlarmIdleReason? { mode == .auto ? autoIdleReason : nil }
+    /// The members Auto arms or waits without.
+    var uncountedInAuto: [AlarmUncountedMemberWire] { mode == .auto ? uncountedMembers ?? [] : [] }
+    /// With nobody counted Auto can't arm, whoever is left out.
+    var isNobodyCounted: Bool { members.isEmpty }
+    /// Changing the mode ends a hold: Auto then waits for the member again.
+    var canStartAfresh: Bool { !isNobodyCounted && uncountedInAuto.contains { $0.status == .held } }
 }
 
 struct AlarmEventsPageWire: Codable, Hashable, Sendable {
@@ -221,6 +264,12 @@ struct AlarmPushRegistration: Equatable, Sendable {
     var registrationID: String? = nil
 }
 
+/// A manager's choice about a member Auto doesn't count: let it arm without them, or take that back.
+struct AlarmLeaveOut: Hashable, Sendable {
+    let username: String
+    let leftOut: Bool
+}
+
 protocol AlarmAPI: Sendable {
     func alarmStatus(at target: AlarmSessionTarget) async throws -> AlarmStatusWire
     func alarmEvents(cursor: String?, limit: Int, at target: AlarmSessionTarget) async throws -> AlarmEventsPageWire
@@ -228,9 +277,15 @@ protocol AlarmAPI: Sendable {
     func acknowledgeAlarmEvent(id: String, at target: AlarmSessionTarget) async throws -> AlarmEventRecordWire
     /// The number of events hestia acknowledged.
     func acknowledgeAllAlarmEvents(through id: String, at target: AlarmSessionTarget) async throws -> Int
+    /// Either choice can arm or disarm the alarm at once: the next status says whether it did.
+    func leaveAlarmMemberOut(_ choice: AlarmLeaveOut, at target: AlarmSessionTarget) async throws
 }
 
 extension AlarmAPI {
+    func leaveAlarmMemberOut(_ choice: AlarmLeaveOut, at target: AlarmSessionTarget) async throws {
+        throw AlarmAPIError.unavailable
+    }
+
     func acknowledgeAllAlarmEvents(through id: String, at target: AlarmSessionTarget) async throws -> Int {
         throw AlarmAPIError.ackAllUnsupported
     }

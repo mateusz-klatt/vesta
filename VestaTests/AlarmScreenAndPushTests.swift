@@ -56,10 +56,20 @@ private enum AlarmFixture {
                              fireAt: state == .fired ? fireAt : nil)
     }
 
-    static func status(mode: AlarmMode = .auto, lastEvent: AlarmEventRecordWire? = nil) -> AlarmStatusWire {
+    static func status(mode: AlarmMode = .auto, lastEvent: AlarmEventRecordWire? = nil,
+                       members: [AlarmMemberPresenceWire] = [.init(username: "owner", presence: .home)],
+                       idle: AlarmIdleReason? = nil, uncounted: [AlarmUncountedMemberWire]? = nil) -> AlarmStatusWire {
         AlarmStatusWire(mode: mode, modeSetBy: "owner", modeSetAt: 1_765_000_000, effectiveArmed: mode == .armed,
-                        household: .occupied, members: [.init(username: "owner", presence: .home)], lastEvent: lastEvent)
+                        household: .occupied, members: members, lastEvent: lastEvent,
+                        autoIdleReason: idle, uncountedMembers: uncounted)
     }
+
+    /// One member for every reason why Auto doesn't count somebody.
+    static let uncounted: [AlarmUncountedMemberWire] = [
+        .init(username: "gone", status: .missing), .init(username: "kept", status: .held),
+        .init(username: "excused", status: .leftOut), .init(username: "phoneless", status: .neverCounted),
+        .init(username: "future", status: .unknown),
+    ]
 }
 
 /// One ordered log across the API stub and the notification seam.
@@ -122,6 +132,7 @@ private actor AlarmAPIStub: AlarmAPI, AlarmPushAPI, AlarmDevicesAPI {
     var modernPushError: AlarmAPIError?
     var modernDeleteError: AlarmAPIError?
     var ackAllError: AlarmAPIError?
+    var leaveOutError: AlarmAPIError?
     var acknowledgedCount = 1
     private(set) var registrations: [(AlarmPushRegistration, AlarmSessionTarget)] = []
     private(set) var unregistrations: [(String, AlarmSessionTarget)] = []
@@ -133,6 +144,7 @@ private actor AlarmAPIStub: AlarmAPI, AlarmPushAPI, AlarmDevicesAPI {
     let deleteGate = Gate()
     let registerGate = Gate()
     let ackAllGate = Gate()
+    let leaveOutGate = Gate()
     let statusGate = Gate()
     let eventsGate = Gate()
     private var gatedCursor: String?
@@ -156,6 +168,7 @@ private actor AlarmAPIStub: AlarmAPI, AlarmPushAPI, AlarmDevicesAPI {
     func setModernPushError(_ error: AlarmAPIError?) { modernPushError = error }
     func setModernDeleteError(_ error: AlarmAPIError?) { modernDeleteError = error }
     func setAckAllError(_ error: AlarmAPIError?) { ackAllError = error }
+    func setLeaveOutError(_ error: AlarmAPIError?) { leaveOutError = error }
     func setAcknowledgedCount(_ count: Int) { acknowledgedCount = count }
 
     func alarmStatus(at target: AlarmSessionTarget) async throws -> AlarmStatusWire {
@@ -205,6 +218,12 @@ private actor AlarmAPIStub: AlarmAPI, AlarmPushAPI, AlarmDevicesAPI {
         await ackAllGate.passIfArmed()
         if let ackAllError { throw ackAllError }
         return acknowledgedCount
+    }
+
+    func leaveAlarmMemberOut(_ choice: AlarmLeaveOut, at target: AlarmSessionTarget) async throws {
+        log.append("POST leave-out \(choice.username) \(choice.leftOut)")
+        await leaveOutGate.passIfArmed()
+        if let leaveOutError { throw leaveOutError }
     }
 
     func registerAlarmPush(_ registration: AlarmPushRegistration, at target: AlarmSessionTarget) async throws {
@@ -988,11 +1007,13 @@ final class AlarmStoreTests: XCTestCase {
     private var unauthorized = 0
     private var accessRevision = 0
     private var supportsMemberContract = false
+    private var manages = true
 
     override func setUp() async throws {
         log = CallLog()
         api = AlarmAPIStub(log: log)
         control = true
+        manages = true
         current = true
         forbidden = 0
         unauthorized = 0
@@ -1007,6 +1028,19 @@ final class AlarmStoreTests: XCTestCase {
                    onForbidden: { [unowned self] in forbidden += 1 }, onUnauthorized: { [unowned self] in unauthorized += 1 },
                    supportsMemberContract: { [unowned self] in supportsMemberContract },
                    controlGeneration: { [unowned self] in accessRevision })
+    }
+
+    /// A screen whose user may also manage presence devices and members.
+    private func makeManagerStore() async -> AlarmStore {
+        let devices = AlarmDevicesStore(api: api, target: AlarmFixture.target,
+                                        canManage: { [unowned self] in control && manages })
+        let store = AlarmStore(api: api, target: AlarmFixture.target, pageSize: 2,
+                               canControl: { [unowned self] in control }, isCurrent: { [unowned self] in current },
+                               onForbidden: { [unowned self] in forbidden += 1 },
+                               onUnauthorized: { [unowned self] in unauthorized += 1 }, devices: devices)
+        await api.setStatus(.success(AlarmFixture.status(uncounted: AlarmFixture.uncounted)))
+        await store.load()
+        return store
     }
 
     func testAckAllRequiresNegotiationControlAndAnUnacknowledgedFire() async {
@@ -1778,6 +1812,191 @@ final class AlarmStoreTests: XCTestCase {
         XCTAssertEqual(store.status?.mode, .auto)
     }
 
+    // MARK: Members that Auto doesn't count
+
+    private func choices(_ store: AlarmStore) -> [Bool?] {
+        AlarmFixture.uncounted.map { store.leaveOutChoice(for: $0)?.leftOut }
+    }
+
+    func testOnlyMembersWhoHoldAutoBackOrWereLeftOutHaveAButton() async throws {
+        let store = await makeManagerStore()
+        XCTAssertEqual(choices(store), [true, true, false, nil, nil])
+        XCTAssertEqual(store.leaveOutChoice(for: AlarmFixture.uncounted[0]), .init(username: "gone", leftOut: true))
+
+        await api.setStatus(.success(AlarmFixture.status(members: [], uncounted: AlarmFixture.uncounted)))
+        await store.load()
+        XCTAssertEqual(choices(store), [nil, nil, false, nil, nil],
+                       "With nobody counted, leaving somebody out changes nothing")
+    }
+
+    func testAMemberIsLeftOutOnlyAfterTheQuestionAndWithBothGrants() async throws {
+        let store = await makeManagerStore()
+        let choice = AlarmLeaveOut(username: "gone", leftOut: true)
+        manages = false
+        XCTAssertEqual(choices(store), [nil, nil, nil, nil, nil], "Needs system.manage_users")
+        store.requestLeaveOut(choice)
+        XCTAssertNil(store.pendingLeaveOut)
+        XCTAssertNil(store.confirmLeaveOut(choice))
+
+        manages = true
+        store.requestLeaveOut(choice)
+        XCTAssertEqual(store.pendingLeaveOut, choice)
+        XCTAssertTrue(store.isConfirmingLeaveOut)
+        control = false
+        XCTAssertFalse(store.isConfirmingLeaveOut, "The question goes away with the grant")
+        XCTAssertNil(store.confirmLeaveOut(choice), "Needs alarm.control")
+
+        control = true
+        store.requestLeaveOut(choice)
+        store.cancelLeaveOut()
+        XCTAssertFalse(store.isConfirmingLeaveOut)
+        XCTAssertEqual(log.count("POST leave-out"), 0)
+
+        await store.confirmLeaveOut(choice)?.value
+        await store.confirmLeaveOut(.init(username: "excused", leftOut: false))?.value
+        XCTAssertEqual(log.all.filter { $0.hasPrefix("POST") }, ["POST leave-out gone true", "POST leave-out excused false"])
+    }
+
+    func testAChoiceIsSentOnceAndTheStatusAfterItIsShown() async throws {
+        let store = await makeManagerStore()
+        let choice = AlarmLeaveOut(username: "gone", leftOut: true)
+        store.requestLeaveOut(choice)
+        await api.leaveOutGate.arm()
+        // SwiftUI dismisses around the button action, before any task of its own can run.
+        store.cancelLeaveOut()
+        let sent = store.confirmLeaveOut(choice)
+        XCTAssertEqual(store.changingMember, "gone", "Reserved synchronously")
+        XCTAssertNil(store.confirmLeaveOut(choice), "A second tap is refused")
+        XCTAssertNil(store.confirmLeaveOut(.init(username: "kept", leftOut: true)), "And so is another member")
+        store.requestLeaveOut(choice)
+        XCTAssertNil(store.pendingLeaveOut)
+
+        try await waitUntil("in flight") { await self.api.leaveOutGate.isWaiting }
+        await api.statusGate.arm()
+        let armed = AlarmStatusWire(mode: .auto, modeSetBy: nil, modeSetAt: 1, effectiveArmed: true, household: .empty,
+                                    members: [.init(username: "owner", presence: .away)], lastEvent: nil,
+                                    uncountedMembers: [.init(username: "gone", status: .leftOut)])
+        await api.setStatus(.success(armed))
+        await api.leaveOutGate.release()
+        try await waitUntil("read again") { await self.api.statusGate.isWaiting }
+        XCTAssertEqual(store.changingMember, "gone", "The buttons wait for the new list")
+        await api.statusGate.release()
+        await sent?.value
+        XCTAssertNil(store.changingMember)
+        XCTAssertEqual(store.status, armed, "Leaving somebody out can arm the alarm at once")
+        XCTAssertEqual(log.count("POST leave-out"), 1)
+        XCTAssertNil(store.failure)
+    }
+
+    func testAStaleChoiceReadsTheListWithoutANotice() async throws {
+        for error in [AlarmAPIError.conflict, .notFound] {
+            let store = await makeManagerStore()
+            let loads = await api.statusLoads
+            await api.setLeaveOutError(error)
+            await store.confirmLeaveOut(.init(username: "gone", leftOut: true))?.value
+            let after = await api.statusLoads
+            XCTAssertEqual(after, loads + 1, "\(error)")
+            XCTAssertNil(store.failure, "\(error)")
+            XCTAssertNil(store.changingMember, "\(error)")
+        }
+    }
+
+    func testAFailedChoiceSaysSoAndIsReadAgainOnlyIfItMayHaveBeenSaved() async throws {
+        let cases: [(AlarmAPIError, AlarmStore.Failure?, Int)] = [
+            (.transient, .member, 1), (.unavailable, .member, 1),
+            (.rejected, .member, 0), (.rateLimited(retryAfter: 3), .rateLimited, 0),
+            (.forbidden, .memberRefused, 0), (.unauthorized, nil, 0),
+        ]
+        for (error, failure, reads) in cases {
+            let store = await makeManagerStore()
+            let loads = await api.statusLoads
+            await api.setLeaveOutError(error)
+            await store.confirmLeaveOut(.init(username: "gone", leftOut: true))?.value
+            let after = await api.statusLoads
+            XCTAssertEqual(after - loads, reads, "\(error)")
+            XCTAssertEqual(store.failure, failure, "\(error)")
+            XCTAssertNil(store.changingMember, "\(error)")
+            XCTAssertNotNil(store.status, "\(error): the screen stays")
+        }
+        XCTAssertEqual(forbidden, 1)
+        XCTAssertEqual(unauthorized, 1)
+        XCTAssertEqual(AlarmStore.Failure.member.message.key, "Couldn’t save the change. Try again.")
+        XCTAssertEqual(AlarmStore.Failure.memberRefused.message.key, "The server refused the change.")
+    }
+
+    func testASavedChoiceClearsOnlyItsOwnNotice() async throws {
+        let store = await makeManagerStore()
+        let choice = AlarmLeaveOut(username: "gone", leftOut: true)
+        await api.setLeaveOutError(.forbidden)
+        await store.confirmLeaveOut(choice)?.value
+        XCTAssertEqual(store.failure, .memberRefused)
+        await api.setLeaveOutError(nil)
+        await store.confirmLeaveOut(choice)?.value
+        XCTAssertNil(store.failure)
+
+        await api.setModeError(.forbidden)
+        await store.setMode(.armed)
+        await store.confirmLeaveOut(choice)?.value
+        XCTAssertEqual(store.failure, .modeRefused)
+    }
+
+    func testClosingTheScreenOrLosingAccessEndsAChoice() async throws {
+        let choice = AlarmLeaveOut(username: "gone", leftOut: true)
+        let closed = await makeManagerStore()
+        closed.requestLeaveOut(choice)
+        let unsent = closed.confirmLeaveOut(choice)
+        closed.requestLeaveOut(choice)
+        closed.clear()
+        await unsent?.value
+        XCTAssertNil(closed.pendingLeaveOut)
+        XCTAssertNil(closed.changingMember)
+        XCTAssertEqual(log.count("POST leave-out"), 0, "Closed before sending")
+        XCTAssertEqual(choices(closed), [nil, nil, nil, nil, nil])
+
+        let late = await makeManagerStore()
+        await api.leaveOutGate.arm()
+        let pending = late.confirmLeaveOut(choice)
+        try await waitUntil("in flight") { await self.api.leaveOutGate.isWaiting }
+        let loads = await api.statusLoads
+        late.clear()
+        await api.leaveOutGate.release()
+        await pending?.value
+        let after = await api.statusLoads
+        XCTAssertEqual(after, loads, "An answer after closing reads nothing")
+
+        let refused = await makeManagerStore()
+        refused.requestLeaveOut(choice)
+        await api.setStatus(.failure(.forbidden))
+        await refused.load()
+        XCTAssertNil(refused.pendingLeaveOut, "The refused read took the list away")
+    }
+
+    func testAChangedModeKeepsTheUncountedMembersAndDropsTheOldReason() async throws {
+        let store = await makeManagerStore()
+        await api.setStatus(.success(AlarmFixture.status(idle: .memberNotCounted, uncounted: AlarmFixture.uncounted)))
+        await store.load()
+        XCTAssertEqual(store.status?.idleReason, .memberNotCounted)
+        await api.statusGate.arm()
+        let change = Task { await store.setMode(.disarmed) }
+        try await waitUntil("mode applied") { store.status?.mode == .disarmed }
+        XCTAssertNil(store.status?.autoIdleReason)
+        XCTAssertEqual(store.status?.uncountedMembers, AlarmFixture.uncounted)
+        XCTAssertEqual(store.status?.uncountedInAuto, [], "They matter only in Auto")
+        await api.statusGate.release()
+        await change.value
+    }
+
+    func testAnAcknowledgementKeepsTheReasonAndTheUncountedMembers() async throws {
+        let store = await makeManagerStore()
+        await api.setStatus(.success(AlarmFixture.status(lastEvent: AlarmFixture.event("e1"), idle: .silentDevices,
+                                                         uncounted: AlarmFixture.uncounted)))
+        await store.load()
+        await store.acknowledge(AlarmFixture.event("e1"))
+        XCTAssertEqual(store.status?.lastEvent?.isAcknowledged, true)
+        XCTAssertEqual(store.status?.idleReason, .silentDevices)
+        XCTAssertEqual(store.status?.uncountedInAuto, AlarmFixture.uncounted)
+    }
+
     func testAcknowledgeDoubleTapSendsOnceAndUpdatesTheEvent() async throws {
         await api.setStatus(.success(AlarmFixture.status(lastEvent: AlarmFixture.event("e1"))))
         let store = makeStore()
@@ -1886,6 +2105,61 @@ final class AlarmWireTests: XCTestCase {
         XCTAssertNil(page.nextCursor)
     }
 
+    func testUncountedMembersAndTheIdleReasonDecodeAndMatterOnlyInAuto() throws {
+        func status(_ fields: String, mode: String = "auto") throws -> AlarmStatusWire {
+            try JSONDecoder().decode(AlarmStatusWire.self, from: Data("""
+            {"mode":"\(mode)","mode_set_by":null,"mode_set_at":1,"effective_armed":false,"household":"unknown",
+             "members":[{"username":"owner","presence":"home"}],"last_event":null\(fields)}
+            """.utf8))
+        }
+        let listed = #","auto_idle_reason":"member_not_counted","uncounted_members":[{"username":"gone","status":"missing"},"#
+            + #"{"username":"kept","status":"held"},{"username":"excused","status":"left_out"},"#
+            + #"{"username":"phoneless","status":"never_counted"},{"username":"future","status":"on_holiday"}]"#
+        let current = try status(listed)
+        XCTAssertEqual(current.idleReason, .memberNotCounted)
+        XCTAssertEqual(current.uncountedInAuto, AlarmFixture.uncounted, "An unknown status still means not counted")
+        XCTAssertFalse(current.isNobodyCounted)
+        XCTAssertTrue(current.canStartAfresh)
+
+        for mode in ["armed", "disarmed", "vacation"] {
+            let other = try status(listed, mode: mode)
+            XCTAssertNil(other.idleReason, mode)
+            XCTAssertEqual(other.uncountedInAuto, [], mode)
+            XCTAssertFalse(other.canStartAfresh, mode)
+        }
+        for (value, reason) in [("no_device", AlarmIdleReason.noDevice), ("silent_devices", .silentDevices),
+                                ("location_unknown", .locationUnknown), ("something_new", .unknown)] {
+            XCTAssertEqual(try status(#","auto_idle_reason":"\#(value)""#).idleReason, reason)
+        }
+        let armable = try status(#","auto_idle_reason":null,"uncounted_members":[]"#)
+        XCTAssertNil(armable.idleReason)
+        XCTAssertEqual(armable.uncountedInAuto, [])
+        let older = try status("")
+        XCTAssertNil(older.idleReason)
+        XCTAssertNil(older.uncountedMembers)
+        XCTAssertEqual(older.uncountedInAuto, [])
+        XCTAssertFalse(older.canStartAfresh)
+        let missing = try status(#","uncounted_members":[{"username":"gone","status":"missing"}]"#)
+        XCTAssertFalse(missing.canStartAfresh, "Only a hold ends with the mode")
+        XCTAssertFalse(AlarmFixture.status(members: [], uncounted: AlarmFixture.uncounted).canStartAfresh,
+                       "With nobody counted there is nothing to wait for")
+    }
+
+    func testEveryReasonAndUncountedStatusHasItsOwnText() {
+        let reasons = [AlarmIdleReason.noDevice, .silentDevices, .locationUnknown, .memberNotCounted, .unknown]
+        XCTAssertEqual(Set(reasons.map { AlarmPresentation.idle($0).key }).count, reasons.count)
+        let states = [AlarmUncountedStatus.missing, .held, .leftOut, .neverCounted, .unknown]
+        XCTAssertEqual(Set(states.map { AlarmPresentation.uncounted($0, nobodyCounted: false).key }).count, states.count)
+        XCTAssertEqual(Set(states.map { AlarmPresentation.uncounted($0, nobodyCounted: true).key }),
+                       ["Automatic mode doesn’t check whether they’re home."], "The reasons don't matter then")
+
+        let out = AlarmLeaveOut(username: "gone", leftOut: true), back = AlarmLeaveOut(username: "gone", leftOut: false)
+        XCTAssertEqual(AlarmPresentation.leaveOutTitle(out).key, "Leave %@ out?")
+        XCTAssertEqual(AlarmPresentation.leaveOutTitle(back).key, "Stop leaving %@ out?")
+        XCTAssertTrue(AlarmPresentation.leaveOutMessage(out).key.hasPrefix("Automatic mode will arm the alarm"))
+        XCTAssertTrue(AlarmPresentation.leaveOutMessage(back).key.hasPrefix("If the alarm is armed, this can turn it off"))
+    }
+
     func testPresentationCoversEveryValue() {
         for mode in [AlarmMode.auto, .armed, .disarmed, .unknown] { XCTAssertFalse(AlarmPresentation.mode(mode).key.isEmpty) }
         for value in [AlarmHousehold.empty, .occupied, .unknown] { XCTAssertFalse(AlarmPresentation.household(value).key.isEmpty) }
@@ -1927,6 +2201,7 @@ private final class AlarmTransport: ClientTransport, @unchecked Sendable {
     var featuresJSON: String?
     var memberProbeResponse: (status: Int, json: String)?
     var routeResponse: (@Sendable (Record) -> (status: Int, json: String)?)?
+    var onBody: (@Sendable (Data) -> Void)?
 
     var records: [Record] { lock.withLock { recorded } }
 
@@ -1934,6 +2209,7 @@ private final class AlarmTransport: ClientTransport, @unchecked Sendable {
         var decoded: [String: String] = [:]
         if let body {
             let data = try await Data(collecting: body, upTo: 4096)
+            onBody?(data)
             decoded = (try? JSONDecoder().decode([String: String].self, from: data)) ?? [:]
         }
         let record = Record(method: request.method, path: request.path, authorization: request.headerFields[.authorization],
@@ -2091,7 +2367,7 @@ final class AlarmClientTests: XCTestCase {
                                          "registration_id": AlarmFixture.registrationID])
     }
 
-    func testScreenRequestsCarryNoContractHeaderAndDecode() async throws {
+    func testScreenRequestsCarryTheirContractHeaderAndDecode() async throws {
         let transport = AlarmTransport()
         let client = APIClient(transport: transport)
         transport.json = AlarmFixture.statusJSON
@@ -2111,10 +2387,61 @@ final class AlarmClientTests: XCTestCase {
         XCTAssertEqual(records.map(\.path), ["/api/alarm/status", "/api/alarm/events?limit=50&cursor=c1",
                                              "/api/alarm/mode", "/api/alarm/events/ack"])
         XCTAssertEqual(records.map(\.method), [.get, .get, .put, .post])
-        XCTAssertEqual(records.map(\.contract), [nil, "0.103.0", nil, nil], "Only the event list asks for fire_at")
+        XCTAssertEqual(records.map(\.contract), ["0.104.0", "0.103.0", nil, nil],
+                       "The status asks for the members that don't count, the event list for fire_at")
         XCTAssertTrue(records.allSatisfy { $0.cookie == nil })
         XCTAssertEqual(records[2].body, ["mode": "armed"])
         XCTAssertEqual(records[3].body, ["id": "e1"])
+    }
+
+    func testLeavingAMemberOutSendsTheChoiceAndChecksTheAnswer() async throws {
+        let bodies = Locked<[String]>([])
+        let transport = AlarmTransport()
+        transport.onBody = { data in bodies.withLock { $0.append(String(decoding: data, as: UTF8.self)) } }
+        let client = APIClient(transport: transport)
+        let choice = AlarmLeaveOut(username: "gone", leftOut: true)
+        transport.json = #"{"ok":true,"username":"gone","left_out":true,"effective_armed":true}"#
+        try await client.leaveAlarmMemberOut(choice, at: AlarmFixture.target)
+        let record = try XCTUnwrap(transport.records.first)
+        XCTAssertEqual(record.method, .post)
+        XCTAssertEqual(record.path, "/api/alarm/members/leave-out")
+        XCTAssertEqual(record.contract, "0.104.0")
+        XCTAssertEqual(record.authorization, "Bearer \(AlarmFixture.sessionToken)")
+        let sent = try XCTUnwrap(bodies.withLock { $0.first })
+        XCTAssertEqual(try JSONSerialization.jsonObject(with: Data(sent.utf8)) as? NSDictionary,
+                       ["username": "gone", "left_out": true])
+
+        for answer in [#"{"ok":true,"username":"other","left_out":true,"effective_armed":false}"#,
+                       #"{"ok":true,"username":"gone","left_out":false,"effective_armed":false}"#,
+                       #"{"ok":false,"username":"gone","left_out":true,"effective_armed":false}"#, "{}"] {
+            transport.json = answer
+            await assertLeaveOut(client, choice, throws: .transient, answer)
+        }
+        let refusals: [(Int, String, AlarmAPIError)] = [
+            (400, "contract_version_invalid", .unavailable), (400, "alarm_invalid_request", .rejected),
+            (401, "auth_required", .unauthorized), (403, "permission_denied", .forbidden),
+            (404, "not_found", .unavailable), (404, "alarm_member_missing", .notFound),
+            (409, "alarm_member_counted", .conflict), (409, "alarm_member_never_counted", .conflict),
+            (503, "unavailable", .transient),
+        ]
+        for (status, error, expected) in refusals {
+            transport.status = status
+            transport.json = #"{"ok":false,"error":"\#(error)"}"#
+            await assertLeaveOut(client, choice, throws: expected, "\(status) \(error)")
+        }
+        transport.status = 429
+        transport.retryAfter = "7"
+        await assertLeaveOut(client, choice, throws: .rateLimited(retryAfter: 7), "429")
+    }
+
+    private func assertLeaveOut(_ client: APIClient, _ choice: AlarmLeaveOut, throws expected: AlarmAPIError,
+                                _ message: String, line: UInt = #line) async {
+        do {
+            try await client.leaveAlarmMemberOut(choice, at: AlarmFixture.target)
+            XCTFail("Should throw: \(message)", line: line)
+        } catch {
+            XCTAssertEqual(error as? AlarmAPIError, expected, message, line: line)
+        }
     }
 
     func testFailuresMapBeforeDecoding() async throws {
