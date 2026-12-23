@@ -127,7 +127,7 @@ struct AlarmStatusWire: Codable, Hashable, Sendable {
     let mode: AlarmMode
     let modeSetBy: String?
     let modeSetAt: Double
-    let effectiveArmed: Bool
+    var effectiveArmed: Bool
     let household: AlarmHousehold
     let members: [AlarmMemberPresenceWire]
     let lastEvent: AlarmEventRecordWire?
@@ -277,12 +277,12 @@ protocol AlarmAPI: Sendable {
     func acknowledgeAlarmEvent(id: String, at target: AlarmSessionTarget) async throws -> AlarmEventRecordWire
     /// The number of events hestia acknowledged.
     func acknowledgeAllAlarmEvents(through id: String, at target: AlarmSessionTarget) async throws -> Int
-    /// Either choice can arm or disarm the alarm at once: the next status says whether it did.
-    func leaveAlarmMemberOut(_ choice: AlarmLeaveOut, at target: AlarmSessionTarget) async throws
+    /// Whether the alarm is armed now: either choice can arm or disarm it at once.
+    func leaveAlarmMemberOut(_ choice: AlarmLeaveOut, at target: AlarmSessionTarget) async throws -> Bool
 }
 
 extension AlarmAPI {
-    func leaveAlarmMemberOut(_ choice: AlarmLeaveOut, at target: AlarmSessionTarget) async throws {
+    func leaveAlarmMemberOut(_ choice: AlarmLeaveOut, at target: AlarmSessionTarget) async throws -> Bool {
         throw AlarmAPIError.unavailable
     }
 

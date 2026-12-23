@@ -2034,7 +2034,10 @@ final class AppState {
             activeAlarmStore?.cancelPendingMode()
             activeAlarmStore?.cancelAcknowledgeAll()
         }
-        if !canManageAlarm { alarmDevices?.revokeAccess() }
+        if !canManageAlarm {
+            alarmDevices?.revokeAccess()
+            activeAlarmStore?.cancelLeaveOut()
+        }
         if !canViewAlarm {
             // An open screen does not just disappear: Home says why.
             if capabilities != nil, activeAlarmStore?.isCleared == false {
