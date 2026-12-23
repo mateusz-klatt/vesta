@@ -35,6 +35,7 @@ final class PresenceFirstLaunchTests: XCTestCase {
         location: LaunchPresenceLocation = LaunchPresenceLocation(),
         pairingAPI: any DevicePairingAPI = InertLaunchPairingAPI(),
         hasToken: Bool = true,
+        issued: [Permission] = [.presenceReport],
         interruptedClear: Bool = false,
         configurePresence: (inout PresenceDeviceRecord) -> Void = { _ in },
         sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
@@ -49,7 +50,7 @@ final class PresenceFirstLaunchTests: XCTestCase {
         if interruptedClear { try keychain.delete(.authoritative) }
         let tokens = MemoryDeviceTokenStore(hasToken ? StoredReceiptDeviceToken(
             server: origin, provenance: .exchanged, actor: "owner", owner: "owner",
-            ownerKey: String(repeating: "p", count: 43), issuedPermissions: [Permission.presenceReport.rawValue],
+            ownerKey: String(repeating: "p", count: 43), issuedPermissions: issued.map(\.rawValue),
             deviceScope: .device, credential: fakeDeviceToken
         ) : nil)
         let pairing = ReceiptPairing(api: pairingAPI, store: tokens, serverURL: { origin })
@@ -227,6 +228,43 @@ final class PresenceFirstLaunchTests: XCTestCase {
                 await launch.value
                 throw error
             }
+        }
+    }
+
+    func testColdLaunchReplacesATokenThatHasEnded() async throws {
+        // Nothing but the refused report asks for another token: this one has every permission the account can give it.
+        let pairing = HeldLaunchPairingAPI()
+        let capabilities = Capabilities(
+            user: "owner", installation: [.presenceReport, .iocView],
+            ownBudget: .init(permissions: [.budgetReceiptsAdd], canView: true,
+                             canUseReceipts: true, canManageDevices: true)
+        )
+        let harness = try await makeHarness(capabilities: capabilities, pairingAPI: pairing,
+                                            issued: [.budgetReceiptsAdd, .presenceReport])
+        harness.location.answer = .home
+        await harness.api.fail(with: [.expired])
+        await harness.mock.setDiscovery(ColdLaunchPresenceFixture.discovery)
+        await harness.mock.setHoldDiscovery()
+        harness.app.enterForeground()
+        let launch = Task { await harness.app.bootstrap() }
+
+        do {
+            try await waitUntil("discovery held") { await harness.mock.isDiscoveryHeld }
+            try await waitUntil("the token has ended") { harness.app.presence.reportingRefused }
+            XCTAssertEqual(harness.app.phase, .connecting)
+            await harness.mock.releaseDiscovery()
+            try await waitUntil("fresh exchange held") { await pairing.isHeld }
+            await pairing.release()
+            await launch.value
+            try await waitUntil("home accepted with the fresh token") { harness.app.presence.lastReported == .home }
+            let targets = await harness.api.targets
+            XCTAssertEqual(targets.map(\.credential), [fakeDeviceToken, pairing.replacement])
+        } catch {
+            launch.cancel()
+            await harness.mock.releaseDiscovery()
+            await pairing.release()
+            await launch.value
+            throw error
         }
     }
 
