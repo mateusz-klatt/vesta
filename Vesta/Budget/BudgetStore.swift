@@ -272,11 +272,14 @@ final class BudgetStore {
         return try await NativeAnalytics(overview: overview, categories: categories, charts: charts, balances: balances)
     }
 
-    private func loadBalances(isCurrentMonth: Bool) async -> Balances {
+    private func loadBalances(isCurrentMonth: Bool) async throws -> Balances {
         guard isCurrentMonth else { return .hidden }
         do {
             guard let money = try await api.money(), !money.sections.isEmpty else { return .hidden }
             return .loaded(money)
+        } catch where Self.isCancellation(error) {
+            // The whole load was given up, which says nothing about the balances.
+            throw error
         } catch {
             return .failed
         }
