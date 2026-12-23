@@ -56,6 +56,9 @@ final class PresenceReporter {
     @ObservationIgnored var target: @MainActor () -> PresenceReportTarget? = { nil }
     /// False once this session's capabilities are known to lack `presence.report`.
     @ObservationIgnored var isAllowed: @MainActor () -> Bool = { false }
+    /// hestia answered a report that the device token has ended, and the app is in the foreground. In the background
+    /// iOS could cut a pairing off and leave an enrollment that never reports.
+    @ObservationIgnored var onExpired: @MainActor (PresenceReportTarget) -> Void = { _ in }
 
     @ObservationIgnored private var generation = 0
     @ObservationIgnored private var revision = 0
@@ -171,6 +174,17 @@ final class PresenceReporter {
     private var isWatching: Bool { isMonitoringReady && !isUnpaired }
     private var isReportingAllowed: Bool {
         isEnabled && !isPaused && !withdrawn && pendingWithdrawal == nil && !isUnpaired && isAllowed()
+    }
+
+    /// hestia ended this iPhone's enrollment while the opt-in stayed on. Only the user may enroll it again,
+    /// by pairing or by opting in anew.
+    var isRemoved: Bool {
+        store.record.isRemoved == true || withdrawal.map { $0.account == store.account } == true
+    }
+
+    private func setRemoved(_ removed: Bool) {
+        guard (store.record.isRemoved == true) != removed else { return }
+        store.update { $0.isRemoved = removed ? true : nil }
     }
 
     // MARK: - Settings
@@ -566,6 +580,7 @@ final class PresenceReporter {
         let removed = PresenceWithdrawal(account: binding.accountDigest, deviceID: deviceID)
         withdrawal = removed
         store.saveWithdrawal(removed)
+        if store.account == removed.account { setRemoved(true) }
         if isWatching { scheduleRefresh() }
     }
 
@@ -583,6 +598,8 @@ final class PresenceReporter {
         retryAfterPause?.cancel()
         cancelForegroundRetry()
         failedBackgroundWakes = 0
+        // Version 2.2.2 stored a removal only as a withdrawal, and that one goes away with the old token.
+        if enrolledAgain { setRemoved(false) } else if isRemoved { setRemoved(true) }
         guard let withdrawal, enrolledAgain || withdrawal.deviceID != deviceID else { return }
         self.withdrawal = nil
         store.saveWithdrawal(nil)
@@ -942,6 +959,7 @@ final class PresenceReporter {
         reportingRefused = false
         refusedTarget = nil
         failedBackgroundWakes = 0
+        setRemoved(false)
         lastReported = sent.state
         if desired?.revision == sent.revision {
             dropPending()
@@ -968,18 +986,20 @@ final class PresenceReporter {
         target: PresenceReportTarget, run: inout DrainRun
     ) async -> Bool {
         let failure = (error as? PresenceReportFailure) ?? .retryable(delay: nil)
-        if failure == .unauthorized, self.target() == target {
+        if [.unauthorized, .forbidden, .expired].contains(failure), self.target() == target {
             // Every state would be refused alike. A newer place waits for another credential or try.
             reportingRefused = true
             refusedTarget = target
             if desired?.revision == next.revision { dropPending() }
+            if failure == .forbidden { setRemoved(true) }
+            if failure == .expired, isInForeground { onExpired(target) }
             return false
         }
         // Fence by credential and revision: a failure for an old bearer or a superseded state
         // must not drop a newer place or ask for a new pairing. Try the newest state again.
         let superseded = desired?.revision != next.revision || self.target() != target
         switch failure {
-        case .unauthorized, .rejected:
+        case .unauthorized, .forbidden, .expired, .rejected:
             if superseded { return true }
             dropPending()
             return false

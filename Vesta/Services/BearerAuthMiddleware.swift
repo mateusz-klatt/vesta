@@ -308,9 +308,11 @@ struct BearerAuthMiddleware: ClientMiddleware {
         throw error
     }
 
-    private static let presenceRefusalCodes: Set<String> = [
-        "auth_unauthenticated", "auth_forbidden", "alarm_device_forbidden", "budget_forbidden",
-        "device_token_invalid", "device_token_revoked", "device_token_expired", "device_token_rejected",
+    private static let presenceRefusals: [String: PresenceReportFailure] = [
+        "auth_unauthenticated": .unauthorized, "device_token_invalid": .unauthorized,
+        "device_token_revoked": .unauthorized, "device_token_rejected": .unauthorized,
+        "auth_forbidden": .forbidden, "alarm_device_forbidden": .forbidden, "budget_forbidden": .forbidden,
+        "device_token_expired": .expired,
     ]
 
     /// Presence uses only the device token it was bound to and no contract header (hestia #436).
@@ -333,9 +335,7 @@ struct BearerAuthMiddleware: ClientMiddleware {
         case 200: return (response, responseBody)
         case 401, 403:
             // A proxy's bare 401 or 403 says nothing about the token: only hestia's own codes refuse it.
-            let code = await Self.errorCode(in: responseBody)
-            throw code.map(Self.presenceRefusalCodes.contains) == true
-                ? PresenceReportFailure.unauthorized : PresenceReportFailure.retryable(delay: nil)
+            throw await Self.errorCode(in: responseBody).flatMap { Self.presenceRefusals[$0] } ?? .retryable(delay: nil)
         case 400, 413, 415: throw PresenceReportFailure.rejected
         case 429:
             throw PresenceReportFailure.retryable(delay: HTTPRetryAfter.delay(

@@ -363,6 +363,8 @@ struct PresenceDeviceRecord: Codable, Equatable, Sendable {
     var enrollmentPending: Bool?
     /// The user unpaired this iPhone: the home point stays, but nothing watches it until a token is installed.
     var isUnpaired: Bool?
+    /// hestia ended this iPhone's enrollment, for example because a manager removed it.
+    var isRemoved: Bool?
     var pendingWithdrawal: PendingPresenceWithdrawal?
     /// An earlier DELETE may have withdrawn the grant from the previous bearer.
     var reenrollAfterWithdrawal: UUID?
