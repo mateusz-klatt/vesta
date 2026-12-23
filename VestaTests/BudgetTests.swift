@@ -94,7 +94,8 @@ private enum BudgetFixtures {
         kind: .current, totals: [.init(value: 1_200, currency: "PLN")], isIncomplete: false,
         groups: [.init(holder: nil, totals: [], accounts: [.init(
             id: "account-1", kind: .current, bankName: "Example Bank", product: nil, maskedSuffix: "1234",
-            amount: .init(value: 1_200, currency: "PLN"), held: nil, fetchedAt: nil, isStale: false, holder: nil
+            amount: .init(value: 1_200, currency: "PLN"), lacksLimit: false, held: nil, fetchedAt: nil, isStale: false,
+            holder: nil
         )])]
     )])
 }
@@ -968,6 +969,7 @@ private actor BudgetResponseGate {
     private var released = false
     private var continuation: CheckedContinuation<Void, Never>?
     var isWaiting: Bool { waiting }
+    var isReleased: Bool { released }
 
     func wait() async {
         await withCheckedContinuation { continuation in
@@ -1153,6 +1155,50 @@ final class BudgetStoreTests: XCTestCase {
             XCTAssertEqual(store.overview, BudgetFixtures.monthly())
             XCTAssertNil(store.failure)
         }
+    }
+
+    func testBalancesThatArriveAfterAMonthChangeAreDropped() async throws {
+        let gate = BudgetResponseGate()
+        let store = store(MockBudgetAPI(money: {
+            await gate.wait()
+            return BudgetFixtures.money
+        }))
+        let load = Task { await store.load() }
+        try await waitUntil("the balances") { await gate.isWaiting }
+
+        await store.previousMonth()
+        await gate.release()
+        await load.value
+
+        XCTAssertEqual(store.period, "2026-10")
+        XCTAssertEqual(store.state, .loaded)
+        XCTAssertEqual(store.balances, .hidden)
+    }
+
+    func testARefreshThatIsGivenUpKeepsTheBalances() async throws {
+        let first = BudgetResponseGate()
+        let gate = BudgetResponseGate()
+        let store = store(MockBudgetAPI(money: {
+            guard await first.isReleased else {
+                await first.release()
+                return BudgetFixtures.money
+            }
+            await gate.wait()
+            try Task.checkCancellation()
+            return nil
+        }))
+        await store.load()
+
+        let refresh = Task { await store.refresh() }
+        try await waitUntil("the balances of the refresh") { await gate.isWaiting }
+        XCTAssertEqual(store.balances, .loaded(BudgetFixtures.money), "Shown until there are new ones")
+        refresh.cancel()
+        await gate.release()
+        await refresh.value
+
+        XCTAssertEqual(store.balances, .loaded(BudgetFixtures.money))
+        XCTAssertEqual(store.state, .loaded)
+        XCTAssertFalse(store.isRefreshing)
     }
 
     func testClearDropsTheBalances() async {

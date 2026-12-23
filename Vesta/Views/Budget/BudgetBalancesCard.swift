@@ -19,7 +19,7 @@ struct BudgetBalancesCard: View {
 
     private func card(@ViewBuilder _ content: () -> some View) -> some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text("Where the money is").font(.headline)
+            Text("Where the money is").font(.headline).accessibilityAddTraits(.isHeader)
             content()
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -82,17 +82,15 @@ struct BudgetBalancesCard: View {
                 if let held = account.held {
                     Text("\(format(held)) blocked").font(.caption)
                 }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            Group {
-                if let amount = account.amount {
-                    Text(verbatim: format(amount))
-                } else {
-                    Text(account.lacksLimit ? "Card limit not set" : "No balance from the bank")
-                        .multilineTextAlignment(.trailing)
+                // Not in place of the amount: a sentence there would leave no room for the name.
+                if account.amount == nil {
+                    warning(account.lacksLimit ? "Card limit not set" : "No balance from the bank")
                 }
             }
-            .layoutPriority(1)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if let amount = account.amount {
+                Text(verbatim: format(amount)).layoutPriority(1)
+            }
         }
         .font(.subheadline)
         .foregroundStyle(Theme.textSecondary)
