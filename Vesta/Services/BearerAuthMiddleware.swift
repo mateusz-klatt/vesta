@@ -219,6 +219,9 @@ struct BearerAuthMiddleware: ClientMiddleware {
             if operationID == Operations.GetBudgetAnalyticsMonthlyBudget.id, code == BudgetForecast.versionRefusal {
                 // hestia is older than the forecast. It still has the month without one.
                 try Task.checkCancellation()
+                guard budgetEnabled(),
+                      await receiptPairing?.nativeBudgetCredential(for: baseURL, session: session)?.credential.token
+                        == device.credential.token else { throw CancellationError() }
                 request.headerFields[Self.contractHeader] = nil
                 (response, responseBody) = try await next(request, body, baseURL)
                 if response.status.code == 200 { return (response, responseBody) }

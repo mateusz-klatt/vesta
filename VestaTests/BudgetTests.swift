@@ -146,7 +146,7 @@ final class BudgetMappingTests: XCTestCase {
         XCTAssertNil(forecast.exhaustionDay)
         let savings = try XCTUnwrap(forecast.savings)
         XCTAssertEqual(savings.spare, 8_200)
-        XCTAssertFalse(savings.isOutOfDate)
+        XCTAssertFalse(savings.isIncomplete)
         XCTAssertTrue(savings.showsShares)
         XCTAssertEqual(savings.shares.map(\.holder), [.joint, .person("Anna"), .person("Ben"), nil])
         XCTAssertEqual(savings.shares.map(\.spare), [2_200, 4_500, -1_500, nil])
@@ -179,7 +179,7 @@ final class BudgetMappingTests: XCTestCase {
 
     func testForecastToleratesUnknownWordsAndMissingSavings() throws {
         for (raw, status) in [
-            ("already_reached", BudgetForecast.Status.alreadyReached), ("no_budget", .other), ("something_new", .other),
+            ("already_reached", BudgetForecast.Status.alreadyReached), ("no_budget", .noBudget), ("something_new", .other),
         ] {
             let json = Self.forecastJSON.replacingOccurrences(of: "within_budget", with: raw)
             XCTAssertEqual(try forecast(in: month(forecast: json))?.status, status, raw)
@@ -190,17 +190,49 @@ final class BudgetMappingTests: XCTestCase {
         XCTAssertNil(try XCTUnwrap(forecast(in: month(forecast: String(decoding: without, as: UTF8.self)))).savings)
     }
 
-    /// "Partial" with an amount means a balance is out of date. Without one, a balance or a card limit isn't known.
-    func testSavingsTellAnOldBalanceFromAnUnknownOne() throws {
+    func testTheStepsLeadFromWhatRemainsNowToTheMonthEnd() throws {
+        let month = try month(forecast: Self.forecastJSON) {
+            $0["summary"] = ["start_budget": "9000", "spent": "4250", "remaining": "4750"]
+        }
+        let forecast = try XCTUnwrap(forecast(in: month))
+        XCTAssertEqual(forecast.steps, [
+            .init(kind: .expectedIncome, amount: 250), .init(kind: .unsettled, amount: -120),
+            .init(kind: .fixedPayments, amount: -600), .init(kind: .everydaySpending, amount: -1_000),
+        ])
+        XCTAssertEqual(forecast.steps.reduce(try XCTUnwrap(month.summary).remaining) { $0 + $1.amount }, forecast.remaining)
+    }
+
+    func testAStepOfNothingIsLeftOut() throws {
+        let json = Self.forecastJSON
+            .replacingOccurrences(of: #""expected_income":"250""#, with: #""expected_income":"0.00""#)
+            .replacingOccurrences(of: #""amount":"120""#, with: #""amount":"0""#)
+        XCTAssertEqual(try forecast(in: month(forecast: json))?.steps.map(\.kind), [.fixedPayments, .everydaySpending])
+    }
+
+    /// "Partial" with an amount leaves something out. Without one, a balance or a card limit isn't known.
+    func testSavingsSayThatSomethingIsLeftOut() throws {
         let partial = Self.forecastJSON.replacingOccurrences(of: #""status":"available""#, with: #""status":"partial""#)
-        let old = try XCTUnwrap(forecast(in: month(forecast: partial))?.savings)
-        XCTAssertEqual(old.spare, 8_200)
-        XCTAssertTrue(old.isOutOfDate)
+        let known = try XCTUnwrap(forecast(in: month(forecast: partial))?.savings)
+        XCTAssertEqual(known.amount, 8_200)
+        XCTAssertTrue(known.isIncomplete)
 
         let unknown = partial.replacingOccurrences(of: #""spare":"8200""#, with: #""spare":null"#)
         let missing = try XCTUnwrap(forecast(in: month(forecast: unknown))?.savings)
-        XCTAssertNil(missing.spare)
-        XCTAssertFalse(missing.isOutOfDate)
+        XCTAssertNil(missing.amount)
+        XCTAssertFalse(missing.isMissing)
+        XCTAssertTrue(missing.isIncomplete)
+    }
+
+    func testUnderATitleAboutMissingMoneyAPlusMarksWhatSomebodyHasToSpare() throws {
+        XCTAssertFalse(try XCTUnwrap(forecast(in: month(forecast: Self.forecastJSON))?.savings).isMissing)
+        let json = Self.forecastJSON.replacingOccurrences(of: #""spare":"8200""#, with: #""spare":"-450.10""#)
+        let savings = try XCTUnwrap(forecast(in: month(forecast: json))?.savings)
+        XCTAssertTrue(savings.isMissing)
+        XCTAssertEqual(savings.amount, Decimal(string: "450.10"), "The title already says that it is missing")
+        XCTAssertEqual(savings.shares.map(savings.needsPlus), [true, true, false, false])
+
+        let enough = try XCTUnwrap(forecast(in: month(forecast: Self.forecastJSON))?.savings)
+        XCTAssertEqual(enough.shares.map(enough.needsPlus), [false, false, false, false])
     }
 
     func testOnlyTheCurrentMonthHasMoneyRemainingNow() throws {
@@ -2157,6 +2189,22 @@ final class BudgetClientTests: XCTestCase {
         XCTAssertEqual(monthly.forecast, .notOffered)
         XCTAssertEqual(monthly.pace?.status, .runsOut)
         XCTAssertEqual(versions.withLock { $0 }, ["0.111.0", nil])
+    }
+
+    func testABudgetTurnedOffMeanwhileIsNotAskedForAgain() async throws {
+        let isOn = OSAllocatedUnfairLock(initialState: true)
+        let versions = OSAllocatedUnfairLock(initialState: [String?]())
+        let api = try pairedClient(StubTransport { request in
+            versions.withLock { $0.append(request.headerFields[contractVersionHeader]) }
+            isOn.withLock { $0 = false }
+            return (400, Data(#"{"ok":false,"error":"budget_analytics_contract_version_invalid"}"#.utf8))
+        }, budgetEnabled: { isOn.withLock { $0 } })
+        do {
+            _ = try await api.monthlyBudget(period: "2026-11", currency: "PLN")
+            XCTFail("Expected no answer")
+        } catch {
+            XCTAssertEqual(versions.withLock { $0 }, ["0.111.0"])
+        }
     }
 
     func testOnlyARefusedVersionIsAskedAgain() async throws {

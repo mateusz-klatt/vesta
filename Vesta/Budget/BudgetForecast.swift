@@ -4,8 +4,8 @@ import Foundation
 /// Every figure is hestia's, so the web and both apps show the same ones.
 struct BudgetForecast: Equatable, Sendable {
     enum Status: Equatable, Sendable {
-        case withinBudget, runsOut, alreadyReached
-        /// Without a budget, or something hestia added later. The figures still say it all.
+        case withinBudget, runsOut, alreadyReached, noBudget
+        /// Something hestia added later. The figures still say it all.
         case other
     }
 
@@ -22,6 +22,22 @@ struct BudgetForecast: Equatable, Sendable {
     let exhaustionDay: Int?
     let savings: Savings?
 
+    struct Step: Equatable, Sendable {
+        enum Kind: Equatable, Sendable { case expectedIncome, unsettled, fixedPayments, everydaySpending }
+
+        let kind: Kind
+        /// Below zero for what will still be paid.
+        let amount: Decimal
+    }
+
+    /// How hestia gets from what remains now to the month end. A step of nothing explains nothing.
+    var steps: [Step] {
+        [
+            Step(kind: .expectedIncome, amount: expectedIncome), Step(kind: .unsettled, amount: -unsettled),
+            Step(kind: .fixedPayments, amount: -fixedPayments), Step(kind: .everydaySpending, amount: -everydaySpending),
+        ].filter { !$0.amount.isZero }
+    }
+
     struct Savings: Equatable, Sendable {
         struct Share: Identifiable, Equatable, Sendable {
             let holder: BudgetMoney.Holder?
@@ -32,8 +48,16 @@ struct BudgetForecast: Equatable, Sendable {
 
         /// Below zero, so much is missing on the accounts. Nil while a balance or a card limit isn't known.
         let spare: Decimal?
-        let isOutOfDate: Bool
+        /// A balance is old, or an account or a card limit is left out.
+        let isIncomplete: Bool
         let shares: [Share]
+
+        var isMissing: Bool { spare.map { $0 < 0 } == true }
+        /// The title says whether it is missing, so the amount has no sign.
+        var amount: Decimal? { spare?.magnitude }
+
+        /// Below a title about missing money, a plus marks what somebody has to spare.
+        func needsPlus(_ share: Share) -> Bool { isMissing && (share.spare ?? 0) > 0 }
 
         /// Without any holder there is only the total.
         var showsShares: Bool { shares.contains { $0.holder != nil } }
@@ -60,6 +84,7 @@ extension BudgetForecast {
         case "within_budget": .withinBudget
         case "runs_out": .runsOut
         case "already_reached": .alreadyReached
+        case "no_budget": .noBudget
         default: .other
         }
         expectedIncome = try BudgetWire.decimal(wire.expectedIncome)
@@ -76,7 +101,7 @@ extension BudgetForecast {
 private extension BudgetForecast.Savings {
     init(wire: BudgetAnalyticsMonthlyBudgetWire.Savings) throws {
         spare = try wire.spare.map(BudgetWire.decimal)
-        isOutOfDate = wire.status == "partial" && wire.spare != nil
+        isIncomplete = wire.status == "partial" || wire.spare == nil
         shares = try wire.holders.map { share in
             try Share(
                 holder: share.holder.map(BudgetMoney.Holder.init(wire:)), spare: share.spare.map(BudgetWire.decimal)

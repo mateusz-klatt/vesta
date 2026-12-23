@@ -33,7 +33,7 @@ struct BudgetForecastCard: View {
                 .foregroundStyle(forecast.remaining < 0 ? Color.red : Theme.textPrimary)
             // In words too, so that it doesn't depend on the colour.
             if let status = forecast.status.title {
-                Text(status).foregroundStyle(forecast.status == .withinBudget ? Theme.textSecondary : Color.red)
+                Text(status).foregroundStyle(forecast.status.isWarning ? Color.red : Theme.textSecondary)
             }
         }
         .accessibilityElement(children: .combine)
@@ -41,15 +41,11 @@ struct BudgetForecastCard: View {
 
     @ViewBuilder private func steps(_ forecast: BudgetForecast) -> some View {
         if let day = forecast.exhaustionDay {
-            LabeledContent("Budget runs out on day", value: String(day))
+            LabeledContent("Budget runs out on day", value: day.formatted(.number.locale(locale)))
         }
         Divider()
         if let remainingNow { line("Remaining now", remainingNow) }
-        // A step of nothing explains nothing.
-        if !forecast.expectedIncome.isZero { line("Expected income", forecast.expectedIncome) }
-        if !forecast.unsettled.isZero { line("Not booked yet", -forecast.unsettled) }
-        if !forecast.fixedPayments.isZero { line("Fixed payments still due", -forecast.fixedPayments) }
-        if !forecast.everydaySpending.isZero { line("Everyday spending at this pace", -forecast.everydaySpending) }
+        ForEach(forecast.steps, id: \.kind) { line($0.kind.title, $0.amount) }
     }
 
     private func line(_ title: LocalizedStringResource, _ amount: Decimal) -> some View {
@@ -69,24 +65,23 @@ struct BudgetSavingsCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(isMissing ? "Missing on the accounts" : "You can move to savings")
+            Text(savings.isMissing ? "Missing on the accounts" : "You can move to savings")
                 .font(.headline)
                 .accessibilityAddTraits(.isHeader)
-            if let spare = savings.spare {
-                Text(verbatim: format(spare.magnitude))
+            if let amount = savings.amount {
+                Text(verbatim: format(amount))
                     .font(.title.weight(.semibold))
-                    .foregroundStyle(isMissing ? Color.red : Theme.textPrimary)
-                if savings.isOutOfDate { warning("Out of date") }
-            } else {
-                warning("Incomplete")
+                    .foregroundStyle(savings.isMissing ? Color.red : Theme.textPrimary)
             }
+            if savings.isIncomplete { incomplete }
             if savings.showsShares {
                 ForEach(savings.shares) { share in
                     LabeledContent {
                         if let spare = share.spare {
-                            Text(verbatim: format(spare)).foregroundStyle(spare < 0 ? Color.red : Theme.textPrimary)
+                            Text(verbatim: format(spare, plus: savings.needsPlus(share)))
+                                .foregroundStyle(spare < 0 ? Color.red : Theme.textPrimary)
                         } else {
-                            warning("Incomplete")
+                            incomplete
                         }
                     } label: {
                         BudgetHolderName(holder: share.holder)
@@ -102,14 +97,12 @@ struct BudgetSavingsCard: View {
         .accessibilityIdentifier("budget.savings")
     }
 
-    private var isMissing: Bool { savings.spare.map { $0 < 0 } == true }
-
-    private func warning(_ text: LocalizedStringResource) -> some View {
-        Text(text).font(.caption).foregroundStyle(Theme.accentText)
+    private var incomplete: some View {
+        Text("Incomplete").font(.caption).foregroundStyle(Theme.accentText)
     }
 
-    private func format(_ amount: Decimal) -> String {
-        amount.formatted(.currency(code: currency).locale(locale))
+    private func format(_ amount: Decimal, plus: Bool = false) -> String {
+        amount.formatted(.currency(code: currency).sign(strategy: plus ? .always() : .automatic).locale(locale))
     }
 }
 
@@ -155,7 +148,21 @@ private extension BudgetForecast.Status {
         case .withinBudget: "Within budget"
         case .runsOut: "Over budget pace"
         case .alreadyReached: "Budget reached"
+        case .noBudget: "No budget"
         case .other: nil
+        }
+    }
+
+    var isWarning: Bool { self == .runsOut || self == .alreadyReached }
+}
+
+private extension BudgetForecast.Step.Kind {
+    var title: LocalizedStringResource {
+        switch self {
+        case .expectedIncome: "Expected income"
+        case .unsettled: "Not booked yet"
+        case .fixedPayments: "Fixed payments still due"
+        case .everydaySpending: "Everyday spending at this pace"
         }
     }
 }
