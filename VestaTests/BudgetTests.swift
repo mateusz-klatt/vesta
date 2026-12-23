@@ -89,6 +89,15 @@ private enum BudgetFixtures {
         daily: [BudgetChartPoint(date: "2026-11-24", cumulativeSpent: 500)],
         months: [BudgetChartMonth(period: "2026-11", startBudget: 2_000, spent: 500)]
     )
+
+    static let money = BudgetMoney(sections: [.init(
+        kind: .current, totals: [.init(value: 1_200, currency: "PLN")], isIncomplete: false,
+        groups: [.init(holder: nil, totals: [], accounts: [.init(
+            id: "account-1", kind: .current, bankName: "Example Bank", product: nil, maskedSuffix: "1234",
+            amount: .init(value: 1_200, currency: "PLN"), lacksLimit: false, held: nil, fetchedAt: nil, isStale: false,
+            holder: nil
+        )])]
+    )])
 }
 
 final class BudgetMappingTests: XCTestCase {
@@ -152,6 +161,31 @@ final class BudgetMappingTests: XCTestCase {
             netSpending: 0, limit: limit
         )
         XCTAssertEqual(category.displayedSpending, refundNet)
+    }
+
+    func testCategoriesAreOrderedByTheAmountTheirRowsShow() {
+        func category(_ name: String, direct: Decimal, limitUsed: Decimal? = nil) -> BudgetCategory {
+            BudgetCategory(
+                categoryID: name, name: name, expenses: direct, refunds: 0, netSpending: direct,
+                limit: limitUsed.map {
+                    BudgetCategoryLimit(
+                        monthlyLimit: 100, remaining: 100 - $0, overBy: 0, percentUsedFloor: $0,
+                        warningPercent: 80, status: .within
+                    )
+                }
+            )
+        }
+        let monthly = BudgetMonthly(
+            period: "2030-04", currency: "PLN", availableCurrencies: ["PLN"], summary: nil, pace: nil,
+            categories: [
+                category("refund", direct: -5), category("direct", direct: 40), category("first of two", direct: 10),
+                category("second of two", direct: 10), category("limit with its children", direct: 1, limitUsed: 60),
+            ]
+        )
+        XCTAssertEqual(
+            monthly.categoriesBySpending.map(\.name),
+            ["limit with its children", "direct", "first of two", "second of two", "refund"]
+        )
     }
 
     func testMonthlyMappingReadsCoverageLedgerAsOf() throws {
@@ -410,6 +444,111 @@ final class BudgetMappingTests: XCTestCase {
             from: try JSONSerialization.data(withJSONObject: object)
         )
         XCTAssertNil(nullSeries.series)
+    }
+
+    func testMoneyIsGroupedByKindAndHolderWithHestiasTotals() throws {
+        let money = try decodeMoney(Self.moneyJSON)
+
+        XCTAssertEqual(money.sections.map(\.kind), [.current, .creditCard, .savings, .other])
+        let current = money.sections[0]
+        // The totals are hestia's: they differ here from what the accounts would add up to.
+        XCTAssertEqual(current.totals, [.init(value: 9_000.5, currency: "PLN"), .init(value: 70, currency: "EUR")])
+        XCTAssertTrue(current.isIncomplete)
+        XCTAssertTrue(current.showsHolders)
+        XCTAssertEqual(current.groups.map(current.showsSubtotal(of:)), [false, true, false, false])
+        XCTAssertEqual(current.groups.map(\.holder), [.joint, .person("Ola"), .person("Jan"), nil])
+        XCTAssertEqual(current.groups.map(\.totals), [
+            [.init(value: 5_000, currency: "PLN")],
+            [.init(value: 3_000.5, currency: "PLN"), .init(value: 70, currency: "EUR")],
+            [.init(value: 1_000, currency: "PLN")],
+            [],
+        ])
+        XCTAssertEqual(current.groups.map { $0.accounts.map(\.id) }, [["joint"], ["ola", "ola-eur"], ["jan"], ["silent"]])
+        XCTAssertEqual(Set(current.groups.map(\.id)).count, 4)
+
+        let joint = current.groups[0].accounts[0]
+        XCTAssertEqual(joint.title, "Example Bank · Everyday …1234")
+        XCTAssertEqual(joint.amount, .init(value: 4_900, currency: "PLN"))
+        XCTAssertEqual(joint.held, .init(value: 100, currency: "PLN"))
+        XCTAssertEqual(joint.fetchedAt, Date(timeIntervalSince1970: 1_798_030_000))
+        XCTAssertFalse(joint.isStale)
+        XCTAssertTrue(current.groups[1].accounts[0].isStale)
+        XCTAssertNil(current.groups[1].accounts[0].held, "Nothing is blocked")
+        let silent = current.groups[3].accounts[0]
+        XCTAssertEqual(silent.title, "Other Bank")
+        XCTAssertNil(silent.amount)
+        XCTAssertNil(silent.fetchedAt)
+
+        let cards = money.sections[1]
+        let debt = BudgetMoney.Amount(value: try XCTUnwrap(Decimal(string: "321.09")), currency: "PLN")
+        XCTAssertEqual(cards.totals, [debt])
+        XCTAssertEqual(cards.groups.map(\.holder), [.person("Jan")])
+        XCTAssertEqual(cards.groups[0].accounts[0].amount, debt, "What is owed, not what is available")
+        XCTAssertTrue(cards.showsHolders)
+        XCTAssertFalse(cards.showsSubtotal(of: cards.groups[0]))
+        XCTAssertFalse(cards.isIncomplete)
+        let accounts = money.sections.flatMap(\.groups).flatMap(\.accounts)
+        XCTAssertEqual(accounts.filter(\.lacksLimit), [], "Only a card has a limit, and this one's is set")
+    }
+
+    func testACardWithoutALimitIsToldApartFromOneWithoutABalance() throws {
+        let noDebt = Self.moneyJSON.replacingOccurrences(of: #""debt":"321.09""#, with: #""debt":null"#)
+        for (json, lacksLimit) in [
+            (noDebt, true), (noDebt.replacingOccurrences(of: #""available":"678.91""#, with: #""available":null"#), false),
+        ] {
+            let cards = try decodeMoney(json).sections[1]
+            XCTAssertEqual(cards.kind, .creditCard)
+            XCTAssertTrue(cards.isIncomplete)
+            XCTAssertEqual(cards.totals, [], "A total of nothing would read as no debt")
+            let card = cards.groups[0].accounts[0]
+            XCTAssertNil(card.amount)
+            XCTAssertEqual(card.lacksLimit, lacksLimit)
+        }
+    }
+
+    func testMoneyWithoutHoldersIsOneGroupPerKind() throws {
+        for holders in ["", #""holders":[],"#] {
+            let money = try decodeMoney(#"""
+            {"evaluated_at":1,"evaluation_date":"2026-12-23","period":"2026-12","income_window":null,\#(holders)
+             "accounts":[
+               {"account_id":"a","kind":"current","bank_name":"Example Bank","currency":"PLN","status":"available","available":"10.10"},
+               {"account_id":"b","kind":"current","bank_name":"Other Bank","currency":"PLN","status":"available","available":"20.20"}],
+             "totals":[{"currency":"PLN","status":"available","current":"30.30","savings":"0","other":"0","card_debt":"0",
+                        "after_cards":"30.30","for_later":"0","left_now":null}]}
+            """#)
+            XCTAssertEqual(money.sections.count, 1)
+            let section = try XCTUnwrap(money.sections.first)
+            XCTAssertEqual(section.totals, [.init(value: Decimal(string: "30.30")!, currency: "PLN")])
+            XCTAssertEqual(section.groups.map { $0.accounts.map(\.id) }, [["a", "b"]])
+            XCTAssertFalse(section.showsHolders)
+            XCTAssertFalse(section.showsSubtotal(of: section.groups[0]))
+        }
+    }
+
+    func testMoneyKeepsKindsStatusesAndHoldersThatHestiaMayAdd() throws {
+        let money = try decodeMoney(#"""
+        {"evaluated_at":1,"evaluation_date":"2026-12-23","period":"2026-12","income_window":null,
+         "accounts":[
+           {"account_id":"a","kind":"pension","bank_name":"Example Bank","currency":"PLN","status":"frozen","available":"10",
+            "holder":{"kind":"company","name":"Example Ltd"}},
+           {"account_id":"b","kind":"other","bank_name":"Example Bank","currency":"PLN","status":"available","available":"5",
+            "holder":{"kind":"trust","name":null}}],
+         "holders":[],
+         "totals":[{"currency":"PLN","status":"partial","current":"0","savings":"0","other":"15","card_debt":"0",
+                    "after_cards":null,"for_later":"0","left_now":null}]}
+        """#)
+        XCTAssertEqual(money.sections.map(\.kind), [.other])
+        XCTAssertEqual(money.sections[0].totals, [.init(value: 15, currency: "PLN")])
+        XCTAssertEqual(money.sections[0].groups.map(\.holder), [.other("Example Ltd"), .other("trust")])
+        XCTAssertEqual(money.sections[0].groups.map(\.totals), [[], []])
+    }
+
+    func testMoneyRejectsAnAmountThatIsNotANumber() {
+        XCTAssertThrowsError(try decodeMoney(Self.moneyJSON.replacingOccurrences(of: #""4900""#, with: #""a lot""#)))
+    }
+
+    private func decodeMoney(_ json: String) throws -> BudgetMoney {
+        try BudgetMoney(wire: JSONDecoder().decode(Components.Schemas.BudgetAnalyticsMoney.self, from: Data(json.utf8)))
     }
 
     func testCategoryRequiredParentIDRejectsMissingAndAcceptsExplicitNull() throws {
@@ -679,6 +818,64 @@ final class BudgetMappingTests: XCTestCase {
     """#
 }
 
+extension BudgetMappingTests {
+    /// Two people, a joint account, a card and an account that nobody is named for. The name's case differs once.
+    static let moneyJSON = #"""
+    {
+      "evaluated_at":1798030800,"evaluation_date":"2026-12-23","period":"2026-12","income_window":null,
+      "accounts":[
+        {"account_id":"ola","kind":"current","bank_name":"Example Bank","product":"Everyday","masked_suffix":"2222",
+         "currency":"PLN","status":"stale","available":"3000.5","booked":"3000.5","held":"0.00","credit_limit":null,"debt":null,
+         "for_later":"0","left_now":"3000.5","fetched_at":1797900000,"incomes":[],"holder":{"kind":"person","name":"Ola"}},
+        {"account_id":"joint","kind":"current","bank_name":"Example Bank","product":"Everyday","masked_suffix":"1234",
+         "currency":"PLN","status":"available","available":"4900","booked":"5000","held":"100","credit_limit":null,"debt":null,
+         "for_later":"0","left_now":"4900","fetched_at":1798030000,"incomes":[],"holder":{"kind":"joint","name":null}},
+        {"account_id":"jan","kind":"current","bank_name":"Other Bank","product":"","masked_suffix":"3333",
+         "currency":"PLN","status":"available","available":"1000","booked":null,"held":null,"credit_limit":null,"debt":null,
+         "for_later":null,"left_now":null,"fetched_at":1798030000,"incomes":[],"holder":{"kind":"person","name":"Jan"}},
+        {"account_id":"ola-eur","kind":"current","bank_name":"Other Bank","product":null,"masked_suffix":"4444",
+         "currency":"EUR","status":"available","available":"70","booked":"70","held":null,"credit_limit":null,"debt":null,
+         "for_later":"0","left_now":"70","fetched_at":1798030000,"incomes":[],"holder":{"kind":"person","name":"ola"}},
+        {"account_id":"silent","kind":"current","bank_name":"Other Bank","product":null,"masked_suffix":null,
+         "currency":null,"status":"unavailable","available":null,"booked":null,"held":null,"credit_limit":null,"debt":null,
+         "for_later":null,"left_now":null,"fetched_at":null,"incomes":[],"holder":null},
+        {"account_id":"card","kind":"credit_card","bank_name":"Example Bank","product":"Card","masked_suffix":"9999",
+         "currency":"PLN","status":"available","available":"678.91","booked":null,"held":null,"credit_limit":"1000",
+         "debt":"321.09","for_later":null,"left_now":null,"fetched_at":1798030000,"incomes":[],
+         "holder":{"kind":"person","name":"Jan"}},
+        {"account_id":"savings","kind":"savings","bank_name":"Example Bank","product":null,"masked_suffix":"5555",
+         "currency":"PLN","status":"available","available":"20000","booked":"20000","held":null,"credit_limit":null,"debt":null,
+         "for_later":null,"left_now":null,"fetched_at":1798030000,"incomes":[],"holder":{"kind":"joint","name":null}},
+        {"account_id":"unknown","kind":"unknown","bank_name":"Example Bank","product":null,"masked_suffix":"6666",
+         "currency":"PLN","status":"available","available":"8","booked":"8","held":null,"credit_limit":null,"debt":null,
+         "for_later":null,"left_now":null,"fetched_at":1798030000,"incomes":[],"holder":null}
+      ],
+      "totals":[
+        {"currency":"PLN","status":"partial","current":"9000.5","savings":"20000","other":"8","card_debt":"321.09",
+         "after_cards":null,"for_later":"0","left_now":null},
+        {"currency":"EUR","status":"available","current":"70","savings":"0","other":"0","card_debt":"0",
+         "after_cards":"70","for_later":"0","left_now":"70"}
+      ],
+      "holders":[
+        {"holder":{"kind":"joint","name":null},"totals":[
+          {"currency":"PLN","status":"available","current":"5000","savings":"20000","other":"0","card_debt":"0",
+           "after_cards":"5000","for_later":"0","left_now":"5000"}]},
+        {"holder":{"kind":"person","name":"Ola"},"totals":[
+          {"currency":"PLN","status":"partial","current":"3000.5","savings":"0","other":"0","card_debt":"0",
+           "after_cards":"3000.5","for_later":"0","left_now":null},
+          {"currency":"EUR","status":"available","current":"70","savings":"0","other":"0","card_debt":"0",
+           "after_cards":"70","for_later":"0","left_now":"70"}]},
+        {"holder":{"kind":"person","name":"Jan"},"totals":[
+          {"currency":"PLN","status":"available","current":"1000","savings":"0","other":"0","card_debt":"321.09",
+           "after_cards":"678.91","for_later":"0","left_now":null}]},
+        {"holder":null,"totals":[
+          {"currency":"PLN","status":"partial","current":"0","savings":"0","other":"8","card_debt":"0",
+           "after_cards":null,"for_later":"0","left_now":null}]}
+      ]
+    }
+    """#
+}
+
 private actor MockBudgetAPI: BudgetAPI, ScopeBindingBudgetAPI {
     enum Call: Equatable {
         case monthly(String, String?)
@@ -687,6 +884,7 @@ private actor MockBudgetAPI: BudgetAPI, ScopeBindingBudgetAPI {
         case overview(String, String?)
         case categories
         case charts(String, String?, Int)
+        case money
     }
 
     typealias MonthlyHandler = @Sendable (String, String?) async throws -> BudgetMonthly
@@ -695,6 +893,7 @@ private actor MockBudgetAPI: BudgetAPI, ScopeBindingBudgetAPI {
     typealias OverviewHandler = @Sendable (String, String?) async throws -> BudgetOverview
     typealias CategoriesHandler = @Sendable () async throws -> [BudgetCategoryDefinition]
     typealias ChartsHandler = @Sendable (String, String?, Int) async throws -> BudgetChartSeries?
+    typealias MoneyHandler = @Sendable () async throws -> BudgetMoney?
 
     private let monthlyHandler: MonthlyHandler
     private let transactionsHandler: TransactionsHandler
@@ -702,6 +901,7 @@ private actor MockBudgetAPI: BudgetAPI, ScopeBindingBudgetAPI {
     private let overviewHandler: OverviewHandler
     private let categoriesHandler: CategoriesHandler
     private let chartsHandler: ChartsHandler
+    private let moneyHandler: MoneyHandler
     private(set) var calls: [Call] = []
     private(set) var boundScopes: [ReceiptSessionScope] = []
 
@@ -711,7 +911,8 @@ private actor MockBudgetAPI: BudgetAPI, ScopeBindingBudgetAPI {
         status: @escaping StatusHandler = { BudgetFixtures.status },
         overview: @escaping OverviewHandler = { period, currency in BudgetFixtures.overview(period: period, currency: currency ?? "PLN") },
         categories: @escaping CategoriesHandler = { BudgetFixtures.categoryCatalog },
-        charts: @escaping ChartsHandler = { _, _, _ in BudgetFixtures.chartSeries }
+        charts: @escaping ChartsHandler = { _, _, _ in BudgetFixtures.chartSeries },
+        money: @escaping MoneyHandler = { nil }
     ) {
         monthlyHandler = monthly
         transactionsHandler = transactions
@@ -719,6 +920,7 @@ private actor MockBudgetAPI: BudgetAPI, ScopeBindingBudgetAPI {
         overviewHandler = overview
         categoriesHandler = categories
         chartsHandler = charts
+        moneyHandler = money
     }
 
     func bindBudgetScope(_ scope: ReceiptSessionScope) -> any BudgetAPI {
@@ -755,6 +957,11 @@ private actor MockBudgetAPI: BudgetAPI, ScopeBindingBudgetAPI {
         calls.append(.charts(period, currency, history))
         return try await chartsHandler(period, currency, history)
     }
+
+    func money() async throws -> BudgetMoney? {
+        calls.append(.money)
+        return try await moneyHandler()
+    }
 }
 
 private actor BudgetResponseGate {
@@ -762,6 +969,7 @@ private actor BudgetResponseGate {
     private var released = false
     private var continuation: CheckedContinuation<Void, Never>?
     var isWaiting: Bool { waiting }
+    var isReleased: Bool { released }
 
     func wait() async {
         await withCheckedContinuation { continuation in
@@ -916,20 +1124,107 @@ final class BudgetStoreTests: XCTestCase {
         XCTAssertFalse(calls.contains(.charts("2026-11", "PLN", 6)))
     }
 
+    func testBalancesAreShownForTheCurrentMonthOnly() async {
+        let mock = MockBudgetAPI(money: { BudgetFixtures.money })
+        let store = store(mock)
+
+        await store.load()
+        XCTAssertEqual(store.balances, .loaded(BudgetFixtures.money))
+
+        await store.previousMonth()
+        XCTAssertEqual(store.period, "2026-10")
+        XCTAssertEqual(store.balances, .hidden)
+        let calls = await mock.calls
+        XCTAssertEqual(calls.filter { $0 == .money }.count, 1, "An earlier month doesn't ask for them")
+
+        await store.nextMonth()
+        XCTAssertEqual(store.balances, .loaded(BudgetFixtures.money))
+    }
+
+    func testMissingBalancesLeaveTheRestOfTheBudget() async {
+        let answers: [(MockBudgetAPI.MoneyHandler, BudgetStore.Balances)] = [
+            ({ nil }, .hidden),
+            ({ BudgetMoney(sections: []) }, .hidden),
+            ({ throw BudgetError.unavailable }, .failed),
+        ]
+        for (money, expected) in answers {
+            let store = store(MockBudgetAPI(money: money))
+            await store.load()
+            XCTAssertEqual(store.balances, expected)
+            XCTAssertEqual(store.state, .loaded)
+            XCTAssertEqual(store.overview, BudgetFixtures.monthly())
+            XCTAssertNil(store.failure)
+        }
+    }
+
+    func testBalancesThatArriveAfterAMonthChangeAreDropped() async throws {
+        let gate = BudgetResponseGate()
+        let store = store(MockBudgetAPI(money: {
+            await gate.wait()
+            return BudgetFixtures.money
+        }))
+        let load = Task { await store.load() }
+        try await waitUntil("the balances") { await gate.isWaiting }
+
+        await store.previousMonth()
+        await gate.release()
+        await load.value
+
+        XCTAssertEqual(store.period, "2026-10")
+        XCTAssertEqual(store.state, .loaded)
+        XCTAssertEqual(store.balances, .hidden)
+    }
+
+    func testARefreshThatIsGivenUpKeepsTheBalances() async throws {
+        let first = BudgetResponseGate()
+        let gate = BudgetResponseGate()
+        let store = store(MockBudgetAPI(money: {
+            guard await first.isReleased else {
+                await first.release()
+                return BudgetFixtures.money
+            }
+            await gate.wait()
+            try Task.checkCancellation()
+            return nil
+        }))
+        await store.load()
+
+        let refresh = Task { await store.refresh() }
+        try await waitUntil("the balances of the refresh") { await gate.isWaiting }
+        XCTAssertEqual(store.balances, .loaded(BudgetFixtures.money), "Shown until there are new ones")
+        refresh.cancel()
+        await gate.release()
+        await refresh.value
+
+        XCTAssertEqual(store.balances, .loaded(BudgetFixtures.money))
+        XCTAssertEqual(store.state, .loaded)
+        XCTAssertFalse(store.isRefreshing)
+    }
+
+    func testClearDropsTheBalances() async {
+        let store = store(MockBudgetAPI(money: { BudgetFixtures.money }))
+        await store.load()
+        XCTAssertEqual(store.balances, .loaded(BudgetFixtures.money))
+        store.clear()
+        XCTAssertEqual(store.balances, .hidden)
+    }
+
     func testNonKeepContentReloadClearsNativeAnalyticsWhileHeld() async throws {
         let gate = BudgetResponseGate()
         let mock = MockBudgetAPI(monthly: { period, currency in
             if period == "2026-10" { await gate.wait() }
             return BudgetFixtures.monthly(period: period, currency: currency ?? "PLN")
-        })
+        }, money: { BudgetFixtures.money })
         let store = store(mock)
         await store.load()
+        XCTAssertEqual(store.balances, .loaded(BudgetFixtures.money))
         XCTAssertNotNil(store.analyticsOverview)
         XCTAssertFalse(store.categoryCatalog.isEmpty)
         XCTAssertNotNil(store.chartSeries)
 
         let reload = Task { await store.previousMonth() }
         try await waitUntil("the non-keepContent monthly reload") { await gate.isWaiting }
+        XCTAssertEqual(store.balances, .hidden)
         XCTAssertNil(store.overview)
         XCTAssertNil(store.analyticsOverview)
         XCTAssertTrue(store.categoryCatalog.isEmpty)
@@ -1718,6 +2013,59 @@ final class BudgetClientTests: XCTestCase {
         XCTAssertNil(request.headerFields[.cookie])
     }
 
+    func testMoneyWireRequestAsksForHoldersWithTheDeviceBearer() async throws {
+        let transport = CapturingTransport(status: 200, body: BudgetMappingTests.moneyJSON)
+        let api = try pairedClient(transport)
+
+        let money = try await api.money()
+
+        XCTAssertEqual(money?.sections.count, 4)
+        let request = try XCTUnwrap(transport.last?.request)
+        XCTAssertEqual(request.path, "/api/budget/analytics/money")
+        XCTAssertEqual(request.headerFields[HTTPField.Name("X-Hestia-Contract-Version")!], "0.110.0")
+        XCTAssertEqual(request.headerFields[.authorization], "Bearer \(fakeDeviceToken.token)")
+        XCTAssertNil(request.headerFields[.cookie])
+    }
+
+    /// Before 0.109.0 hestia refuses the unknown route like a lost permission. That must not close the budget.
+    func testMoneyFromAnOlderHestiaIsNotADenial() async throws {
+        for (status, body) in [(403, #"{"ok":false,"error":"budget_forbidden"}"#), (403, ""), (404, #"{"error":"not_found"}"#)] {
+            let (money, denials) = try await boundMoney(status: status, body: body)
+            XCTAssertNil(try money.get(), "\(status) \(body)")
+            XCTAssertEqual(denials, [], "\(status) \(body)")
+        }
+    }
+
+    func testAnEndedTokenIsStillADenialForMoney() async throws {
+        let (money, denials) = try await boundMoney(status: 401, body: #"{"ok":false,"error":"device_token_revoked"}"#)
+        XCTAssertThrowsError(try money.get()) { XCTAssertEqual($0 as? BudgetError, .revokedDeviceToken) }
+        XCTAssertEqual(denials, [.revokedDeviceToken])
+    }
+
+    func testMoneyThatFailsForAnotherReasonIsAnError() async throws {
+        for status in [400, 429, 500, 503] {
+            let (money, denials) = try await boundMoney(status: status, body: #"{"ok":false,"error":"failed"}"#)
+            XCTAssertThrowsError(try money.get(), "\(status)")
+            XCTAssertEqual(denials, [], "\(status)")
+        }
+    }
+
+    private func boundMoney(status: Int, body: String) async throws -> (Result<BudgetMoney?, any Error>, [BudgetError]) {
+        var denials: [BudgetError] = []
+        let scope = ReceiptSessionScope(
+            origin: BudgetFixtures.origin, actor: "u", ownerKey: BudgetFixtures.ownerKey, credential: fakeDeviceToken
+        )
+        let api = SessionBoundBudgetAPI(
+            api: try pairedClient(CapturingTransport(status: status, body: body)), scope: scope, isCurrent: { true },
+            onDenial: { denials.append($0); return true }
+        )
+        do {
+            return (.success(try await api.money()), denials)
+        } catch {
+            return (.failure(error), denials)
+        }
+    }
+
     func testBudgetClientRethrowsCancellationErrors() async throws {
         for kind in ["CancellationError", "URLError.cancelled"] {
             let api = try pairedClient(StubTransport { _ in
@@ -1873,6 +2221,12 @@ final class BudgetClientTests: XCTestCase {
             } catch {
                 XCTAssertEqual(error as? BudgetError, .forbidden)
             }
+            do {
+                _ = try await api.money()
+                XCTFail("Expected forbidden")
+            } catch {
+                XCTAssertEqual(error as? BudgetError, .forbidden)
+            }
             XCTAssertNil(transport.last)
         }
 
@@ -1917,6 +2271,7 @@ final class BudgetClientTests: XCTestCase {
             { _ = try await defaultClient.requestClient().getBudgetAnalyticsOverview(.init(query: .init(period: "2026-11"))) },
             { _ = try await defaultClient.requestClient().getBudgetAnalyticsCategories(.init()) },
             { _ = try await defaultClient.requestClient().getBudgetAnalyticsMonthlyBudgetCharts(.init()) },
+            { _ = try await defaultClient.requestClient().getBudgetAnalyticsMoney(.init()) },
         ]
         for call in directCalls {
             do {
@@ -2040,6 +2395,11 @@ extension MockHestiaAPI: BudgetAPI {
     func charts(period: String, currency: String?, history: Int) async throws -> BudgetChartSeries? {
         if let budgetStub { return try await budgetStub.charts(period: period, currency: currency, history: history) }
         return BudgetFixtures.chartSeries
+    }
+
+    func money() async throws -> BudgetMoney? {
+        if let budgetStub { return try await budgetStub.money() }
+        return nil
     }
 }
 
@@ -2482,6 +2842,7 @@ final class BudgetAuthTests: XCTestCase {
         ("getBudgetAnalyticsTransactions", "/api/budget/analytics/transactions"),
         ("getBudgetAnalyticsOverview", "/api/budget/analytics/overview"),
         ("getBudgetAnalyticsCategories", "/api/budget/analytics/categories"),
+        ("getBudgetAnalyticsMoney", "/api/budget/analytics/money"),
         ("getBudgetStatus", "/api/budget/status"),
     ]
 
@@ -2503,7 +2864,9 @@ final class BudgetAuthTests: XCTestCase {
             let sent = try XCTUnwrap(transport.last?.request)
             XCTAssertEqual(sent.headerFields[.authorization], "Bearer fake-device-token", path)
             XCTAssertNil(sent.headerFields[.cookie], path)
-            let expectedVersion = operation == Operations.GetBudgetAnalyticsTransactions.id ? "0.60.0" : nil
+            let expectedVersion = [
+                Operations.GetBudgetAnalyticsTransactions.id: "0.60.0", Operations.GetBudgetAnalyticsMoney.id: "0.110.0",
+            ][operation]
             XCTAssertEqual(sent.headerFields[HTTPField.Name("X-Hestia-Contract-Version")!], expectedVersion, path)
         }
     }

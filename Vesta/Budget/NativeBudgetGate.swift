@@ -88,6 +88,13 @@ struct SessionBoundBudgetAPI: BudgetAPI {
         }
     }
 
+    func money() async throws -> BudgetMoney? {
+        try await read {
+            let api = await operationAPI()
+            return try await api.money()
+        }
+    }
+
     private func operationAPI() async -> any BudgetAPI {
         guard let scope, let binding = api as? ScopeBindingBudgetAPI else { return api }
         return await binding.bindBudgetScope(scope)

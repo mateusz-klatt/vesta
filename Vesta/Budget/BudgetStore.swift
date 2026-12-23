@@ -14,6 +14,14 @@ final class BudgetStore {
         case failed
     }
 
+    /// What the accounts hold now. Missing balances never hide the rest of the budget.
+    enum Balances: Equatable {
+        /// An earlier month, no accounts, or a hestia that doesn't offer them.
+        case hidden
+        case failed
+        case loaded(BudgetMoney)
+    }
+
     private struct TransactionQuery: Equatable {
         let period: String
         let currency: String
@@ -46,6 +54,7 @@ final class BudgetStore {
     private(set) var analyticsOverview: BudgetOverview?
     private(set) var categoryCatalog: [BudgetCategoryDefinition] = []
     private(set) var chartSeries: BudgetChartSeries?
+    private(set) var balances: Balances = .hidden
     private(set) var transactions: [BudgetTransaction] = []
     private(set) var filteredTotal = 0
     private(set) var nextCursor: String?
@@ -156,6 +165,7 @@ final class BudgetStore {
             analyticsOverview = nil
             categoryCatalog = []
             chartSeries = nil
+            balances = .hidden
             transactions = []
             filteredTotal = 0
             dataAsOf = nil
@@ -198,6 +208,7 @@ final class BudgetStore {
         analyticsOverview = nil
         categoryCatalog = []
         chartSeries = nil
+        balances = .hidden
         transactions = []
         filteredTotal = 0
         nextCursor = nil
@@ -228,11 +239,11 @@ final class BudgetStore {
                 categoryID: query.categoryID, cursor: nil, limit: query.limit
             )
             guard !isTerminal, requestGeneration == generation else { return }
-            let native = try await loadNativeAnalytics(period: query.period, currency: query.currency)
+            let native = try await loadNativeAnalytics(
+                period: query.period, currency: query.currency, currentMonth: monthlyResult.currentMonth
+            )
             guard !isTerminal, requestGeneration == generation else { return }
-            analyticsOverview = native.overview
-            categoryCatalog = native.categories
-            chartSeries = native.charts
+            apply(native)
             applyLoaded(monthly: monthlyResult, page: pageResult, resolvedPeriod: resolvedPeriod, query: query)
             isLoading = false
             isRefreshing = false
@@ -245,14 +256,40 @@ final class BudgetStore {
         }
     }
 
-    private func loadNativeAnalytics(
-        period: String,
-        currency: String
-    ) async throws -> (overview: BudgetOverview, categories: [BudgetCategoryDefinition], charts: BudgetChartSeries?) {
-        async let overviewResult = api.overview(period: period, currency: currency)
-        async let categoryResult = api.categories()
-        async let chartResult = api.charts(period: period, currency: currency, history: 6)
-        return try await (overviewResult, categoryResult, chartResult)
+    private struct NativeAnalytics {
+        let overview: BudgetOverview
+        let categories: [BudgetCategoryDefinition]
+        let charts: BudgetChartSeries?
+        let balances: Balances
+    }
+
+    private func loadNativeAnalytics(period: String, currency: String, currentMonth: String?) async throws -> NativeAnalytics {
+        let isCurrentMonth = period == Self.validPeriod(currentMonth) ?? maxPeriod
+        async let overview = api.overview(period: period, currency: currency)
+        async let categories = api.categories()
+        async let charts = api.charts(period: period, currency: currency, history: 6)
+        async let balances = loadBalances(isCurrentMonth: isCurrentMonth)
+        return try await NativeAnalytics(overview: overview, categories: categories, charts: charts, balances: balances)
+    }
+
+    private func loadBalances(isCurrentMonth: Bool) async throws -> Balances {
+        guard isCurrentMonth else { return .hidden }
+        do {
+            guard let money = try await api.money(), !money.sections.isEmpty else { return .hidden }
+            return .loaded(money)
+        } catch where Self.isCancellation(error) {
+            // The whole load was given up, which says nothing about the balances.
+            throw error
+        } catch {
+            return .failed
+        }
+    }
+
+    private func apply(_ native: NativeAnalytics) {
+        analyticsOverview = native.overview
+        categoryCatalog = native.categories
+        chartSeries = native.charts
+        balances = native.balances
     }
 
     private func performLoadMore(cursor: String, query: TransactionQuery, requestGeneration: Int) async {
@@ -296,11 +333,11 @@ final class BudgetStore {
                     categoryID: refreshedQuery.categoryID, cursor: nil, limit: refreshedQuery.limit
                 )
                 guard !isTerminal, requestGeneration == generation else { return }
-                let native = try await loadNativeAnalytics(period: refreshedQuery.period, currency: refreshedQuery.currency)
+                let native = try await loadNativeAnalytics(
+                    period: refreshedQuery.period, currency: refreshedQuery.currency, currentMonth: monthlyResult.currentMonth
+                )
                 guard !isTerminal, requestGeneration == generation else { return }
-                analyticsOverview = native.overview
-                categoryCatalog = native.categories
-                chartSeries = native.charts
+                apply(native)
                 applyLoaded(monthly: monthlyResult, page: restarted, resolvedPeriod: resolvedPeriod, query: refreshedQuery)
                 isLoadingMore = false
             } catch {
