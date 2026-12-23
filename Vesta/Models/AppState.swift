@@ -1242,6 +1242,7 @@ final class AppState {
         self.presence.target = { [weak self] in self?.presenceTarget() }
         self.presence.onReady = { [weak self] in self?.pairForPresenceIfNeeded() }
         self.presence.isAllowed = { [weak self] in self?.presenceAllowedByCapabilities ?? false }
+        self.presence.onExpired = { [weak self] in self?.replaceExpiredDeviceToken($0) }
         self.alarmPush.target = { [weak self] in self?.alarmTarget(forPush: true) }
         self.alarmPush.isAllowed = { [weak self] in self?.hasAlarmAccess ?? false }
         // A wake on a locked iPhone needs no session to see that it is paired again.
@@ -1548,7 +1549,7 @@ final class AppState {
             startEvents()
         }
         guard isCurrent(fence), matchesRefresh(refreshSnapshot) else { return }
-        try? await exchangeDeviceToken(reason: .automatic, refreshPresenceOnInstall: true)
+        try? await exchangeDeviceToken(reason: .automatic)
         if isCurrent(fence), matchesRefresh(refreshSnapshot) {
             unenrollPresenceIfNeeded()
             pairForPresenceIfNeeded()
@@ -1573,8 +1574,7 @@ final class AppState {
     /// True when the exchange installed or replaced the device token.
     @discardableResult
     private func exchangeDeviceToken(reason: ReceiptPairing.ExchangeReason, refreshOnDenial: Bool = true,
-                                     deniedCredential: StoredReceiptDeviceToken? = nil,
-                                     refreshPresenceOnInstall: Bool = false) async throws -> Bool {
+                                     deniedCredential: StoredReceiptDeviceToken? = nil) async throws -> Bool {
         guard phase == .ready, receiptsUseExchange, let session = sessionStore.currentSnapshot(), let capabilities
         else { return false }
         let pendingWithdrawal = presence.pendingWithdrawal
@@ -1630,9 +1630,9 @@ final class AppState {
                     if let pendingWithdrawal, carriesPresence == false {
                         endPresenceWithdrawal(pendingWithdrawal)
                     }
-                    // Launch or re-enrollment may have left no place to deliver. Check current consent
+                    // A new enrollment may have no place to deliver. Check current consent
                     // and the reporting target even if authorization refreshed while the exchange settled.
-                    if replacing || (refreshPresenceOnInstall && enrolledAgain),
+                    if replacing || enrolledAgain,
                        !Task.isCancelled, presence.isEnabled(for: binding),
                        presence.pendingWithdrawal == nil, presence.reenrollAfterWithdrawal == nil,
                        presence.unsentState == nil, !presence.isUnpaired, presenceTarget() != nil {
@@ -1653,13 +1653,14 @@ final class AppState {
         // leak enrollment across accounts nor hide this session's quarantined token.
         // Pairing by hand after Unpair can reuse the saved home.
         let manual = reason == .manual
-        // After Unpair, only the user's own action enrolls again, never a foreground or a launch.
+        // After Unpair, or once this iPhone knows that hestia removed it, only the user's own action enrolls again,
+        // never a foreground or a launch. It misses a removal while it sends nothing (hestia #606).
         let asked = reason == .presence
         let keepPresence = !suppressPresence && presence.isEnabled(for: binding)
         let allowRollbackPresence = !presence.isUnpaired || ((manual || asked) && presence.isMonitoringReady)
         let consents: @MainActor () -> Bool = { [presence] in
             !suppressPresence && presence.isEnabled(for: binding)
-                && presence.isMonitoringReady && (manual || asked || !presence.isUnpaired)
+                && presence.isMonitoringReady && (manual || asked || !(presence.isUnpaired || presence.isRemoved))
         }
         do {
             return try await receiptPairing.exchange(
@@ -2139,9 +2140,19 @@ final class AppState {
                   isCurrent(fence), matchesRefresh(refresh.snapshot) else { return }
             if reason == .ceilingExpansion {
                 guard let denied, receiptPairing.matchesActiveCredential(denied) else { return }
+            } else if (try? receiptPairing.currentActiveToken()) != nil {
+                return // Paired again meanwhile, for example by hand.
             }
             try? await exchangeDeviceToken(reason: reason, refreshOnDenial: false, deniedCredential: denied)
         }
+    }
+
+    /// Budget and receipts replace an ended device token on their own next request. An iPhone that only reports
+    /// presence never makes one, so its report asks for the replacement.
+    private func replaceExpiredDeviceToken(_ target: PresenceReportTarget) {
+        guard !receiptPairing.isBusy, let token = try? receiptPairing.currentActiveToken(),
+              token.credential == target.credential, OriginMatcher.matches(token.server, target.origin) else { return }
+        handleDeviceFailure(.expiredDeviceToken, used: token)
     }
 
     private func applyIOCGrant(_ granted: Bool) {
