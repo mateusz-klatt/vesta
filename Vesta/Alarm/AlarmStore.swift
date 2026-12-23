@@ -403,12 +403,16 @@ final class AlarmStore {
     private func sendLeaveOut(_ choice: AlarmLeaveOut, generation captured: Int) async {
         defer { if captured == generation { changingMember = nil } }
         guard isLive(captured), canManageMembers else { return }
+        let mode = status?.mode
         do {
             let isArmed = try await api.leaveAlarmMemberOut(choice, at: target)
             guard isLive(captured) else { return }
-            // Shown at once, as after a mode change: the read below can fail.
-            status?.effectiveArmed = isArmed
-            status?.autoIdleReason = nil
+            // Shown at once, as after a mode change: the read below can fail. A mode set meanwhile has a newer
+            // answer.
+            if status?.mode == mode {
+                status?.effectiveArmed = isArmed
+                status?.autoIdleReason = nil
+            }
         } catch {
             guard isLive(captured), !(error is CancellationError) else { return }
             switch error as? AlarmAPIError {

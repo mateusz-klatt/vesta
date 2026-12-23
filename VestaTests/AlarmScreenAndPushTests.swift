@@ -1907,6 +1907,19 @@ final class AlarmStoreTests: XCTestCase {
         XCTAssertEqual(store.failure, .load)
     }
 
+    func testTheAnswerToAChoiceDoesNotReplaceTheOneToALaterModeChange() async throws {
+        let store = await makeManagerStore()
+        await api.leaveOutGate.arm()
+        let sent = store.confirmLeaveOut(.init(username: "gone", leftOut: true))
+        try await waitUntil("in flight") { await self.api.leaveOutGate.isWaiting }
+        await api.setStatus(.failure(.transient))
+        await store.setMode(.disarmed)
+        await api.leaveOutGate.release()
+        await sent?.value
+        XCTAssertEqual(store.status?.mode, .disarmed)
+        XCTAssertEqual(store.status?.effectiveArmed, false)
+    }
+
     func testAReadStartedBeforeAChoiceCannotShowTheOldList() async throws {
         let store = await makeManagerStore()
         await api.statusGate.arm()
@@ -2011,7 +2024,9 @@ final class AlarmStoreTests: XCTestCase {
 
         await api.setModeError(.forbidden)
         await store.setMode(.armed)
+        await api.setStatus(.success(AlarmFixture.status()))
         await store.confirmLeaveOut(choice)?.value
+        XCTAssertEqual(choices(store), [])
         XCTAssertEqual(store.failure, .modeRefused)
     }
 
