@@ -152,6 +152,19 @@ final class BudgetMappingTests: XCTestCase {
         XCTAssertEqual(Set(savings.shares.map(\.id)).count, 4)
     }
 
+    func testSavingsWithoutAnyHolderHaveOnlyATotal() throws {
+        var object = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(Self.forecastJSON.utf8)) as? [String: Any])
+        var savings = try XCTUnwrap(object["savings"] as? [String: Any])
+        for holders in [[], [["holder": NSNull(), "left_now": "11000", "still_to_pay": "2800", "spare": "8200"]]] {
+            savings["holders"] = holders
+            object["savings"] = savings
+            let json = String(decoding: try JSONSerialization.data(withJSONObject: object), as: UTF8.self)
+            let read = try XCTUnwrap(forecast(in: month(forecast: json))?.savings)
+            XCTAssertEqual(read.spare, 8_200)
+            XCTAssertFalse(read.showsShares)
+        }
+    }
+
     func testForecastBelowZeroSaysWhenTheBudgetRunsOut() throws {
         let json = Self.forecastJSON
             .replacingOccurrences(of: #""status":"within_budget""#, with: #""status":"runs_out""#)
@@ -187,6 +200,11 @@ final class BudgetMappingTests: XCTestCase {
         let missing = try XCTUnwrap(forecast(in: month(forecast: unknown))?.savings)
         XCTAssertNil(missing.spare)
         XCTAssertFalse(missing.isOutOfDate)
+    }
+
+    func testOnlyTheCurrentMonthHasMoneyRemainingNow() throws {
+        XCTAssertTrue(try month(forecast: nil).isCurrentMonth)
+        XCTAssertFalse(try month(forecast: nil) { $0["current_month"] = "2026-12" }.isCurrentMonth)
     }
 
     func testAMonthWithoutAForecastSaysWhy() throws {
@@ -573,6 +591,23 @@ final class BudgetMappingTests: XCTestCase {
         XCTAssertTrue(cards.showsHolders)
         XCTAssertFalse(cards.showsSubtotal(of: cards.groups[0]))
         XCTAssertFalse(cards.isIncomplete)
+        let accounts = money.sections.flatMap(\.groups).flatMap(\.accounts)
+        XCTAssertEqual(accounts.filter(\.lacksLimit), [], "Only a card has a limit, and this one's is set")
+    }
+
+    func testACardWithoutALimitIsToldApartFromOneWithoutABalance() throws {
+        let noDebt = Self.moneyJSON.replacingOccurrences(of: #""debt":"321.09""#, with: #""debt":null"#)
+        for (json, lacksLimit) in [
+            (noDebt, true), (noDebt.replacingOccurrences(of: #""available":"678.91""#, with: #""available":null"#), false),
+        ] {
+            let cards = try decodeMoney(json).sections[1]
+            XCTAssertEqual(cards.kind, .creditCard)
+            XCTAssertTrue(cards.isIncomplete)
+            XCTAssertEqual(cards.totals, [], "A total of nothing would read as no debt")
+            let card = cards.groups[0].accounts[0]
+            XCTAssertNil(card.amount)
+            XCTAssertEqual(card.lacksLimit, lacksLimit)
+        }
     }
 
     func testMoneyWithoutHoldersIsOneGroupPerKind() throws {

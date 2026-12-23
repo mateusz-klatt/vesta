@@ -30,8 +30,10 @@ struct BudgetMoney: Equatable, Sendable {
         let bankName: String
         let product: String?
         let maskedSuffix: String?
-        /// What is available, or what is owed on a credit card. Nil when the bank gave no usable balance.
+        /// What is available, or what is owed on a credit card. Nil when hestia can't tell.
         let amount: Amount?
+        /// The bank gave this card's balance, but no limit is set in its currency, so hestia can't tell what is owed.
+        let lacksLimit: Bool
         /// Blocked by the bank, but not booked yet.
         let held: Amount?
         let fetchedAt: Date?
@@ -61,7 +63,7 @@ struct BudgetMoney: Equatable, Sendable {
     struct Section: Identifiable, Equatable, Sendable {
         let kind: Kind
         let totals: [Amount]
-        /// A bank gave no balance for an account here, so the totals leave it out.
+        /// An account here has no amount, so the totals leave it out.
         let isIncomplete: Bool
         let groups: [Group]
 
@@ -142,6 +144,7 @@ private extension BudgetMoney.Account {
             return .init(value: try BudgetWire.decimal(raw), currency: currency)
         }
         self.amount = try amount(wire.kind == .creditCard ? wire.debt : wire.available)
+        lacksLimit = wire.kind == .creditCard && wire.debt == nil && wire.available != nil
         held = try amount(wire.held).flatMap { $0.value.isZero ? nil : $0 }
         fetchedAt = wire.fetchedAt.map(Date.init(timeIntervalSince1970:))
         isStale = wire.status == .stale
