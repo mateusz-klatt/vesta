@@ -95,7 +95,10 @@ struct BudgetMonthly: Equatable, Sendable {
     let ledgerAsOf: Date?
     let summary: BudgetSummary?
     let pace: BudgetPace?
+    let forecast: BudgetForecast.State
     let categories: [BudgetCategory]
+
+    var isCurrentMonth: Bool { period == currentMonth }
 
     /// Largest first, by the amount each row shows.
     var categoriesBySpending: [BudgetCategory] {
@@ -110,6 +113,7 @@ struct BudgetMonthly: Equatable, Sendable {
         ledgerAsOf: Date? = nil,
         summary: BudgetSummary?,
         pace: BudgetPace?,
+        forecast: BudgetForecast.State = .notOffered,
         categories: [BudgetCategory]
     ) {
         self.period = period
@@ -119,6 +123,7 @@ struct BudgetMonthly: Equatable, Sendable {
         self.ledgerAsOf = ledgerAsOf
         self.summary = summary
         self.pace = pace
+        self.forecast = forecast
         self.categories = categories
     }
 }
@@ -318,6 +323,7 @@ extension BudgetMonthly {
         ledgerAsOf = wire.coverage.ledgerAsOf.map(Date.init(timeIntervalSince1970:))
         summary = try wire.summary.map(BudgetSummary.init(wire:))
         pace = try wire.pace.map(BudgetPace.init(wire:))
+        forecast = try BudgetForecast.State(wire: wire)
         categories = try wire.categorySpend.map(BudgetCategory.init(wire:))
     }
 }

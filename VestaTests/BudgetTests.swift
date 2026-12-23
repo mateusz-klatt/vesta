@@ -1,3 +1,4 @@
+import os
 import XCTest
 import Foundation
 import HTTPTypes
@@ -100,6 +101,8 @@ private enum BudgetFixtures {
     )])
 }
 
+private let contractVersionHeader = HTTPField.Name("X-Hestia-Contract-Version")!
+
 final class BudgetMappingTests: XCTestCase {
     func testMonthlyMappingPreservesDecimalPrecisionAndNullables() throws {
         let wire = try JSONDecoder().decode(
@@ -129,6 +132,140 @@ final class BudgetMappingTests: XCTestCase {
         XCTAssertNil(monthly.categories[1].name)
         XCTAssertNil(monthly.categories[1].limit)
         XCTAssertEqual(monthly.categories[1].id, "uncategorised")
+    }
+
+    func testForecastKeepsHestiasFiguresAndWhoseTheyAre() throws {
+        let forecast = try XCTUnwrap(forecast(in: month(forecast: Self.forecastJSON)))
+
+        XCTAssertEqual(forecast.status, .withinBudget)
+        XCTAssertEqual(forecast.expectedIncome, 250)
+        XCTAssertEqual(forecast.unsettled, 120)
+        XCTAssertEqual(forecast.fixedPayments, 600, "What the budget loses, not the 1800 that leave the accounts")
+        XCTAssertEqual(forecast.everydaySpending, 1_000)
+        XCTAssertEqual(forecast.remaining, 3_280)
+        XCTAssertNil(forecast.exhaustionDay)
+        let savings = try XCTUnwrap(forecast.savings)
+        XCTAssertEqual(savings.spare, 8_200)
+        XCTAssertFalse(savings.isIncomplete)
+        XCTAssertTrue(savings.showsShares)
+        XCTAssertEqual(savings.shares.map(\.holder), [.joint, .person("Anna"), .person("Ben"), nil])
+        XCTAssertEqual(savings.shares.map(\.spare), [2_200, 4_500, -1_500, nil])
+        XCTAssertEqual(Set(savings.shares.map(\.id)).count, 4)
+    }
+
+    func testSavingsWithoutAnyHolderHaveOnlyATotal() throws {
+        var object = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(Self.forecastJSON.utf8)) as? [String: Any])
+        var savings = try XCTUnwrap(object["savings"] as? [String: Any])
+        for holders in [[], [["holder": NSNull(), "left_now": "11000", "still_to_pay": "2800", "spare": "8200"]]] {
+            savings["holders"] = holders
+            object["savings"] = savings
+            let json = String(decoding: try JSONSerialization.data(withJSONObject: object), as: UTF8.self)
+            let read = try XCTUnwrap(forecast(in: month(forecast: json))?.savings)
+            XCTAssertEqual(read.spare, 8_200)
+            XCTAssertFalse(read.showsShares)
+        }
+    }
+
+    func testForecastBelowZeroSaysWhenTheBudgetRunsOut() throws {
+        let json = Self.forecastJSON
+            .replacingOccurrences(of: #""status":"within_budget""#, with: #""status":"runs_out""#)
+            .replacingOccurrences(of: #""remaining":"3280""#, with: #""remaining":"-320.50""#)
+            .replacingOccurrences(of: #""runs_out_on":null"#, with: #""runs_out_on":"2026-11-08""#)
+        let forecast = try XCTUnwrap(forecast(in: month(forecast: json)))
+        XCTAssertEqual(forecast.status, .runsOut)
+        XCTAssertEqual(forecast.remaining, Decimal(string: "-320.50"))
+        XCTAssertEqual(forecast.exhaustionDay, 8)
+    }
+
+    func testForecastToleratesUnknownWordsAndMissingSavings() throws {
+        for (raw, status) in [
+            ("already_reached", BudgetForecast.Status.alreadyReached), ("no_budget", .noBudget), ("something_new", .other),
+        ] {
+            let json = Self.forecastJSON.replacingOccurrences(of: "within_budget", with: raw)
+            XCTAssertEqual(try forecast(in: month(forecast: json))?.status, status, raw)
+        }
+        var object = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(Self.forecastJSON.utf8)) as? [String: Any])
+        object["savings"] = NSNull()
+        let without = try JSONSerialization.data(withJSONObject: object)
+        XCTAssertNil(try XCTUnwrap(forecast(in: month(forecast: String(decoding: without, as: UTF8.self)))).savings)
+    }
+
+    func testTheStepsLeadFromWhatRemainsNowToTheMonthEnd() throws {
+        let month = try month(forecast: Self.forecastJSON) {
+            $0["summary"] = ["start_budget": "9000", "spent": "4250", "remaining": "4750"]
+        }
+        let forecast = try XCTUnwrap(forecast(in: month))
+        XCTAssertEqual(forecast.steps, [
+            .init(kind: .expectedIncome, amount: 250), .init(kind: .unsettled, amount: -120),
+            .init(kind: .fixedPayments, amount: -600), .init(kind: .everydaySpending, amount: -1_000),
+        ])
+        XCTAssertEqual(forecast.steps.reduce(try XCTUnwrap(month.summary).remaining) { $0 + $1.amount }, forecast.remaining)
+    }
+
+    func testAStepOfNothingIsLeftOut() throws {
+        let json = Self.forecastJSON
+            .replacingOccurrences(of: #""expected_income":"250""#, with: #""expected_income":"0.00""#)
+            .replacingOccurrences(of: #""amount":"120""#, with: #""amount":"0""#)
+        XCTAssertEqual(try forecast(in: month(forecast: json))?.steps.map(\.kind), [.fixedPayments, .everydaySpending])
+    }
+
+    /// "Partial" with an amount leaves something out. Without one, a balance or a card limit isn't known.
+    func testSavingsSayThatSomethingIsLeftOut() throws {
+        let partial = Self.forecastJSON.replacingOccurrences(of: #""status":"available""#, with: #""status":"partial""#)
+        let known = try XCTUnwrap(forecast(in: month(forecast: partial))?.savings)
+        XCTAssertEqual(known.amount, 8_200)
+        XCTAssertTrue(known.isIncomplete)
+
+        let unknown = partial.replacingOccurrences(of: #""spare":"8200""#, with: #""spare":null"#)
+        let missing = try XCTUnwrap(forecast(in: month(forecast: unknown))?.savings)
+        XCTAssertNil(missing.amount)
+        XCTAssertFalse(missing.isMissing)
+        XCTAssertTrue(missing.isIncomplete)
+    }
+
+    func testUnderATitleAboutMissingMoneyAPlusMarksWhatSomebodyHasToSpare() throws {
+        XCTAssertFalse(try XCTUnwrap(forecast(in: month(forecast: Self.forecastJSON))?.savings).isMissing)
+        let json = Self.forecastJSON.replacingOccurrences(of: #""spare":"8200""#, with: #""spare":"-450.10""#)
+        let savings = try XCTUnwrap(forecast(in: month(forecast: json))?.savings)
+        XCTAssertTrue(savings.isMissing)
+        XCTAssertEqual(savings.amount, Decimal(string: "450.10"), "The title already says that it is missing")
+        XCTAssertEqual(savings.shares.map(savings.needsPlus), [true, true, false, false])
+
+        let enough = try XCTUnwrap(forecast(in: month(forecast: Self.forecastJSON))?.savings)
+        XCTAssertEqual(enough.shares.map(enough.needsPlus), [false, false, false, false])
+    }
+
+    func testOnlyTheCurrentMonthHasMoneyRemainingNow() throws {
+        XCTAssertTrue(try month(forecast: nil).isCurrentMonth)
+        XCTAssertFalse(try month(forecast: nil) { $0["current_month"] = "2026-12" }.isCurrentMonth)
+    }
+
+    func testAMonthWithoutAForecastSaysWhy() throws {
+        XCTAssertEqual(try month(forecast: nil).forecast, .notOffered, "An older hestia doesn't send the field")
+        XCTAssertEqual(try month(forecast: "null").forecast, .tooLittleHistory)
+        XCTAssertEqual(try month(forecast: "null") { $0["current_month"] = "2026-12" }.forecast, .none)
+        XCTAssertEqual(try month(forecast: "null") { $0["summary"] = NSNull() }.forecast, .none)
+    }
+
+    func testAForecastWithABadAmountIsRefused() {
+        let bad = Self.forecastJSON.replacingOccurrences(of: #""remaining":"3280""#, with: #""remaining":"a lot""#)
+        XCTAssertThrowsError(try month(forecast: bad)) { XCTAssertEqual($0 as? BudgetError, .failed) }
+    }
+
+    /// The fixture's month with this value of `forecast`, or without the field.
+    private func month(forecast: String?, change: (inout [String: Any]) -> Void = { _ in }) throws -> BudgetMonthly {
+        var object = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(Self.monthlyJSON.utf8)) as? [String: Any])
+        if let forecast {
+            object["forecast"] = try JSONSerialization.jsonObject(with: Data(forecast.utf8), options: .fragmentsAllowed)
+        }
+        change(&object)
+        let data = try JSONSerialization.data(withJSONObject: object)
+        return try BudgetMonthly(wire: JSONDecoder().decode(Components.Schemas.BudgetAnalyticsMonthlyBudget.self, from: data))
+    }
+
+    private func forecast(in month: BudgetMonthly) -> BudgetForecast? {
+        guard case .available(let forecast) = month.forecast else { return nil }
+        return forecast
     }
 
     func testCategoryDisplayedSpendingUsesTheLimitBasisForOneOffAndChildSpending() {
@@ -819,6 +956,23 @@ final class BudgetMappingTests: XCTestCase {
 }
 
 extension BudgetMappingTests {
+    /// The example of hestia #561, with an expected income, a person who is short and an account nobody is named for.
+    static let forecastJSON = #"""
+    {"status":"within_budget","budget":"8250","expected_income":"250","spent":"3250",
+     "unsettled":{"amount":"120","complete":true},
+     "fixed":{"amount":"1800","budget_amount":"600","items":[
+       {"source":"recurring","schedule_id":null,"label":"Gym","amount":"300","budget_amount":"300",
+        "expected_date":"2026-11-25","overdue":false,"approximate":false}]},
+     "everyday":{"start":"2026-10-21","end":"2026-11-19","days":30,"spent":"3000","daily":"100","days_left":10,"expected":"1000"},
+     "month_end":{"spent":"4970","remaining":"3280"},"runs_out_on":null,
+     "days":[{"date":"2026-11-20","before":"3120","after":"3120"}],
+     "savings":{"status":"available","left_now":"11000","still_to_pay":"2800","spare":"8200","holders":[
+       {"holder":{"kind":"joint","name":null},"left_now":"4000","still_to_pay":"1800","spare":"2200"},
+       {"holder":{"kind":"person","name":"Anna"},"left_now":"5000","still_to_pay":"500","spare":"4500"},
+       {"holder":{"kind":"person","name":"Ben"},"left_now":"-1000","still_to_pay":"500","spare":"-1500"},
+       {"holder":null,"left_now":null,"still_to_pay":"0","spare":null}]}}
+    """#
+
     /// Two people, a joint account, a card and an account that nobody is named for. The name's case differs once.
     static let moneyJSON = #"""
     {
@@ -2013,6 +2167,66 @@ final class BudgetClientTests: XCTestCase {
         XCTAssertNil(request.headerFields[.cookie])
     }
 
+    func testMonthWireRequestAsksForTheForecast() async throws {
+        let transport = CapturingTransport(status: 200, body: BudgetMappingTests.monthlyJSON)
+        _ = try await pairedClient(transport).monthlyBudget(period: "2026-11", currency: "PLN")
+        XCTAssertEqual(transport.last?.request.headerFields[contractVersionHeader], "0.111.0")
+    }
+
+    func testAnOlderHestiaIsAskedForTheMonthWithoutAForecast() async throws {
+        let versions = OSAllocatedUnfairLock(initialState: [String?]())
+        let api = try pairedClient(StubTransport { request in
+            let version = request.headerFields[contractVersionHeader]
+            versions.withLock { $0.append(version) }
+            guard version == nil else {
+                return (400, Data(#"{"ok":false,"error":"budget_analytics_contract_version_invalid"}"#.utf8))
+            }
+            return (200, Data(BudgetMappingTests.monthlyJSON.utf8))
+        })
+
+        let monthly = try await api.monthlyBudget(period: "2026-11", currency: "PLN")
+
+        XCTAssertEqual(monthly.forecast, .notOffered)
+        XCTAssertEqual(monthly.pace?.status, .runsOut)
+        XCTAssertEqual(versions.withLock { $0 }, ["0.111.0", nil])
+    }
+
+    func testABudgetTurnedOffMeanwhileIsNotAskedForAgain() async throws {
+        let isOn = OSAllocatedUnfairLock(initialState: true)
+        let versions = OSAllocatedUnfairLock(initialState: [String?]())
+        let api = try pairedClient(StubTransport { request in
+            versions.withLock { $0.append(request.headerFields[contractVersionHeader]) }
+            isOn.withLock { $0 = false }
+            return (400, Data(#"{"ok":false,"error":"budget_analytics_contract_version_invalid"}"#.utf8))
+        }, budgetEnabled: { isOn.withLock { $0 } })
+        do {
+            _ = try await api.monthlyBudget(period: "2026-11", currency: "PLN")
+            XCTFail("Expected no answer")
+        } catch {
+            XCTAssertEqual(versions.withLock { $0 }, ["0.111.0"])
+        }
+    }
+
+    func testOnlyARefusedVersionIsAskedAgain() async throws {
+        for (status, body) in [
+            (400, #"{"ok":false,"error":"budget_analytics_invalid_period"}"#), (403, #"{"ok":false,"error":"budget_forbidden"}"#),
+            (401, #"{"ok":false,"error":"device_token_revoked"}"#), (503, ""),
+        ] {
+            let versions = OSAllocatedUnfairLock(initialState: [String?]())
+            let api = try pairedClient(StubTransport { request in
+                versions.withLock { $0.append(request.headerFields[contractVersionHeader]) }
+                return (status, Data(body.utf8))
+            })
+            do {
+                _ = try await api.monthlyBudget(period: "2026-11", currency: "PLN")
+                XCTFail("Expected \(status)")
+            } catch {
+                XCTAssertNotNil(error as? BudgetError, "\(status)")
+            }
+            XCTAssertEqual(versions.withLock { $0 }, ["0.111.0"], "\(status)")
+        }
+    }
+
     func testMoneyWireRequestAsksForHoldersWithTheDeviceBearer() async throws {
         let transport = CapturingTransport(status: 200, body: BudgetMappingTests.moneyJSON)
         let api = try pairedClient(transport)
@@ -2866,6 +3080,7 @@ final class BudgetAuthTests: XCTestCase {
             XCTAssertNil(sent.headerFields[.cookie], path)
             let expectedVersion = [
                 Operations.GetBudgetAnalyticsTransactions.id: "0.60.0", Operations.GetBudgetAnalyticsMoney.id: "0.110.0",
+                Operations.GetBudgetAnalyticsMonthlyBudget.id: "0.111.0",
             ][operation]
             XCTAssertEqual(sent.headerFields[HTTPField.Name("X-Hestia-Contract-Version")!], expectedVersion, path)
         }

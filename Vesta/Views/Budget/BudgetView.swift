@@ -92,9 +92,7 @@ struct BudgetView: View {
                 }
                 BudgetSummaryCard(overview: overview, dataAsOf: store.dataAsOf)
                 BudgetBalancesCard(balances: store.balances)
-                if let pace = overview.pace {
-                    BudgetPaceCard(pace: pace, currency: overview.currency)
-                }
+                forecast(overview)
                 categories(overview)
                 if let analytics = store.analyticsOverview {
                     BudgetNativeOverviewCard(overview: analytics, charts: store.chartSeries, currency: overview.currency)
@@ -105,6 +103,26 @@ struct BudgetView: View {
             .padding()
         }
         .refreshable { await store.refresh() }
+    }
+
+    @ViewBuilder private func forecast(_ overview: BudgetMonthly) -> some View {
+        switch overview.forecast {
+        case .notOffered:
+            if let pace = overview.pace {
+                BudgetPaceCard(pace: pace, currency: overview.currency)
+            }
+        case .none:
+            EmptyView()
+        case .tooLittleHistory:
+            BudgetForecastCard(forecast: nil, remainingNow: nil, currency: overview.currency)
+        case .available(let forecast):
+            BudgetForecastCard(
+                forecast: forecast, remainingNow: overview.summary?.remaining, currency: overview.currency
+            )
+            if let savings = forecast.savings {
+                BudgetSavingsCard(savings: savings, currency: overview.currency)
+            }
+        }
     }
 
     private func categories(_ overview: BudgetMonthly) -> some View {
@@ -229,10 +247,18 @@ private struct BudgetSummaryCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             if let summary = overview.summary {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(overview.isCurrentMonth ? "Remaining now" : "Remaining").font(.headline)
+                    Text(verbatim: format(summary.remaining))
+                        .font(.largeTitle.weight(.semibold))
+                        .foregroundStyle(summary.remaining < 0 ? Color.red : Theme.textPrimary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.5)
+                }
+                .accessibilityElement(children: .combine)
                 HStack(alignment: .top, spacing: 12) {
                     metric("Spent", amount: summary.spent)
                     metric("Budget", amount: summary.startBudget)
-                    metric("Remaining", amount: summary.remaining, isOver: summary.remaining < 0)
                 }
             } else {
                 Text("No budget configured for this month.")
@@ -254,15 +280,17 @@ private struct BudgetSummaryCard: View {
         .vestaCard()
     }
 
-    private func metric(_ title: LocalizedStringResource, amount: Decimal, isOver: Bool = false) -> some View {
+    private func metric(_ title: LocalizedStringResource, amount: Decimal) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(title).font(.caption).foregroundStyle(Theme.textSecondary)
-            Text(verbatim: amount.formatted(.currency(code: overview.currency).locale(locale)))
-                .font(.headline)
-                .foregroundStyle(isOver ? Color.red : Theme.textPrimary)
-                .minimumScaleFactor(0.7)
+            Text(verbatim: format(amount)).font(.subheadline)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+    }
+
+    private func format(_ amount: Decimal) -> String {
+        amount.formatted(.currency(code: overview.currency).locale(locale))
     }
 }
 
