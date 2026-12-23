@@ -83,6 +83,7 @@ struct BearerAuthMiddleware: ClientMiddleware {
         Operations.ExchangeNativeSession.id: delegatedBudgetContractVersion,
         Operations.GetBudgetAnalyticsTransactions.id: receiptLinkContractVersion,
         Operations.GetBudgetAnalyticsMoney.id: BudgetMoneyNotOffered.contractVersion,
+        Operations.GetBudgetAnalyticsMonthlyBudget.id: BudgetForecast.contractVersion,
     ]
 
     /// Alarm requests use a captured session in AlarmSessionMiddleware.
@@ -212,15 +213,24 @@ struct BearerAuthMiddleware: ClientMiddleware {
                 // Before 0.60.0, hestia ignores this header on the transactions route.
                 request.headerFields[Self.contractHeader] = contractVersion
             }
-            let (response, responseBody) = try await next(request, body, baseURL)
-            guard response.status.code == 200 else {
-                if operationID == Operations.GetBudgetAnalyticsMoney.id, [403, 404].contains(response.status.code) {
-                    throw BudgetMoneyNotOffered()
-                }
-                let code = await Self.errorCode(in: responseBody)
-                throw BudgetError.from(status: response.status.code, code: code)
+            var (response, responseBody) = try await next(request, body, baseURL)
+            if response.status.code == 200 { return (response, responseBody) }
+            if operationID == Operations.GetBudgetAnalyticsMoney.id, [403, 404].contains(response.status.code) {
+                throw BudgetMoneyNotOffered()
             }
-            return (response, responseBody)
+            var code = await Self.errorCode(in: responseBody)
+            if operationID == Operations.GetBudgetAnalyticsMonthlyBudget.id, code == BudgetForecast.versionRefusal {
+                // hestia is older than the forecast. It still has the month without one.
+                try Task.checkCancellation()
+                guard budgetEnabled(),
+                      await receiptPairing?.nativeBudgetCredential(for: baseURL, session: session)?.credential.token
+                        == device.credential.token else { throw CancellationError() }
+                request.headerFields[Self.contractHeader] = nil
+                (response, responseBody) = try await next(request, body, baseURL)
+                if response.status.code == 200 { return (response, responseBody) }
+                code = await Self.errorCode(in: responseBody)
+            }
+            throw BudgetError.from(status: response.status.code, code: code)
         }
         if operationID == Operations.ReportAlarmPresence.id || path == AlarmPresenceContract.path[...] {
             return try await interceptPresence(request, body: body, baseURL: baseURL, operationID: operationID, next: next)

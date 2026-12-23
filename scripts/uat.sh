@@ -586,7 +586,7 @@ env -i \
     -project Vesta.xcodeproj -scheme VestaUAT \
     -destination "platform=iOS Simulator,id=$UDID" \
     -only-testing:"$test_target" \
-    -resultBundlePath "$result" \
+    -resultBundlePath "$result" -collect-test-diagnostics never \
     -skipPackagePluginValidation -disableAutomaticPackageResolution -onlyUsePackageVersionsFromResolvedFile \
     >"$console" 2>&1
 status=$?

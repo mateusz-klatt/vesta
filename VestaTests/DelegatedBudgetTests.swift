@@ -1417,7 +1417,7 @@ final class DelegatedBudgetTests: XCTestCase {
             (Operations.ExchangeNativeSession.id, "/api/auth/device-token", "0.87.0"),
             (Operations.GetBudgetAnalyticsTransactions.id, "/api/budget/analytics/transactions", "0.60.0"),
             (Operations.GetBudgetStatus.id, "/api/budget/status", nil),
-            (Operations.GetBudgetAnalyticsMonthlyBudget.id, "/api/budget/analytics/monthly-budget", nil),
+            (Operations.GetBudgetAnalyticsMonthlyBudget.id, "/api/budget/analytics/monthly-budget", "0.111.0"),
             (Operations.Whoami.id, "/api/whoami", nil),
             (Operations.ParseBudgetReceiptText.id, "/api/budget/receipts/parse-text", nil),
         ]

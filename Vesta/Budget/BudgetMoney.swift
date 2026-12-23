@@ -117,7 +117,7 @@ extension BudgetMoney {
     }
 }
 
-private extension BudgetMoney.Holder {
+extension BudgetMoney.Holder {
     init(wire: BudgetAnalyticsMoneyWire.Holder) {
         self = switch wire.kind {
         case "joint": .joint
