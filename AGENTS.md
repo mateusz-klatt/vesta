@@ -20,7 +20,7 @@ If `AGENTS.local.md` exists in the repository root, read it before anything else
 - **Handover:** Another agent or model family must be able to continue from GitHub alone. Push unfinished work, with a draft PR or an issue that says what it is for, what is done and what is left. Keep the list in the issue "Handover: open branches and what is left" (#141) current. Delete a branch or stash only when its work is merged or was done another way, and name what replaced it. Local notes, patches and agent memory are not a handover.
 - **File modes:** Verify tracked and changed files have mode `100644` (only executable scripts under `scripts/` and `ci_scripts/` use `100755`), never `0600`.
 - **Merge gates:**
-  - Required CI checks: `build-test` (`.github/workflows/ci.yml`) and `SonarCloud scan` (`.github/workflows/sonarcloud.yml`).
+  - Required CI checks: `build-test` and `SonarCloud scan` (`.github/workflows/ci.yml`). The scan takes its coverage from `build-test`, so the tests run once.
   - Quality Gate: SonarCloud Quality Gate passing (`0` new issues).
   - Cross-family review: an `APPROVE` verdict from a reviewer whose model family differs from the implementer's.
 - **Merge command:** Squash merge pinned to the reviewed head SHA: `gh pr merge <N> --squash --match-head-commit <sha>`.

@@ -63,7 +63,7 @@ Xcode, then copy
 committed pins). Review the versions and revisions and commit the pin file.
 Changes to package declarations in `project.yml` require regenerating the lockfile,
 including its origin hash. Validate updates with `make test` and `make coverage`
-on macOS; the GitHub build/test and SonarCloud workflows perform these checks.
+on macOS; the GitHub workflow runs `make coverage` too.
 
 ## Licensing
 
