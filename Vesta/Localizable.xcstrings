@@ -109348,7 +109348,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Abbinamento valido fino al %@"
+            "value": "Scadenza dell’abbinamento: %@"
           }
         },
         "ja": {

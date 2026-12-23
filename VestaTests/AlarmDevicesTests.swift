@@ -582,6 +582,8 @@ private final class DevicesTransport: ClientTransport, @unchecked Sendable {
     var json = #"{"devices":[]}"#
     var retryAfter: String?
     var error: URLError?
+    /// The only contract that this hestia accepts, instead of any.
+    var onlyContract: String?
 
     var records: [Record] { lock.withLock { recorded } }
 
@@ -599,10 +601,11 @@ private final class DevicesTransport: ClientTransport, @unchecked Sendable {
                                    contentType: request.headerFields[.contentType], body: decoded))
         }
         if let error { throw error }
-        var response = HTTPResponse(status: .init(code: status))
+        let isRefused = onlyContract != nil && request.headerFields[Self.contractHeader] != onlyContract
+        var response = HTTPResponse(status: .init(code: isRefused ? 400 : status))
         response.headerFields[.contentType] = "application/json"
         if let retryAfter { response.headerFields[HTTPField.Name("Retry-After")!] = retryAfter }
-        return (response, HTTPBody(json))
+        return (response, HTTPBody(isRefused ? #"{"ok":false,"error":"contract_version_invalid"}"# : json))
     }
 }
 
@@ -635,6 +638,20 @@ final class AlarmDevicesClientTests: XCTestCase {
         XCTAssertEqual(records[0].body, [:])
         XCTAssertEqual(records[1].body, ["device_id": "test-phone"])
         XCTAssertEqual(records[1].contentType, "application/json")
+    }
+
+    func testAnOlderHestiaIsAskedAgainWithTheContractThatItKnows() async throws {
+        let transport = DevicesTransport()
+        transport.onlyContract = "0.94.0"
+        transport.json = """
+        {"devices":[{"device_id":"test-phone","username":"test-user","device_name":"Synthetic Phone","platform":null,
+        "state":null,"last_seen_at":null,"enrolled_at":1799000000.0,"silent":false}],"silent_device_threshold_s":604800}
+        """
+        let devices = try await APIClient(transport: transport).alarmDevices(at: target)
+        XCTAssertEqual(devices.map(\.deviceId), ["test-phone"])
+        XCTAssertNil(devices.first?.pairingEndDate)
+        XCTAssertEqual(transport.records.map(\.contract), ["0.107.0", "0.94.0"])
+        XCTAssertTrue(transport.records.allSatisfy { $0.method == .get && $0.path == "/api/alarm/devices" })
     }
 
     func testFailuresMapBeforeDecoding() async throws {
@@ -670,7 +687,8 @@ final class AlarmDevicesClientTests: XCTestCase {
             } catch {
                 XCTAssertEqual(error as? AlarmAPIError, expected, "unenroll \(status) \(json)")
             }
-            XCTAssertEqual(transport.records.count, 2, "Nothing is retried behind the user's back")
+            XCTAssertEqual(transport.records.count, expected == .unavailable ? 3 : 2,
+                           "Only the list is asked again, and only by its older contract")
         }
     }
 

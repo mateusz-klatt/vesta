@@ -164,10 +164,19 @@ extension APIClient: AlarmAPI, AlarmPushAPI {
 /// Presence devices (hestia #453, contract 0.94.0). The pinned spec does not carry these routes, so the two
 /// calls are written by hand instead of generated, and only they send these contract headers.
 extension APIClient: AlarmDevicesAPI {
+    /// An older hestia is asked again with the contract that it knows.
     func alarmDevices(at target: AlarmSessionTarget) async throws -> [AlarmDeviceWire] {
+        do {
+            return try await alarmDevices(contract: AlarmDevicesContract.listVersion, at: target)
+        } catch AlarmAPIError.unavailable {
+            return try await alarmDevices(contract: AlarmDevicesContract.version, at: target)
+        }
+    }
+
+    private func alarmDevices(contract: String, at target: AlarmSessionTarget) async throws -> [AlarmDeviceWire] {
         let list: AlarmDevicesListWire = try await alarmDevicesCall(
             .get, AlarmDevicesContract.listPath, operationID: AlarmDevicesContract.listOperationID,
-            contract: AlarmDevicesContract.listVersion, json: nil, at: target
+            contract: contract, json: nil, at: target
         )
         return list.devices
     }

@@ -5,7 +5,7 @@ import Foundation
 /// client seam. They take the manager session and require the contract header.
 enum AlarmDevicesContract {
     static let version = "0.94.0"
-    /// The list since hestia #541 also says until when a pairing is valid. An older hestia leaves that out.
+    /// The list since hestia #541 also says until when a pairing is valid. An older hestia refuses this number.
     static let listVersion = "0.107.0"
     static let listPath = "/api/alarm/devices"
     static let unenrollPath = "/api/alarm/devices/unenroll"
