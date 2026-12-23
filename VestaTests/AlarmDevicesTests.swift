@@ -513,13 +513,15 @@ final class AlarmDevicesWireTests: XCTestCase {
         let json = """
         {"devices":[
           {"device_id":"test-phone","username":"test-user","device_name":"Synthetic Phone","platform":"ios",
-           "state":"away","last_seen_at":1800000000.0,"enrolled_at":1799000000.0,"silent":true,"future_key":{"a":1}},
+           "state":"away","last_seen_at":1800000000.0,"enrolled_at":1799000000.0,"silent":true,"future_key":{"a":1},
+           "credential_ends_at":1815552000.0,"credential_ending":false},
           {"device_id":"test-tablet","username":"test-user","device_name":"Synthetic Tablet","platform":null,
            "state":null,"last_seen_at":null,"enrolled_at":1799000000.0,"silent":false},
           {"device_id":"test-watch","username":"other-user","device_name":"Synthetic Watch","platform":"watchos",
            "state":"asleep","last_seen_at":1800000100,"enrolled_at":1799000000.0,"silent":false},
           {"device_id":"test-droid","username":"other-user","device_name":"Synthetic Droid","platform":"android",
-           "state":"home","last_seen_at":1800000200.5,"enrolled_at":1799000000.0,"silent":false}
+           "state":"home","last_seen_at":1800000200.5,"enrolled_at":1799000000.0,"silent":false,
+           "credential_ends_at":1801000000,"credential_ending":true}
         ],"silent_device_threshold_s":604800,"future":true}
         """
         let devices = try JSONDecoder().decode(AlarmDevicesListWire.self, from: Data(json.utf8)).devices
@@ -529,6 +531,10 @@ final class AlarmDevicesWireTests: XCTestCase {
         XCTAssertEqual(devices.map(\.silent), [true, false, false, false])
         XCTAssertEqual(devices[0].lastSeenDate, Date(timeIntervalSince1970: 1_800_000_000))
         XCTAssertNil(devices[1].lastSeenDate)
+        // An older hestia doesn't say until when a pairing is valid.
+        XCTAssertEqual(devices.map(\.pairingEndDate), [Date(timeIntervalSince1970: 1_815_552_000), nil, nil,
+                                                        Date(timeIntervalSince1970: 1_801_000_000)])
+        XCTAssertEqual(devices.map(\.needsNewPairing), [false, false, false, true])
         XCTAssertEqual(devices[0].deviceName, "Synthetic Phone")
         XCTAssertEqual(devices[2].username, "other-user")
 
@@ -576,6 +582,8 @@ private final class DevicesTransport: ClientTransport, @unchecked Sendable {
     var json = #"{"devices":[]}"#
     var retryAfter: String?
     var error: URLError?
+    /// The only contract that this hestia accepts, instead of any.
+    var onlyContract: String?
 
     var records: [Record] { lock.withLock { recorded } }
 
@@ -593,10 +601,11 @@ private final class DevicesTransport: ClientTransport, @unchecked Sendable {
                                    contentType: request.headerFields[.contentType], body: decoded))
         }
         if let error { throw error }
-        var response = HTTPResponse(status: .init(code: status))
+        let isRefused = onlyContract != nil && request.headerFields[Self.contractHeader] != onlyContract
+        var response = HTTPResponse(status: .init(code: isRefused ? 400 : status))
         response.headerFields[.contentType] = "application/json"
         if let retryAfter { response.headerFields[HTTPField.Name("Retry-After")!] = retryAfter }
-        return (response, HTTPBody(json))
+        return (response, HTTPBody(isRefused ? #"{"ok":false,"error":"contract_version_invalid"}"# : json))
     }
 }
 
@@ -624,11 +633,25 @@ final class AlarmDevicesClientTests: XCTestCase {
         let records = transport.records
         XCTAssertEqual(records.map(\.method), [.get, .post, .get])
         XCTAssertEqual(records.map(\.path), ["/api/alarm/devices", "/api/alarm/devices/unenroll", "/api/alarm/status"])
-        XCTAssertEqual(records.map(\.contract), ["0.94.0", "0.94.0", "0.104.0"], "The status keeps its own")
+        XCTAssertEqual(records.map(\.contract), ["0.107.0", "0.94.0", "0.104.0"], "Each call names its own")
         XCTAssertTrue(records.allSatisfy { $0.authorization == "Bearer v2.devices.session" && $0.cookie == nil })
         XCTAssertEqual(records[0].body, [:])
         XCTAssertEqual(records[1].body, ["device_id": "test-phone"])
         XCTAssertEqual(records[1].contentType, "application/json")
+    }
+
+    func testAnOlderHestiaIsAskedAgainWithTheContractThatItKnows() async throws {
+        let transport = DevicesTransport()
+        transport.onlyContract = "0.94.0"
+        transport.json = """
+        {"devices":[{"device_id":"test-phone","username":"test-user","device_name":"Synthetic Phone","platform":null,
+        "state":null,"last_seen_at":null,"enrolled_at":1799000000.0,"silent":false}],"silent_device_threshold_s":604800}
+        """
+        let devices = try await APIClient(transport: transport).alarmDevices(at: target)
+        XCTAssertEqual(devices.map(\.deviceId), ["test-phone"])
+        XCTAssertNil(devices.first?.pairingEndDate)
+        XCTAssertEqual(transport.records.map(\.contract), ["0.107.0", "0.94.0"])
+        XCTAssertTrue(transport.records.allSatisfy { $0.method == .get && $0.path == "/api/alarm/devices" })
     }
 
     func testFailuresMapBeforeDecoding() async throws {
@@ -664,7 +687,8 @@ final class AlarmDevicesClientTests: XCTestCase {
             } catch {
                 XCTAssertEqual(error as? AlarmAPIError, expected, "unenroll \(status) \(json)")
             }
-            XCTAssertEqual(transport.records.count, 2, "Nothing is retried behind the user's back")
+            XCTAssertEqual(transport.records.count, expected == .unavailable ? 3 : 2,
+                           "Only the list is asked again, and only by its older contract")
         }
     }
 
@@ -1053,6 +1077,8 @@ final class AlarmDevicesStringsTests: XCTestCase {
             "Presence devices",
             "No devices report presence yet.",
             "Last seen %@",
+            "Pairing valid until %@",
+            "Unpair and pair again",
             "Silent",
             "Remove",
             "Remove this device?",
@@ -1069,7 +1095,7 @@ final class AlarmDevicesStringsTests: XCTestCase {
         let data = try Data(contentsOf: root.appendingPathComponent("Vesta/Localizable.xcstrings"))
         let catalog = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
         let strings = try XCTUnwrap(catalog["strings"] as? [String: Any])
-        XCTAssertEqual(Set(keys).count, 14)
+        XCTAssertEqual(Set(keys).count, 16)
         for key in keys {
             let entry = try XCTUnwrap(strings[key] as? [String: Any], key)
             let localizations = try XCTUnwrap(entry["localizations"] as? [String: Any], key)

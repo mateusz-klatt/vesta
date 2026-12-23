@@ -133,6 +133,7 @@ private actor AlarmAPIStub: AlarmAPI, AlarmPushAPI, AlarmDevicesAPI {
     var modernDeleteError: AlarmAPIError?
     var ackAllError: AlarmAPIError?
     var leaveOutError: AlarmAPIError?
+    var autoArms = false
     var acknowledgedCount = 1
     private(set) var registrations: [(AlarmPushRegistration, AlarmSessionTarget)] = []
     private(set) var unregistrations: [(String, AlarmSessionTarget)] = []
@@ -169,6 +170,7 @@ private actor AlarmAPIStub: AlarmAPI, AlarmPushAPI, AlarmDevicesAPI {
     func setModernDeleteError(_ error: AlarmAPIError?) { modernDeleteError = error }
     func setAckAllError(_ error: AlarmAPIError?) { ackAllError = error }
     func setLeaveOutError(_ error: AlarmAPIError?) { leaveOutError = error }
+    func setAutoArms(_ arms: Bool) { autoArms = arms }
     func setAcknowledgedCount(_ count: Int) { acknowledgedCount = count }
 
     func alarmStatus(at target: AlarmSessionTarget) async throws -> AlarmStatusWire {
@@ -192,7 +194,8 @@ private actor AlarmAPIStub: AlarmAPI, AlarmPushAPI, AlarmDevicesAPI {
         log.append("PUT mode \(mode.rawValue)")
         await modeGate.passIfArmed()
         if let modeError { throw modeError }
-        return .init(ok: true, mode: mode.mode, effectiveArmed: mode == .armed, household: .occupied)
+        return .init(ok: true, mode: mode.mode, effectiveArmed: mode == .armed || (mode == .auto && autoArms),
+                     household: .occupied)
     }
 
     func acknowledgeAlarmEvent(id: String, at target: AlarmSessionTarget) async throws -> AlarmEventRecordWire {
@@ -1907,6 +1910,34 @@ final class AlarmStoreTests: XCTestCase {
         XCTAssertEqual(store.failure, .load)
     }
 
+    func testTheAnswerToAChoiceDoesNotReplaceTheOneToALaterModeChange() async throws {
+        let store = await makeManagerStore()
+        await api.leaveOutGate.arm()
+        let sent = store.confirmLeaveOut(.init(username: "gone", leftOut: true))
+        try await waitUntil("in flight") { await self.api.leaveOutGate.isWaiting }
+        await api.setStatus(.failure(.transient))
+        await store.setMode(.disarmed)
+        await api.leaveOutGate.release()
+        await sent?.value
+        XCTAssertEqual(store.status?.mode, .disarmed)
+        XCTAssertEqual(store.status?.effectiveArmed, false)
+    }
+
+    func testTheAnswerToAChoiceDoesNotReplaceTheOneToAutoSetAgainMeanwhile() async throws {
+        let store = await makeManagerStore()
+        await api.leaveOutGate.arm()
+        let sent = store.confirmLeaveOut(.init(username: "excused", leftOut: false))
+        try await waitUntil("in flight") { await self.api.leaveOutGate.isWaiting }
+        await api.setStatus(.failure(.transient))
+        await api.setAutoArms(true)
+        await store.setMode(.disarmed)
+        await store.setMode(.auto)
+        await api.leaveOutGate.release()
+        await sent?.value
+        XCTAssertEqual(store.status?.mode, .auto)
+        XCTAssertEqual(store.status?.effectiveArmed, true, "Armed by the later change")
+    }
+
     func testAReadStartedBeforeAChoiceCannotShowTheOldList() async throws {
         let store = await makeManagerStore()
         await api.statusGate.arm()
@@ -2011,7 +2042,9 @@ final class AlarmStoreTests: XCTestCase {
 
         await api.setModeError(.forbidden)
         await store.setMode(.armed)
+        await api.setStatus(.success(AlarmFixture.status()))
         await store.confirmLeaveOut(choice)?.value
+        XCTAssertEqual(store.status?.uncountedInAuto, [], "Nothing is offered any more")
         XCTAssertEqual(store.failure, .modeRefused)
     }
 
