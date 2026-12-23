@@ -15,6 +15,17 @@ final class VestaAlarmUATTests: VestaUATBaseCase {
         case refusals
         case expiry
         case all
+
+        /// Every screen this plan has to reach. A missing one fails the run.
+        var screens: [AlarmScreen] {
+            AlarmScreen.allCases.filter { screen in
+                switch screen {
+                case .modeRefused, .ackRefused, .accessLost: self == .refusals || self == .all
+                case .sessionExpired: self == .expiry || self == .all
+                default: self == .main || self == .all
+                }
+            }
+        }
     }
 
     /// Extended alarm scenario screens, numbered after canonical parity screen 42 (`42-alarm-devices`).
@@ -110,6 +121,9 @@ final class VestaAlarmUATTests: VestaUATBaseCase {
         try verifyRelaunchPersisted()
         try performSignOut()
 
+        for screen in plan.screens where !captured.contains(screen) {
+            recordFailure("\(screen.rawValue): plan \(plan.rawValue) never reached this screen")
+        }
         for failure in failedChecks {
             XCTFail(failure)
         }
@@ -307,7 +321,8 @@ final class VestaAlarmUATTests: VestaUATBaseCase {
                 more.tap()
                 waitForSpinners()
                 settle(3)
-                check(.alarmLoadedMore, !more.isHittable || app.cells.count > 0, "second page appended")
+                // A page that failed to load leaves the button where it was. 50 new rows push it off the screen.
+                check(.alarmLoadedMore, alarmOpen() && !more.isHittable, "second page appended")
                 let foundSecond = fling(to: more)
                 if foundSecond {
                     more.tap()
@@ -526,18 +541,22 @@ final class VestaAlarmUATTests: VestaUATBaseCase {
             settle(6)
             recordCheck("mode-refused-later", alarmOpen() && refused.exists,
                         "refused notice still shown 6 s later")
+            closeSheet()
+        }
 
+        // After a relaunch, the notice can only come from the refused acknowledgement.
+        relaunch()
+        if openAlarm() {
+            let noticeBefore = refused.exists
             let acknowledge = app.buttons.matching(identifier: "Acknowledge")
             scrollTo(acknowledge.firstMatch)
             let before = acknowledge.count
-            if before > 0 {
-                acknowledge.firstMatch.tap()
-                settle(3)
-            }
+            if before > 0 { acknowledge.firstMatch.tap() }
+            let noticeAfter = refused.waitForExistence(timeout: 10)
+            settle(2)
             let after = acknowledge.count
-            scrollToTopOfSheet()
-            check(.ackRefused, alarmOpen() && refused.exists && after == before,
-                  "refused acknowledge keeps screen open and count unchanged (\(before) -> \(after))")
+            check(.ackRefused, alarmOpen() && !noticeBefore && noticeAfter && before > 0 && after == before,
+                  "refused acknowledge shows the notice, keeps screen open and count unchanged (\(before) -> \(after))")
             closeSheet()
         }
 
@@ -723,7 +742,8 @@ final class VestaAlarmUATTests: VestaUATBaseCase {
 
     private func writeSkippedList(plan: AlarmPlan) {
         for screen in AlarmScreen.allCases where !captured.contains(screen) {
-            skipped.append((screen, "Not captured in plan \(plan.rawValue)"))
+            skipped.append((screen, plan.screens.contains(screen)
+                ? "Missed in plan \(plan.rawValue)" : "Not part of plan \(plan.rawValue)"))
         }
         let ordered = skipped.sorted { $0.0.rawValue < $1.0.rawValue }
         let text = ordered.map { "\($0.0.rawValue)\t\($0.1)\n" }.joined()

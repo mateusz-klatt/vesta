@@ -324,14 +324,19 @@ def watch(folder, udid):
     folder = pathlib.Path(folder)
     _require_control_dir(folder)
     print(f"watching {folder}", flush=True)
+    refused = set()
     while True:
-        for cmd in sorted(folder.glob("*.cmd")):
+        entries = sorted(folder.glob("*.cmd"))
+        refused &= {cmd.name for cmd in entries}
+        for cmd in entries:
             try:
                 cmd_info = os.lstat(cmd)
             except FileNotFoundError:
                 continue
             if stat.S_ISLNK(cmd_info.st_mode) or not stat.S_ISREG(cmd_info.st_mode) or cmd_info.st_uid != os.getuid():
-                print(f"refusing unsafe command entry: {cmd.name}", file=sys.stderr, flush=True)
+                if cmd.name not in refused:
+                    refused.add(cmd.name)
+                    print(f"refusing unsafe command entry: {cmd.name}", file=sys.stderr, flush=True)
                 continue
             lines = [line for line in cmd.read_text(encoding="utf-8").splitlines() if line.strip()]
             cmd.unlink()

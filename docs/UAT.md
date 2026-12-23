@@ -358,7 +358,7 @@ device-token and session `jti` revocation checks, simulator erase, and fail-clos
 credential scan as the default flow. Screenshots are numbered `43`–`81` (after
 canonical parity screen `42-alarm-devices`), and `alarm-report-ios.txt` summarizes
 every `PASS`/`FAIL` check (published to `UAT_OUT_DIR` only after the credential scan
-passes).
+passes). A screen that belongs to the plan but was never reached also fails the run.
 
 ## Live receipts E2E
 
