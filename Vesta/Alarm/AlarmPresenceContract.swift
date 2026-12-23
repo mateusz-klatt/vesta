@@ -46,7 +46,7 @@ struct AlarmPresenceResultWire: Codable, Hashable, Sendable {
 enum PresenceReportFailure: Error, Equatable {
     /// The device token cannot report presence (unknown, revoked, or bound to another server).
     case unauthorized
-    /// The token is good, but this device isn't enrolled, for example after a manager removed it.
+    /// hestia takes no reports from this device, for example because a manager removed it.
     case forbidden
     /// The device token has ended. Rotating it is impossible: only a fresh one can report again.
     case expired

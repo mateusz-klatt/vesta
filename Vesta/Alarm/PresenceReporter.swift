@@ -176,7 +176,8 @@ final class PresenceReporter {
         isEnabled && !isPaused && !withdrawn && pendingWithdrawal == nil && !isUnpaired && isAllowed()
     }
 
-    /// hestia ended this iPhone's enrollment while the opt-in stayed on. Only the user's own pairing may enroll it again.
+    /// hestia ended this iPhone's enrollment while the opt-in stayed on. Only the user may enroll it again,
+    /// by pairing or by opting in anew.
     var isRemoved: Bool {
         store.record.isRemoved == true || withdrawal.map { $0.account == store.account } == true
     }
@@ -597,7 +598,8 @@ final class PresenceReporter {
         retryAfterPause?.cancel()
         cancelForegroundRetry()
         failedBackgroundWakes = 0
-        if enrolledAgain { setRemoved(false) }
+        // Version 2.2.2 stored a removal only as a withdrawal, and that one goes away with the old token.
+        if enrolledAgain { setRemoved(false) } else if isRemoved { setRemoved(true) }
         guard let withdrawal, enrolledAgain || withdrawal.deviceID != deviceID else { return }
         self.withdrawal = nil
         store.saveWithdrawal(nil)

@@ -2804,6 +2804,26 @@ final class AlarmPresenceTests: XCTestCase {
         XCTAssertFalse(reporter.isRemoved, "A token that ends removes nobody from the alarm")
     }
 
+    func testARefusalOfAnEarlierTokenSaysNothingAboutTheNewOne() async throws {
+        let replacement = PresenceReportTarget(origin: PresenceFixture.origin, credential: ReceiptDeviceToken(
+            token: "replacement", tokenID: "replacement-id", expiresAt: .string("test-expiry")
+        ))
+        for failure in [PresenceReportFailure.forbidden, .expired] {
+            let api = PresenceAPIRecorder()
+            await api.fail(with: [failure])
+            await api.hold()
+            let (reporter, _) = try makeReporter(api: api)
+            reporter.onExpired = { _ in XCTFail("The new token hasn't ended") }
+            reporter.enterForeground()
+            reporter.handle(.exited)
+            try await waitUntil("in flight") { await api.isHeld }
+            reporter.target = { replacement }
+            await api.release()
+            try await waitUntil("sent with the new token") { reporter.lastReported == .away }
+            XCTAssertFalse(reporter.isRemoved, "\(failure)")
+        }
+    }
+
     func testARemovalIsRememberedUntilThisIPhoneIsEnrolledAgain() async throws {
         let api = PresenceAPIRecorder()
         await api.fail(with: [.forbidden])
@@ -2830,6 +2850,24 @@ final class AlarmPresenceTests: XCTestCase {
         reporter.allowRefusedRetry()
         reporter.handle(.exited)
         try await waitUntil("accepted") { reporter.lastReported == .away }
+        XCTAssertFalse(reporter.isRemoved)
+    }
+
+    func testARemovalStoredByVersion222OutlivesEveryReplacedToken() throws {
+        let store = MemoryPresenceHomeStore()
+        store.isEnabled = true
+        store.account = "test-account"
+        store.saveWithdrawal(PresenceWithdrawal(account: "test-account", deviceID: "removed-token"))
+        let reporter = PresenceReporter(api: nil, location: FakePresenceLocation(), store: store)
+        XCTAssertTrue(reporter.isRemoved)
+
+        for token in ["first-replacement", "second-replacement"] {
+            reporter.tokenInstalled(token, enrolledAgain: false)
+            XCTAssertTrue(reporter.isRemoved, token)
+        }
+        XCTAssertNil(store.loadWithdrawal())
+        XCTAssertTrue(PresenceReporter(api: nil, location: FakePresenceLocation(), store: store).isRemoved)
+        reporter.tokenInstalled("an-enrolled-token", enrolledAgain: true)
         XCTAssertFalse(reporter.isRemoved)
     }
 
@@ -4306,8 +4344,10 @@ final class AlarmPresenceAppTests: XCTestCase {
         try await waitUntil("the check after the refusal") { await harness.mock.isCapabilitiesHeld }
         XCTAssertNil(harness.tokens.load())
 
+        location.answer = .home
         try await app.pairReceiptsByExchange()
         XCTAssertEqual(harness.tokens.load()?.credential.token, "fresh-token-1")
+        try await waitUntil("the current place with the token paired by hand") { app.presence.lastReported == .home }
         await harness.mock.releaseCapabilities()
         await app.deviceDenialFollowUp?.value
 
@@ -4315,6 +4355,79 @@ final class AlarmPresenceAppTests: XCTestCase {
         XCTAssertEqual(optIns, [true])
         XCTAssertEqual(harness.tokens.load()?.credential.token, "fresh-token-1")
         app.enterBackground()
+    }
+
+    func testWhatTheUserDoesDuringTheCheckDecidesTheReplacement() async throws {
+        for signsOut in [true, false] {
+            let location = FakePresenceLocation()
+            let harness = try await makeHarness(token: PresenceFixture.token(presence: true), location: location)
+            let app = harness.app
+            let asked = location.stateRequests
+            app.enterForeground()
+            try await waitUntil("the foreground's own check") { location.stateRequests > asked }
+            await harness.mock.setHoldCapabilities()
+            await harness.api.fail(with: [.expired])
+            app.presence.handle(.exited)
+            try await waitUntil("the check after the refusal") { await harness.mock.isCapabilitiesHeld }
+
+            if signsOut { await app.signOut() } else { app.setPresenceEnabled(false) }
+            await harness.mock.releaseCapabilities()
+            await app.deviceDenialFollowUp?.value
+            let optIns = await harness.pairingAPI.optIns
+            XCTAssertEqual(optIns, signsOut ? [] : [false])
+            XCTAssertEqual(harness.tokens.load() == nil, signsOut)
+            app.enterBackground()
+        }
+    }
+
+    func testATokenThatEndedWithTheSignInIsReplacedAfterTheNextOne() async throws {
+        for isRemoved in [false, true] {
+            let location = FakePresenceLocation()
+            let harness = try await makeHarness(token: PresenceFixture.token(presence: true), location: location)
+            let app = harness.app
+            if isRemoved {
+                await harness.api.fail(with: [.forbidden])
+                app.presence.handle(.exited)
+                try await waitUntil("refused") { app.presence.reportingRefused }
+            }
+            await harness.mock.setCapabilitiesError(.unauthorized)
+            await app.refresh()
+            XCTAssertEqual(app.phase, .needsAuth)
+
+            await harness.api.fail(with: [.expired])
+            location.answer = .home
+            app.enterForeground()
+            try await waitUntil("the token has ended") { harness.tokens.load() == nil }
+            let early = await harness.pairingAPI.optIns
+            XCTAssertEqual(early, [], "Pairing needs the sign-in")
+
+            await harness.mock.setCapabilities(PresenceFixture.capabilities(presence: true))
+            await app.login(user: "owner", password: "fake-password")
+            let optIns = await harness.pairingAPI.optIns
+            XCTAssertEqual(optIns, [!isRemoved])
+            if !isRemoved {
+                try await waitUntil("the current place with the fresh token") { app.presence.lastReported == .home }
+            }
+            app.enterBackground()
+        }
+    }
+
+    func testOptingInAnewAfterARemovalEnrollsAgain() async throws {
+        let harness = try await makeHarness(token: PresenceFixture.token(presence: true))
+        let app = harness.app
+        await harness.api.fail(with: [.forbidden])
+        app.presence.handle(.exited)
+        try await waitUntil("refused") { app.presence.reportingRefused }
+        XCTAssertTrue(app.presence.isRemoved)
+
+        app.setPresenceEnabled(false)
+        try await waitUntil("a token without presence") {
+            harness.tokens.load()?.issuedPermissions?.contains(Permission.presenceReport.rawValue) == false
+        }
+        app.setPresenceEnabled(true)
+        await app.setPresenceHome()
+        try await waitUntil("enrolled again") { await harness.pairingAPI.optIns.last == true }
+        XCTAssertFalse(app.presence.isRemoved)
     }
 
     func testATokenReplacedByReceiptsReportsTheCurrentPlaceAtOnce() async throws {
