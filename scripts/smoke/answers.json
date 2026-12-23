@@ -1562,6 +1562,240 @@
    }
   ]
  },
+ "GET /api/budget/analytics/money": {
+  "evaluated_at": 1797078210.5,
+  "evaluation_date": "2026-12-12",
+  "period": "2026-12",
+  "income_window": null,
+  "accounts": [
+   {
+    "account_id": "00000000-0000-4000-8000-000000000101",
+    "bank_name": "Example Bank",
+    "product": "Everyday account",
+    "masked_suffix": "1234",
+    "currency": "PLN",
+    "kind": "current",
+    "status": "available",
+    "available": "4210.55",
+    "booked": "4335.00",
+    "held": "124.45",
+    "credit_limit": null,
+    "debt": null,
+    "for_later": "0",
+    "left_now": "4210.55",
+    "fetched_at": 1797078100.0,
+    "incomes": [],
+    "holder": {
+     "kind": "joint",
+     "name": null
+    }
+   },
+   {
+    "account_id": "00000000-0000-4000-8000-000000000102",
+    "bank_name": "Example Bank",
+    "product": "Personal account",
+    "masked_suffix": "5678",
+    "currency": "PLN",
+    "kind": "current",
+    "status": "available",
+    "available": "1890.10",
+    "booked": "1890.10",
+    "held": "0",
+    "credit_limit": null,
+    "debt": null,
+    "for_later": "0",
+    "left_now": "1890.10",
+    "fetched_at": 1797078100.0,
+    "incomes": [],
+    "holder": {
+     "kind": "person",
+     "name": "Anna Example"
+    }
+   },
+   {
+    "account_id": "00000000-0000-4000-8000-000000000103",
+    "bank_name": "Second Bank",
+    "product": null,
+    "masked_suffix": "9012",
+    "currency": "PLN",
+    "kind": "current",
+    "status": "stale",
+    "available": "640.00",
+    "booked": "640.00",
+    "held": "0",
+    "credit_limit": null,
+    "debt": null,
+    "for_later": "0",
+    "left_now": "640.00",
+    "fetched_at": 1796818900.0,
+    "incomes": [],
+    "holder": {
+     "kind": "person",
+     "name": "Jan Example"
+    }
+   },
+   {
+    "account_id": "00000000-0000-4000-8000-000000000104",
+    "bank_name": "Second Bank",
+    "product": "Travel account",
+    "masked_suffix": "3456",
+    "currency": "EUR",
+    "kind": "current",
+    "status": "available",
+    "available": "212.30",
+    "booked": "212.30",
+    "held": "0",
+    "credit_limit": null,
+    "debt": null,
+    "for_later": "0",
+    "left_now": "212.30",
+    "fetched_at": 1797078100.0,
+    "incomes": [],
+    "holder": {
+     "kind": "person",
+     "name": "Jan Example"
+    }
+   },
+   {
+    "account_id": "00000000-0000-4000-8000-000000000105",
+    "bank_name": "Example Bank",
+    "product": "Credit card",
+    "masked_suffix": "7890",
+    "currency": "PLN",
+    "kind": "credit_card",
+    "status": "available",
+    "available": "4120.40",
+    "booked": null,
+    "held": null,
+    "credit_limit": "5000",
+    "debt": "879.60",
+    "for_later": null,
+    "left_now": null,
+    "fetched_at": 1797078100.0,
+    "incomes": [],
+    "holder": {
+     "kind": "person",
+     "name": "Anna Example"
+    }
+   },
+   {
+    "account_id": "00000000-0000-4000-8000-000000000106",
+    "bank_name": "Example Bank",
+    "product": "Savings account",
+    "masked_suffix": "2468",
+    "currency": "PLN",
+    "kind": "savings",
+    "status": "available",
+    "available": "15000.00",
+    "booked": "15000.00",
+    "held": "0",
+    "credit_limit": null,
+    "debt": null,
+    "for_later": null,
+    "left_now": null,
+    "fetched_at": 1797078100.0,
+    "incomes": [],
+    "holder": {
+     "kind": "joint",
+     "name": null
+    }
+   }
+  ],
+  "totals": [
+   {
+    "currency": "PLN",
+    "status": "partial",
+    "current": "6740.65",
+    "savings": "15000.00",
+    "other": "0",
+    "card_debt": "879.60",
+    "after_cards": "5861.05",
+    "for_later": "0",
+    "left_now": "5861.05"
+   },
+   {
+    "currency": "EUR",
+    "status": "available",
+    "current": "212.30",
+    "savings": "0",
+    "other": "0",
+    "card_debt": "0",
+    "after_cards": "212.30",
+    "for_later": "0",
+    "left_now": "212.30"
+   }
+  ],
+  "holders": [
+   {
+    "holder": {
+     "kind": "joint",
+     "name": null
+    },
+    "totals": [
+     {
+      "currency": "PLN",
+      "status": "available",
+      "current": "4210.55",
+      "savings": "15000.00",
+      "other": "0",
+      "card_debt": "0",
+      "after_cards": "4210.55",
+      "for_later": "0",
+      "left_now": "4210.55"
+     }
+    ]
+   },
+   {
+    "holder": {
+     "kind": "person",
+     "name": "Anna Example"
+    },
+    "totals": [
+     {
+      "currency": "PLN",
+      "status": "available",
+      "current": "1890.10",
+      "savings": "0",
+      "other": "0",
+      "card_debt": "879.60",
+      "after_cards": "1010.50",
+      "for_later": "0",
+      "left_now": "1010.50"
+     }
+    ]
+   },
+   {
+    "holder": {
+     "kind": "person",
+     "name": "Jan Example"
+    },
+    "totals": [
+     {
+      "currency": "PLN",
+      "status": "partial",
+      "current": "640.00",
+      "savings": "0",
+      "other": "0",
+      "card_debt": "0",
+      "after_cards": "640.00",
+      "for_later": "0",
+      "left_now": "640.00"
+     },
+     {
+      "currency": "EUR",
+      "status": "available",
+      "current": "212.30",
+      "savings": "0",
+      "other": "0",
+      "card_debt": "0",
+      "after_cards": "212.30",
+      "for_later": "0",
+      "left_now": "212.30"
+     }
+    ]
+   }
+  ]
+ },
  "GET /api/budget/analytics/overview": {
   "period": "2026-12",
   "start": "2026-12-01",

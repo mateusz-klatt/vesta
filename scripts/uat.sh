@@ -19,6 +19,11 @@
 #                         opened read-only after the run to confirm session logout.
 #   UAT_RESULT_BUNDLE     optional NEW path (must not exist) to keep the .xcresult after a clean scan
 #   UAT_APPEARANCE        light (default) or dark: the simulator's appearance for the whole run
+#   UAT_ALARM_PLAN        optional: main | refusals | expiry | all. When set, runs VestaAlarmUATTests
+#                         instead of the default parity walk (VestaUATFlowTests). Requires
+#                         UAT_ALARM_CONTROL_DIR and `scripts/uat-alarm/uatctl.sh seed watch`.
+#   UAT_ALARM_CONTROL_DIR private 0700 host directory (no symlinks) shared with `alarm_uat.py watch`;
+#                         required iff UAT_ALARM_PLAN is set.
 #   UAT_SCAN_CONTEXT      1: print the masked surroundings of a credential-scan hit (debugging)
 #
 # Fails closed: the console log, the result bundle (raw, zstd-decompressed and every xcresulttool
@@ -338,6 +343,8 @@ DEVSTACK_DB="${UAT_DEVSTACK_DB:-$HOME/uat/vesta-dev/data/hestia.db}"
 KEEP_BUNDLE="${UAT_RESULT_BUNDLE:-}"
 SCAN_CONTEXT="${UAT_SCAN_CONTEXT:-0}"
 APPEARANCE="${UAT_APPEARANCE:-light}"
+ALARM_PLAN="${UAT_ALARM_PLAN:-}"
+ALARM_CONTROL_DIR="${UAT_ALARM_CONTROL_DIR:-}"
 
 # --- Inputs -------------------------------------------------------------------------------
 
@@ -346,6 +353,23 @@ APPEARANCE="${UAT_APPEARANCE:-light}"
 [[ "$APPEARANCE" == light || "$APPEARANCE" == dark ]] || die "UAT_APPEARANCE must be light or dark"
 [[ -z "${UAT_RESET:-}" || "${UAT_RESET}" == 1 ]] \
   || die "UAT_RESET=0 is not supported: every run erases its simulator (docs/UAT.md)"
+if [[ -n "$ALARM_PLAN" ]]; then
+  case "$ALARM_PLAN" in
+    main|refusals|expiry|all) ;;
+    *) die "UAT_ALARM_PLAN must be main, refusals, expiry, or all" ;;
+  esac
+  [[ -n "$ALARM_CONTROL_DIR" ]] || die "UAT_ALARM_PLAN requires UAT_ALARM_CONTROL_DIR"
+  ALARM_CONTROL_DIR="$(abspath "$ALARM_CONTROL_DIR")"
+  reject_symlinks "$ALARM_CONTROL_DIR" UAT_ALARM_CONTROL_DIR
+  [[ -d "$ALARM_CONTROL_DIR" && ! -L "$ALARM_CONTROL_DIR" ]] \
+    || die "UAT_ALARM_CONTROL_DIR must be an existing directory (not a symlink)"
+  [[ "$(stat -f %u "$ALARM_CONTROL_DIR")" == "$(id -u)" ]] \
+    || die "UAT_ALARM_CONTROL_DIR must be owned by you"
+  [[ "$(stat -f %Lp "$ALARM_CONTROL_DIR")" == 700 ]] \
+    || die "UAT_ALARM_CONTROL_DIR must have mode 0700"
+elif [[ -n "$ALARM_CONTROL_DIR" ]]; then
+  die "UAT_ALARM_CONTROL_DIR requires UAT_ALARM_PLAN"
+fi
 for tool in zstd python3 openssl curl xxd; do
   command -v "$tool" >/dev/null || die "$tool is required"
 done
@@ -361,7 +385,7 @@ OUT="$(abspath "$OUT")"
 reject_symlinks "$OUT" UAT_OUT_DIR
 if [[ -e "$OUT" ]]; then
   [[ -d "$OUT" && -O "$OUT" ]] || die "UAT_OUT_DIR must be a directory you own"
-  if compgen -G "$OUT/*-ios.png" >/dev/null || [[ -e "$OUT/skipped-ios.txt" ]]; then
+  if compgen -G "$OUT/*-ios.png" >/dev/null || [[ -e "$OUT/skipped-ios.txt" || -e "$OUT/alarm-report-ios.txt" ]]; then
     die "UAT_OUT_DIR already holds iOS output; use an empty directory"
   fi
 fi
@@ -496,6 +520,9 @@ run_token="$(openssl rand -hex 32)"
 handshake="$tmp/handshake"
 printf 'token=%s\nbase_url=%s\nstage=%s\ncredentials=%s\nca=%s\n' \
   "$run_token" "$BASE_URL" "$stage" "$snapshot" "$ca_der" >"$handshake"
+if [[ -n "$ALARM_PLAN" ]]; then
+  printf 'alarm_plan=%s\nalarm_control=%s\n' "$ALARM_PLAN" "$ALARM_CONTROL_DIR" >>"$handshake"
+fi
 chmod 600 "$handshake"
 
 state="$(xcrun simctl list devices -j | python3 -I -c '
@@ -539,7 +566,11 @@ done
 result="$tmp/uat.xcresult"
 console="$tmp/console.log"
 
-echo "uat: running VestaUATTests on $UDID against $BASE_URL"
+test_target="VestaUATTests/VestaUATFlowTests"
+if [[ -n "$ALARM_PLAN" ]]; then
+  test_target="VestaUATTests/VestaAlarmUATTests"
+fi
+echo "uat: running $test_target on $UDID against $BASE_URL"
 echo "uat: xcodebuild output is shown after the credential scan; output is published to $OUT only then"
 run_started="$(date +%s)"
 # Allowlisted environment: nothing the caller exported (secrets, other TEST_RUNNER_*) reaches the
@@ -554,7 +585,7 @@ env -i \
   xcodebuild test \
     -project Vesta.xcodeproj -scheme VestaUAT \
     -destination "platform=iOS Simulator,id=$UDID" \
-    -only-testing:VestaUATTests \
+    -only-testing:"$test_target" \
     -resultBundlePath "$result" \
     -skipPackagePluginValidation -disableAutomaticPackageResolution -onlyUsePackageVersionsFromResolvedFile \
     >"$console" 2>&1
@@ -709,8 +740,15 @@ elif [[ -n "$stage_odd" ]]; then
   scan_errors+=("staged output holds something other than plain files")
 fi
 compgen -G "$stage/[0-9][0-9]-*-ios.png" >/dev/null || scan_errors+=("no screenshot was staged")
-[[ -f "$stage/skipped-ios.txt" && ! -L "$stage/skipped-ios.txt" && -s "$stage/skipped-ios.txt" ]] \
-  || scan_errors+=("no skip report was staged")
+if [[ -n "$ALARM_PLAN" ]]; then
+  [[ -f "$stage/skipped-ios.txt" && ! -L "$stage/skipped-ios.txt" ]] \
+    || scan_errors+=("no skip report was staged")
+  [[ -f "$stage/alarm-report-ios.txt" && ! -L "$stage/alarm-report-ios.txt" && -s "$stage/alarm-report-ios.txt" ]] \
+    || scan_errors+=("no alarm check report was staged")
+else
+  [[ -f "$stage/skipped-ios.txt" && ! -L "$stage/skipped-ios.txt" && -s "$stage/skipped-ios.txt" ]] \
+    || scan_errors+=("no skip report was staged")
+fi
 
 set +e
 UAT_SCAN_CONTEXT="$SCAN_CONTEXT" python3 -I - "$snapshot" "$tmp/device-tokens" "$console" "$result" "$scan" "$stage" <<'PY'
@@ -815,7 +853,7 @@ reject_symlinks "$OUT" UAT_OUT_DIR
 mkdir -p "$OUT"
 reject_symlinks "$OUT" UAT_OUT_DIR
 [[ -d "$OUT" && -O "$OUT" ]] || die "UAT_OUT_DIR is no longer a directory you own; nothing published"
-if compgen -G "$OUT/*-ios.png" >/dev/null || [[ -e "$OUT/skipped-ios.txt" ]]; then
+if compgen -G "$OUT/*-ios.png" >/dev/null || [[ -e "$OUT/skipped-ios.txt" || -e "$OUT/alarm-report-ios.txt" ]]; then
   die "UAT_OUT_DIR gained iOS output during the run; nothing published"
 fi
 for f in "$stage"/*; do
@@ -839,5 +877,6 @@ captured="$(find "$OUT" -maxdepth 1 -type f -name '[0-9][0-9]-*-ios.png' | wc -l
 skipped=0
 if [[ -s "$OUT/skipped-ios.txt" ]]; then skipped="$(wc -l <"$OUT/skipped-ios.txt" | tr -d ' ')"; fi
 echo "uat: captured $captured, skipped $skipped (published to $OUT)"
+if [[ -s "$OUT/alarm-report-ios.txt" ]]; then cat "$OUT/alarm-report-ios.txt"; fi
 if [[ -s "$OUT/skipped-ios.txt" ]]; then cat "$OUT/skipped-ios.txt"; fi
 exit "$status"

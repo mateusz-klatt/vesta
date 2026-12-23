@@ -9,7 +9,7 @@ import XCTest
 /// account, a forced error or a data write) is skipped with a logged reason and
 /// listed in `skipped-ios.txt` next to them. Android mirrors the NN names.
 @MainActor
-final class VestaUATFlowTests: XCTestCase {
+final class VestaUATFlowTests: VestaUATBaseCase {
 
     /// Canonical parity catalogue (iOS navigation order). The number belongs to
     /// the screen, so a skip leaves a gap rather than renumbering the rest.
@@ -58,56 +58,6 @@ final class VestaUATFlowTests: XCTestCase {
         case alarmDevices = "42-alarm-devices"
     }
 
-    struct UATFailure: Error, CustomStringConvertible {
-        let description: String
-    }
-
-    /// Loopback port with nothing listening: a deterministic, local-only
-    /// connection failure for 03-connect-failed (no data written anywhere).
-    private static let unreachableOrigin = "https://127.0.0.1:9"
-
-    /// Launch-environment keys of the app's UAT-configuration seams (`Vesta/Services/UATSeam.swift`).
-    private static let credentialsFileKey = "VESTA_UAT_CREDENTIALS_FILE"
-    private static let originKey = "VESTA_UAT_ORIGIN"
-    private static let receiptTextKey = "VESTA_UAT_RECEIPT_TEXT"
-    private static let caCertKey = "VESTA_UAT_CA_CERT"
-    private static let runTokenKey = "VESTA_UAT_RUN_TOKEN"
-    private static let handshakeFileKey = "VESTA_UAT_HANDSHAKE_FILE"
-    private static let resetKey = "VESTA_UAT_RESET"
-
-    struct Handshake {
-        let file: String
-        let token: String
-        let baseURL: String
-        let stage: String
-        let credentials: String
-        let caCert: String
-    }
-
-    /// The scripts/uat.sh handshake: `UAT_RUN_TOKEN` (64 hex) must equal the `token=` line of
-    /// `UAT_HANDSHAKE_FILE`, a regular 0600 file owned by this user; every path comes from it.
-    static func readHandshake(environment: [String: String]) throws -> Handshake {
-        let refuse = UATFailure(description: "No valid scripts/uat.sh handshake; run `make uat` (docs/UAT.md)")
-        guard let token = environment["UAT_RUN_TOKEN"], token.count == 64,
-              token.allSatisfy({ $0.isASCII && $0.isHexDigit }),
-              let file = environment["UAT_HANDSHAKE_FILE"], !file.isEmpty,
-              let attributes = try? FileManager.default.attributesOfItem(atPath: file),
-              attributes[.type] as? FileAttributeType == .typeRegular,
-              (attributes[.posixPermissions] as? NSNumber)?.intValue == 0o600,
-              (attributes[.ownerAccountID] as? NSNumber)?.uint32Value == getuid(),
-              let text = try? String(contentsOfFile: file, encoding: .utf8) else { throw refuse }
-        var values: [String: String] = [:]
-        for line in text.split(whereSeparator: \.isNewline) {
-            let parts = line.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
-            if parts.count == 2 { values[String(parts[0])] = String(parts[1]) }
-        }
-        guard values["token"] == token, let baseURL = values["base_url"], let stage = values["stage"],
-              let credentials = values["credentials"], let caCert = values["ca"],
-              ![baseURL, stage, credentials, caCert].contains(where: \.isEmpty) else { throw refuse }
-        return Handshake(file: file, token: token, baseURL: baseURL, stage: stage,
-                         credentials: credentials, caCert: caCert)
-    }
-
     /// Synthetic receipt text for 28/29 (no real merchant, NIP or card data).
     private static let syntheticReceipt = """
         EXAMPLE MARKET
@@ -120,13 +70,8 @@ final class VestaUATFlowTests: XCTestCase {
         KARTA 10,90
         """
 
-    private let app = XCUIApplication()
-    private var outDir = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("vesta-uat")
     private var skipped: [(Screen, String)] = []
     private var captured: Set<Screen> = []
-    /// Set once this run's sign-in may have succeeded, cleared by the final sign-out; the
-    /// teardown signs out whenever it is still set, so a failed run leaves no session or pairing.
-    private var mayBeSignedIn = false
 
     func testUATFlow() async throws {
         try await runFlow()
@@ -137,45 +82,15 @@ final class VestaUATFlowTests: XCTestCase {
         // run. It creates a one-time token, passes it in the environment, and writes it with every
         // path this run may use into a 0600 handshake file in its private temp dir. A direct scheme
         // run (Xcode, plain xcodebuild) has neither and stops here.
-        let env = ProcessInfo.processInfo.environment
-        let handshake = try Self.readHandshake(environment: env)
-        let baseURL = handshake.baseURL
-        // Output goes only to the wrapper's private staging dir, which it scans before publishing.
-        outDir = URL(fileURLWithPath: handshake.stage, isDirectory: true)
-        var isDirectory: ObjCBool = false
-        try require(FileManager.default.fileExists(atPath: handshake.stage, isDirectory: &isDirectory)
-                    && isDirectory.boolValue, "The handshake's staging dir does not exist")
+        let handshake = try await prepareHarness(receiptText: Self.syntheticReceipt)
         defer { writeSkippedList() }
-        addTeardownBlock { @MainActor [weak self] in self?.signOutIfStillSignedIn() }
 
-        // Confinement is checked here too: https to a literal loopback IP, and the devstack there,
-        // reached over TLS trusted only through the devstack CA (whose key only the devstack holds),
-        // with no proxy and no redirect, all before the app is launched.
-        try require(Self.isPinnedLoopbackOrigin(baseURL),
-                    "The base URL must be https to a literal loopback IP, e.g. https://127.0.0.1:8443 (docs/UAT.md)")
-        guard let caData = FileManager.default.contents(atPath: handshake.caCert),
-              let anchor = SecCertificateCreateWithData(nil, caData as CFData) else {
-            throw UATFailure(description: "The devstack CA (DER) named by the handshake is unreadable")
-        }
-        try await requireDevstack(baseURL, anchor: anchor)
-        // Only the path travels: the UAT-configuration app seam reads the file and signs in itself,
-        // so no credential value ever passes through an XCTest action or this runner.
-        let credentialsPath = handshake.credentials
-
-        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
-        // The app checks the same token before it does anything (UATSeam.enforceHandshake).
-        app.launchEnvironment[Self.runTokenKey] = handshake.token
-        app.launchEnvironment[Self.handshakeFileKey] = handshake.file
-        // "Paste text" gets this synthetic text from the UAT seam; the pasteboard is never read.
-        app.launchEnvironment[Self.receiptTextKey] = Self.syntheticReceipt
-        // Every TLS connection the app makes is pinned to this CA (UATTrust); only the path travels.
-        app.launchEnvironment[Self.caCertKey] = handshake.caCert
         // First launch only: the app clears any saved session and origin before starting.
         app.launchEnvironment[Self.resetKey] = "1"
         app.launch()
         app.launchEnvironment.removeValue(forKey: Self.resetKey)
 
-        try connectAndSignIn(baseURL: baseURL, credentialsPath: credentialsPath)
+        try connectAndSignIn(baseURL: handshake.baseURL, credentialsPath: handshake.credentials)
         homeSections()
         receiptReview()
         returnHome()
@@ -243,28 +158,8 @@ final class VestaUATFlowTests: XCTestCase {
         // Relaunch with the credentials file's path: the UAT-configuration seam
         // (Vesta/Services/UATSeam.swift) reads it and signs in once, so no value is
         // typed here or shown in a field (element values are logged in test diagnostics).
-        app.terminate()
-        app.launchEnvironment[Self.credentialsFileKey] = credentialsPath
-        app.launchEnvironment[Self.originKey] = baseURL
-        mayBeSignedIn = true
-        app.launch()
-
-        if !settingsButton.waitForExistence(timeout: 60) {
-            throw UATFailure(description: "UAT sign-in did not reach Home (unreadable credentials file, "
-                             + "wrong credentials or server down; docs/UAT.md); visible: \(visibleSummary())")
-        }
-        dismissInterruptions()
-        waitForSpinners()
-        settle()
-        dismissInterruptions()
+        try signInThroughSeam(baseURL: baseURL, credentialsPath: credentialsPath)
         capture(.home)
-    }
-
-    private func enterServer(_ origin: String) {
-        let field = app.textFields["connect.serverURL"]
-        guard field.waitForExistence(timeout: 10) else { return }
-        replaceText(in: field, with: origin)
-        app.buttons["connect.saveServer"].tap()
     }
 
     // MARK: - 08–11 Home sections
@@ -741,295 +636,18 @@ final class VestaUATFlowTests: XCTestCase {
     // MARK: - 38 relaunch, 37 sign out
 
     private func relaunchPersisted() throws {
-        app.terminate()
-        // No seam sign-in from here on: 38 must prove persistence and 37 must stay signed out.
-        app.launchEnvironment.removeValue(forKey: Self.credentialsFileKey)
-        app.launchEnvironment.removeValue(forKey: Self.originKey)
-        app.launch()
-        let settingsButton = app.buttons["Settings"]
-        if !waitForAny([settingsButton, app.textFields["connect.username"]], timeout: 30) {
-            throw UATFailure(description: "App did not finish launching after relaunch; visible: \(visibleSummary())")
-        }
-        try require(settingsButton.exists && !app.textFields["connect.username"].exists,
-                    "Session did not persist across relaunch (login screen shown)")
-        dismissInterruptions()
-        waitForSpinners()
-        settle()
+        try verifyRelaunchPersisted()
         capture(.relaunchPersisted)
     }
 
     private func signOut() throws {
-        try signOutThroughSettings()
-        try require(waitForAny([app.textFields["connect.username"], app.textFields["connect.serverURL"]], timeout: 20),
-                    "Login/server screen did not return after sign-out")
-        try require(!app.buttons["Settings"].exists, "Home still visible after sign-out")
-        mayBeSignedIn = false
-        settle()
+        try performSignOut()
         capture(.signedOut)
     }
 
-    /// Teardown after a failed run: relaunch without the sign-in seam and sign out if a session
-    /// survived, which also revokes the receipt device this run paired (AppState.signOut).
-    private func signOutIfStillSignedIn() {
-        guard mayBeSignedIn else { return }
-        log("Run did not finish; signing out to revoke this run's session and pairing")
-        app.terminate()
-        app.launchEnvironment.removeValue(forKey: Self.credentialsFileKey)
-        app.launchEnvironment.removeValue(forKey: Self.originKey)
-        app.launch()
-        let settingsButton = app.buttons["Settings"]
-        guard waitForAny([settingsButton, app.textFields["connect.username"], app.textFields["connect.serverURL"]],
-                         timeout: 30), settingsButton.exists else { return }
-        returnHome()
-        do {
-            try signOutThroughSettings()
-            if waitForAny([app.textFields["connect.username"], app.textFields["connect.serverURL"]], timeout: 20) {
-                mayBeSignedIn = false
-                log("Signed out in teardown")
-            }
-        } catch {
-            log("Teardown sign-out failed: \(error)")
-        }
-        // Give the scheduled revoke/logout requests time to reach the server.
-        settle(3)
-    }
-
-    /// https to a literal loopback IP only: a numeric IPv4 literal in 127.0.0.0/8 or `::1`; never the
-    /// name `localhost` or plain http (mirrors `UATSeam.isPinnedLoopbackOrigin` in the app).
-    static func isPinnedLoopbackOrigin(_ origin: String) -> Bool {
-        guard let url = URL(string: origin), url.scheme?.lowercased() == "https", url.user == nil,
-              url.password == nil, url.query == nil, url.fragment == nil, url.path.isEmpty || url.path == "/",
-              var host = url.host?.lowercased() else { return false }
-        if host.hasPrefix("["), host.hasSuffix("]") { host = String(host.dropFirst().dropLast()) }
-        if host == "::1" { return true }
-        let octets = host.split(separator: ".", omittingEmptySubsequences: false)
-        let values = octets.compactMap { octet -> Int? in
-            guard !octet.isEmpty, octet.count <= 3, octet.allSatisfy({ $0.isASCII && $0.isNumber }),
-                  octet == "0" || !octet.hasPrefix("0"), let value = Int(octet), value <= 255 else { return nil }
-            return value
-        }
-        return octets.count == 4 && values.count == 4 && values[0] == 127
-    }
-
-    /// The origin must answer hestia's public features probe (`auth_contract`) from this simulator,
-    /// over TLS trusted only through the devstack CA, with no proxy and no redirect followed.
-    private func requireDevstack(_ origin: String, anchor: SecCertificate) async throws {
-        guard let url = URL(string: origin)?.appendingPathComponent("api/auth/features") else {
-            throw UATFailure(description: "UAT_BASE_URL is not a URL")
-        }
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.connectionProxyDictionary = [:]
-        configuration.timeoutIntervalForRequest = 15
-        let session = URLSession(configuration: configuration, delegate: PinnedProbeDelegate(anchor: anchor),
-                                 delegateQueue: nil)
-        defer { session.invalidateAndCancel() }
-        do {
-            let (data, response) = try await session.data(from: url)
-            let object = try JSONSerialization.jsonObject(with: data) as? [String: Any]
-            try require((response as? HTTPURLResponse)?.statusCode == 200 && object?["auth_contract"] != nil,
-                        "UAT_BASE_URL did not answer like a hestia devstack (redirects are refused)")
-        } catch let error as UATFailure {
-            throw error
-        } catch {
-            throw UATFailure(description: "Devstack probe failed (server down, or not trusted through UAT_CA_CERT): "
-                             + "\(error.localizedDescription)")
-        }
-    }
-
-    // MARK: - Helpers
-
-    private func signOutThroughSettings() throws {
-        guard let open = toolbarButton("Settings") else { throw UATFailure(description: "Settings button not found") }
-        open.tap()
-        let signOut = app.buttons["Sign out"]
-        try require(app.navigationBars["Settings"].waitForExistence(timeout: 10), "Settings did not open")
-        // The last row of a long form exists only once it is scrolled to.
-        try require(scrollTo(signOut), "Sign out button not found")
-        signOut.tap()
-    }
-
-    /// Home toolbar button by accessibility label; falls back to an overflow menu.
-    private func toolbarButton(_ label: String, wait: TimeInterval = 3) -> XCUIElement? {
-        let inBar = app.navigationBars.buttons[label]
-        if inBar.waitForExistence(timeout: wait) { return inBar }
-        let more = app.navigationBars.buttons["More"]
-        if more.exists {
-            more.tap()
-            let item = app.buttons[label]
-            if item.waitForExistence(timeout: 3) { return item }
-            dismissMenu()
-        }
-        return nil
-    }
-
-    /// Closes whatever a previous section left open (sheets, pushed pages, menus) until Home's
-    /// Settings toolbar button is hittable again, so one stuck sheet can't skip every later section.
-    private func returnHome() {
-        let home = app.navigationBars.buttons["Settings"]
-        for _ in 0..<6 {
-            let bar = app.navigationBars.firstMatch
-            // A pushed page (e.g. Receipt groups) keeps Home's toolbar visible, so pop it first.
-            // The pushed page's back button need not sit in the first navigation bar (Home's "Rooms" bar can come first).
-            let back = app.buttons["BackButton"].firstMatch
-            if back.exists && back.isHittable {
-                back.tap()
-            } else if let close = ["Done", "Cancel", "Close"].lazy.map({ bar.buttons[$0].exists ? bar.buttons[$0] : self.app.navigationBars.buttons[$0].firstMatch })
-                        .first(where: { $0.exists && $0.isHittable }) {
-                close.tap()
-            } else if home.exists && home.isHittable {
-                return
-            } else {
-                app.swipeDown(velocity: .fast)
-            }
-            settle(1)
-        }
-    }
-
-    private func closeSheet(button: String = "Done") {
-        let close = app.navigationBars.buttons[button].firstMatch
-        if close.waitForExistence(timeout: 5) {
-            close.tap()
-        } else {
-            app.swipeDown(velocity: .fast)
-        }
-        settle(1)
-    }
-
-    /// Pops a pushed page with the system back button (never the first nav-bar button,
-    /// which could be a toolbar action). A miss is logged; `returnHome()` recovers later.
-    private func goBack() {
-        let back = app.buttons["BackButton"].firstMatch
-        if back.waitForExistence(timeout: 5) && back.isHittable {
-            back.tap()
-        } else {
-            log("No back button to pop the current page")
-        }
-        settle(1)
-    }
-
-    /// Taps a drill-down row and waits for its destination marker; retries once with a
-    /// coordinate tap (plain-style list buttons sometimes ignore the element tap).
-    private func drillDown(_ row: XCUIElement, expecting destination: XCUIElement) -> Bool {
-        row.tap()
-        if destination.waitForExistence(timeout: 6) { return true }
-        guard row.exists && row.isHittable else { return false }
-        log("Drill-down did not open on the first tap; retrying with a coordinate tap")
-        row.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5)).tap()
-        return destination.waitForExistence(timeout: 8)
-    }
-
-    /// A destination-specific accessibility identifier, whatever the element type.
-    private func marker(_ identifier: String) -> XCUIElement {
-        app.descendants(matching: .any).matching(identifier: identifier).firstMatch
-    }
-
-    /// Closes an open menu without choosing anything (tap above the content).
-    private func dismissMenu() {
-        // Left edge at title height: outside trailing-anchored menus, and never on a control
-        // (a status-bar tap does not dismiss menus on iOS 26).
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.04, dy: 0.2)).tap()
-        settle(0.8)
-    }
-
-    @discardableResult
-    private func scrollTo(_ element: XCUIElement, maxSwipes: Int = 8) -> Bool {
-        for _ in 0..<maxSwipes {
-            if element.exists && element.isHittable { return true }
-            app.swipeUp(velocity: .slow)
-        }
-        return element.exists && element.isHittable
-    }
-
-    private func scrollToTop() {
-        for _ in 0..<4 { app.swipeDown(velocity: .fast) }
-        settle(0.5)
-    }
-
-    private func replaceText(in field: XCUIElement, with text: String) {
-        // Tapping the trailing edge puts the cursor at the end before deleting.
-        field.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
-        if let current = field.value as? String, !current.isEmpty, current != field.placeholderValue {
-            field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: current.count))
-        }
-        field.typeText(text)
-    }
-
-    private func waitForAny(_ elements: [XCUIElement], timeout: TimeInterval) -> Bool {
-        let deadline = Date().addingTimeInterval(timeout)
-        repeat {
-            if elements.contains(where: { $0.exists }) { return true }
-            settle(0.25)
-        } while Date() < deadline
-        return false
-    }
-
-    private func waitForEnabled(_ element: XCUIElement, timeout: TimeInterval = 10) -> Bool {
-        let deadline = Date().addingTimeInterval(timeout)
-        while !element.isEnabled && Date() < deadline { settle(0.25) }
-        return element.isEnabled
-    }
-
-    private func waitForSpinners(timeout: TimeInterval = 15) {
-        _ = app.activityIndicators.firstMatch.waitForNonExistence(timeout: timeout)
-    }
-
-    /// In-app alerts (e.g. the receipt "paired as a new device" notice) and the
-    /// system save-password prompt would otherwise cover the next screen.
-    private func dismissInterruptions() {
-        for _ in 0..<3 {
-            let alert = app.alerts.firstMatch
-            if alert.exists {
-                let button = ["OK", "Not Now", "Cancel"].map { alert.buttons[$0] }.first(where: { $0.exists })
-                    ?? alert.buttons.firstMatch
-                log("Dismissing an alert")
-                button.tap()
-                settle(0.5)
-                continue
-            }
-            let notNow = app.buttons["Not Now"]
-            if notNow.exists {
-                log("Dismissing save-password prompt")
-                notNow.tap()
-                settle(0.5)
-                continue
-            }
-            return
-        }
-    }
-
-    /// The app's own identifiers, fixed titles and counts only, never labels or field values: screens can name the
-    /// household members, and the credential scan rejects output with the account's name.
-    private func visibleSummary() -> String {
-        // A bar's identifier is its title, which can be a shop or a category.
-        let fixed: Set = ["Add receipt", "Agenda", "Alarm", "Bank transaction", "Budget", "Group", "Pair again", "Pair iPhone",
-                          "Receipt groups", "Receipts", "Rooms", "Settings"]
-        // Read once: the title can change between two reads.
-        let titles = app.navigationBars.allElementsBoundByIndex.map(\.identifier)
-        let bars = titles.map { "bar:\(fixed.contains($0) ? $0 : "other")" }
-        let system = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.count
-        let counts = ["alerts:\(app.alerts.count)", "system alerts:\(system)", "texts:\(app.staticTexts.count)"]
-        let buttons = app.buttons.allElementsBoundByIndex.prefix(15).map(\.identifier).filter { !$0.isEmpty }.map { "[\($0)]" }
-        return (bars + counts + buttons).joined(separator: " | ")
-    }
-
-    private func settle(_ seconds: TimeInterval = 1.5) {
-        RunLoop.current.run(until: Date().addingTimeInterval(seconds))
-    }
-
     private func capture(_ screen: Screen) {
-        let shot = XCUIScreen.main.screenshot()
-        let file = outDir.appendingPathComponent("\(screen.rawValue)-ios.png")
-        do {
-            try shot.pngRepresentation.write(to: file, options: .atomic)
-        } catch {
-            XCTFail("Could not write \(file.lastPathComponent): \(error.localizedDescription)")
-        }
-        let attachment = XCTAttachment(screenshot: shot)
-        attachment.name = "\(screen.rawValue)-ios"
-        attachment.lifetime = .keepAlways
-        add(attachment)
+        saveScreenshot(named: screen.rawValue)
         captured.insert(screen)
-        log("Captured \(screen.rawValue)")
     }
 
     private func skip(_ screen: Screen, _ reason: String) {
@@ -1052,36 +670,5 @@ final class VestaUATFlowTests: XCTestCase {
         } catch {
             XCTFail("Could not write skipped-ios.txt: \(error.localizedDescription)")
         }
-    }
-
-    private func require(_ condition: Bool, _ message: String) throws {
-        if !condition { throw UATFailure(description: message) }
-    }
-
-    private func log(_ message: String) {
-        print("UAT: \(message)")
-    }
-}
-
-/// Probe-only delegate: trusts the server only through the devstack CA and follows no redirect.
-private final class PinnedProbeDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
-    private let anchor: SecCertificate
-
-    init(anchor: SecCertificate) { self.anchor = anchor }
-
-    func urlSession(
-        _ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
-        newRequest request: URLRequest
-    ) async -> URLRequest? { nil }
-
-    func urlSession(
-        _ session: URLSession, didReceive challenge: URLAuthenticationChallenge
-    ) async -> (URLSession.AuthChallengeDisposition, URLCredential?) {
-        guard challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodServerTrust,
-              let trust = challenge.protectionSpace.serverTrust,
-              SecTrustSetAnchorCertificates(trust, [anchor] as CFArray) == errSecSuccess,
-              SecTrustSetAnchorCertificatesOnly(trust, true) == errSecSuccess,
-              SecTrustEvaluateWithError(trust, nil) else { return (.cancelAuthenticationChallenge, nil) }
-        return (.useCredential, URLCredential(trust: trust))
     }
 }
