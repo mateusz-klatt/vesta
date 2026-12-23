@@ -403,12 +403,16 @@ final class AlarmStore {
     private func sendLeaveOut(_ choice: AlarmLeaveOut, generation captured: Int) async {
         defer { if captured == generation { changingMember = nil } }
         guard isLive(captured), canManageMembers else { return }
+        let before = status
         do {
             let isArmed = try await api.leaveAlarmMemberOut(choice, at: target)
             guard isLive(captured) else { return }
-            // Shown at once, as after a mode change: the read below can fail.
-            status?.effectiveArmed = isArmed
-            status?.autoIdleReason = nil
+            // Shown at once, as after a mode change: the read below can fail. Whatever changed the state meanwhile
+            // has a newer answer.
+            if status?.mode == before?.mode, status?.effectiveArmed == before?.effectiveArmed {
+                status?.effectiveArmed = isArmed
+                status?.autoIdleReason = nil
+            }
         } catch {
             guard isLive(captured), !(error is CancellationError) else { return }
             switch error as? AlarmAPIError {
@@ -420,7 +424,6 @@ final class AlarmStore {
                 handle(error, as: .member) // hestia may have saved it although its answer was lost.
             }
         }
-        invalidateReads()
         await reload()
         // Saved after all, or not needed any more: "Try again" would do nothing, or the opposite.
         if isLive(captured), failure == .member, !isOffered(choice) { failure = nil }

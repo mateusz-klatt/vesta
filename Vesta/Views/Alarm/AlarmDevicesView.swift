@@ -71,9 +71,15 @@ struct AlarmDevicesView: View {
                     if let seen = device.lastSeenDate {
                         Text("Last seen \(seen, format: .dateTime.day().month().hour().minute())")
                     }
+                    if let end = device.pairingEndDate {
+                        Text("Pairing valid until \(end, format: .dateTime.day().month().year())")
+                    }
                 }
                 .font(.footnote)
                 .foregroundStyle(Theme.textSecondary)
+                if device.needsNewPairing {
+                    Text("Unpair and pair again").font(.footnote).foregroundStyle(Theme.accentText)
+                }
             }
             Spacer()
             Button("Remove", role: .destructive) { store.requestRemoval(device) }

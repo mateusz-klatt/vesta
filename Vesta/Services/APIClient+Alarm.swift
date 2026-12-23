@@ -162,11 +162,21 @@ extension APIClient: AlarmAPI, AlarmPushAPI {
 }
 
 /// Presence devices (hestia #453, contract 0.94.0). The pinned spec does not carry these routes, so the two
-/// calls are written by hand instead of generated. Only they send the 0.94.0 contract header.
+/// calls are written by hand instead of generated, and only they send these contract headers.
 extension APIClient: AlarmDevicesAPI {
+    /// An older hestia is asked again with the contract that it knows.
     func alarmDevices(at target: AlarmSessionTarget) async throws -> [AlarmDeviceWire] {
+        do {
+            return try await alarmDevices(contract: AlarmDevicesContract.listVersion, at: target)
+        } catch AlarmAPIError.unavailable {
+            return try await alarmDevices(contract: AlarmDevicesContract.version, at: target)
+        }
+    }
+
+    private func alarmDevices(contract: String, at target: AlarmSessionTarget) async throws -> [AlarmDeviceWire] {
         let list: AlarmDevicesListWire = try await alarmDevicesCall(
-            .get, AlarmDevicesContract.listPath, operationID: AlarmDevicesContract.listOperationID, json: nil, at: target
+            .get, AlarmDevicesContract.listPath, operationID: AlarmDevicesContract.listOperationID,
+            contract: contract, json: nil, at: target
         )
         return list.devices
     }
@@ -175,17 +185,18 @@ extension APIClient: AlarmDevicesAPI {
         let json = try JSONEncoder().encode(AlarmDeviceUnenrollRequestWire(deviceId: id))
         return try await alarmDevicesCall(
             .post, AlarmDevicesContract.unenrollPath, operationID: AlarmDevicesContract.unenrollOperationID,
-            json: json, at: target
+            contract: AlarmDevicesContract.version, json: json, at: target
         )
     }
 
     private func alarmDevicesCall<Response: Decodable & Sendable>(
-        _ method: HTTPRequest.Method, _ path: String, operationID: String, json: Data?, at target: AlarmSessionTarget
+        _ method: HTTPRequest.Method, _ path: String, operationID: String, contract: String, json: Data?,
+        at target: AlarmSessionTarget
     ) async throws -> Response {
         try await alarmCall {
             var request = HTTPRequest(method: method, scheme: nil, authority: nil, path: path)
             request.headerFields[.accept] = "application/json"
-            request.headerFields[HTTPField.Name("X-Hestia-Contract-Version")!] = AlarmDevicesContract.version
+            request.headerFields[HTTPField.Name("X-Hestia-Contract-Version")!] = contract
             if json != nil { request.headerFields[.contentType] = "application/json" }
             let (_, responseBody) = try await AlarmSessionMiddleware(target: target).intercept(
                 request, body: json.map { HTTPBody($0) }, baseURL: target.origin, operationID: operationID
