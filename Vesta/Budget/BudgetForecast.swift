@@ -121,7 +121,7 @@ extension BudgetForecast.State {
     }
 }
 
-/// The month as Vesta reads it. The pinned contract doesn't have `forecast` yet (hestia #561, 0.111.0).
+/// The month as Vesta reads it. The generator would drop the nullable `forecast` (from 0.111.0).
 struct BudgetAnalyticsMonthlyBudgetWire: Codable, Hashable, Sendable {
     struct Unsettled: Codable, Hashable, Sendable {
         let amount: String
