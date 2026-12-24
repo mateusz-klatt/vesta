@@ -43,7 +43,7 @@ typeOverrides:
     BudgetAnalyticsMonthlyBudgetCategorySpend: BudgetAnalyticsMonthlyBudgetCategorySpendWire
     BudgetAnalyticsMonthlyBudgetCharts: BudgetAnalyticsMonthlyBudgetChartsWire
     BudgetAnalyticsMonthlyBudgetSeriesCategory: BudgetAnalyticsMonthlyBudgetSeriesCategoryWire
-    # Reads the month's forecast from 0.111.0, which the pinned contract doesn't have yet.
+    # Preserve the nullable forecast from 0.111.0, and whether it was sent at all.
     BudgetAnalyticsMonthlyBudget: BudgetAnalyticsMonthlyBudgetWire
     # Preserve the nullable balances, and holders from 0.110.0.
     BudgetAnalyticsMoney: BudgetAnalyticsMoneyWire
