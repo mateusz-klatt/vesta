@@ -1510,7 +1510,9 @@ final class AppState {
         } catch {
             guard isCurrent(attempt), OriginMatcher.matches(origin, activeOrigin),
                   !APIError.isCancellation(error) else { return }
-            if phase == .ready { notice = APIError.wrap(error) } else { phase = .failed(APIError.wrap(error)) }
+            let wrapped = APIError.wrap(error)
+            let mapped = wrapped == .unauthorized ? APIError.loginFailed : wrapped
+            if phase == .ready { notice = mapped } else { phase = .failed(mapped) }
             return
         }
         guard isCurrent(attempt), OriginMatcher.matches(origin, activeOrigin) else { return }

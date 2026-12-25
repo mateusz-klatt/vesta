@@ -112176,6 +112176,274 @@
           }
         }
       }
+    },
+    "Hestia could not sign you in. Check your username and password.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تعذّر تسجيل دخولك إلى Hestia. تحقق من اسم المستخدم وكلمة المرور."
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hestia-তে সাইন ইন করা যায়নি। ব্যবহারকারীর নাম ও পাসওয়ার্ড পরীক্ষা করুন।"
+          }
+        },
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prijava na Hestiju nije uspjela. Provjeri korisničko ime i lozinku."
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Přihlášení do Hestie se nezdařilo. Zkontrolujte uživatelské jméno a heslo."
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hestia kunne ikke logge dig ind. Tjek dit brugernavn og din adgangskode."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Anmeldung bei Hestia ist fehlgeschlagen. Prüfe deinen Benutzernamen und dein Passwort."
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Δεν ήταν δυνατή η σύνδεσή σας στο Hestia. Ελέγξτε το όνομα χρήστη και τον κωδικό πρόσβασής σας."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hestia no pudo iniciar tu sesión. Comprueba tu usuario y contraseña."
+          }
+        },
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ورود به Hestia ممکن نشد. نام کاربری و رمز عبور را بررسی کنید."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hestiaan kirjautuminen epäonnistui. Tarkista käyttäjänimesi ja salasanasi."
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hindi ka na-sign in sa Hestia. Suriin ang pangalan ng gumagamit at password mo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La connexion à votre compte Hestia a échoué. Vérifiez votre nom d’utilisateur et votre mot de passe."
+          }
+        },
+        "ga": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Níorbh fhéidir síniú isteach in Hestia. Seiceáil d’ainm úsáideora agus do phasfhocal."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "הכניסה ל-Hestia נכשלה. בדוק את שם המשתמש והסיסמה."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hestia में साइन इन नहीं हो सका। अपना यूज़रनेम और पासवर्ड जाँचें।"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prijava u Hestiju nije uspjela. Provjeri korisničko ime i lozinku."
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nem sikerült bejelentkezni a Hestiába. Ellenőrizze a felhasználónevet és a jelszót."
+          }
+        },
+        "hy": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Չհաջողվեց մուտք գործել Hestia։ Ստուգեք օգտանունը և գաղտնաբառը։"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gagal masuk ke Hestia. Periksa nama pengguna dan kata sandi Anda."
+          }
+        },
+        "is": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ekki tókst að skrá þig inn á Hestia. Athugaðu notandanafn og lykilorð."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Accesso a Hestia non riuscito. Controlla il nome utente e la password."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hestiaにサインインできませんでした。ユーザー名とパスワードを確認してください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hestia에 로그인할 수 없습니다. 사용자 이름과 비밀번호를 확인하세요."
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nepavyko prisijungti prie „Hestia“ paskyros. Patikrinkite naudotojo vardą ir slaptažodį."
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Neizdevās pieteikties Hestia. Pārbaudiet lietotājvārdu un paroli."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tidak dapat log masuk ke Hestia. Semak nama pengguna dan kata laluan anda."
+          }
+        },
+        "my": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hestia သို့ ဝင်ရောက်၍ မရပါ။ အသုံးပြုသူအမည်နှင့် စကားဝှက်ကို စစ်ဆေးပါ။"
+          }
+        },
+        "nb": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kunne ikke logge deg inn på Hestia. Sjekk brukernavn og passord."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inloggen bij Hestia is niet gelukt. Controleer je gebruikersnaam en wachtwoord."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Logowanie do Hestii się nie powiodło. Sprawdź nazwę użytkownika i hasło."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível fazer login no Hestia. Confira o nome de usuário e a senha."
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nu te-ai putut autentifica în Hestia. Verifică numele de utilizator și parola."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось войти в Hestia. Проверьте имя пользователя и пароль."
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nepodarilo sa prihlásiť do systému Hestia. Skontrolujte používateľské meno a heslo."
+          }
+        },
+        "sq": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Identifikimi në Hestia dështoi. Kontrollo emrin e përdoruesit dhe fjalëkalimin."
+          }
+        },
+        "sr-Latn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prijava na server Hestia nije uspela. Proveri korisničko ime i lozinku."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Det gick inte att logga in på Hestia. Kontrollera användarnamnet och lösenordet."
+          }
+        },
+        "sw": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Haikuwezekana kuingia kwenye Hestia. Hakiki jina la mtumiaji na nenosiri."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ลงชื่อเข้าใช้ Hestia ไม่สำเร็จ โปรดตรวจสอบชื่อผู้ใช้และรหัสผ่าน"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hestia’da oturum açılamadı. Kullanıcı adınızı ve parolanızı kontrol edin."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не вдалося ввійти в Hestia. Перевірте ім’я користувача й пароль."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không thể đăng nhập vào Hestia. Hãy kiểm tra tên người dùng và mật khẩu."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法登录 Hestia。请检查用户名和密码。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無法登入 Hestia。請檢查使用者名稱和密碼。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

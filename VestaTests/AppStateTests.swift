@@ -2947,4 +2947,48 @@ final class AppStateTests: XCTestCase {
         let revocations = await fixture.pairingAPI.revocations
         XCTAssertEqual(revocations, [.init(token: fakeDeviceToken, origin: QRFixture.target)])
     }
+
+    func testLoginUnauthorizedReportsWrongCredentialsMessage() async throws {
+        let mock = MockHestiaAPI()
+        await mock.setLoginError(.unauthorized)
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: "vesta.login.c1.\(UUID())"))
+        defaults.set("https://hestia.example", forKey: BackendURLStore.userDefaultsKey)
+        let backend = BackendURLStore(userDefaults: defaults)
+        let session = CredentialSessionStore(backendURLStore: backend, keychain: TestSessionKeychain())
+        let app = AppState(api: mock, sessionStore: session, events: { _ in AsyncStream { $0.finish() } })
+
+        await app.login(user: "owner", password: "wrong-password")
+
+        XCTAssertEqual(app.phase, .failed(.loginFailed))
+        XCTAssertEqual(APIError.loginFailed.title.key, "Sign-in required")
+        XCTAssertEqual(APIError.loginFailed.message.key,
+                       "Hestia could not sign you in. Check your username and password.")
+        XCTAssertEqual(APIError.unauthorized.message.key, "Enter your username and password.")
+    }
+
+    func testReceiptErrorCanRetryReviewDetailMatchesRetryableFailures() {
+        for retryable in [
+            ReceiptError.staleCandidate,
+            .unavailable,
+            .rateLimited(retryAfter: 5),
+            .api(.offline),
+            .api(.timedOut),
+            .api(.http(503)),
+        ] {
+            XCTAssertTrue(retryable.canRetryReviewDetail, "\(retryable) should be retryable")
+        }
+        for terminal in [
+            ReceiptError.notFound,
+            .forbidden,
+            .disabled,
+            .pairAgain,
+            .expiredDeviceToken,
+            .revokedDeviceToken,
+            .invalidDeviceToken,
+            .unsupportedContractVersion,
+            .api(.unauthorized),
+        ] {
+            XCTAssertFalse(terminal.canRetryReviewDetail, "\(terminal) should not be retryable")
+        }
+    }
 }

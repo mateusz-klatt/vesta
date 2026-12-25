@@ -178,6 +178,17 @@ enum ReceiptError: LocalizedError, Equatable {
     /// Transport / auth / unexpected status — reuses the app-wide mapping.
     case api(APIError)
 
+    /// Whether retrying the detail read that produced this error can succeed on this screen.
+    var canRetryReviewDetail: Bool {
+        switch self {
+        case .notFound, .forbidden, .disabled, .pairAgain, .expiredDeviceToken,
+             .revokedDeviceToken, .invalidDeviceToken, .unsupportedContractVersion, .api(.unauthorized):
+            false
+        default:
+            true
+        }
+    }
+
     var title: LocalizedStringResource {
         switch self {
         case .photoUnavailable, .noReadableText: "Couldn’t read photo"

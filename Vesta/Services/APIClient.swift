@@ -8,6 +8,7 @@ import OpenAPIURLSession
 /// never surfaced as the primary message.
 enum APIError: LocalizedError, Equatable {
     case unauthorized
+    case loginFailed
     case forbidden
     case serverNotFound
     case timedOut
@@ -22,7 +23,7 @@ enum APIError: LocalizedError, Equatable {
 
     var title: LocalizedStringResource {
         switch self {
-        case .unauthorized: "Sign-in required"
+        case .unauthorized, .loginFailed: "Sign-in required"
         case .forbidden: "Not allowed"
         case .serverNotFound: "Server not found"
         case .timedOut: "Server didn’t respond"
@@ -37,6 +38,7 @@ enum APIError: LocalizedError, Equatable {
     var message: LocalizedStringResource {
         switch self {
         case .unauthorized: "Enter your username and password."
+        case .loginFailed: "Hestia could not sign you in. Check your username and password."
         case .forbidden: "You don’t have permission to use this feature."
         case .serverNotFound: "Check the server address and try again."
         case .timedOut: "The server took too long to answer. Check Wi-Fi, VPN, or the server."

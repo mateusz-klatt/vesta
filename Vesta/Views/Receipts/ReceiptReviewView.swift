@@ -451,7 +451,7 @@ private struct ReceiptReviewDetailView: View {
                 Section {
                     Text(failure.reviewMessage).foregroundStyle(Theme.textSecondary)
                     Text(verbatim: failure.reviewCode).font(.caption).foregroundStyle(Theme.textSecondary)
-                    if failure == .staleCandidate {
+                    if failure.canRetryReviewDetail {
                         Button("Try again") { Task { await store.select(summary) } }
                             .disabled(store.isBusy)
                     }
