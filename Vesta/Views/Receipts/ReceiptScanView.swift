@@ -397,6 +397,11 @@ private struct ReceiptReviewStep: View {
                             ForEach(flow.candidateRows, id: \.candidate.candidateToken) { row in
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(verbatim: row.headline)
+                                    ForEach(row.bankTexts.lines, id: \.self) { line in
+                                        Text(verbatim: ReceiptCandidateLabels.bidiIsolated(line))
+                                            .font(.caption)
+                                            .foregroundStyle(Theme.textSecondary)
+                                    }
                                     if row.candidate.isFXConflicting {
                                         Text("Conflicting conversion evidence").font(.caption.bold())
                                     }

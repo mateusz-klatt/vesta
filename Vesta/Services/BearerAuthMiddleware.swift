@@ -142,7 +142,8 @@ struct BearerAuthMiddleware: ClientMiddleware {
             let contractVersion = request.headerFields[Self.contractHeader]
             let validContract = attachesEvidence
                 ? contractVersion == ReceiptDeviceEvidenceContract.version
-                : (contractVersion == ReceiptDeviceEvidenceContract.accountLabelVersion
+                : (contractVersion == ReceiptDeviceEvidenceContract.candidateTextVersion
+                    || contractVersion == ReceiptDeviceEvidenceContract.accountLabelVersion
                     || contractVersion == ReceiptDeviceEvidenceContract.version)
             guard reviewEvidence, validRoute, validContract else { throw ReceiptError.forbidden }
         }

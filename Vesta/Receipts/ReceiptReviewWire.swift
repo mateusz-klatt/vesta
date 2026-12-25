@@ -334,6 +334,7 @@ struct ReceiptCandidateWire: Codable, Hashable, Sendable {
     var amount: String
     var bookingDate: String?
     var candidateToken: String
+    var counterparty: String?
     var creditDebitIndicator: CreditDebitIndicatorPayload
     var currency: String
     var dateDistance: Int
@@ -342,6 +343,7 @@ struct ReceiptCandidateWire: Codable, Hashable, Sendable {
     var matchRule: MatchRule?
     var matchStrength: MatchStrengthPayload
     var merchantTokenHit: Bool
+    var title: String?
     var transactionDate: String?
     var valueDate: String?
 
@@ -355,12 +357,13 @@ struct ReceiptCandidateWire: Codable, Hashable, Sendable {
          bookingDate: String? = "2026-11-22", valueDate: String? = nil, merchantTokenHit: Bool = true,
          matchStrength: MatchStrengthPayload = .none, dateDistance: Int = 0, candidateToken: String = "candidate-token",
          fx: Components.Schemas.BudgetReceiptFx? = nil, matchRule: MatchRule? = nil,
-         accountLabel: String? = nil) {
+         accountLabel: String? = nil, counterparty: String? = nil, title: String? = nil) {
         self.accountId = accountId
         self.accountLabel = Self.validatedAccountLabel(accountLabel)
         self.amount = amount
         self.bookingDate = bookingDate
         self.candidateToken = candidateToken
+        self.counterparty = counterparty
         self.creditDebitIndicator = creditDebitIndicator
         self.currency = currency
         self.dateDistance = dateDistance
@@ -369,16 +372,17 @@ struct ReceiptCandidateWire: Codable, Hashable, Sendable {
         self.matchRule = matchRule
         self.matchStrength = matchStrength
         self.merchantTokenHit = merchantTokenHit
+        self.title = title
         self.transactionDate = transactionDate
         self.valueDate = valueDate
     }
 
     private enum CodingKeys: String, CodingKey {
         case accountId = "account_id", accountLabel = "account_label", amount, bookingDate = "booking_date"
-        case candidateToken = "candidate_token", creditDebitIndicator = "credit_debit_indicator", currency
+        case candidateToken = "candidate_token", counterparty, creditDebitIndicator = "credit_debit_indicator", currency
         case dateDistance = "date_distance", entryReference = "entry_reference", fx, matchRule = "match_rule"
         case matchStrength = "match_strength", merchantTokenHit = "merchant_token_hit"
-        case transactionDate = "transaction_date", valueDate = "value_date"
+        case title, transactionDate = "transaction_date", valueDate = "value_date"
     }
 
     init(from decoder: any Decoder) throws {
@@ -388,6 +392,7 @@ struct ReceiptCandidateWire: Codable, Hashable, Sendable {
         amount = try values.decode(String.self, forKey: .amount)
         bookingDate = try values.decodeIfPresent(String.self, forKey: .bookingDate)
         candidateToken = try values.decode(String.self, forKey: .candidateToken)
+        counterparty = try? values.decodeIfPresent(String.self, forKey: .counterparty)
         creditDebitIndicator = try values.decode(CreditDebitIndicatorPayload.self, forKey: .creditDebitIndicator)
         currency = try values.decode(String.self, forKey: .currency)
         dateDistance = try values.decode(Int.self, forKey: .dateDistance)
@@ -396,6 +401,7 @@ struct ReceiptCandidateWire: Codable, Hashable, Sendable {
         matchRule = try values.decodeIfPresent(MatchRule.self, forKey: .matchRule)
         matchStrength = try values.decodeIfPresent(MatchStrengthPayload.self, forKey: .matchStrength) ?? .none
         merchantTokenHit = try values.decode(Bool.self, forKey: .merchantTokenHit)
+        title = try? values.decodeIfPresent(String.self, forKey: .title)
         transactionDate = try values.decodeIfPresent(String.self, forKey: .transactionDate)
         valueDate = try values.decodeIfPresent(String.self, forKey: .valueDate)
     }

@@ -10,9 +10,30 @@ extension ReceiptFXWire {
 
 /// Distinguishes bank-transaction candidate rows by masked account label only when rows would otherwise read identically.
 enum ReceiptCandidateLabels {
-    struct Row: Hashable, Sendable {
+    static let redactedSentinel = "[usunięto]"
+
+    /// Masked bank texts for a suggested transaction, counterparty first.
+    /// Blank values, server-redacted sentinels, and titles identical to the counterparty are omitted.
+    struct BankTexts: Hashable, Sendable {
+        let counterparty: String?
+        let title: String?
+
+        var isEmpty: Bool { counterparty == nil && title == nil }
+        var lines: [String] { [counterparty, title].compactMap { $0 } }
+    }
+
+    struct Row: Hashable, Sendable, Identifiable {
         let candidate: ReceiptCandidate
         let headline: String
+        let bankTexts: BankTexts
+
+        var id: String { "\(candidate.accountId):\(candidate.entryReference)" }
+
+        init(candidate: ReceiptCandidate, headline: String, bankTexts: BankTexts? = nil) {
+            self.candidate = candidate
+            self.headline = headline
+            self.bankTexts = bankTexts ?? ReceiptCandidateLabels.bankTexts(for: candidate)
+        }
     }
 
     private enum ReviewRowBody: Hashable {
@@ -23,11 +44,26 @@ enum ReceiptCandidateLabels {
     private struct ReviewRowSignature: Hashable {
         let headline: String
         let body: ReviewRowBody
+        let bankTexts: BankTexts
     }
 
     private struct ScanRowSignature: Hashable {
         let headline: String
         let isFXConflicting: Bool
+        let bankTexts: BankTexts
+    }
+
+    /// Extracts displayable `counterparty` and `title`, matching the web panel's `[usunięto]` and duplicate rules.
+    static func bankTexts(for candidate: ReceiptCandidate) -> BankTexts {
+        let counterparty = cleanBankText(candidate.counterparty)
+        let rawTitle = cleanBankText(candidate.title)
+        let title = rawTitle == counterparty ? nil : rawTitle
+        return BankTexts(counterparty: counterparty, title: title)
+    }
+
+    /// Wraps untrusted bank text in Unicode First-Strong Isolate (`FSI` … `PDI`), matching HTML `<bdi>`.
+    static func bidiIsolated(_ text: String) -> String {
+        "\u{2068}\(text)\u{2069}"
     }
 
     /// Appends each row's account label only where two or more rows share the same visible text,
@@ -39,20 +75,28 @@ enum ReceiptCandidateLabels {
 
     /// Builds receipt-review candidate rows, distinguishing colliding rows by masked account label.
     static func reviewRows(for candidates: [ReceiptCandidate]) -> [Row] {
-        let signatures = candidates.map(reviewSignature(for:))
+        let texts = candidates.map(bankTexts(for:))
+        let signatures = zip(candidates, texts).map(reviewSignature(for:bankTexts:))
         let headlines = rowTexts(zip(signatures, candidates).map {
             (key: $0, headline: $0.headline, accountLabel: $1.accountLabel)
         })
-        return zip(candidates, headlines).map { Row(candidate: $0, headline: $1) }
+        return zip(zip(candidates, headlines), texts).map { Row(candidate: $0.0, headline: $0.1, bankTexts: $1) }
     }
 
     /// Builds receipt-scan candidate rows, distinguishing colliding rows by masked account label.
     static func scanRows(for candidates: [ReceiptCandidate]) -> [Row] {
-        let signatures = candidates.map(scanSignature(for:))
+        let texts = candidates.map(bankTexts(for:))
+        let signatures = zip(candidates, texts).map(scanSignature(for:bankTexts:))
         let headlines = rowTexts(zip(signatures, candidates).map {
             (key: $0, headline: $0.headline, accountLabel: $1.accountLabel)
         })
-        return zip(candidates, headlines).map { Row(candidate: $0, headline: $1) }
+        return zip(zip(candidates, headlines), texts).map { Row(candidate: $0.0, headline: $0.1, bankTexts: $1) }
+    }
+
+    private static func cleanBankText(_ raw: String?) -> String? {
+        guard let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !trimmed.isEmpty, trimmed != redactedSentinel else { return nil }
+        return trimmed
     }
 
     private static func rowTexts<Key: Hashable>(
@@ -68,7 +112,7 @@ enum ReceiptCandidateLabels {
         }
     }
 
-    private static func reviewSignature(for candidate: ReceiptCandidate) -> ReviewRowSignature {
+    private static func reviewSignature(for candidate: ReceiptCandidate, bankTexts: BankTexts) -> ReviewRowSignature {
         let headline = candidate.bookingDate ?? candidate.transactionDate ?? "—"
         let body: ReviewRowBody = if let fx = candidate.fx {
             .fx(
@@ -80,15 +124,16 @@ enum ReceiptCandidateLabels {
         } else {
             .plain("\(candidate.displayAmount) \(candidate.currency)")
         }
-        return ReviewRowSignature(headline: headline, body: body)
+        return ReviewRowSignature(headline: headline, body: body, bankTexts: bankTexts)
     }
 
-    private static func scanSignature(for candidate: ReceiptCandidate) -> ScanRowSignature {
+    private static func scanSignature(for candidate: ReceiptCandidate, bankTexts: BankTexts) -> ScanRowSignature {
         let display = candidate.scanDisplay
         let merchant = candidate.merchantTokenHit ? " ✓" : ""
         return ScanRowSignature(
             headline: "\(display.date) · \(display.amount)\(merchant)",
-            isFXConflicting: candidate.isFXConflicting
+            isFXConflicting: candidate.isFXConflicting,
+            bankTexts: bankTexts
         )
     }
 }

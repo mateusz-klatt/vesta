@@ -1152,6 +1152,30 @@
             ],
             "description": "Bank amount minus receipt total, from 0.68.0.",
             "title": "Rounding Delta"
+          },
+          "counterparty": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whom the money went to, or who paid a refund, as the bank names them. Without card and account numbers. Omitted if the bank sent no name. From 0.114.0.",
+            "title": "Counterparty"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The bank's text for the payment, without card and account numbers. Omitted if the bank sent none. From 0.114.0.",
+            "title": "Title"
           }
         },
         "required": [
