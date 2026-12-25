@@ -61,7 +61,7 @@ struct SettingsView: View {
                 }
 
                 if app.showsDevicePairingSettings {
-                    Section("Receipts") {
+                    Section {
                         if app.hasBoundDeviceForSettings {
                             Text("Paired")
                             if app.offersRotatingDevicePair {
@@ -97,6 +97,8 @@ struct SettingsView: View {
                             Button("Sign in") { if app.signInAgainForDeviceExchange() { dismiss() } }
                         }
                         ReceiptDeviceLimitDetails(limit: app.receiptPairing.deviceLimit)
+                    } header: {
+                        Text(pairingSectionTitle)
                     }
                     .disabled(app.receiptPairing.isBusy)
                 }
@@ -158,7 +160,7 @@ struct SettingsView: View {
                 app.receiptPairing.refreshStatus()
             }
             .alert(
-                Text("Receipts"),
+                Text(pairingSectionTitle),
                 isPresented: Binding(
                     get: { unpairRequest != nil },
                     set: { if !$0 { unpairConfirmation.dismiss() } }
@@ -174,6 +176,10 @@ struct SettingsView: View {
             .receiptPairingSheet($pairingPresentation, app: app)
             .receiptNewDeviceAlert(app: app, enabled: !pairingPresentation.isPresented(accessGeneration: app.receiptAccessGeneration))
         }
+    }
+
+    private var pairingSectionTitle: LocalizedStringResource {
+        app.receiptsAPI == nil ? "Budget" : "Receipts"
     }
 
     private var unpairRequest: UnpairConfirmation.Request? {
