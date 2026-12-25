@@ -660,7 +660,7 @@ final class DelegatedBudgetTests: XCTestCase {
         XCTAssertEqual(app.budgetAccess?.role, .delegate)
         XCTAssertNil(app.budgetAPI)
         XCTAssertNil(app.receiptsAPI)
-        XCTAssertEqual(app.budgetPairingNotice?.key, "To see the shared budget, unpair this device and then pair it again in Settings.")
+        XCTAssertEqual(app.budgetPairingNotice?.key, "To see the shared budget, unpair this device and pair it again in Settings.")
         XCTAssertTrue(app.hasBoundDeviceForSettings)
         XCTAssertFalse(app.offersRotatingDevicePair)
         XCTAssertTrue(app.showsDevicePairingSettings)
@@ -755,7 +755,7 @@ final class DelegatedBudgetTests: XCTestCase {
         XCTAssertNil(bound.budgetAPI)
         XCTAssertEqual(
             bound.budgetPairingNotice?.key,
-            "To see the shared budget, unpair this device and then pair it again in Settings."
+            "To see the shared budget, unpair this device and pair it again in Settings."
         )
     }
 
@@ -877,7 +877,7 @@ final class DelegatedBudgetTests: XCTestCase {
         XCTAssertFalse(app.offersRotatingDevicePair)
         XCTAssertEqual(
             app.budgetPairingNotice?.key,
-            "To see the shared budget, unpair this device and then pair it again in Settings."
+            "To see the shared budget, unpair this device and pair it again in Settings."
         )
         let callsBefore = await pairingAPI.calls
         XCTAssertEqual(callsBefore, [])

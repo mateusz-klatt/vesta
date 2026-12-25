@@ -282,14 +282,19 @@ private struct GlobalsHeader: View {
                 if let crib = app.formatTemp(globals.cribTemp) {
                     VStack(alignment: .leading, spacing: 2) {
                         Label(crib, systemImage: "thermometer.medium")
+                            .accessibilityLabel("Crib")
+                            .accessibilityValue(Text(verbatim: crib))
                         // Mains baby-monitor: no battery flag.
                         FreshnessBadge(ts: globals.cribTempTs, now: context.date)
                     }
                 }
                 if globals.hasOutdoorReading {
+                    let outdoor = app.formatTemp(globals.outdoorTemp) ?? "—"
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(spacing: 6) {
-                            Label(app.formatTemp(globals.outdoorTemp) ?? "—", systemImage: "cloud.sun")
+                            Label(outdoor, systemImage: "cloud.sun")
+                                .accessibilityLabel("Outdoor")
+                                .accessibilityValue(Text(verbatim: outdoor))
                             if let hum = globals.outdoorHumidity {
                                 Text(verbatim: "\(Int(hum))%").foregroundStyle(Theme.textSecondary)
                             }

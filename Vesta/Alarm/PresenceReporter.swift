@@ -1075,10 +1075,19 @@ extension PresenceReporter.Notice {
         switch self {
         case .locationDenied, .needsAlways:
             "To report when you’re away, set Vesta’s location access to Always in iOS Settings."
-        case .locationFailed, .monitoringFailed:
+        case .locationFailed:
             "Couldn’t use your location. Try again."
+        case .monitoringFailed:
+            "Vesta can’t notice when you leave home."
         case .optOutFailed: DevicePairingError.storage.message
         case .saveFailed: "Couldn’t save the change. Try again."
+        }
+    }
+
+    var offersOpenSettings: Bool {
+        switch self {
+        case .locationDenied, .needsAlways: true
+        case .locationFailed, .monitoringFailed, .optOutFailed, .saveFailed: false
         }
     }
 }

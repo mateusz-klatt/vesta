@@ -4,6 +4,7 @@ import SwiftUI
 struct SettingsView: View {
     @Environment(AppState.self) private var app
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.openURL) private var openURL
 
     @State private var urlText = ""
     @State private var urlInvalid = false
@@ -119,6 +120,11 @@ struct SettingsView: View {
                                 }
                                 if let notice = app.presence.notice {
                                     Text(notice.message).foregroundStyle(Theme.textSecondary)
+                                    if notice.offersOpenSettings {
+                                        Button("Open Settings") {
+                                            if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -131,6 +137,11 @@ struct SettingsView: View {
                             .disabled(app.alarmPush.isBusy)
                             if let notice = app.alarmPush.notice {
                                 Text(notice.message).foregroundStyle(Theme.textSecondary)
+                                if notice.offersOpenSettings {
+                                    Button("Open Settings") {
+                                        if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
+                                    }
+                                }
                             }
                         }
                     } header: {

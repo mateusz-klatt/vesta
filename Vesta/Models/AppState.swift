@@ -417,7 +417,7 @@ final class AppState {
     var budgetPairingNotice: LocalizedStringResource? {
         guard phase == .ready, budgetAccess?.role == .delegate, budgetAPI == nil else { return nil }
         if hasBoundDeviceForSettings {
-            return "To see the shared budget, unpair this device and then pair it again in Settings."
+            return "To see the shared budget, unpair this device and pair it again in Settings."
         }
         return "To see the shared budget, pair this device in Settings."
     }
@@ -471,9 +471,9 @@ final class AppState {
             guard presence.reportingRefused || isPresenceWithdrawn || isPresenceRemoved
                     || presence.reenrollAfterWithdrawal != nil
                     || (presence.isMonitoringReady && receiptPairing.boundTokenLacksPresence(for: session)) else { return nil }
-            return "To report when you’re away, unpair this device and then pair it again in Settings."
+            return "Unpair this phone and pair it again so it can report presence."
         }
-        return "To report when you’re away, pair this device in Settings."
+        return "Pair this phone so it can report presence."
     }
 
     /// The **Report when I’m away** toggle.
