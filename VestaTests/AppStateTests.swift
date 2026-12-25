@@ -3016,4 +3016,26 @@ final class AppStateTests: XCTestCase {
             XCTAssertFalse(nonRetryable.canRetryReviewDetail, "\(nonRetryable) should not be retryable")
         }
     }
+
+    func testSignOutButtonTitleFollowsAuthMode() async throws {
+        let mock = MockHestiaAPI()
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: "vesta.s5.\(UUID())"))
+        defaults.set("https://hestia.example", forKey: BackendURLStore.userDefaultsKey)
+        let backend = BackendURLStore(userDefaults: defaults)
+        let session = CredentialSessionStore(backendURLStore: backend, keychain: TestSessionKeychain())
+        try session.commitAuthoritative(origin: try XCTUnwrap(URL(string: "https://hestia.example")), actor: "owner", token: "v2.session")
+        let app = AppState(api: mock, sessionStore: session, events: { _ in AsyncStream { $0.finish() } })
+
+        await mock.setFeatures([.capabilities])
+        await mock.setDiscovery(makeDiscovery([:]))
+        await mock.setCapabilities(Capabilities(installation: [.iocView], isAuthOff: false))
+        await app.connect()
+        XCTAssertEqual(app.phase, .ready)
+        XCTAssertEqual(app.signOutButtonTitle.key, "Sign out")
+
+        await mock.setCapabilities(Capabilities(installation: Permission.legacyAuthOffInstallation, isAuthOff: true))
+        await app.refresh()
+        XCTAssertEqual(app.phase, .ready)
+        XCTAssertEqual(app.signOutButtonTitle.key, "Disconnect")
+    }
 }
