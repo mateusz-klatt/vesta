@@ -4452,16 +4452,20 @@ final class AlarmPresenceAppTests: XCTestCase {
     }
 
     func testARemovedIPhoneStaysOutOfTheAlarmWhenItsTokenExpires() async throws {
-        let harness = try await makeHarness(token: PresenceFixture.token(presence: true))
+        let location = FakePresenceLocation()
+        let harness = try await makeHarness(token: PresenceFixture.token(presence: true), location: location)
         let app = harness.app
+        let asked = location.stateRequests
         app.enterForeground()
+        try await waitUntil("foreground's own check") { location.stateRequests > asked }
         // Removed on the web: hestia keeps the token for the budget and takes no more reports from it.
-        await harness.api.fail(with: [.forbidden, .expired])
+        await harness.api.fail(with: [.forbidden])
         app.presence.handle(.exited)
         try await waitUntil("refused") { app.presence.reportingRefused }
         XCTAssertNil(app.deviceDenialFollowUp)
 
         // hestia checks the end of a token before its permissions, so later it only says that the token has ended.
+        await harness.api.fail(with: [.expired])
         app.presence.allowRefusedRetry()
         app.presence.handle(.entered)
         try await waitUntil("a fresh token") { harness.tokens.load()?.credential.token == "fresh-token-1" }
