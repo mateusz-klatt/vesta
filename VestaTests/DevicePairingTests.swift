@@ -2177,7 +2177,6 @@ extension DevicePairingTests {
     func testAppRuntimeExpiryRefreshesAndIssuesFreshWithoutRevokingOldBearer() async throws {
         let f = try ExchangeFixture(provenance: .exchanged)
         defer { f.cleanUp() }
-        let prior = try XCTUnwrap(f.store.load())
         let api = MockHestiaAPI()
         await api.setFeatures(ExchangeFixture.supported)
         await api.setCapabilities(ExchangeFixture.owner())
@@ -2186,10 +2185,7 @@ extension DevicePairingTests {
         let app = AppState(api: api, receiptPairing: pairing, sessionStore: f.sessionStore, events: noEvents)
         await app.bootstrap()
         let replacement = ExchangeFixture.reply(tokenID: "fresh-id")
-        await f.api.setExchangeResults([
-            .failure(DeviceExchangeError.http(status: 409, code: "device_token_prior_invalid")),
-            .success(replacement)
-        ])
+        await f.api.setExchangeResults([.success(replacement)])
         let receipts = try XCTUnwrap(app.receiptsAPI)
         do {
             _ = try await receipts.parseReceiptText("test", source: .paste)
@@ -2199,11 +2195,7 @@ extension DevicePairingTests {
         let capabilityCalls = await api.count(.capabilities)
         let exchangeCalls = await f.api.calls
         XCTAssertEqual(capabilityCalls, 2)
-        XCTAssertEqual(exchangeCalls, [
-            .exchange(f.session, try ReceiptPairing.deviceName, prior.credential),
-            .exchange(f.session, try ReceiptPairing.deviceName, nil),
-            .revoke(prior.credential, f.session.origin),
-        ])
+        XCTAssertEqual(exchangeCalls, [.exchange(f.session, try ReceiptPairing.deviceName, nil)])
         XCTAssertTrue(f.store.pending.isEmpty)
     }
 
