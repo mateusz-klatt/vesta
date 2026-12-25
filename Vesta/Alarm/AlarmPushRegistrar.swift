@@ -437,4 +437,11 @@ extension AlarmPushRegistrar.Notice {
         case .unavailable: "Alarm notifications aren’t available on this server."
         }
     }
+
+    var offersOpenSettings: Bool {
+        switch self {
+        case .permissionDenied: true
+        case .failed, .unavailable: false
+        }
+    }
 }

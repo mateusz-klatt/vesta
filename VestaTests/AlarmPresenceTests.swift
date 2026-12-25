@@ -3177,8 +3177,15 @@ final class AlarmPresenceTests: XCTestCase {
         XCTAssertEqual(reporter.notice?.message.key, "Couldn’t use your location. Try again.")
         reporter.handle(.monitoringFailed)
         XCTAssertEqual(reporter.notice, .monitoringFailed)
+        XCTAssertEqual(reporter.notice?.message.key, "Vesta can’t notice when you leave home.")
+        XCTAssertFalse(reporter.notice?.offersOpenSettings == true)
+        XCTAssertFalse(PresenceReporter.Notice.locationFailed.offersOpenSettings)
+        XCTAssertFalse(PresenceReporter.Notice.optOutFailed.offersOpenSettings)
+        XCTAssertFalse(PresenceReporter.Notice.saveFailed.offersOpenSettings)
+        XCTAssertTrue(PresenceReporter.Notice.needsAlways.offersOpenSettings)
         reporter.handle(.authorizationChanged(.denied))
         XCTAssertEqual(reporter.notice, .locationDenied)
+        XCTAssertTrue(reporter.notice?.offersOpenSettings == true)
         reporter.handle(.authorizationChanged(.notDetermined))
         XCTAssertEqual(reporter.authorization, .notDetermined)
 
@@ -4268,7 +4275,7 @@ final class AlarmPresenceAppTests: XCTestCase {
         let app = harness.app
         XCTAssertTrue(app.showsPresenceSettings)
         XCTAssertEqual(app.presenceOptInNotice?.key,
-                       "To report when you’re away, unpair this device and then pair it again in Settings.")
+                       "Unpair this phone and pair it again so it can report presence.")
         XCTAssertFalse(app.offersRotatingDevicePair, "A rotation cannot add presence.report")
         app.presence.handle(.exited)
         let beforeCalls = await harness.api.states
@@ -4279,7 +4286,7 @@ final class AlarmPresenceAppTests: XCTestCase {
         XCTAssertTrue(app.presence.isEnabled, "Unpair keeps the opt-in for the next pairing")
         XCTAssertTrue(app.presence.hasHome)
         XCTAssertNil(harness.location.monitored)
-        XCTAssertEqual(app.presenceOptInNotice?.key, "To report when you’re away, pair this device in Settings.")
+        XCTAssertEqual(app.presenceOptInNotice?.key, "Pair this phone so it can report presence.")
 
         try await app.pairReceiptsByExchange()
         let optIns = await harness.pairingAPI.optIns
@@ -4296,7 +4303,7 @@ final class AlarmPresenceAppTests: XCTestCase {
         harness.app.presence.handle(.exited)
         try await waitUntil("refused") { harness.app.presence.reportingRefused }
         XCTAssertEqual(harness.app.presenceOptInNotice?.key,
-                       "To report when you’re away, unpair this device and then pair it again in Settings.")
+                       "Unpair this phone and pair it again so it can report presence.")
     }
 
     func testAReportThatMeetsAnExpiredTokenPairsAfreshAndReportsTheCurrentPlace() async throws {
@@ -4474,7 +4481,7 @@ final class AlarmPresenceAppTests: XCTestCase {
         let optIns = await harness.pairingAPI.optIns
         XCTAssertEqual(optIns, [false])
         XCTAssertEqual(app.presenceOptInNotice?.key,
-                       "To report when you’re away, unpair this device and then pair it again in Settings.")
+                       "Unpair this phone and pair it again so it can report presence.")
 
         try await app.unpairReceipts(XCTUnwrap(app.receiptUnpairTarget()))
         try await app.pairReceiptsByExchange()
@@ -4494,7 +4501,7 @@ final class AlarmPresenceAppTests: XCTestCase {
         XCTAssertTrue(app.presence.isRemoved)
         XCTAssertNil(app.presence.withdrawal)
         XCTAssertEqual(app.presenceOptInNotice?.key,
-                       "To report when you’re away, unpair this device and then pair it again in Settings.")
+                       "Unpair this phone and pair it again so it can report presence.")
         XCTAssertFalse(app.offersRotatingDevicePair)
 
         let defaults = try XCTUnwrap(UserDefaults(suiteName: "vesta.presence.relaunch.\(UUID())"))
@@ -4513,7 +4520,7 @@ final class AlarmPresenceAppTests: XCTestCase {
         XCTAssertFalse(relaunched.presence.reportingRefused)
         XCTAssertTrue(relaunched.presence.isRemoved)
         XCTAssertEqual(relaunched.presenceOptInNotice?.key,
-                       "To report when you’re away, unpair this device and then pair it again in Settings.")
+                       "Unpair this phone and pair it again so it can report presence.")
         XCTAssertFalse(relaunched.offersRotatingDevicePair,
                        "A rotation keeps presence.report stripped after a remote removal")
     }
@@ -4884,7 +4891,7 @@ final class AlarmPresenceAppTests: XCTestCase {
         XCTAssertTrue(app.presence.isWithdrawn(PresenceFixture.credential.tokenID, for: Self.account))
         XCTAssertNil(app.presence.unsentState)
         XCTAssertEqual(app.presenceOptInNotice?.key,
-                       "To report when you’re away, unpair this device and then pair it again in Settings.")
+                       "Unpair this phone and pair it again so it can report presence.")
         XCTAssertFalse(app.offersRotatingDevicePair, "A rotation cannot add presence.report")
         await harness.api.release()
         try await waitUntil("the held report returned") { await !harness.api.isHeld }

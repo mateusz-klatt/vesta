@@ -744,6 +744,9 @@ final class AlarmPushRegistrarTests: XCTestCase {
         XCTAssertEqual(AlarmPushRegistrar.buildEnvironment, .sandbox)
         XCTAssertEqual(AlarmPushRegistrar.Notice.permissionDenied.message.key,
                        "To get alarm notifications, allow notifications for Vesta in iOS Settings.")
+        XCTAssertTrue(AlarmPushRegistrar.Notice.permissionDenied.offersOpenSettings)
+        XCTAssertFalse(AlarmPushRegistrar.Notice.failed.offersOpenSettings)
+        XCTAssertFalse(AlarmPushRegistrar.Notice.unavailable.offersOpenSettings)
         XCTAssertNotEqual(AlarmPushRegistrar.Notice.failed.message.key, AlarmPushRegistrar.Notice.unavailable.message.key)
     }
 
