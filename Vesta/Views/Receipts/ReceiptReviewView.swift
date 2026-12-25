@@ -889,7 +889,7 @@ private struct ReceiptTransactionPickerView: View {
                 }
             }
             HStack {
-                Text(verbatim: transaction.date ?? "—")
+                Text(verbatim: transaction.localizedPickerDate(locale: locale))
                 if let delta = transaction.localizedPickerDateDelta(locale: locale) {
                     Text(delta).monospacedDigit()
                 }
@@ -942,6 +942,15 @@ private struct ReceiptTransactionPickerView: View {
 }
 
 extension BudgetReceiptTransactionSearchItemWire {
+    /// Formats `YYYY-MM-DD` using the viewer's locale without shifting across time zones.
+    func localizedPickerDate(locale: Locale) -> String {
+        guard let date, let day = ReceiptDay(iso: date) else { return date ?? "—" }
+        return day.date.formatted(
+            Date.FormatStyle(date: .abbreviated, time: .omitted, locale: locale,
+                             calendar: Calendar(identifier: .gregorian))
+        )
+    }
+
     func localizedPickerDateDelta(locale: Locale) -> LocalizedStringResource? {
         guard let dateDeltaDays else { return nil }
         let days = dateDeltaDays.formatted(.number.sign(strategy: .always(includingZero: false)).locale(locale))
