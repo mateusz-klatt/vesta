@@ -92,6 +92,8 @@ enum ReceiptDeviceEvidenceContract {
     static let version = "0.74.0"
     /// Evidence-detail read from 0.82.0 also returns each candidate's masked `account_label`.
     static let accountLabelVersion = "0.82.0"
+    /// Evidence-detail read from 0.114.0 also returns each candidate's masked `counterparty` and `title`.
+    static let candidateTextVersion = "0.114.0"
 }
 
 /// Hestia's device read limit is 30 requests per minute, so its `Retry-After` never exceeds the one-minute window.

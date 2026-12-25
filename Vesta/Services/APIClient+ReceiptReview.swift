@@ -34,16 +34,21 @@ extension APIClient: ReceiptReviewAPI {
     }
 
     func receiptDetailForEvidence(id: String, scope: ReceiptSessionScope) async throws -> ReceiptDetailResult {
-        do {
-            return try await receiptDetailForEvidence(
-                id: id, scope: scope, contractVersion: ReceiptDeviceEvidenceContract.accountLabelVersion
-            )
-        } catch ReceiptError.unsupportedContractVersion {
-            // Hestia 0.74.0–0.81.0 rejects 0.82.0; retry once at 0.74.0 so evidence remains available without labels.
-            return try await receiptDetailForEvidence(
-                id: id, scope: scope, contractVersion: ReceiptDeviceEvidenceContract.version
-            )
+        // Retry once per older tier only on unsupportedContractVersion; never downgrade on 429 or other errors.
+        let tiers = [
+            ReceiptDeviceEvidenceContract.candidateTextVersion,
+            ReceiptDeviceEvidenceContract.accountLabelVersion,
+            ReceiptDeviceEvidenceContract.version,
+        ]
+        for (index, version) in tiers.enumerated() {
+            do {
+                return try await receiptDetailForEvidence(id: id, scope: scope, contractVersion: version)
+            } catch ReceiptError.unsupportedContractVersion where index + 1 < tiers.count {
+                try Task.checkCancellation()
+                continue
+            }
         }
+        preconditionFailure("Evidence contract fallback tiers must not be empty")
     }
 
     private func receiptDetailForEvidence(

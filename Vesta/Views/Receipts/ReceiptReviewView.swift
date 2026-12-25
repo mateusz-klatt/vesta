@@ -385,6 +385,7 @@ private struct ReceiptReviewDetailView: View {
     @State private var showsTransactionPicker = false
     @State private var showsReceiptGroup = false
     @State private var evidenceToConfirm: ReceiptEvidenceSuggestion?
+    @State private var inspectedCandidate: ReceiptCandidateLabels.Row?
 
     private var showsEvidenceConfirmation: Binding<Bool> {
         Binding(
@@ -477,6 +478,9 @@ private struct ReceiptReviewDetailView: View {
         }) {
             ReceiptGroupSheet(store: store, receiptID: summary.receiptId)
         }
+        .sheet(item: $inspectedCandidate) { row in
+            ReceiptCandidateDetailSheet(row: row)
+        }
         .onChange(of: store.canPickTransaction) { _, canPick in
             if !canPick && store.confirmedReceiptID != summary.receiptId {
                 showsTransactionPicker = false
@@ -487,6 +491,7 @@ private struct ReceiptReviewDetailView: View {
 
     private func dismissIfConfirmed() {
         guard store.confirmedReceiptID == summary.receiptId else { return }
+        inspectedCandidate = nil
         if showsTransactionPicker {
             showsTransactionPicker = false
         } else {
@@ -498,32 +503,51 @@ private struct ReceiptReviewDetailView: View {
         Section("Transaction") {
             if store.canMatchReceipts {
                 ForEach(store.candidateRows, id: \.candidate) { row in
-                    Button { store.selectCandidate(row.candidate) } label: {
-                        HStack(alignment: .top) {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(verbatim: row.headline)
-                                if let fx = row.candidate.fx {
-                                    ReceiptFXBreakdown(fx: fx)
-                                    if fx.conflicting {
-                                        Text("Conflicting conversion evidence")
-                                            .font(.caption.bold()).foregroundStyle(Theme.textSecondary)
+                    HStack(alignment: .center, spacing: 12) {
+                        Button { store.selectCandidate(row.candidate) } label: {
+                            HStack(alignment: .top) {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(verbatim: row.headline)
+                                    if let fx = row.candidate.fx {
+                                        ReceiptFXBreakdown(fx: fx)
+                                        if fx.conflicting {
+                                            Text("Conflicting conversion evidence")
+                                                .font(.caption.bold()).foregroundStyle(Theme.textSecondary)
+                                        }
+                                    } else {
+                                        Text(verbatim: "\(row.candidate.displayAmount) \(row.candidate.currency)")
+                                            .font(.caption).foregroundStyle(Theme.textSecondary)
                                     }
-                                } else {
-                                    Text(verbatim: "\(row.candidate.displayAmount) \(row.candidate.currency)")
-                                        .font(.caption).foregroundStyle(Theme.textSecondary)
+                                    ForEach(row.bankTexts.lines, id: \.self) { line in
+                                        Text(verbatim: ReceiptCandidateLabels.bidiIsolated(line))
+                                            .font(.caption)
+                                            .foregroundStyle(Theme.textSecondary)
+                                            .lineLimit(1)
+                                    }
+                                }
+                                Spacer()
+                                if store.selectedCandidate == ReceiptForm.CandidateID(row.candidate) {
+                                    Image(systemName: "checkmark").foregroundStyle(Theme.accent)
                                 }
                             }
-                            Spacer()
-                            if store.selectedCandidate == ReceiptForm.CandidateID(row.candidate) {
-                                Image(systemName: "checkmark").foregroundStyle(Theme.accent)
-                            }
+                            // The whole row is the tap target, not just its text: a plain-style
+                            // button only hit-tests its label, so the Spacer would be a dead zone.
+                            .contentShape(Rectangle())
                         }
-                        // The whole row is the tap target, not just its text: a plain-style
-                        // button only hit-tests its label, so the Spacer would be a dead zone.
-                        .contentShape(Rectangle())
+                        .buttonStyle(.plain)
+                        .disabled(!store.canSelectCandidate(row.candidate))
+                        if !row.bankTexts.isEmpty {
+                            Button {
+                                inspectedCandidate = row
+                            } label: {
+                                Label("Transaction", systemImage: "info.circle")
+                                    .labelStyle(.iconOnly)
+                                    .foregroundStyle(Theme.accent)
+                            }
+                            .buttonStyle(.borderless)
+                            .accessibilityLabel("Transaction")
+                        }
                     }
-                    .buttonStyle(.plain)
-                    .disabled(!store.canSelectCandidate(row.candidate))
                 }
             } else {
                 Text("No matching transaction yet. You can save the receipt without one.")
@@ -974,6 +998,48 @@ private struct ReceiptConfirmationOutcomeRow: View {
             }
             Text(verbatim: outcome.code).font(.caption2).foregroundStyle(Theme.textSecondary)
         }
+    }
+}
+
+private struct ReceiptCandidateDetailSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    let row: ReceiptCandidateLabels.Row
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    Text(verbatim: row.headline)
+                    if let fx = row.candidate.fx {
+                        ReceiptFXBreakdown(fx: fx)
+                        if fx.conflicting {
+                            Text("Conflicting conversion evidence")
+                                .font(.caption.bold())
+                                .foregroundStyle(Theme.textSecondary)
+                        }
+                    } else {
+                        Text(verbatim: "\(row.candidate.displayAmount) \(row.candidate.currency)")
+                            .foregroundStyle(Theme.textSecondary)
+                    }
+                }
+                if !row.bankTexts.isEmpty {
+                    Section {
+                        ForEach(row.bankTexts.lines, id: \.self) { line in
+                            Text(verbatim: ReceiptCandidateLabels.bidiIsolated(line))
+                                .textSelection(.enabled)
+                        }
+                    }
+                }
+            }
+            .navigationTitle("Transaction")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Done") { dismiss() }
+                }
+            }
+        }
+        .privacySensitive()
     }
 }
 

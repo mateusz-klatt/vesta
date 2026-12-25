@@ -192,6 +192,75 @@ final class ReceiptCandidateLabelsTests: XCTestCase {
         )
     }
 
+    func testBankTextsOrderRedactionDeduplicationAndBidiIsolation() throws {
+        let both = ReceiptCandidate(
+            accountId: "a1", entryReference: "e1",
+            counterparty: "  Corner Bakery  ", title: "  Card payment  "
+        )
+        XCTAssertEqual(ReceiptCandidateLabels.bankTexts(for: both).lines, ["Corner Bakery", "Card payment"])
+        XCTAssertFalse(ReceiptCandidateLabels.bankTexts(for: both).isEmpty)
+
+        // Exact server redaction sentinel and blanks are omitted; counterparty remains first when title survives.
+        let redactedParty = ReceiptCandidate(
+            accountId: "a2", entryReference: "e2",
+            counterparty: "[usunięto]", title: "Invoice 42"
+        )
+        XCTAssertEqual(ReceiptCandidateLabels.bankTexts(for: redactedParty).lines, ["Invoice 42"])
+        let paddedRedacted = ReceiptCandidate(
+            accountId: "a3", entryReference: "e3",
+            counterparty: "  [usunięto]  ", title: "   "
+        )
+        XCTAssertTrue(ReceiptCandidateLabels.bankTexts(for: paddedRedacted).isEmpty)
+
+        // Matching counterparty and title collapse to one line, matching web candidateBankText.
+        let duplicate = ReceiptCandidate(
+            accountId: "a4", entryReference: "e4",
+            counterparty: "Coffee Shop", title: "Coffee Shop"
+        )
+        XCTAssertEqual(ReceiptCandidateLabels.bankTexts(for: duplicate).lines, ["Coffee Shop"])
+
+        // Bidi helper isolates untrusted text with Unicode FSI/PDI (equivalent to <bdi>).
+        let rtl = "مخبز"
+        XCTAssertEqual(ReceiptCandidateLabels.bidiIsolated(rtl), "\u{2068}\(rtl)\u{2069}")
+
+        // Distinct bank texts avoid unnecessary account labels; identical bank texts still disambiguate.
+        let distinctTextRows = [
+            ReceiptCandidate(accountId: "a1", entryReference: "e1", amount: "12.34",
+                             bookingDate: "2026-11-22", accountLabel: labelA, counterparty: "Bakery"),
+            ReceiptCandidate(accountId: "a2", entryReference: "e2", amount: "12.34",
+                             bookingDate: "2026-11-22", accountLabel: labelB, counterparty: "Cafe"),
+        ]
+        XCTAssertEqual(
+            ReceiptCandidateLabels.reviewRows(for: distinctTextRows).map(\.headline),
+            ["2026-11-22", "2026-11-22"]
+        )
+        XCTAssertEqual(
+            ReceiptCandidateLabels.scanRows(for: distinctTextRows).map(\.headline),
+            ["2026-11-22 · 12.34 PLN ✓", "2026-11-22 · 12.34 PLN ✓"]
+        )
+
+        let sameTextRows = [
+            ReceiptCandidate(accountId: "a1", entryReference: "e1", amount: "12.34",
+                             bookingDate: "2026-11-22", accountLabel: labelA, counterparty: "Bakery", title: "Coffee"),
+            ReceiptCandidate(accountId: "a2", entryReference: "e2", amount: "12.34",
+                             bookingDate: "2026-11-22", accountLabel: labelB, counterparty: "Bakery", title: "Coffee"),
+        ]
+        XCTAssertEqual(
+            ReceiptCandidateLabels.reviewRows(for: sameTextRows).map(\.headline),
+            ["2026-11-22 · \(labelA)", "2026-11-22 · \(labelB)"]
+        )
+
+        // Malformed non-string bank text fields are treated as absent without dropping the candidate.
+        var malformed = candidateObject()
+        malformed["counterparty"] = 1234
+        malformed["title"] = ["not-a-string"]
+        let data = try JSONSerialization.data(withJSONObject: ["receipt": receiptObject(), "candidates": [malformed]])
+        let detail = try JSONDecoder().decode(ReceiptDetailResult.self, from: data)
+        let candidate = try XCTUnwrap(detail.candidates?.first)
+        XCTAssertNil(candidate.counterparty)
+        XCTAssertNil(candidate.title)
+    }
+
     private func decodeCandidate(accountLabel: String?) throws -> ReceiptCandidate {
         var object = candidateObject()
         if let accountLabel { object["account_label"] = accountLabel }
