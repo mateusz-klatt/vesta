@@ -1765,6 +1765,33 @@ final class AlarmStoreTests: XCTestCase {
         XCTAssertEqual(log.count("GET status"), 1, "Closing the screen ends polling")
     }
 
+    func testInitialLoadFailureOffersRetryOnlyWhenRetryCanHelp() async {
+        let store = AlarmStore(api: api, target: AlarmFixture.target, canControl: { true })
+        XCTAssertFalse(store.canRetryInitialLoad)
+
+        await api.setStatus(.failure(.transient))
+        await store.load()
+        XCTAssertNil(store.status)
+        XCTAssertEqual(store.failure, .load)
+        XCTAssertTrue(store.canRetryInitialLoad)
+
+        await api.setStatus(.failure(.unavailable))
+        await store.load()
+        XCTAssertEqual(store.failure, .unavailable)
+        XCTAssertFalse(store.canRetryInitialLoad)
+
+        await api.setStatus(.success(AlarmFixture.status()))
+        await store.load()
+        XCTAssertNotNil(store.status)
+        XCTAssertFalse(store.canRetryInitialLoad)
+
+        let refusedStore = AlarmStore(api: api, target: AlarmFixture.target, canControl: { true })
+        await api.setStatus(.failure(.forbidden))
+        await refusedStore.load()
+        XCTAssertEqual(refusedStore.failure, .forbidden)
+        XCTAssertFalse(refusedStore.canRetryInitialLoad)
+    }
+
     func testPollingExitsWhenTheStoreIsNoLongerCurrent() async throws {
         let clock = PollClock()
         let store = AlarmStore(api: api, target: AlarmFixture.target, canControl: { true },

@@ -182,6 +182,32 @@ final class AlarmDevicesStoreTests: XCTestCase {
         XCTAssertFalse(store.isLoading)
     }
 
+    func testInitialLoadFailureOffersRetryOnlyWhenRetryCanHelp() async {
+        let store = makeStore()
+        XCTAssertFalse(store.canRetryInitialLoad)
+
+        await api.setList(.failure(.transient))
+        await store.load()
+        XCTAssertNil(store.devices)
+        XCTAssertEqual(store.failure, .load)
+        XCTAssertTrue(store.canRetryInitialLoad)
+
+        await api.setList(.failure(.unavailable))
+        await store.load()
+        XCTAssertEqual(store.failure, .unsupported)
+        XCTAssertFalse(store.canRetryInitialLoad)
+
+        await api.setList(.failure(.forbidden))
+        await store.load()
+        XCTAssertEqual(store.failure, .forbidden)
+        XCTAssertFalse(store.canRetryInitialLoad)
+
+        await api.setList(.success([phone]))
+        await store.load()
+        XCTAssertEqual(store.devices, [phone])
+        XCTAssertFalse(store.canRetryInitialLoad)
+    }
+
     func testARefusedRemovalHidesTheRowsAndAnEarlierReadCannotBringThemBack() async throws {
         await api.setList(.success([phone]))
         let store = makeStore()

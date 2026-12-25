@@ -65,6 +65,11 @@ final class AlarmDevicesStore {
     /// The message to show. Without access it says why nothing is listed.
     var notice: Failure? { canManage ? failure : .forbidden }
 
+    /// True when the first list failed in a way a manual retry can recover from.
+    var canRetryInitialLoad: Bool {
+        devices == nil && canManage && !isLoading && notice != nil && notice != .unsupported
+    }
+
     /// The removal dialog. It goes away with the grant.
     var isConfirmingRemoval: Bool { pendingRemoval != nil && canManage }
 

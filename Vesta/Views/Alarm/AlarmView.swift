@@ -13,9 +13,14 @@ struct AlarmView: View {
                     modeSection(status)
                     if !status.members.isEmpty { membersSection(status) }
                     if !status.uncountedInAuto.isEmpty { uncountedSection(status) }
+                } else if store.canRetryInitialLoad {
+                    Section {
+                        Button("Try again") { Task { await store.load() } }
+                            .buttonStyle(.bordered)
+                    }
                 }
                 if store.showsPresenceDevices { devicesSection }
-                eventsSection
+                if store.status != nil { eventsSection }
             }
             .overlay {
                 if store.status == nil, store.isLoading { ProgressView() }
