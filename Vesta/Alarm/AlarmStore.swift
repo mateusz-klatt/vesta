@@ -75,6 +75,11 @@ final class AlarmStore {
     /// They belong to the session, so closing this screen does not clear them.
     @ObservationIgnored let devices: AlarmDevicesStore?
 
+    /// True when the first load failed in a way a manual retry can recover from.
+    var canRetryInitialLoad: Bool {
+        status == nil && !isLoading && failure != nil && failure != .unavailable && failure != .forbidden
+    }
+
     static let pollInterval = Duration.seconds(30)
 
     init(api: any AlarmAPI,

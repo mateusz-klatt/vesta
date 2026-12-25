@@ -21,6 +21,11 @@ struct AlarmDevicesView: View {
                     Text("No devices report presence yet.").foregroundStyle(Theme.textSecondary)
                 }
                 ForEach(devices) { device in row(device) }
+            } else if store.canRetryInitialLoad {
+                Section {
+                    Button("Try again") { Task { await store.load() } }
+                        .buttonStyle(.bordered)
+                }
             }
         }
         .overlay {
