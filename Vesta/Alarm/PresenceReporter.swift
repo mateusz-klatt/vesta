@@ -21,7 +21,7 @@ protocol PresenceRefreshScheduling: AnyObject {
 @Observable
 final class PresenceReporter {
     enum Notice: Equatable {
-        case locationDenied, needsAlways, locationFailed, monitoringFailed, optOutFailed
+        case locationDenied, needsAlways, locationFailed, monitoringFailed, optOutFailed, saveFailed
     }
 
     nonisolated static let maxRetryAttempts = 3
@@ -262,7 +262,13 @@ final class PresenceReporter {
         do {
             let home = try await location.currentLocation()
             guard captured == generation, isEnabled, home.isValid else { return false }
-            try store.saveHome(home)
+            do {
+                try store.saveHome(home)
+            } catch {
+                guard captured == generation else { return false }
+                notice = .saveFailed
+                return false
+            }
             hasHome = true
             notice = nil
             // A place recorded for the previous home must not be sent for the new one.
@@ -1072,6 +1078,7 @@ extension PresenceReporter.Notice {
         case .locationFailed, .monitoringFailed:
             "Couldn’t use your location. Try again."
         case .optOutFailed: DevicePairingError.storage.message
+        case .saveFailed: "Couldn’t save the change. Try again."
         }
     }
 }

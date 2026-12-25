@@ -317,6 +317,21 @@ actor APIClient: HestiaAPI {
         return features
     }
 
+    /// Quiet alarm-only permission check: one features probe and one capabilities read.
+    /// Returns nil when the server does not settle alarm permissions.
+    func probeAlarmAccess(on origin: URL) async throws -> AlarmAccessCheck? {
+        try Task.checkCancellation()
+        guard origin.user == nil, origin.password == nil else { throw URLError(.badURL) }
+        let probe = try await probeFeatures(on: origin, version: AlarmContract.memberAccessProbeVersion)
+        try Task.checkCancellation()
+        guard !probe.features.isLegacy, probe.features.supports(.capabilities) else { return nil }
+        var features = probe.features
+        features.supportsAlarmMemberAccess = probe.hasAlarmContractFlags
+        let resolved = try await capabilities(using: requestClient(on: origin), features: features)
+        try Task.checkCancellation()
+        return AlarmAccessCheck(capabilities: resolved, supportsAlarmMemberAccess: probe.hasAlarmContractFlags)
+    }
+
     func probeLegacyAlarmPushSupport(on origin: URL) async throws -> Bool? {
         try await probeFeatures(on: origin, version: AlarmContract.pushVersion).hasAlarmContractFlags
     }

@@ -105,6 +105,7 @@ final class AppState {
     /// The contract the open stream was requested with; nil until a run opens one.
     private var openEventContract: (version: String?, run: UUID)?
     private var isInForeground = true
+    private var isVerifyingAlarmAccess = false
     private var lifecycleGeneration = 0
     private var didBootstrap = false
     private var needsSessionRestore = true
@@ -827,6 +828,10 @@ final class AppState {
                 guard let self else { return false }
                 return isInForeground && (!isEventStreamConnected || alarmRefusal.isRefused)
             },
+            verifyAccess: { [weak self] in
+                guard let self, sessionGeneration == session, isInForeground else { return }
+                await verifyAlarmAccess()
+            },
             sleep: pollSleep,
             onForbidden: { [weak self] in
                 guard let self, sessionGeneration == session else { return }
@@ -848,6 +853,88 @@ final class AppState {
         )
         activeAlarmStore = store
         return store
+    }
+
+    /// Quietly checks alarm permissions while the alarm screen is open with a live stream.
+    /// Reads only what the alarm needs, leaves `refreshRevision` and non-alarm state untouched,
+    /// and lets only a 401 end the session. Matches Android's `verifyAlarm()`.
+    func verifyAlarmAccess() async {
+        guard isInForeground, phase == .ready, !isVerifyingAlarmAccess,
+              activeCapabilitiesRefresh == nil,
+              capabilities != nil,
+              !alarmRefusal.isRefused,
+              let session = sessionStore.currentSnapshot(),
+              session.actor?.isEmpty == false else { return }
+        let sessionGen = sessionGeneration
+        let refreshSnap = currentRefreshSnapshot
+        let alarmControlGen = alarmControlGeneration
+        let origin = activeOrigin
+        isVerifyingAlarmAccess = true
+        defer { isVerifyingAlarmAccess = false }
+        let answer: AlarmAccessCheck?
+        do {
+            answer = try await api.probeAlarmAccess(on: origin)
+        } catch {
+            guard !Task.isCancelled, !APIError.isCancellation(error),
+                  sessionGeneration == sessionGen,
+                  sessionStore.currentSnapshot() == session,
+                  origin == activeOrigin,
+                  phase == .ready else { return }
+            if APIError.wrap(error) == .unauthorized {
+                invalidateSession()
+            }
+            return
+        }
+        guard !Task.isCancelled,
+              sessionGeneration == sessionGen,
+              sessionStore.currentSnapshot() == session,
+              origin == activeOrigin,
+              phase == .ready,
+              currentRefreshSnapshot == refreshSnap,
+              activeCapabilitiesRefresh == nil,
+              alarmControlGeneration == alarmControlGen,
+              !alarmRefusal.isRefused,
+              let answer,
+              !answer.capabilities.isAuthOff,
+              let user = answer.capabilities.user, !user.isEmpty,
+              user == session.actor,
+              let currentFeatures = serverFeatures,
+              currentFeatures.supports(.capabilities),
+              let currentCapabilities = capabilities else { return }
+        applyAlarmAccessCheck(
+            capabilities: answer.capabilities,
+            supportsAlarmMemberAccess: answer.supportsAlarmMemberAccess,
+            previousFeatures: currentFeatures,
+            previousCapabilities: currentCapabilities
+        )
+    }
+
+    private func applyAlarmAccessCheck(
+        capabilities next: Capabilities,
+        supportsAlarmMemberAccess: Bool?,
+        previousFeatures: ServerFeatures,
+        previousCapabilities: Capabilities
+    ) {
+        let alarmPermissions: Set<Permission> = [.alarmView, .alarmControl, .systemManageUsers]
+        let updatedInstallation = previousCapabilities.installation
+            .subtracting(alarmPermissions)
+            .union(next.installation.intersection(alarmPermissions))
+        let updatedCapabilities = Capabilities(
+            user: previousCapabilities.user,
+            installation: updatedInstallation,
+            ownBudget: previousCapabilities.ownBudget,
+            delegatedReceipts: previousCapabilities.delegatedReceipts,
+            delegatedBudget: previousCapabilities.delegatedBudget,
+            householdAvailable: previousCapabilities.householdAvailable,
+            isAuthOff: previousCapabilities.isAuthOff,
+            legacyRole: previousCapabilities.legacyRole
+        )
+        var updatedFeatures = previousFeatures
+        // Version flags that cannot be read don't make a server older. Changed permissions still count.
+        updatedFeatures.supportsAlarmMemberAccess = supportsAlarmMemberAccess ?? previousFeatures.supportsAlarmMemberAccess
+        guard updatedFeatures != previousFeatures || updatedCapabilities != previousCapabilities else { return }
+        setAuthorization(features: updatedFeatures, capabilities: updatedCapabilities)
+        updateAlarmAccess()
     }
 
     /// hestia refused an alarm request. A check already in flight may predate the refusal, so one more follows it.
@@ -2314,7 +2401,10 @@ final class AppState {
                 // A pull to refresh may have started them already.
                 if canViewIOC, refresh.snapshot == first.snapshot || eventStage == nil { startEvents() }
                 try? await exchangeDeviceToken(reason: .refresh)
-                if isCurrent(fence), matchesRefresh(refresh.snapshot), lifecycle == lifecycleGeneration {
+                // A quiet alarm access check updates alarm grants without bumping refreshRevision,
+                // so it must not skip the post-exchange presence or push refreshes.
+                if !Task.isCancelled, isForegroundFollowUpOwed(since: refresh.snapshot, lifecycle: lifecycle),
+                   matchesRefresh(refresh.snapshot) {
                     presence.refresh()
                     alarmPush.refresh()
                 }

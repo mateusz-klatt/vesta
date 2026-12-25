@@ -1,11 +1,17 @@
 import Foundation
 
+struct AlarmAccessCheck: Equatable, Sendable {
+    let capabilities: Capabilities
+    let supportsAlarmMemberAccess: Bool?
+}
+
 /// The hestia operations the app needs. Abstracted so `AppState` can be unit-
 /// tested against a mock (the real implementation is ``APIClient``).
 protocol HestiaAPI: Sendable {
     func whoami() async throws -> Components.Schemas.WhoAmI
     func probeFeatures(on origin: URL) async throws -> ServerFeatures
     func capabilities(on origin: URL, features: ServerFeatures) async throws -> Capabilities
+    func probeAlarmAccess(on origin: URL) async throws -> AlarmAccessCheck?
     func verifyLegacySession(_ session: BoundSession, features: ServerFeatures) async throws -> Capabilities
     func discovery() async throws -> Components.Schemas.Discovery
     @discardableResult
