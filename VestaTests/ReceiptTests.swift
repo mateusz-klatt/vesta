@@ -1587,6 +1587,26 @@ final class ReceiptFormTests: XCTestCase {
         XCTAssertEqual(reason(empty)?.hasPrefix("No matching transaction yet"), true)
         empty.form.total = "9.98"
         XCTAssertEqual(reason(empty)?.hasPrefix("Total, currency or type was edited"), true)
+        empty.form.total = total
+        XCTAssertEqual(reason(empty)?.hasPrefix("No matching transaction yet"), true)
+        XCTAssertTrue(empty.form.hasValidTotal)
+
+        // Date or payment edits leave an empty candidate list silent rather than claiming nothing matched.
+        let originalDay = empty.form.day
+        empty.form.day = ReceiptDay(iso: "2026-11-21")
+        XCTAssertNil(reason(empty))
+        empty.form.day = originalDay
+        XCTAssertEqual(reason(empty)?.hasPrefix("No matching transaction yet"), true)
+        empty.form.payment = .blik
+        XCTAssertNil(reason(empty))
+
+        // Invalid total is flagged directly in the form.
+        empty.form.total = "0"
+        XCTAssertFalse(empty.form.hasValidTotal)
+        empty.form.total = "abc"
+        XCTAssertFalse(empty.form.hasValidTotal)
+        empty.form.total = total
+        XCTAssertTrue(empty.form.hasValidTotal)
     }
 
     @MainActor

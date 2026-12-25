@@ -64,6 +64,8 @@ struct ReceiptForm: Equatable {
     private var parsedTotal = ""
     private var parsedCurrency = "PLN"
     private var parsedKind: ReceiptConfirmRequest.ReceiptKindPayload = .purchase
+    private var parsedDay: ReceiptDay?
+    private var parsedPayment: ReceiptConfirmRequest.PaymentMethodPayload = .unknown
     private var documentKind: BudgetReceiptSummaryWire.DocumentKindPayload?
     private(set) var canConfirmStatus = true
     private(set) var canConfirmKind = true
@@ -98,6 +100,8 @@ struct ReceiptForm: Equatable {
         parsedCurrency = currency
         parsedKind = kind
         payment = summary.paymentMethod.flatMap(ReceiptConfirmRequest.PaymentMethodPayload.init(rawValue:)) ?? .unknown
+        parsedDay = day
+        parsedPayment = payment
         documentKind = summary.documentKind
         canConfirmStatus = summary.status != .unknown
         invoiceNumber = summary.invoiceNumber
@@ -128,6 +132,13 @@ struct ReceiptForm: Equatable {
         normalizedTotal != ReceiptConfirmLines.normalizeConfirmTotal(parsedTotal)
             || currency != parsedCurrency || kind != parsedKind
     }
+
+    /// Date or payment changed since parse-text ran, so an empty candidate list no longer reflects the form.
+    var dateOrPaymentEdited: Bool {
+        day != parsedDay || payment != parsedPayment
+    }
+
+    var hasValidTotal: Bool { normalizedTotal != nil }
 
     /// The shop name exactly as confirm sends it: card-redacted, normalised
     /// the way hestia signs it, and capped at 128 characters. The link check
@@ -340,7 +351,9 @@ final class ReceiptFlow {
         if form.amountEdited {
             return "Total, currency or type was edited, so no matches are offered. Save without a link, or go back, correct the text and read it again."
         }
-        return candidates.isEmpty ? "No matching transaction yet. You can save the receipt without one." : nil
+        return candidates.isEmpty && !form.dateOrPaymentEdited
+            ? "No matching transaction yet. You can save the receipt without one."
+            : nil
     }
     var overlapReviewMessage: LocalizedStringResource? {
         switch overlapReview {

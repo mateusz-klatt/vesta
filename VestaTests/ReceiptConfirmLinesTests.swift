@@ -158,12 +158,17 @@ final class ReceiptConfirmLinesTests: XCTestCase {
         let longUnit = String(repeating: "j", count: 16)
         XCTAssertNoThrow(try ReceiptConfirmLines.cleanConfirmLine(line(name: longName, unit: longUnit)))
         for invalid in [line(name: "\u{0301}"), line(name: longName + "x"), line(unit: longUnit + "x"),
+                        line(name: String(repeating: "ß", count: 65)),
                         line(name: "Item\u{007F}"), line(unit: "\u{000B}"),
                         line(name: "Item １２３４５６", unit: "١٢٣٤٥٦")] {
             XCTAssertThrowsError(try ReceiptConfirmLines.cleanConfirmLine(invalid)) {
                 XCTAssertEqual($0 as? ReceiptConfirmLineError, .invalidForm)
             }
         }
+        // Match hestia's NFC confirm validation: "№" and "™" stay 1 scalar in confirm, while "ß" folds to "ss".
+        XCTAssertNoThrow(try ReceiptConfirmLines.cleanConfirmLine(line(name: String(repeating: "a", count: 127) + "№")))
+        XCTAssertNoThrow(try ReceiptConfirmLines.cleanConfirmLine(line(name: String(repeating: "a", count: 127) + "™")))
+        XCTAssertNoThrow(try ReceiptConfirmLines.cleanConfirmLine(line(name: String(repeating: "ß", count: 64))))
     }
 
     func testMathAndLineKindSigns() throws {
