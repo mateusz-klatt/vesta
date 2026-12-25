@@ -118,6 +118,8 @@ final class AppState {
     private var sessionGeneration = 0 {
         didSet {
             cancelPresenceWithdrawal()
+            deviceDenialRetrySleep?.task.cancel()
+            deviceDenialRetrySleep = nil
             authorization.features?.supportsAlarmMemberAccess = nil
             alarmDevices?.clear()
             alarmDevices = nil
@@ -144,6 +146,7 @@ final class AppState {
     private var resetTask: Task<Void, Never>?
     /// Finishes a denial after the capability refresh, or returns if the session moved on.
     private(set) var deviceDenialFollowUp: Task<Void, Never>?
+    private var deviceDenialRetrySleep: (id: UUID, task: Task<Void, any Error>)?
     private weak var activeBudgetStore: BudgetStore?
     private var budgetGeneration = 0
     /// Session, budget access, and device credential captured when the open store was bound.
@@ -454,12 +457,18 @@ final class AppState {
         return true
     }
 
+    /// A manager removed this iPhone remotely (403); persisted across relaunches until enrolled again.
+    private var isPresenceRemoved: Bool {
+        presence.isRemoved && presence.isEnabled(for: presenceBinding)
+    }
+
     /// Like the shared-budget notice: an opted-in iPhone whose token lacks presence.report must pair afresh.
     var presenceOptInNotice: LocalizedStringResource? {
         guard showsPresenceSettings, presence.isEnabled else { return nil }
         let session = sessionStore.currentSnapshot()
         if hasBoundDeviceForSettings {
-            guard presence.reportingRefused || isPresenceWithdrawn || presence.reenrollAfterWithdrawal != nil
+            guard presence.reportingRefused || isPresenceWithdrawn || isPresenceRemoved
+                    || presence.reenrollAfterWithdrawal != nil
                     || (presence.isMonitoringReady && receiptPairing.boundTokenLacksPresence(for: session)) else { return nil }
             return "To report when you’re away, unpair this device and then pair it again in Settings."
         }
@@ -2137,16 +2146,104 @@ final class AppState {
         // Fix the denied slot and this session generation before the refresh await.
         let denied = reason == .ceilingExpansion ? used : nil
         let generation = sessionGeneration
+        let lifecycle = lifecycleGeneration
+        let snapshot = currentRefreshSnapshot
         guard let refresh = beginCapabilityRefresh(source: .denial) else { return }
         deviceDenialFollowUp = Task { [weak self] in
-            guard let fence = await refresh.task.value, let self, generation == self.sessionGeneration,
-                  isCurrent(fence), matchesRefresh(refresh.snapshot) else { return }
-            if reason == .ceilingExpansion {
-                guard let denied, receiptPairing.matchesActiveCredential(denied) else { return }
-            } else if (try? receiptPairing.currentActiveToken()) != nil {
-                return // Paired again meanwhile, for example by hand.
+            await self?.runDeviceDenialFollowUp(
+                first: refresh, snapshot: snapshot, generation: generation, lifecycle: lifecycle,
+                reason: reason, denied: denied
+            )
+        }
+    }
+
+    static let maxDeviceDenialRetries = 3
+
+    private static func isTransientDeviceExchangeError(_ error: any Error) -> Bool {
+        if APIError.isCancellation(error) { return false }
+        if error is URLError { return true }
+        if case let DeviceExchangeError.http(status, _) = error {
+            return status == 404 || status == 408 || status == 429 || (500...599).contains(status)
+        }
+        return false
+    }
+
+    private func isRetiredFollowUpCurrent(generation: Int, origin: URL, lifecycle: Int) -> Bool {
+        !Task.isCancelled && isInForeground && lifecycle == lifecycleGeneration
+            && phase == .ready && generation == sessionGeneration && origin == activeOrigin
+            && refusedRefresh != currentRefreshSnapshot
+            && receiptPairing.status == .pairAgain
+            && (try? receiptPairing.currentActiveToken()) == nil
+    }
+
+    private func waitForDeviceDenialRetry(_ delay: Duration) async -> Bool {
+        let id = UUID()
+        let sleep = Task { [eventRetryDelay] in
+            try await eventRetryDelay(delay)
+        }
+        deviceDenialRetrySleep?.task.cancel()
+        deviceDenialRetrySleep = (id, sleep)
+        defer {
+            if deviceDenialRetrySleep?.id == id { deviceDenialRetrySleep = nil }
+        }
+        do {
+            try await sleep.value
+            return !Task.isCancelled && !sleep.isCancelled
+        } catch {
+            return false
+        }
+    }
+
+    private func runDeviceDenialFollowUp(
+        first: CapabilityRefresh, snapshot: RefreshSnapshot, generation: Int, lifecycle: Int,
+        reason: ReceiptPairing.ExchangeReason, denied: StoredReceiptDeviceToken?
+    ) async {
+        var refresh: CapabilityRefresh? = first
+        var retries = 0
+        var backoff = Duration.seconds(1)
+        while true {
+            if let currentRefresh = refresh {
+                let fence = await currentRefresh.task.value
+                guard !Task.isCancelled, generation == sessionGeneration else { return }
+                if reason == .ceilingExpansion {
+                    guard let fence, isCurrent(fence), matchesRefresh(currentRefresh.snapshot),
+                          let denied, receiptPairing.matchesActiveCredential(denied) else { return }
+                    try? await exchangeDeviceToken(reason: reason, refreshOnDenial: false, deniedCredential: denied)
+                    return
+                }
+                guard isRetiredFollowUpCurrent(generation: generation, origin: snapshot.origin,
+                                               lifecycle: lifecycle) else { return }
+                guard let fence, isCurrent(fence), matchesRefresh(currentRefresh.snapshot) else {
+                    if let active = activeCapabilitiesRefresh, active.snapshot == currentRefreshSnapshot {
+                        refresh = active
+                        continue
+                    }
+                    guard retries < Self.maxDeviceDenialRetries else { return }
+                    retries += 1
+                    guard await waitForDeviceDenialRetry(backoff) else { return }
+                    backoff = min(backoff * 2, .seconds(30))
+                    guard isRetiredFollowUpCurrent(generation: generation, origin: snapshot.origin,
+                                                   lifecycle: lifecycle) else { return }
+                    guard let next = activeCapabilitiesRefresh ?? beginCapabilityRefresh(source: .denial) else { return }
+                    refresh = next
+                    continue
+                }
+                refresh = nil
             }
-            try? await exchangeDeviceToken(reason: reason, refreshOnDenial: false, deniedCredential: denied)
+            guard isRetiredFollowUpCurrent(generation: generation, origin: snapshot.origin,
+                                           lifecycle: lifecycle) else { return }
+            do {
+                _ = try await exchangeDeviceToken(reason: reason, refreshOnDenial: false, deniedCredential: nil)
+                return
+            } catch {
+                guard Self.isTransientDeviceExchangeError(error),
+                      isRetiredFollowUpCurrent(generation: generation, origin: snapshot.origin,
+                                               lifecycle: lifecycle),
+                      retries < Self.maxDeviceDenialRetries else { return }
+                retries += 1
+                guard await waitForDeviceDenialRetry(backoff) else { return }
+                backoff = min(backoff * 2, .seconds(30))
+            }
         }
     }
 
@@ -2243,6 +2340,8 @@ final class AppState {
     func enterBackground() {
         isInForeground = false
         lifecycleGeneration += 1
+        deviceDenialRetrySleep?.task.cancel()
+        deviceDenialRetrySleep = nil
         presence.enterBackground()
         stopEvents()
     }

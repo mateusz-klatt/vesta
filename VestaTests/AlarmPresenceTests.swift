@@ -251,6 +251,8 @@ private actor PresencePairingStub: DevicePairingAPI {
     private var holdNext = false
     private var holdNextRevoke = false
     private var nextError: DeviceExchangeError?
+    private var errorQueue: [DeviceExchangeError] = []
+    private var endedPriors: Set<String> = []
     private var failsNextRevoke = false
     private var gate: CheckedContinuation<Void, Never>?
     private var revokeGate: CheckedContinuation<Void, Never>?
@@ -262,6 +264,8 @@ private actor PresencePairingStub: DevicePairingAPI {
     func hold() { holdNext = true }
     func holdRevoke() { holdNextRevoke = true }
     func failNext(with error: DeviceExchangeError) { nextError = error }
+    func failQueue(with errors: [DeviceExchangeError]) { errorQueue = errors }
+    func endPrior(_ token: String) { endedPriors.insert(token) }
     func failNextRevoke() { failsNextRevoke = true }
     func release() {
         holdNext = false
@@ -290,6 +294,12 @@ private actor PresencePairingStub: DevicePairingAPI {
         if let error = nextError {
             nextError = nil
             throw error
+        }
+        if !errorQueue.isEmpty {
+            throw errorQueue.removeFirst()
+        }
+        if let prior = priorToken?.token, endedPriors.contains(prior) {
+            throw DeviceExchangeError.http(status: 409, code: "device_token_prior_invalid")
         }
         let permissions = PresenceFixture.devicePermissions.map(\.rawValue)
             + (presenceOptIn && issuePresence ? [Permission.presenceReport.rawValue] : [])
@@ -3487,6 +3497,7 @@ final class AlarmPresenceAppTests: XCTestCase {
         enrollmentPending: Bool = false, backgroundTasks: FakeBackgroundTasks = FakeBackgroundTasks(),
         tokenStore: (any DeviceTokenStoring)? = nil,
         sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
+        eventRetryDelay: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
         now: @escaping @Sendable () -> ContinuousClock.Instant = { ContinuousClock.now }
     ) async throws -> Harness {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: "vesta.presence.\(UUID())"))
@@ -3507,7 +3518,8 @@ final class AlarmPresenceAppTests: XCTestCase {
         await mock.setFeatures(features)
         if let capabilities { await mock.setCapabilities(capabilities) }
         let app = AppState(api: mock, receiptPairing: pairing, sessionStore: session,
-                           events: { _ in AsyncStream { $0.finish() } }, presence: presence, alarmAPI: alarmAPI)
+                           events: { _ in AsyncStream { $0.finish() } }, eventRetryDelay: eventRetryDelay,
+                           presence: presence, alarmAPI: alarmAPI)
         if connect { await app.connect() }
         return Harness(app: app, tokens: tokens, pairingAPI: pairingAPI, api: api, location: location, store: store, mock: mock)
     }
@@ -4442,16 +4454,20 @@ final class AlarmPresenceAppTests: XCTestCase {
     }
 
     func testARemovedIPhoneStaysOutOfTheAlarmWhenItsTokenExpires() async throws {
-        let harness = try await makeHarness(token: PresenceFixture.token(presence: true))
+        let location = FakePresenceLocation()
+        let harness = try await makeHarness(token: PresenceFixture.token(presence: true), location: location)
         let app = harness.app
+        let asked = location.stateRequests
         app.enterForeground()
+        try await waitUntil("foreground's own check") { location.stateRequests > asked }
         // Removed on the web: hestia keeps the token for the budget and takes no more reports from it.
-        await harness.api.fail(with: [.forbidden, .expired])
+        await harness.api.fail(with: [.forbidden])
         app.presence.handle(.exited)
         try await waitUntil("refused") { app.presence.reportingRefused }
         XCTAssertNil(app.deviceDenialFollowUp)
 
         // hestia checks the end of a token before its permissions, so later it only says that the token has ended.
+        await harness.api.fail(with: [.expired])
         app.presence.allowRefusedRetry()
         app.presence.handle(.entered)
         try await waitUntil("a fresh token") { harness.tokens.load()?.credential.token == "fresh-token-1" }
@@ -4469,6 +4485,338 @@ final class AlarmPresenceAppTests: XCTestCase {
         app.enterBackground()
     }
 
+    func testARemovedIPhoneStillShowsUnpairNoticeAfterRelaunch() async throws {
+        let harness = try await makeHarness(token: PresenceFixture.token(presence: true))
+        let app = harness.app
+        await harness.api.fail(with: [.forbidden])
+        app.presence.handle(.exited)
+        try await waitUntil("refused") { app.presence.reportingRefused }
+        XCTAssertTrue(app.presence.isRemoved)
+        XCTAssertNil(app.presence.withdrawal)
+        XCTAssertEqual(app.presenceOptInNotice?.key,
+                       "To report when you’re away, unpair this device and then pair it again in Settings.")
+        XCTAssertFalse(app.offersRotatingDevicePair)
+
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: "vesta.presence.relaunch.\(UUID())"))
+        let session = CredentialSessionStore(backendURLStore: BackendURLStore(userDefaults: defaults),
+                                             keychain: TestSessionKeychain())
+        try session.commitAuthoritative(origin: PresenceFixture.origin, actor: "owner", token: "v2.presence.session")
+        let relaunchedTokens = MemoryDeviceTokenStore(PresenceFixture.token(presence: true))
+        let relaunchedPairing = ReceiptPairing(api: PresencePairingStub(issuePresence: true),
+                                               store: relaunchedTokens, serverURL: { PresenceFixture.origin })
+        let relaunchedPresence = PresenceReporter(api: PresenceAPIRecorder(),
+                                                  location: FakePresenceLocation(), store: harness.store)
+        let relaunched = AppState(api: harness.mock, receiptPairing: relaunchedPairing, sessionStore: session,
+                                  events: { _ in AsyncStream { $0.finish() } }, presence: relaunchedPresence)
+        await relaunched.connect()
+
+        XCTAssertFalse(relaunched.presence.reportingRefused)
+        XCTAssertTrue(relaunched.presence.isRemoved)
+        XCTAssertEqual(relaunched.presenceOptInNotice?.key,
+                       "To report when you’re away, unpair this device and then pair it again in Settings.")
+        XCTAssertFalse(relaunched.offersRotatingDevicePair,
+                       "A rotation keeps presence.report stripped after a remote removal")
+    }
+
+    func testForegroundExpiryRetriesTransientRefresh() async throws {
+        let location = FakePresenceLocation()
+        let retryCounter = RetryDelayGate()
+        let harness = try await makeHarness(
+            token: PresenceFixture.token(presence: true), location: location,
+            eventRetryDelay: { _ in await retryCounter.wait() }
+        )
+        let app = harness.app
+        let asked = location.stateRequests
+        app.enterForeground()
+        try await waitUntil("foreground's own check") { location.stateRequests > asked }
+        await harness.pairingAPI.endPrior(PresenceFixture.credential.token)
+        await harness.mock.setCapabilitiesError(.http(503))
+        await harness.api.fail(with: [.expired])
+        location.answer = .home
+        app.presence.handle(.exited)
+        try await waitUntil("retry pause reached after transient refresh failure") { await retryCounter.isWaiting }
+        XCTAssertNil(harness.tokens.load(), "An ended token is cleared immediately on today's contract")
+        XCTAssertEqual(app.receiptPairing.status, .pairAgain)
+        XCTAssertFalse(app.hasBoundDeviceForSettings)
+
+        await harness.mock.setCapabilities(PresenceFixture.capabilities(presence: true))
+        await retryCounter.release()
+        try await waitUntil("replacement reports current place") { app.presence.lastReported == .home }
+        await app.deviceDenialFollowUp?.value
+        let priors = await harness.pairingAPI.priors
+        XCTAssertEqual(priors, [nil])
+        XCTAssertEqual(harness.tokens.load()?.credential.token, "fresh-token-1")
+        XCTAssertEqual(app.receiptPairing.status, .paired)
+        app.enterBackground()
+    }
+
+    func testForegroundExpiryRetriesTransientExchangeTwiceThenSucceeds() async throws {
+        let location = FakePresenceLocation()
+        let retryCounter = RetryDelayGate()
+        let harness = try await makeHarness(
+            token: PresenceFixture.token(presence: true), location: location,
+            eventRetryDelay: { _ in await retryCounter.wait() }
+        )
+        let app = harness.app
+        let asked = location.stateRequests
+        app.enterForeground()
+        try await waitUntil("foreground's own check") { location.stateRequests > asked }
+        await harness.pairingAPI.endPrior(PresenceFixture.credential.token)
+        await harness.pairingAPI.failQueue(with: [.http(status: 503, code: nil), .http(status: 503, code: nil)])
+        await harness.api.fail(with: [.expired])
+        location.answer = .home
+        app.presence.handle(.exited)
+        try await waitUntil("first retry pause") {
+            let waits = await retryCounter.waits
+            let waiting = await retryCounter.isWaiting
+            return waits == 1 && waiting
+        }
+        XCTAssertNil(harness.tokens.load())
+        XCTAssertEqual(app.receiptPairing.status, .pairAgain)
+
+        await retryCounter.release()
+        try await waitUntil("second retry pause") {
+            let waits = await retryCounter.waits
+            let waiting = await retryCounter.isWaiting
+            return waits == 2 && waiting
+        }
+        await retryCounter.release()
+        try await waitUntil("replacement reports current place") { app.presence.lastReported == .home }
+        await app.deviceDenialFollowUp?.value
+        let priors = await harness.pairingAPI.priors
+        XCTAssertEqual(priors, [nil, nil, nil])
+        XCTAssertEqual(harness.tokens.load()?.credential.token, "fresh-token-3")
+        XCTAssertEqual(app.receiptPairing.status, .paired)
+        app.enterBackground()
+    }
+
+    func testForegroundExpiryStopsOnNonTransientExchangeRefusal() async throws {
+        for refusal in [DeviceExchangeError.http(status: 403, code: "budget_forbidden"),
+                        DeviceExchangeError.http(status: 401, code: nil)] {
+            let location = FakePresenceLocation()
+            let retryCounter = RetryDelayGate()
+            let harness = try await makeHarness(
+                token: PresenceFixture.token(presence: true), location: location,
+                eventRetryDelay: { _ in await retryCounter.wait() }
+            )
+            let app = harness.app
+            let asked = location.stateRequests
+            app.enterForeground()
+            try await waitUntil("foreground's own check") { location.stateRequests > asked }
+            await harness.pairingAPI.endPrior(PresenceFixture.credential.token)
+            await harness.pairingAPI.failQueue(with: [refusal])
+            await harness.api.fail(with: [.expired])
+            app.presence.handle(.exited)
+            try await waitUntil("exchange attempted once") { await !harness.pairingAPI.priors.isEmpty }
+            await app.deviceDenialFollowUp?.value
+            let waits = await retryCounter.waits
+            let priors = await harness.pairingAPI.priors
+            XCTAssertEqual(waits, 0)
+            XCTAssertEqual(priors, [nil])
+            XCTAssertNil(harness.tokens.load())
+            app.enterBackground()
+        }
+    }
+
+    func testForegroundExpiryCapsTransientRetries() async throws {
+        let location = FakePresenceLocation()
+        let harness = try await makeHarness(
+            token: PresenceFixture.token(presence: true), location: location,
+            eventRetryDelay: { _ in }
+        )
+        let app = harness.app
+        let asked = location.stateRequests
+        app.enterForeground()
+        try await waitUntil("foreground's own check") { location.stateRequests > asked }
+        await harness.pairingAPI.endPrior(PresenceFixture.credential.token)
+        await harness.pairingAPI.failQueue(with: Array(repeating: .http(status: 503, code: nil), count: 10))
+        await harness.api.fail(with: [.expired])
+        app.presence.handle(.exited)
+        try await waitUntil("follow-up started") { app.deviceDenialFollowUp != nil }
+        await app.deviceDenialFollowUp?.value
+        let priors = await harness.pairingAPI.priors
+        XCTAssertEqual(priors, Array(repeating: nil, count: AppState.maxDeviceDenialRetries + 1))
+        XCTAssertNil(harness.tokens.load())
+        app.enterBackground()
+    }
+
+    func testForegroundExpiryRetryStopsOnManualPairingAndBackground() async throws {
+        // Subcase 1: manual pairing during retry sleep supersedes follow-up without a second exchange.
+        let location1 = FakePresenceLocation()
+        let retryCounter1 = RetryDelayGate()
+        let harness1 = try await makeHarness(
+            token: PresenceFixture.token(presence: true), location: location1,
+            eventRetryDelay: { _ in await retryCounter1.wait() }
+        )
+        let app1 = harness1.app
+        let asked1 = location1.stateRequests
+        app1.enterForeground()
+        try await waitUntil("foreground's own check 1") { location1.stateRequests > asked1 }
+        await harness1.pairingAPI.endPrior(PresenceFixture.credential.token)
+        await harness1.pairingAPI.failQueue(with: [.http(status: 503, code: nil)])
+        await harness1.api.fail(with: [.expired])
+        app1.presence.handle(.exited)
+        try await waitUntil("retry pause 1") { await retryCounter1.isWaiting }
+        try await app1.pairReceiptsByExchange()
+        let countAfterManual = await harness1.pairingAPI.priors.count
+        XCTAssertEqual(harness1.tokens.load()?.credential.token, "fresh-token-2")
+        await retryCounter1.release()
+        await app1.deviceDenialFollowUp?.value
+        let finalCount1 = await harness1.pairingAPI.priors.count
+        XCTAssertEqual(finalCount1, countAfterManual)
+        app1.enterBackground()
+
+        // Subcase 2: entering background cancels pending retry sleep without starting another exchange.
+        let location2 = FakePresenceLocation()
+        let retryCounter2 = RetryDelayGate()
+        let harness2 = try await makeHarness(
+            token: PresenceFixture.token(presence: true), location: location2,
+            eventRetryDelay: { _ in await retryCounter2.wait() }
+        )
+        let app2 = harness2.app
+        let asked2 = location2.stateRequests
+        app2.enterForeground()
+        try await waitUntil("foreground's own check 2") { location2.stateRequests > asked2 }
+        await harness2.pairingAPI.endPrior(PresenceFixture.credential.token)
+        await harness2.pairingAPI.failQueue(with: [.http(status: 503, code: nil)])
+        await harness2.api.fail(with: [.expired])
+        app2.presence.handle(.exited)
+        try await waitUntil("retry pause 2") { await retryCounter2.isWaiting }
+        let followUp2 = app2.deviceDenialFollowUp
+        app2.enterBackground()
+        await retryCounter2.release()
+        await followUp2?.value
+        let finalCount2 = await harness2.pairingAPI.priors.count
+        XCTAssertEqual(finalCount2, 1)
+    }
+
+    func testEnteringBackgroundMidExchangeFinishesInFlightAttemptWithoutRetrying() async throws {
+        // Subcase 1: fresh exchange after expiry completes even when the app enters background mid-flight.
+        let location1 = FakePresenceLocation()
+        let harness1 = try await makeHarness(
+            token: PresenceFixture.token(presence: true), location: location1
+        )
+        let app1 = harness1.app
+        let asked1 = location1.stateRequests
+        app1.enterForeground()
+        try await waitUntil("foreground's own check 1") { location1.stateRequests > asked1 }
+        await harness1.pairingAPI.endPrior(PresenceFixture.credential.token)
+        await harness1.pairingAPI.hold()
+        await harness1.api.fail(with: [.expired])
+        app1.presence.handle(.exited)
+        try await waitUntil("fresh exchange held") { await harness1.pairingAPI.isHeld }
+        let followUp1 = app1.deviceDenialFollowUp
+        app1.enterBackground()
+        await harness1.pairingAPI.release()
+        await followUp1?.value
+        let priors1 = await harness1.pairingAPI.priors
+        XCTAssertEqual(priors1, [nil])
+        XCTAssertEqual(harness1.tokens.load()?.credential.token, "fresh-token-1")
+        XCTAssertEqual(app1.receiptPairing.status, .paired)
+
+        // Subcase 2: transient failure after entering background stops cleanly without sleeping or retrying.
+        let location2 = FakePresenceLocation()
+        let retryCounter2 = RetryDelayGate()
+        let harness2 = try await makeHarness(
+            token: PresenceFixture.token(presence: true), location: location2,
+            eventRetryDelay: { _ in await retryCounter2.wait() }
+        )
+        let app2 = harness2.app
+        let asked2 = location2.stateRequests
+        app2.enterForeground()
+        try await waitUntil("foreground's own check 2") { location2.stateRequests > asked2 }
+        await harness2.pairingAPI.endPrior(PresenceFixture.credential.token)
+        await harness2.pairingAPI.hold()
+        await harness2.pairingAPI.failQueue(with: [.http(status: 503, code: nil)])
+        await harness2.api.fail(with: [.expired])
+        app2.presence.handle(.exited)
+        try await waitUntil("failing exchange held") { await harness2.pairingAPI.isHeld }
+        let followUp2 = app2.deviceDenialFollowUp
+        app2.enterBackground()
+        await harness2.pairingAPI.release()
+        await followUp2?.value
+        let waits2 = await retryCounter2.waits
+        let priors2 = await harness2.pairingAPI.priors
+        XCTAssertEqual(waits2, 0)
+        XCTAssertEqual(priors2, [nil])
+        XCTAssertNil(harness2.tokens.load())
+
+        // Subcase 3: 403 rotation finishes even when the app enters background mid-flight.
+        let location3 = FakePresenceLocation()
+        let narrowCaps = Capabilities(
+            user: "owner", installation: [.presenceReport],
+            ownBudget: .init(permissions: [.budgetReceiptsAdd], canView: false, canUseReceipts: true, canManageDevices: false),
+            householdAvailable: true
+        )
+        let narrowToken = StoredReceiptDeviceToken(
+            server: PresenceFixture.origin, provenance: .exchanged, actor: "owner", owner: "owner",
+            ownerKey: PresenceFixture.ownerKey,
+            issuedPermissions: [Permission.budgetReceiptsAdd.rawValue, Permission.presenceReport.rawValue],
+            lastUsableCeiling: [Permission.budgetReceiptsAdd.rawValue], deviceScope: .device,
+            credential: PresenceFixture.credential
+        )
+        let harness3 = try await makeHarness(
+            token: narrowToken, capabilities: narrowCaps, location: location3
+        )
+        let app3 = harness3.app
+        let asked3 = location3.stateRequests
+        app3.enterForeground()
+        try await waitUntil("foreground's own check 3") { location3.stateRequests > asked3 }
+        await harness3.mock.setCapabilities(PresenceFixture.capabilities(presence: true))
+        await harness3.pairingAPI.hold()
+        await harness3.mock.setReceiptParseError(.forbidden)
+        _ = try? await XCTUnwrap(app3.receiptsAPI).parseReceiptText("test", source: .paste)
+        try await waitUntil("rotation held") { await harness3.pairingAPI.isHeld }
+        let followUp3 = app3.deviceDenialFollowUp
+        app3.enterBackground()
+        await harness3.pairingAPI.release()
+        await followUp3?.value
+        let priors3 = await harness3.pairingAPI.priors
+        XCTAssertEqual(priors3, [PresenceFixture.credential.token])
+        XCTAssertEqual(harness3.tokens.load()?.credential.token, "fresh-token-1")
+    }
+
+    func testRelaunchAfterUnfinishedExpiryReplacementPairsAfresh() async throws {
+        let location = FakePresenceLocation()
+        let retryCounter = RetryDelayGate()
+        let harness = try await makeHarness(
+            token: PresenceFixture.token(presence: true), location: location,
+            eventRetryDelay: { _ in await retryCounter.wait() }
+        )
+        let app = harness.app
+        let asked = location.stateRequests
+        app.enterForeground()
+        try await waitUntil("foreground's own check") { location.stateRequests > asked }
+        await harness.pairingAPI.endPrior(PresenceFixture.credential.token)
+        await harness.pairingAPI.failQueue(with: [.http(status: 503, code: nil)])
+        await harness.api.fail(with: [.expired])
+        app.presence.handle(.exited)
+        try await waitUntil("retry pause before relaunch") { await retryCounter.isWaiting }
+        XCTAssertNil(harness.tokens.load(), "Ended token is already cleared before relaunch")
+
+        // Relaunch with the persisted stores after the unfinished replacement.
+        app.enterBackground()
+        await retryCounter.release()
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: "vesta.presence.relaunch.expiry.\(UUID())"))
+        let session = CredentialSessionStore(backendURLStore: BackendURLStore(userDefaults: defaults),
+                                             keychain: TestSessionKeychain())
+        try session.commitAuthoritative(origin: PresenceFixture.origin, actor: "owner", token: "v2.presence.session")
+        let relaunchedPairingAPI = PresencePairingStub(issuePresence: true)
+        await relaunchedPairingAPI.endPrior(PresenceFixture.credential.token)
+        let relaunchedPairing = ReceiptPairing(api: relaunchedPairingAPI, store: harness.tokens,
+                                               serverURL: { PresenceFixture.origin })
+        let relaunchedPresence = PresenceReporter(api: PresenceAPIRecorder(),
+                                                  location: FakePresenceLocation(), store: harness.store)
+        let relaunched = AppState(api: harness.mock, receiptPairing: relaunchedPairing, sessionStore: session,
+                                  events: { _ in AsyncStream { $0.finish() } }, presence: relaunchedPresence)
+        await relaunched.connect()
+
+        let priors = await relaunchedPairingAPI.priors
+        XCTAssertEqual(priors, [nil])
+        XCTAssertEqual(harness.tokens.load()?.credential.token, "fresh-token-1")
+        XCTAssertEqual(relaunched.receiptPairing.status, .paired)
+    }
+
     func testARemovedIPhoneDoesNotRejoinThroughReceiptsOrALaterForeground() async throws {
         for removedHere in [true, false] {
             let harness = try await makeHarness(token: PresenceFixture.token(presence: true))
@@ -4480,6 +4828,8 @@ final class AlarmPresenceAppTests: XCTestCase {
                 app.presence.handle(.exited)
                 try await waitUntil("refused") { app.presence.reportingRefused }
             }
+            // Today's server clears the ended token and pairs afresh without sending prior_token.
+            await harness.pairingAPI.endPrior(PresenceFixture.credential.token)
             await harness.mock.setReceiptParseError(.expiredDeviceToken)
             _ = try? await XCTUnwrap(app.receiptsAPI).parseReceiptText("test", source: .paste)
             try await waitUntil("a fresh token") { harness.tokens.load()?.credential.token == "fresh-token-1" }
@@ -6837,5 +7187,21 @@ private final class HookedSessionKeychain: SessionKeychain, Sendable {
     func delete(_ account: SessionKeychainAccount) throws {
         hook.withLock { $0 }?(.delete(account))
         try base.delete(account)
+    }
+}
+
+private actor RetryDelayGate {
+    private var gate: CheckedContinuation<Void, Never>?
+    private(set) var waits = 0
+    var isWaiting: Bool { gate != nil }
+
+    func wait() async {
+        waits += 1
+        await withCheckedContinuation { gate = $0 }
+    }
+
+    func release() {
+        gate?.resume()
+        gate = nil
     }
 }
