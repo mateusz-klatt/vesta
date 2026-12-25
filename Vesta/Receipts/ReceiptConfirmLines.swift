@@ -140,9 +140,13 @@ enum ReceiptConfirmLines {
 
     private static func validConfirmLineName(_ name: String) -> Bool {
         guard name.unicodeScalars.count <= maxNameLength else { return false }
-        let nameKey = trim(String(name.decomposedStringWithCanonicalMapping.unicodeScalars.filter {
+        let stripped = String(name.precomposedStringWithCanonicalMapping.unicodeScalars.map { scalar -> Character in
+            scalar == "ł" || scalar == "Ł" ? "l" : Character(scalar)
+        }).decomposedStringWithCanonicalMapping.unicodeScalars.filter {
             $0.properties.generalCategory != .nonspacingMark
-        }))
+        }
+        // Match hestia's fold_text (including expanding casefolds such as "ß" -> "ss" and "ﬁ" -> "fi").
+        let nameKey = trim(String(String.UnicodeScalarView(stripped)).folding(options: .caseInsensitive, locale: nil))
         return !nameKey.isEmpty && nameKey.unicodeScalars.count <= maxNameLength
     }
 

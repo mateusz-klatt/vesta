@@ -329,7 +329,7 @@ private struct ReceiptReviewStep: View {
 
     var body: some View {
         Form {
-            Section("Receipt") {
+            Section {
                 TextField("Shop", text: $flow.form.shopName)
                     .onSubmit { flow.form.shopName = PANRedactor.redact(flow.form.shopName) }
                 TextField("NIP", text: $flow.form.nip).keyboardType(.numberPad)
@@ -355,11 +355,19 @@ private struct ReceiptReviewStep: View {
                     Text("Mixed").tag(ReceiptConfirmRequest.PaymentMethodPayload.mixed)
                     Text("Unknown").tag(ReceiptConfirmRequest.PaymentMethodPayload.unknown)
                 }
-                LabeledContent("Total") {
+                LabeledContent {
                     TextField("0.00", text: $flow.form.total)
                         .keyboardType(.decimalPad)
                         .multilineTextAlignment(.trailing)
                     Text(verbatim: flow.form.currency).foregroundStyle(Theme.textSecondary)
+                } label: {
+                    Text("Total").foregroundStyle(flow.form.hasValidTotal ? Color.primary : Color.red)
+                }
+            } header: {
+                Text("Receipt")
+            } footer: {
+                if !flow.form.hasValidTotal {
+                    Text(ReceiptError.invalidTotal.message).foregroundStyle(.red)
                 }
             }
 
