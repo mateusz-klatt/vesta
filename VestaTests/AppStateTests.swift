@@ -2947,4 +2947,73 @@ final class AppStateTests: XCTestCase {
         let revocations = await fixture.pairingAPI.revocations
         XCTAssertEqual(revocations, [.init(token: fakeDeviceToken, origin: QRFixture.target)])
     }
+
+    func testLoginUnauthorizedReportsWrongCredentialsMessage() async throws {
+        let mock = MockHestiaAPI()
+        await mock.setLoginError(.unauthorized)
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: "vesta.login.c1.\(UUID())"))
+        defaults.set("https://hestia.example", forKey: BackendURLStore.userDefaultsKey)
+        let backend = BackendURLStore(userDefaults: defaults)
+        let session = CredentialSessionStore(backendURLStore: backend, keychain: TestSessionKeychain())
+        let app = AppState(api: mock, sessionStore: session, events: { _ in AsyncStream { $0.finish() } })
+
+        await app.login(user: "owner", password: "wrong-password")
+
+        XCTAssertEqual(app.phase, .failed(.loginFailed))
+        XCTAssertEqual(APIError.loginFailed.title.key, "Sign-in required")
+        XCTAssertEqual(APIError.loginFailed.message.key,
+                       "Hestia could not sign you in. Check your username and password.")
+        XCTAssertEqual(APIError.unauthorized.message.key, "Enter your username and password.")
+    }
+
+    func testReceiptErrorCanRetryReviewDetailMatchesRetryableFailures() {
+        for retryable in [
+            ReceiptError.staleCandidate,
+            .unavailable,
+            .rateLimited(retryAfter: 5),
+            .api(.offline),
+            .api(.timedOut),
+            .api(.serverNotFound),
+            .api(.tls),
+            .api(.cannotConnect),
+            .api(.unexpected("boom")),
+            .api(.http(408)),
+            .api(.http(429)),
+            .api(.http(503)),
+        ] {
+            XCTAssertTrue(retryable.canRetryReviewDetail, "\(retryable) should be retryable")
+        }
+        for nonRetryable in [
+            ReceiptError.photoUnavailable,
+            .noReadableText,
+            .disabled,
+            .notFound,
+            .forbidden,
+            .pairAgain,
+            .expiredDeviceToken,
+            .revokedDeviceToken,
+            .invalidDeviceToken,
+            .ambiguousAuth,
+            .draftQuota,
+            .tooLarge,
+            .versionConflict,
+            .alreadyLinked,
+            .alreadySubmitted,
+            .linkMayBeRefused,
+            .invalidTotal,
+            .totalMismatch,
+            .redactedLinesEditBlocked,
+            .deviceLimit,
+            .unsupportedContractVersion,
+            .rejected("incomplete_receipt"),
+            .api(.unauthorized),
+            .api(.loginFailed),
+            .api(.forbidden),
+            .api(.credentialStorage),
+            .api(.commandRefused),
+            .api(.http(422)),
+        ] {
+            XCTAssertFalse(nonRetryable.canRetryReviewDetail, "\(nonRetryable) should not be retryable")
+        }
+    }
 }
