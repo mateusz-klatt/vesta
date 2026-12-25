@@ -154,7 +154,7 @@ struct SettingsView: View {
                 }
 
                 Section {
-                    Button("Sign out", role: .destructive) {
+                    Button(app.signOutButtonTitle, role: .destructive) {
                         Task { if await app.signOut() { dismiss() } }
                     }
                     if let error = app.sessionStorageError { Text(error.message).foregroundStyle(Theme.textSecondary) }

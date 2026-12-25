@@ -1778,6 +1778,10 @@ final class AppState {
         }
     }
 
+    var signOutButtonTitle: LocalizedStringResource {
+        capabilities?.isAuthOff == true ? "Disconnect" : "Sign out"
+    }
+
     @discardableResult
     func signOut() async -> Bool {
         sessionStorageError = nil
