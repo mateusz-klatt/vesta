@@ -1339,6 +1339,11 @@ final class AppState {
         self.presence.onReady = { [weak self] in self?.pairForPresenceIfNeeded() }
         self.presence.isAllowed = { [weak self] in self?.presenceAllowedByCapabilities ?? false }
         self.presence.onExpired = { [weak self] in self?.replaceExpiredDeviceToken($0) }
+        self.presence.onTokenAccepted = { [weak self] target in
+            guard let self, let token = try? self.receiptPairing.currentActiveToken(),
+                  token.credential == target.credential, OriginMatcher.matches(token.server, target.origin) else { return }
+            self.receiptPairing.confirmTokenAccepted(token)
+        }
         self.alarmPush.target = { [weak self] in self?.alarmTarget(forPush: true) }
         self.alarmPush.isAllowed = { [weak self] in self?.hasAlarmAccess ?? false }
         // A wake on a locked iPhone needs no session to see that it is paired again.
@@ -1760,6 +1765,17 @@ final class AppState {
             !suppressPresence && presence.isEnabled(for: binding)
                 && presence.isMonitoringReady && (manual || asked || !(presence.isUnpaired || presence.isRemoved))
         }
+        let allowEndedPrior: Bool
+        if reason == .retired {
+            allowEndedPrior = await api.probeDeviceTokenRenewalRetry(on: session.origin)
+            guard capturedSession == sessionGeneration, session == sessionStore.currentSnapshot(),
+                  !Task.isCancelled else { throw CancellationError() }
+            if allowEndedPrior { receiptPairing.renewalRetryEnabled = true }
+        } else {
+            allowEndedPrior = false
+        }
+        let endedPresenceAllowed = !suppressPresence && presence.isEnabled(for: binding)
+            && !presence.isRemoved && !presence.isUnpaired
         do {
             return try await receiptPairing.exchange(
                 session: session, capabilities: capabilities, deviceName: ReceiptPairing.deviceName,
@@ -1768,7 +1784,11 @@ final class AppState {
                 presenceOptIn: keepPresence,
                 allowRollbackPresence: allowRollbackPresence,
                 withdrawingPresence: suppressPresence, replacePresence: replacing,
-                presenceConsent: consents, didInstall: { installedToken = $0 }
+                presenceConsent: consents,
+                allowEndedPrior: allowEndedPrior,
+                endedPresenceAllowed: endedPresenceAllowed,
+                onPresenceDropped: { _ in presence.markRemoved() },
+                didInstall: { installedToken = $0 }
             )
         } catch DeviceExchangeError.http(403, "budget_forbidden") {
             guard capturedSession == sessionGeneration, session == sessionStore.currentSnapshot(),

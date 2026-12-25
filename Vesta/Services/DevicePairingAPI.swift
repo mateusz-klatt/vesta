@@ -107,6 +107,8 @@ protocol DevicePairingAPI: Sendable {
     /// `presenceOptIn` asks hestia (0.90.0+) to add `presence.report` and enroll this device for the away alarm.
     func exchange(session: BoundSession, deviceName: String, priorToken: ReceiptDeviceToken?,
                   presenceOptIn: Bool) async throws -> ExchangedDeviceToken
+    func exchange(session: BoundSession, deviceName: String, priorToken: ReceiptDeviceToken?,
+                  presenceOptIn: Bool, contractVersion: String?) async throws -> ExchangedDeviceToken
     func revoke(_ token: ReceiptDeviceToken, server: URL) async throws
 }
 
@@ -119,6 +121,11 @@ extension DevicePairingAPI {
     func exchange(session: BoundSession, deviceName: String, priorToken: ReceiptDeviceToken?,
                   presenceOptIn: Bool) async throws -> ExchangedDeviceToken {
         try await exchange(session: session, deviceName: deviceName, priorToken: priorToken)
+    }
+
+    func exchange(session: BoundSession, deviceName: String, priorToken: ReceiptDeviceToken?,
+                  presenceOptIn: Bool, contractVersion: String?) async throws -> ExchangedDeviceToken {
+        try await exchange(session: session, deviceName: deviceName, priorToken: priorToken, presenceOptIn: presenceOptIn)
     }
 }
 
@@ -167,7 +174,13 @@ struct GeneratedDevicePairingAPI: DevicePairingAPI {
 
     func exchange(session: BoundSession, deviceName: String, priorToken: ReceiptDeviceToken?,
                   presenceOptIn: Bool) async throws -> ExchangedDeviceToken {
-        let contract = presenceOptIn ? AlarmPresenceContract.version : nil
+        try await exchange(session: session, deviceName: deviceName, priorToken: priorToken,
+                           presenceOptIn: presenceOptIn, contractVersion: nil)
+    }
+
+    func exchange(session: BoundSession, deviceName: String, priorToken: ReceiptDeviceToken?,
+                  presenceOptIn: Bool, contractVersion: String?) async throws -> ExchangedDeviceToken {
+        let contract = contractVersion ?? (presenceOptIn ? AlarmPresenceContract.version : nil)
         let client = Client(serverURL: session.origin, transport: exchangeTransport,
                             middlewares: [BearerAuthMiddleware(session: session, exchangeContractVersion: contract)])
         do {

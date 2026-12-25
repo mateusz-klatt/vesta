@@ -7,11 +7,13 @@ actor AuthFeaturesMetadata: ClientMiddleware {
     private(set) var origin: URL?
     private(set) var receiptDeviceGroupDetail: Bool?
     private(set) var hasAlarmContractFlags: Bool?
+    private(set) var deviceTokenRenewalRetry: Bool?
 
     private struct Payload: Decodable {
         let qrOrigin: String?
         let receiptDeviceGroupDetail: Bool?
         let hasAlarmContractFlags: Bool?
+        let deviceTokenRenewalRetry: Bool?
 
         private enum CodingKeys: String, CodingKey {
             case qrOrigin = "qr_origin"
@@ -20,12 +22,14 @@ actor AuthFeaturesMetadata: ClientMiddleware {
             case receiptDeviceGroupDetail = "receipt_device_group_detail"
             case budgetDelegatedRead = "budget_delegated_read"
             case budgetNativeEdit = "budget_native_edit"
+            case deviceTokenRenewalRetry = "device_token_renewal_retry"
         }
 
         init(from decoder: any Decoder) throws {
             let values = try decoder.container(keyedBy: CodingKeys.self)
             qrOrigin = try values.decode(String?.self, forKey: .qrOrigin)
             receiptDeviceGroupDetail = try? values.decode(Bool.self, forKey: .receiptDeviceGroupDetail)
+            deviceTokenRenewalRetry = try? values.decode(Bool.self, forKey: .deviceTokenRenewalRetry)
             let versionedFlags: [CodingKeys] = [
                 .receiptDeviceTransactionSearch, .receiptDeviceEvidence, .receiptDeviceGroupDetail,
                 .budgetDelegatedRead, .budgetNativeEdit,
@@ -51,12 +55,17 @@ actor AuthFeaturesMetadata: ClientMiddleware {
         origin = payload.qrOrigin.flatMap { QRLoginPayload.canonicalOrigin($0[...]) }
         receiptDeviceGroupDetail = payload.receiptDeviceGroupDetail
         hasAlarmContractFlags = payload.hasAlarmContractFlags
+        deviceTokenRenewalRetry = payload.deviceTokenRenewalRetry
         return (response, HTTPBody(data))
     }
 }
 
 enum DelegatedBudgetContract {
     static let version = "0.87.0"
+}
+
+enum DeviceRenewalContract {
+    static let version = "0.126.0"
 }
 
 extension Components.Schemas.AuthFeatures {

@@ -12,6 +12,7 @@ protocol HestiaAPI: Sendable {
     func probeFeatures(on origin: URL) async throws -> ServerFeatures
     func capabilities(on origin: URL, features: ServerFeatures) async throws -> Capabilities
     func probeAlarmAccess(on origin: URL) async throws -> AlarmAccessCheck?
+    func probeDeviceTokenRenewalRetry(on origin: URL) async -> Bool
     func verifyLegacySession(_ session: BoundSession, features: ServerFeatures) async throws -> Capabilities
     func discovery() async throws -> Components.Schemas.Discovery
     @discardableResult
@@ -29,6 +30,8 @@ protocol HestiaAPI: Sendable {
 }
 
 extension HestiaAPI {
+    func probeDeviceTokenRenewalRetry(on origin: URL) async -> Bool { false }
+
     /// Convenience for the valueless sweeps (lights on/off, blinds up/down).
     func scene(_ op: Components.Schemas.SceneRequest.OpPayload) async throws {
         try await scene(op, value: nil)

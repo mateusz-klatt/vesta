@@ -338,7 +338,19 @@ actor APIClient: HestiaAPI {
         try await probeFeatures(on: origin, version: AlarmContract.pushVersion).hasAlarmContractFlags
     }
 
-    private typealias FeaturesProbe = (features: ServerFeatures, hasReceiptAdvertisement: Bool, hasAlarmContractFlags: Bool?)
+    func probeDeviceTokenRenewalRetry(on origin: URL) async -> Bool {
+        guard origin.user == nil, origin.password == nil else { return false }
+        guard let probe = try? await probeFeatures(on: origin, version: DeviceRenewalContract.version) else {
+            return false
+        }
+        return !probe.features.isLegacy
+            && probe.features.supports(.capabilities)
+            && probe.features.supports(.deviceExchange)
+            && probe.deviceTokenRenewalRetry == true
+    }
+
+    private typealias FeaturesProbe = (features: ServerFeatures, hasReceiptAdvertisement: Bool,
+                                       hasAlarmContractFlags: Bool?, deviceTokenRenewalRetry: Bool?)
 
     /// `.legacy` only for an answer an old hestia gives: no such route, or its login middleware. Anything else, such as
     /// a proxy page during a deploy, throws, so the app keeps what it last knew (#145).
@@ -352,7 +364,7 @@ actor APIClient: HestiaAPI {
             switch try await probe.authFeatures(.init(headers: headers)) {
             case .ok(let answer): ok = answer
             case .undocumented(401, _), .undocumented(403, _), .undocumented(404, _), .undocumented(405, _):
-                return (.legacy, false, nil)
+                return (.legacy, false, nil, nil)
             case .undocumented(let code, _): throw mapStatus(code)
             }
             let payload = try ok.body.json
@@ -362,8 +374,10 @@ actor APIClient: HestiaAPI {
                 && features.supports(.deviceExchange) && groupAdvertised == true
             // Hestia omits every versioned flag when it rejects the requested contract.
             let alarmFlags = features.supports(.capabilities) ? await metadata.hasAlarmContractFlags : nil
+            let renewalRetry = await metadata.deviceTokenRenewalRetry
             try Task.checkCancellation()
-            return (features, payload.receiptDeviceEvidence != nil || payload.receiptDeviceTransactionSearch != nil, alarmFlags)
+            return (features, payload.receiptDeviceEvidence != nil || payload.receiptDeviceTransactionSearch != nil,
+                    alarmFlags, renewalRetry)
         } catch {
             let underlying = (error as? ClientError)?.underlyingError ?? error
             if let urlError = underlying as? URLError { throw urlError }
