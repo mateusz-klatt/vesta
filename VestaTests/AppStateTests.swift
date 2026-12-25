@@ -2973,22 +2973,47 @@ final class AppStateTests: XCTestCase {
             .rateLimited(retryAfter: 5),
             .api(.offline),
             .api(.timedOut),
+            .api(.serverNotFound),
+            .api(.tls),
+            .api(.cannotConnect),
+            .api(.unexpected("boom")),
+            .api(.http(408)),
+            .api(.http(429)),
             .api(.http(503)),
         ] {
             XCTAssertTrue(retryable.canRetryReviewDetail, "\(retryable) should be retryable")
         }
-        for terminal in [
-            ReceiptError.notFound,
-            .forbidden,
+        for nonRetryable in [
+            ReceiptError.photoUnavailable,
+            .noReadableText,
             .disabled,
+            .notFound,
+            .forbidden,
             .pairAgain,
             .expiredDeviceToken,
             .revokedDeviceToken,
             .invalidDeviceToken,
+            .ambiguousAuth,
+            .draftQuota,
+            .tooLarge,
+            .versionConflict,
+            .alreadyLinked,
+            .alreadySubmitted,
+            .linkMayBeRefused,
+            .invalidTotal,
+            .totalMismatch,
+            .redactedLinesEditBlocked,
+            .deviceLimit,
             .unsupportedContractVersion,
+            .rejected("incomplete_receipt"),
             .api(.unauthorized),
+            .api(.loginFailed),
+            .api(.forbidden),
+            .api(.credentialStorage),
+            .api(.commandRefused),
+            .api(.http(422)),
         ] {
-            XCTAssertFalse(terminal.canRetryReviewDetail, "\(terminal) should not be retryable")
+            XCTAssertFalse(nonRetryable.canRetryReviewDetail, "\(nonRetryable) should not be retryable")
         }
     }
 }
