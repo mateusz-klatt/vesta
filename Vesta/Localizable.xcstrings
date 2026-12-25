@@ -39130,7 +39130,7 @@
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Użytkownik"
+            "value": "Nazwa użytkownika"
           }
         },
         "pt-BR": {
@@ -78698,7 +78698,7 @@
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Aby zobaczyć udostępniony budżet, usuń sparowanie tego urządzenia, a następnie sparuj je ponownie w Ustawieniach."
+            "value": "Aby zobaczyć udostępniony budżet, rozparuj to urządzenie i sparuj je ponownie w Ustawieniach."
           }
         },
         "pt-BR": {
@@ -81986,7 +81986,7 @@
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Aby dostawać powiadomienia alarmu, zezwól Vesta na powiadomienia w Ustawieniach iOS."
+            "value": "Aby otrzymywać powiadomienia o alarmie, zezwól aplikacji Vesta na powiadomienia w Ustawieniach iOS."
           }
         },
         "pt-BR": {
