@@ -17,18 +17,31 @@ struct HomeView: View {
         NavigationStack {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 16) {
-                    if let notice = app.budgetPairingNotice {
-                        Text(notice)
-                            .font(.footnote)
-                            .foregroundStyle(Theme.textSecondary)
-                            .accessibilityIdentifier("budget.pairAgain")
-                    }
                     if let notice = app.notice {
                         Label { Text(notice.message) } icon: { Image(systemName: "exclamationmark.circle") }
                             .foregroundStyle(Theme.textSecondary)
                     } else if !app.canViewIOC {
                         Label("You don’t have access to rooms.", systemImage: "lock")
                             .foregroundStyle(Theme.textSecondary)
+                    }
+                    if let notice = app.budgetPairingNotice {
+                        Text(notice)
+                            .font(.footnote)
+                            .foregroundStyle(Theme.textSecondary)
+                            .accessibilityIdentifier("budget.pairAgain")
+                    }
+                    if !app.canViewIOC {
+                        VStack(alignment: .leading, spacing: 6) {
+                            SignedInAccountRow(accountLabel: HomeOverview.nonBlank(app.capabilities?.user))
+                            Button("Refresh") { Task { await app.refresh() } }
+                                .buttonStyle(.bordered)
+                                .disabled(app.isRefreshing)
+                                .padding(.top, 4)
+                        }
+                        .font(.subheadline)
+                        .foregroundStyle(Theme.textPrimary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .vestaCard()
                     }
                     if app.canViewIOC {
                         if let globals = app.globals, globals.hasHeaderContent {
@@ -310,16 +323,7 @@ private struct HomeOverviewCard: View {
             if let mode = overview.mode {
                 Text("Mode: \(mode)")
             }
-            #if VESTA_UAT
-            let shownAccount = overview.accountLabel.map { _ in UATSeam.accountPlaceholder }
-            #else
-            let shownAccount = overview.accountLabel
-            #endif
-            if let accountLabel = shownAccount {
-                Text("Signed in as \(accountLabel)")
-                    .lineLimit(1)
-                    .privacySensitive()
-            }
+            SignedInAccountRow(accountLabel: overview.accountLabel)
             // AppState keeps refreshes single-flight (shared with pull-to-refresh).
             Button("Refresh") { Task { await app.refresh() } }
                 .buttonStyle(.bordered)
@@ -330,6 +334,23 @@ private struct HomeOverviewCard: View {
         .foregroundStyle(Theme.textPrimary)
         .frame(maxWidth: .infinity, alignment: .leading)
         .vestaCard()
+    }
+}
+
+private struct SignedInAccountRow: View {
+    let accountLabel: String?
+
+    var body: some View {
+        #if VESTA_UAT
+        let shownAccount = accountLabel.map { _ in UATSeam.accountPlaceholder }
+        #else
+        let shownAccount = accountLabel
+        #endif
+        if let accountLabel = shownAccount {
+            Text("Signed in as \(accountLabel)")
+                .lineLimit(1)
+                .privacySensitive()
+        }
     }
 }
 
