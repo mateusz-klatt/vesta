@@ -4049,6 +4049,8 @@ final class AlarmAppTests: XCTestCase {
                                       supportsAlarmMemberAccess: nil)),
             .success(AlarmAccessCheck(capabilities: Capabilities(user: "", installation: []),
                                       supportsAlarmMemberAccess: nil)),
+            .success(AlarmAccessCheck(capabilities: Capabilities(user: "other-user", installation: []),
+                                      supportsAlarmMemberAccess: nil)),
         ]
         for reply in ignored {
             let caps = Capabilities(
@@ -4152,25 +4154,36 @@ final class AlarmAppTests: XCTestCase {
             ownBudget: .init(permissions: [.budgetReceiptsAdd], canView: false,
                              canUseReceipts: true, canManageDevices: false)
         )
+        let capsWithoutReceipts = Capabilities(
+            user: "owner",
+            installation: [.alarmView, .alarmControl, .presenceReport]
+        )
+        let existingToken = StoredReceiptDeviceToken(
+            server: AlarmFixture.origin, provenance: .exchanged, actor: "owner", owner: "owner",
+            ownerKey: "ok-1", issuedPermissions: [Permission.presenceReport.rawValue],
+            lastUsableCeiling: [], deviceScope: .device,
+            credential: ReceiptDeviceToken(token: "hdt1.existing", tokenID: "tid-0", expiresAt: .string("e"))
+        )
         let pairingAPI = HeldAlarmPairingAPI()
         let location = CountingPresenceLocation()
         let homeStore = WritablePresenceStore()
         homeStore.isEnabled = true
         try homeStore.saveHome(HomeLocation(latitude: 53.3498, longitude: -6.2603))
-        let tokens = MemoryDeviceTokenStore(nil)
+        let tokens = MemoryDeviceTokenStore(existingToken)
         let presence = PresenceReporter(api: nil, location: location, store: homeStore)
         let harness = try await makeHarness(
-            capabilities: caps, features: features, presence: presence, tokens: tokens, pairingAPI: pairingAPI
+            capabilities: capsWithoutReceipts, features: features, presence: presence,
+            tokens: tokens, pairingAPI: pairingAPI
         )
         let app = harness.app
         try await enablePush(harness)
-        try tokens.clear()
-        let statesBefore = location.stateRequests
-        let regsBefore = harness.log.count("register")
+        await harness.mock.setCapabilities(caps)
 
-        await pairingAPI.hold()
+        await pairingAPI.hold(throwing: DeviceExchangeError.http(status: 409, code: "device_token_limit_reached"))
         app.enterForeground()
         try await waitUntil("foreground exchange held") { await pairingAPI.isHeld }
+        let statesWhileHeld = location.stateRequests
+        let regsWhileHeld = harness.log.count("register")
         // Run a quiet alarm check while finishForegroundRefresh awaits exchangeDeviceToken.
         await harness.mock.setAlarmAccessResult(
             .success(AlarmAccessCheck(
@@ -4182,9 +4195,9 @@ final class AlarmAppTests: XCTestCase {
         XCTAssertFalse(app.canControlAlarm)
         await pairingAPI.release()
 
-        try await waitUntil("presence refreshed") { location.stateRequests > statesBefore }
+        try await waitUntil("presence refreshed") { location.stateRequests > statesWhileHeld }
         try await waitUntil("push refreshed") {
-            harness.log.count("register") > regsBefore
+            harness.log.count("register") > regsWhileHeld
         }
         app.enterBackground()
     }
@@ -4264,9 +4277,13 @@ final class AlarmAppTests: XCTestCase {
 
 private actor HeldAlarmPairingAPI: DevicePairingAPI {
     private var holdNext = false
+    private var nextError: (any Error)?
     private var gate: CheckedContinuation<Void, Never>?
     var isHeld: Bool { gate != nil }
-    func hold() { holdNext = true }
+    func hold(throwing error: (any Error)? = nil) {
+        holdNext = true
+        nextError = error
+    }
     func release() {
         holdNext = false
         gate?.resume()
@@ -4277,6 +4294,10 @@ private actor HeldAlarmPairingAPI: DevicePairingAPI {
         if holdNext {
             holdNext = false
             await withCheckedContinuation { gate = $0 }
+        }
+        if let error = nextError {
+            nextError = nil
+            throw error
         }
         return ExchangedDeviceToken(
             credential: ReceiptDeviceToken(token: "hdt1.new", tokenID: "tid-1", expiresAt: .string("e")),

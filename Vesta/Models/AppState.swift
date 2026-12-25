@@ -888,6 +888,7 @@ final class AppState {
               let answer,
               !answer.capabilities.isAuthOff,
               let user = answer.capabilities.user, !user.isEmpty,
+              user == session.actor,
               let currentFeatures = serverFeatures,
               currentFeatures.supports(.capabilities),
               let currentCapabilities = capabilities else { return }
@@ -921,11 +922,7 @@ final class AppState {
         )
         var updatedFeatures = previousFeatures
         // Version flags that cannot be read don't make a server older. Changed permissions still count.
-        if supportsAlarmMemberAccess == nil, previousFeatures.supportsAlarmMemberAccess == true {
-            updatedFeatures.supportsAlarmMemberAccess = true
-        } else {
-            updatedFeatures.supportsAlarmMemberAccess = supportsAlarmMemberAccess ?? previousFeatures.supportsAlarmMemberAccess
-        }
+        updatedFeatures.supportsAlarmMemberAccess = supportsAlarmMemberAccess ?? previousFeatures.supportsAlarmMemberAccess
         guard updatedFeatures != previousFeatures || updatedCapabilities != previousCapabilities else { return }
         setAuthorization(features: updatedFeatures, capabilities: updatedCapabilities)
         updateAlarmAccess()
