@@ -28,6 +28,7 @@ actor MockHestiaAPI: HestiaAPI, ReceiptsAPI, ReceiptReviewAPI {
     private(set) var probeOrigins: [URL] = []
     private(set) var logoutsFinishedAtProbe: [Int] = []
     private(set) var capabilityRequests: [CapabilityRequest] = []
+    private(set) var alarmAccessProbeCount = 0
     private(set) var legacyVerificationRequests: [BoundSession] = []
     private(set) var logoutCredentials: [BoundSession] = []
     private var probeResult: Result<ServerFeatures, any Error> = .success(.legacy)
@@ -35,6 +36,9 @@ actor MockHestiaAPI: HestiaAPI, ReceiptsAPI, ReceiptReviewAPI {
     private var probeGate: CheckedContinuation<Void, Never>?
     private var whoamiResult = Components.Schemas.WhoAmI(role: "operator", user: "u")
     private var capabilitiesResult: Result<Capabilities, APIError>?
+    private var alarmAccessResult: Result<AlarmAccessCheck?, any Error>?
+    private var holdAlarmAccess = false
+    private var alarmAccessGate: CheckedContinuation<Void, Never>?
     private var holdCapabilities = false
     private var capabilitiesGate: CheckedContinuation<Void, Never>?
     private var discoveryResult: Result<Components.Schemas.Discovery, any Error> = .failure(APIError.http(599))
@@ -80,6 +84,14 @@ actor MockHestiaAPI: HestiaAPI, ReceiptsAPI, ReceiptReviewAPI {
     }
     func setCapabilities(_ capabilities: Capabilities) { capabilitiesResult = .success(capabilities) }
     func setCapabilitiesError(_ error: APIError) { capabilitiesResult = .failure(error) }
+    func setAlarmAccessResult(_ result: Result<AlarmAccessCheck?, any Error>?) { alarmAccessResult = result }
+    func setHoldAlarmAccess() { holdAlarmAccess = true }
+    var isAlarmAccessHeld: Bool { alarmAccessGate != nil }
+    func releaseAlarmAccess() {
+        holdAlarmAccess = false
+        alarmAccessGate?.resume()
+        alarmAccessGate = nil
+    }
     func setCalendarStub(_ calendar: any CalendarAPI) { calendarStub = calendar }
     func setBudgetStub(_ budget: (any BudgetAPI)?) { budgetStub = budget }
     func setReceiptReviewStub(_ review: (any ReceiptReviewAPI)?) { receiptReviewStub = review }
@@ -154,6 +166,22 @@ actor MockHestiaAPI: HestiaAPI, ReceiptsAPI, ReceiptReviewAPI {
             await withCheckedContinuation { capabilitiesGate = $0 }
         }
         return try result.get()
+    }
+    func probeAlarmAccess(on origin: URL) async throws -> AlarmAccessCheck? {
+        alarmAccessProbeCount += 1
+        let override = alarmAccessResult
+        let fallbackFeatures = try? probeResult.get()
+        let fallbackCaps = capabilitiesResult
+        if holdAlarmAccess {
+            holdAlarmAccess = false
+            await withCheckedContinuation { alarmAccessGate = $0 }
+        }
+        if let override { return try override.get() }
+        guard let features = fallbackFeatures, !features.isLegacy, features.supports(.capabilities) else {
+            return nil
+        }
+        let resolved = try (fallbackCaps ?? .success(.fromLegacyRole(role: whoamiResult.role, user: whoamiResult.user))).get()
+        return AlarmAccessCheck(capabilities: resolved, supportsAlarmMemberAccess: features.supportsAlarmMemberAccess)
     }
     func verifyLegacySession(_ session: BoundSession, features: ServerFeatures) async throws -> Capabilities {
         legacyVerificationRequests.append(session)

@@ -3990,4 +3990,299 @@ final class AlarmAppTests: XCTestCase {
         try await waitUntil("refreshed by the alarm frame") { await harness.api.statusLoads > loads }
         app.enterBackground()
     }
+
+    func testVerifyAlarmAccessUnauthorizedEndsSessionOnce() async throws {
+        let harness = try await makeHarness(capabilities: AlarmFixture.capabilities(view: true, control: true))
+        let app = harness.app
+        await harness.mock.setAlarmAccessResult(.failure(APIError.unauthorized))
+        let capBefore = await harness.mock.capabilityRequests.count
+        let probeBefore = await harness.mock.probeOrigins.count
+
+        await app.verifyAlarmAccess()
+        await app.verifyAlarmAccess()
+
+        XCTAssertEqual(app.phase, .needsAuth)
+        let probes = await harness.mock.alarmAccessProbeCount
+        let capAfter = await harness.mock.capabilityRequests.count
+        let probeAfter = await harness.mock.probeOrigins.count
+        XCTAssertEqual(probes, 1)
+        XCTAssertEqual(capAfter, capBefore)
+        XCTAssertEqual(probeAfter, probeBefore)
+    }
+
+    func testVerifyAlarmAccessUnauthorizedAfterSignOutOrNewLoginChangesNothing() async throws {
+        // Subcase 1: signed out before the 401 arrives.
+        let harness1 = try await makeHarness(capabilities: AlarmFixture.capabilities(view: true, control: true))
+        let app1 = harness1.app
+        await harness1.mock.setAlarmAccessResult(.failure(APIError.unauthorized))
+        await harness1.mock.setHoldAlarmAccess()
+        let check1 = Task { await app1.verifyAlarmAccess() }
+        try await waitUntil("quiet check held 1") { await harness1.mock.isAlarmAccessHeld }
+        await app1.signOut()
+        await harness1.mock.releaseAlarmAccess()
+        await check1.value
+        XCTAssertEqual(app1.phase, .needsAuth)
+        XCTAssertNil(app1.notice)
+
+        // Subcase 2: a newer sign-in is active before the old 401 arrives.
+        let harness2 = try await makeHarness(capabilities: AlarmFixture.capabilities(view: true, control: true))
+        let app2 = harness2.app
+        await harness2.mock.setAlarmAccessResult(.failure(APIError.unauthorized))
+        await harness2.mock.setHoldAlarmAccess()
+        let check2 = Task { await app2.verifyAlarmAccess() }
+        try await waitUntil("quiet check held 2") { await harness2.mock.isAlarmAccessHeld }
+        await app2.login(user: "owner", password: "fake-password")
+        XCTAssertEqual(app2.phase, .ready)
+        await harness2.mock.releaseAlarmAccess()
+        await check2.value
+        XCTAssertEqual(app2.phase, .ready)
+        XCTAssertTrue(app2.canViewAlarm)
+    }
+
+    func testVerifyAlarmAccessIgnores403And500AndOdd200Replies() async throws {
+        let ignored: [Result<AlarmAccessCheck?, any Error>] = [
+            .failure(APIError.forbidden),
+            .failure(APIError.http(500)),
+            .failure(URLError(.timedOut)),
+            .success(nil),
+            .success(AlarmAccessCheck(capabilities: Capabilities(user: nil, installation: [], isAuthOff: true),
+                                      supportsAlarmMemberAccess: nil)),
+            .success(AlarmAccessCheck(capabilities: Capabilities(user: "", installation: []),
+                                      supportsAlarmMemberAccess: nil)),
+        ]
+        for reply in ignored {
+            let caps = Capabilities(
+                user: "owner",
+                installation: [.alarmView, .alarmControl, .iocView],
+                ownBudget: .init(permissions: [.budgetView, .budgetReceiptsAdd], canView: true,
+                                 canUseReceipts: true, canManageDevices: false)
+            )
+            let harness = try await makeHarness(capabilities: caps, discovery: true)
+            let app = harness.app
+            let store = try XCTUnwrap(app.makeAlarmStore())
+            let capBefore = await harness.mock.capabilityRequests.count
+            let probeBefore = await harness.mock.probeOrigins.count
+            await harness.mock.setAlarmAccessResult(reply)
+
+            await app.verifyAlarmAccess()
+
+            XCTAssertEqual(app.phase, .ready)
+            XCTAssertTrue(app.canViewAlarm)
+            XCTAssertTrue(app.canControlAlarm)
+            XCTAssertFalse(store.isCleared)
+            XCTAssertNil(app.notice)
+            let capAfter = await harness.mock.capabilityRequests.count
+            let probeAfter = await harness.mock.probeOrigins.count
+            XCTAssertEqual(capAfter, capBefore)
+            XCTAssertEqual(probeAfter, probeBefore)
+        }
+    }
+
+    func testVerifyAlarmAccessUpdatesOnlyAlarmPermissionsWhenSettled() async throws {
+        let initial = Capabilities(
+            user: "owner",
+            installation: [.alarmView, .alarmControl, .iocView],
+            ownBudget: .init(permissions: [.budgetView, .budgetReceiptsAdd], canView: true,
+                             canUseReceipts: true, canManageDevices: false)
+        )
+        let harness = try await makeHarness(capabilities: initial, discovery: true)
+        let app = harness.app
+        let store = try XCTUnwrap(app.makeAlarmStore())
+        // Server reply omits iocView and budget and withdraws alarmView.
+        let narrowed = Capabilities(user: "owner", installation: [])
+        await harness.mock.setAlarmAccessResult(
+            .success(AlarmAccessCheck(capabilities: narrowed, supportsAlarmMemberAccess: nil))
+        )
+
+        await app.verifyAlarmAccess()
+
+        XCTAssertFalse(app.canViewAlarm)
+        XCTAssertFalse(app.canControlAlarm)
+        XCTAssertTrue(store.isCleared)
+        XCTAssertEqual(app.notice, .forbidden)
+        XCTAssertEqual(app.capabilities?.installation, [.iocView], "Non-alarm permissions stay untouched")
+        XCTAssertEqual(app.capabilities?.ownBudget, initial.ownBudget, "Budget grants stay untouched")
+        XCTAssertEqual(app.serverFeatures?.supportsAlarmMemberAccess, true,
+                       "Unreadable version flags do not downgrade a known server")
+    }
+
+    func testVerifyAlarmAccessSkipsWhenAnotherCheckRunsOrInBackground() async throws {
+        let harness = try await makeHarness(capabilities: AlarmFixture.capabilities(view: true, control: true))
+        let app = harness.app
+
+        // Background: no check.
+        app.enterBackground()
+        await app.verifyAlarmAccess()
+        let afterBackground = await harness.mock.alarmAccessProbeCount
+        XCTAssertEqual(afterBackground, 0)
+
+        // Full capability refresh in flight: no quiet check.
+        await harness.mock.setHoldCapabilities()
+        app.enterForeground()
+        try await waitUntil("foreground refresh held") { await harness.mock.isCapabilitiesHeld }
+        await app.verifyAlarmAccess()
+        let duringRefresh = await harness.mock.alarmAccessProbeCount
+        XCTAssertEqual(duringRefresh, 0)
+        await harness.mock.releaseCapabilities()
+        try await waitUntil("foreground refresh settled") { await !harness.mock.isCapabilitiesHeld }
+
+        // Quiet check already running: second overlapping check is skipped.
+        await harness.mock.setHoldAlarmAccess()
+        let first = Task { await app.verifyAlarmAccess() }
+        try await waitUntil("first quiet check held") { await harness.mock.isAlarmAccessHeld }
+        await app.verifyAlarmAccess()
+        let duringQuiet = await harness.mock.alarmAccessProbeCount
+        XCTAssertEqual(duringQuiet, 1)
+        await harness.mock.releaseAlarmAccess()
+        await first.value
+        app.enterBackground()
+    }
+
+    func testVerifyAlarmAccessDoesNotSkipForegroundPresenceOrPushRefresh() async throws {
+        let features = ServerFeatures(
+            authContract: 2,
+            features: [.capabilities, .deviceExchange],
+            qrOrigin: nil,
+            isLegacy: false,
+            supportsAlarmMemberAccess: true
+        )
+        let caps = Capabilities(
+            user: "owner",
+            installation: [.alarmView, .alarmControl, .presenceReport],
+            ownBudget: .init(permissions: [.budgetReceiptsAdd], canView: false,
+                             canUseReceipts: true, canManageDevices: false)
+        )
+        let pairingAPI = HeldAlarmPairingAPI()
+        let location = CountingPresenceLocation()
+        let homeStore = WritablePresenceStore()
+        homeStore.isEnabled = true
+        try homeStore.saveHome(HomeLocation(latitude: 53.3498, longitude: -6.2603))
+        let tokens = MemoryDeviceTokenStore(nil)
+        let presence = PresenceReporter(api: nil, location: location, store: homeStore)
+        let harness = try await makeHarness(
+            capabilities: caps, features: features, presence: presence, tokens: tokens, pairingAPI: pairingAPI
+        )
+        let app = harness.app
+        try await enablePush(harness)
+        try tokens.clear()
+        let statesBefore = location.stateRequests
+        let regsBefore = harness.log.count("register")
+
+        await pairingAPI.hold()
+        app.enterForeground()
+        try await waitUntil("foreground exchange held") { await pairingAPI.isHeld }
+        // Run a quiet alarm check while finishForegroundRefresh awaits exchangeDeviceToken.
+        await harness.mock.setAlarmAccessResult(
+            .success(AlarmAccessCheck(
+                capabilities: Capabilities(user: "owner", installation: [.alarmView, .presenceReport]),
+                supportsAlarmMemberAccess: true
+            ))
+        )
+        await app.verifyAlarmAccess()
+        XCTAssertFalse(app.canControlAlarm)
+        await pairingAPI.release()
+
+        try await waitUntil("presence refreshed") { location.stateRequests > statesBefore }
+        try await waitUntil("push refreshed") {
+            harness.log.count("register") > regsBefore
+        }
+        app.enterBackground()
+    }
+
+    func testAPIClientProbeAlarmAccessUsesSingleProbeAndSettlesOnlyValidReplies() async throws {
+        let transport = AlarmTransport()
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: "vesta.alarm.probe.\(UUID())"))
+        let session = CredentialSessionStore(backendURLStore: BackendURLStore(userDefaults: defaults),
+                                             keychain: TestSessionKeychain())
+        try session.commitAuthoritative(origin: AlarmFixture.origin, actor: "owner", token: AlarmFixture.sessionToken)
+        let client = APIClient(transport: transport, sessionStore: session)
+
+        let featuresOK = """
+        {"auth_contract":2,"features":["capabilities"],"qr_origin":null,
+         "receipt_device_transaction_search":true,"receipt_device_evidence":true,
+         "receipt_device_group_detail":true,"budget_delegated_read":true,"budget_native_edit":true}
+        """
+        let capsOK = """
+        {"user":"owner","actor_tag":"owner","installation_permissions":["alarm.view","alarm.control"],
+         "own_budget":null,"delegated_receipts":null,"household_available":false}
+        """
+        transport.routeResponse = { record in
+            if record.path == "/api/auth/features" { return (200, featuresOK) }
+            if record.path == "/api/me/capabilities" { return (200, capsOK) }
+            return nil
+        }
+        let settled = try await client.probeAlarmAccess(on: AlarmFixture.origin)
+        XCTAssertEqual(settled?.capabilities.installation, [.alarmView, .alarmControl])
+        XCTAssertEqual(settled?.supportsAlarmMemberAccess, true)
+        XCTAssertEqual(transport.records.count, 2)
+        XCTAssertEqual(transport.records.map(\.path), ["/api/auth/features", "/api/me/capabilities"])
+
+        // 403 on features returns nil without calling /api/me/capabilities.
+        transport.routeResponse = { record in
+            record.path == "/api/auth/features" ? (403, #"{"detail":"denied"}"#) : nil
+        }
+        let countBefore403 = transport.records.count
+        let deniedFeatures = try await client.probeAlarmAccess(on: AlarmFixture.origin)
+        XCTAssertNil(deniedFeatures)
+        XCTAssertEqual(transport.records.count, countBefore403 + 1)
+
+        // Odd 200 on features or capabilities throws rather than settling.
+        transport.routeResponse = { record in
+            record.path == "/api/auth/features" ? (200, "<html>proxy</html>") : nil
+        }
+        do {
+            _ = try await client.probeAlarmAccess(on: AlarmFixture.origin)
+            XCTFail("Expected odd features 200 to throw")
+        } catch {}
+
+        transport.routeResponse = { record in
+            if record.path == "/api/auth/features" { return (200, featuresOK) }
+            if record.path == "/api/me/capabilities" { return (200, "{}") }
+            return nil
+        }
+        do {
+            _ = try await client.probeAlarmAccess(on: AlarmFixture.origin)
+            XCTFail("Expected odd capabilities 200 to throw")
+        } catch {}
+
+        // 401 on capabilities throws .unauthorized; 403 and 500 throw non-unauthorized errors.
+        for (code, expected) in [(401, APIError.unauthorized), (403, APIError.forbidden), (500, APIError.http(500))] {
+            transport.routeResponse = { record in
+                if record.path == "/api/auth/features" { return (200, featuresOK) }
+                if record.path == "/api/me/capabilities" { return (code, #"{"detail":"err"}"#) }
+                return nil
+            }
+            do {
+                _ = try await client.probeAlarmAccess(on: AlarmFixture.origin)
+                XCTFail("Expected HTTP \(code) to throw")
+            } catch {
+                XCTAssertEqual(APIError.wrap(error), expected)
+            }
+        }
+    }
+}
+
+private actor HeldAlarmPairingAPI: DevicePairingAPI {
+    private var holdNext = false
+    private var gate: CheckedContinuation<Void, Never>?
+    var isHeld: Bool { gate != nil }
+    func hold() { holdNext = true }
+    func release() {
+        holdNext = false
+        gate?.resume()
+        gate = nil
+    }
+    func exchange(session: BoundSession, deviceName: String, priorToken: ReceiptDeviceToken?,
+                  presenceOptIn: Bool) async throws -> ExchangedDeviceToken {
+        if holdNext {
+            holdNext = false
+            await withCheckedContinuation { gate = $0 }
+        }
+        return ExchangedDeviceToken(
+            credential: ReceiptDeviceToken(token: "hdt1.new", tokenID: "tid-1", expiresAt: .string("e")),
+            scope: .device, actor: session.actor ?? "owner", owner: session.actor ?? "owner", ownerKey: "ok-1",
+            issuedPermissions: [Permission.budgetReceiptsAdd.rawValue, Permission.presenceReport.rawValue]
+        )
+    }
+    func revoke(_ token: ReceiptDeviceToken, server: URL) async throws {}
 }
