@@ -2,7 +2,7 @@ import Foundation
 import Observation
 
 enum RefreshSource {
-    case initialAuth, foreground, userPull, denial
+    case initialAuth, foreground, userPull, denial, alarmAccessCheck
 }
 
 enum DiscoveryOutcome: Equatable {
@@ -818,6 +818,10 @@ final class AppState {
                 guard let self else { return false }
                 return isInForeground && (!isEventStreamConnected || alarmRefusal.isRefused)
             },
+            verifyAccess: { [weak self] in
+                guard let self, sessionGeneration == session, isInForeground else { return }
+                await verifyAlarmAccess()
+            },
             sleep: pollSleep,
             onForbidden: { [weak self] in
                 guard let self, sessionGeneration == session else { return }
@@ -839,6 +843,13 @@ final class AppState {
         )
         activeAlarmStore = store
         return store
+    }
+
+    /// Quietly checks permissions while the alarm screen is open with a live stream, without cancelling
+    /// an already running refresh. Matches Android's `watchAccess()`.
+    private func verifyAlarmAccess() async {
+        guard phase == .ready, activeCapabilitiesRefresh == nil else { return }
+        _ = await refreshCapabilities(source: .alarmAccessCheck)
     }
 
     /// hestia refused an alarm request. A check already in flight may predate the refusal, so one more follows it.

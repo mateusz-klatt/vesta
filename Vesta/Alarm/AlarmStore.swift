@@ -70,6 +70,7 @@ final class AlarmStore {
     @ObservationIgnored private var refreshScheduled = false
     @ObservationIgnored private var loadMoreWaiter: CheckedContinuation<Void, Never>?
     @ObservationIgnored private let needsPolling: @MainActor () -> Bool
+    @ObservationIgnored private let verifyAccess: @MainActor () async -> Void
     @ObservationIgnored private let sleep: @Sendable (Duration) async throws -> Void
     /// Presence devices, when this build has their client.
     /// They belong to the session, so closing this screen does not clear them.
@@ -83,6 +84,7 @@ final class AlarmStore {
          canControl: @escaping @MainActor () -> Bool,
          isCurrent: @escaping @MainActor () -> Bool = { true },
          needsPolling: @escaping @MainActor () -> Bool = { false },
+         verifyAccess: @escaping @MainActor () async -> Void = {},
          sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
          onForbidden: @escaping @MainActor () -> Void = {},
          onUnauthorized: @escaping @MainActor () -> Void = {},
@@ -98,6 +100,7 @@ final class AlarmStore {
         canControlNow = canControl
         self.isCurrent = isCurrent
         self.needsPolling = needsPolling
+        self.verifyAccess = verifyAccess
         self.sleep = sleep
         self.onForbidden = onForbidden
         self.onUnauthorized = onUnauthorized
@@ -177,6 +180,7 @@ final class AlarmStore {
     }
 
     /// Refreshes every 30 s while no live stream reaches this screen, for example without `ioc.view`.
+    /// When the stream IS open, checks permissions quietly so a withdrawn login does not leave the screen stale.
     /// The view runs it while it is visible and cancels it when it closes.
     func refreshWhileVisible() async {
         while !Task.isCancelled, !isCleared, isCurrent() {
@@ -186,7 +190,11 @@ final class AlarmStore {
                 return
             }
             guard !Task.isCancelled, !isCleared, isCurrent() else { return }
-            if needsPolling() { await refreshLive() }
+            if needsPolling() {
+                await refreshLive()
+            } else {
+                await verifyAccess()
+            }
         }
     }
 

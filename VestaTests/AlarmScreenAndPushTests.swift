@@ -1746,23 +1746,52 @@ final class AlarmStoreTests: XCTestCase {
 
     func testPollingRefreshesOnlyWhileNoStreamIsConnected() async throws {
         let polling = Locked(true)
+        let checks = Locked(0)
         let clock = PollClock()
         let store = AlarmStore(api: api, target: AlarmFixture.target, canControl: { true },
-                               needsPolling: { polling.withLock { $0 } }, sleep: clock.sleep)
+                               needsPolling: { polling.withLock { $0 } },
+                               verifyAccess: { checks.withLock { $0 += 1 } },
+                               sleep: clock.sleep)
         let visible = Task { await store.refreshWhileVisible() }
         try await waitUntil("sleeping") { clock.sleeps.count == 1 }
         XCTAssertEqual(clock.sleeps, [.seconds(30)])
         XCTAssertEqual(log.count("GET status"), 0)
+        XCTAssertEqual(checks.withLock { $0 }, 0)
         clock.tick()
         try await waitUntil("polled") { clock.sleeps.count == 2 }
         XCTAssertEqual(log.count("GET status"), 1)
+        XCTAssertEqual(checks.withLock { $0 }, 0)
         polling.withLock { $0 = false }
         clock.tick()
-        try await waitUntil("skipped") { clock.sleeps.count == 3 }
+        try await waitUntil("quiet access check") { clock.sleeps.count == 3 }
         XCTAssertEqual(log.count("GET status"), 1)
+        XCTAssertEqual(checks.withLock { $0 }, 1)
         visible.cancel()
         await visible.value
         XCTAssertEqual(log.count("GET status"), 1, "Closing the screen ends polling")
+        XCTAssertEqual(checks.withLock { $0 }, 1)
+    }
+
+    func testSetHomeHereReportsSaveFailedInsteadOfLocationFailedWhenStorageThrows() async throws {
+        let store = WritablePresenceStore()
+        store.isEnabled = true
+        store.failHomeSave = true
+        let location = CountingPresenceLocation()
+        let reporter = PresenceReporter(api: nil, location: location, store: store)
+        reporter.isAllowed = { true }
+
+        // A location failure still reports locationFailed.
+        let failedOnLocation = await reporter.setHomeHere()
+        XCTAssertFalse(failedOnLocation)
+        XCTAssertEqual(reporter.notice, .locationFailed)
+
+        // A storage failure after finding the location reports saveFailed instead.
+        location.fix = .success(HomeLocation(latitude: 10.5, longitude: 20.25))
+        let saved = await reporter.setHomeHere()
+        XCTAssertFalse(saved)
+        XCTAssertFalse(reporter.hasHome)
+        XCTAssertEqual(reporter.notice, .saveFailed)
+        XCTAssertEqual(reporter.notice?.message.key, "Couldn’t save the change. Try again.")
     }
 
     func testPollingExitsWhenTheStoreIsNoLongerCurrent() async throws {
@@ -2614,6 +2643,7 @@ final class AlarmClientTests: XCTestCase {
 final class WritablePresenceStore: PresenceHomeStoring {
     private(set) var record = PresenceDeviceRecord()
     var failWrites = false
+    var failHomeSave = false
     private var home: HomeLocation?
 
     func update(_ change: (inout PresenceDeviceRecord) -> Void) -> Bool {
@@ -2627,19 +2657,23 @@ final class WritablePresenceStore: PresenceHomeStoring {
         return true
     }
     func loadHome() -> HomeLocation? { home }
-    func saveHome(_ home: HomeLocation) throws { self.home = home }
+    func saveHome(_ home: HomeLocation) throws {
+        guard !failHomeSave else { throw DevicePairingError.storage }
+        self.home = home
+    }
     func clearHome() { home = nil }
 }
 
 @MainActor
 private final class CountingPresenceLocation: PresenceLocationProviding {
     let authorization = PresenceLocationAuthorization.always
+    var fix: Result<HomeLocation, Error> = .failure(PresenceLocationError.unavailable)
     private(set) var monitoredHome: HomeLocation?
     var onEvent: (@MainActor (PresenceLocationEvent) -> Void)?
     private(set) var stateRequests = 0
     func requestWhenInUse() {}
     func requestAlways() {}
-    func currentLocation() async throws -> HomeLocation { throw PresenceLocationError.unavailable }
+    func currentLocation() async throws -> HomeLocation { try fix.get() }
     func startMonitoring(home: HomeLocation, radius: Double) { monitoredHome = home }
     func stopMonitoring() { monitoredHome = nil }
     func requestState() { stateRequests += 1 }
