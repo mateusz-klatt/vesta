@@ -285,7 +285,7 @@ final class AppState {
         return receiptPairing.requiresExchangeSignIn ? .signIn : .pair
     }
 
-    static let updateServerToPairNotice: LocalizedStringResource = "Update Hestia to pair this iPhone."
+    static let updateServerToPairNotice: LocalizedStringResource = "Update Hestia to pair this phone."
 
     /// What a confirmed **Unpair phone** removes: the credential stored when the user confirmed, in the
     /// receipt access generation of that moment.

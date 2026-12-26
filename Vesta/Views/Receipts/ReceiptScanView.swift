@@ -115,7 +115,7 @@ private struct ReceiptCaptureStep: View {
                 Label("Scan a long receipt", systemImage: "square.stack")
             }
         } footer: {
-            Text("Text is read on this iPhone. Only the text is sent to your server, with card numbers removed. The photo is not saved or uploaded.")
+            Text("Text is read on this phone. Only the text is sent to your server, with card numbers removed. The photo is not saved or uploaded.")
         }
     }
 

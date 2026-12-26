@@ -137,7 +137,7 @@ enum DevicePairingError: Error {
     var message: LocalizedStringResource {
         switch self {
         case .deviceLimit: "hestia already has 5 paired devices. Remove one in hestia’s device list."
-        case .storage: "Couldn’t update pairing on this iPhone. Try again while it’s unlocked."
+        case .storage: "Couldn’t update pairing on this phone. Try again while it’s unlocked."
         case .receipts(let error): error.message
         }
     }

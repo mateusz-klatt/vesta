@@ -233,7 +233,7 @@ enum ReceiptError: LocalizedError, Equatable {
         case .disabled: "The server owner has not enabled receipts yet."
         case .notFound: "Drafts expire after 48 hours. Scan the receipt again."
         case .forbidden: APIError.forbidden.message
-        case .pairAgain, .expiredDeviceToken, .revokedDeviceToken, .invalidDeviceToken: "Pair this iPhone with hestia to continue."
+        case .pairAgain, .expiredDeviceToken, .revokedDeviceToken, .invalidDeviceToken: "Pair this phone with hestia to continue."
         case .ambiguousAuth: "The server received more than one credential. Check your connection and try again."
         case .rateLimited: "Too many receipts, try again in a minute"
         case .draftQuota: "Confirm or discard some drafts on the server, then try again."

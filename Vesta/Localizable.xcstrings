@@ -33043,270 +33043,270 @@
         }
       }
     },
-    "Text is read on this iPhone. Only the text is sent to your server, with card numbers removed. The photo is not saved or uploaded.": {
+    "Text is read on this phone. Only the text is sent to your server, with card numbers removed. The photo is not saved or uploaded.": {
       "localizations": {
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "يُقرأ النص على هذا iPhone. يُرسل النص فقط إلى الخادم الخاص بك بعد حذف أرقام البطاقات. لا يتم حفظ الصورة أو رفعها."
+            "value": "يُقرأ النص على هذا الهاتف. يُرسل النص فقط إلى الخادم الخاص بك بعد حذف أرقام البطاقات. لا يتم حفظ الصورة أو رفعها."
           }
         },
         "bn": {
           "stringUnit": {
             "state": "translated",
-            "value": "এই iPhone-এই টেক্সট পড়া হয়। কার্ড নম্বর মুছে ফেলার পর শুধুমাত্র টেক্সট আপনার সার্ভারে পাঠানো হয়। ছবিটি সংরক্ষণ বা আপলোড করা হয় না।"
+            "value": "এই ফোনেই টেক্সট পড়া হয়। কার্ড নম্বর মুছে ফেলার পর শুধুমাত্র টেক্সট আপনার সার্ভারে পাঠানো হয়। ছবিটি সংরক্ষণ বা আপলোড করা হয় না।"
           }
         },
         "bs": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tekst se čita na ovom iPhoneu. Na tvoj server šalje se samo tekst, bez brojeva kartica. Fotografija se ne sprema niti učitava."
+            "value": "Tekst se čita na ovom telefonu. Na tvoj server šalje se samo tekst, bez brojeva kartica. Fotografija se ne sprema niti učitava."
           }
         },
         "cs": {
           "stringUnit": {
             "state": "translated",
-            "value": "Text se čte přímo v tomto iPhonu. Na váš server se odesílá pouze text bez čísel karet. Fotka se neukládá ani nenahrává."
+            "value": "Text se čte přímo v tomto telefonu. Na váš server se odesílá pouze text bez čísel karet. Fotka se neukládá ani nenahrává."
           }
         },
         "da": {
           "stringUnit": {
             "state": "translated",
-            "value": "Teksten læses på denne iPhone. Kun teksten sendes til din server, og kortnumre fjernes. Fotoet hverken gemmes eller uploades."
+            "value": "Teksten læses på denne telefon. Kun teksten sendes til din server, og kortnumre fjernes. Fotoet hverken gemmes eller uploades."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Der Text wird auf diesem iPhone gelesen. Nur der Text wird an deinen Server gesendet, ohne Kartennummern. Das Foto wird weder gespeichert noch hochgeladen."
+            "value": "Der Text wird auf diesem Telefon gelesen. Nur der Text wird an deinen Server gesendet, ohne Kartennummern. Das Foto wird weder gespeichert noch hochgeladen."
           }
         },
         "el": {
           "stringUnit": {
             "state": "translated",
-            "value": "Το κείμενο διαβάζεται σε αυτό το iPhone. Στον διακομιστή σας αποστέλλεται μόνο το κείμενο, χωρίς τους αριθμούς καρτών. Η φωτογραφία δεν αποθηκεύεται ούτε μεταφορτώνεται."
+            "value": "Το κείμενο διαβάζεται σε αυτό το τηλέφωνο. Στον διακομιστή σας αποστέλλεται μόνο το κείμενο, χωρίς τους αριθμούς καρτών. Η φωτογραφία δεν αποθηκεύεται ούτε μεταφορτώνεται."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "El texto se lee en este iPhone. Solo se envía el texto a tu servidor, sin los números de las tarjetas. La foto no se guarda ni se sube."
+            "value": "El texto se lee en este teléfono. Solo se envía el texto a tu servidor, sin los números de las tarjetas. La foto no se guarda ni se sube."
           }
         },
         "fa": {
           "stringUnit": {
             "state": "translated",
-            "value": "متن روی همین iPhone خوانده می‌شود. فقط متن، بدون شماره کارت‌ها، به سرور شما ارسال می‌شود. عکس ذخیره یا بارگذاری نمی‌شود."
+            "value": "متن روی همین تلفن خوانده می‌شود. فقط متن، بدون شماره کارت‌ها، به سرور شما ارسال می‌شود. عکس ذخیره یا بارگذاری نمی‌شود."
           }
         },
         "fi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Teksti luetaan tällä iPhonella. Palvelimellesi lähetetään vain teksti, josta korttinumerot on poistettu. Kuvaa ei tallenneta eikä lähetetä."
+            "value": "Teksti luetaan tällä puhelimella. Palvelimellesi lähetetään vain teksti, josta korttinumerot on poistettu. Kuvaa ei tallenneta eikä lähetetä."
           }
         },
         "fil": {
           "stringUnit": {
             "state": "translated",
-            "value": "Binabasa ang text sa iPhone na ito. Ang text lang ang ipinapadala sa server mo, na tinanggal ang mga card number. Hindi sine-save o ina-upload ang larawan."
+            "value": "Binabasa ang text sa teleponong ito. Ang text lang ang ipinapadala sa server mo, na tinanggal ang mga card number. Hindi sine-save o ina-upload ang larawan."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Le texte est lu sur cet iPhone. Seul le texte est envoyé à votre serveur, sans les numéros de carte. La photo n’est ni enregistrée ni téléversée."
+            "value": "Le texte est lu sur ce téléphone. Seul le texte est envoyé à votre serveur, sans les numéros de carte. La photo n’est ni enregistrée ni téléversée."
           }
         },
         "ga": {
           "stringUnit": {
             "state": "translated",
-            "value": "Léitear an téacs ar an iPhone seo. Ní sheoltar ach an téacs chuig do fhreastalaí, agus uimhreacha na gcártaí bainte de. Ní shábháiltear agus ní uaslódáiltear an grianghraf."
+            "value": "Léitear an téacs ar an bhfón seo. Ní sheoltar ach an téacs chuig do fhreastalaí, agus uimhreacha na gcártaí bainte de. Ní shábháiltear agus ní uaslódáiltear an grianghraf."
           }
         },
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "הטקסט נקרא ב-iPhone הזה. רק הטקסט נשלח לשרת שלך, ללא מספרי כרטיסים. התמונה לא נשמרת ולא מועלית."
+            "value": "הטקסט נקרא בטלפון הזה. רק הטקסט נשלח לשרת שלך, ללא מספרי כרטיסים. התמונה לא נשמרת ולא מועלית."
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "टेक्स्ट इसी iPhone पर पढ़ा जाता है। आपके सर्वर पर केवल टेक्स्ट भेजा जाता है, कार्ड नंबर हटा दिए जाते हैं। फ़ोटो न तो सहेजी जाती है और न ही अपलोड की जाती है।"
+            "value": "टेक्स्ट इसी फ़ोन पर पढ़ा जाता है। आपके सर्वर पर केवल टेक्स्ट भेजा जाता है, कार्ड नंबर हटा दिए जाते हैं। फ़ोटो न तो सहेजी जाती है और न ही अपलोड की जाती है।"
           }
         },
         "hr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tekst se čita na ovom iPhoneu. Na tvoj poslužitelj šalje se samo tekst, bez brojeva kartica. Fotografija se ne sprema niti učitava."
+            "value": "Tekst se čita na ovom telefonu. Na tvoj poslužitelj šalje se samo tekst, bez brojeva kartica. Fotografija se ne sprema niti učitava."
           }
         },
         "hu": {
           "stringUnit": {
             "state": "translated",
-            "value": "A szöveget ez az iPhone olvassa be. Csak a szöveg kerül elküldésre a szerveredre, a kártyaszámok eltávolításával. A fotó nem kerül mentésre vagy feltöltésre."
+            "value": "A szöveget ez a telefon olvassa be. Csak a szöveg kerül elküldésre a szerveredre, a kártyaszámok eltávolításával. A fotó nem kerül mentésre vagy feltöltésre."
           }
         },
         "hy": {
           "stringUnit": {
             "state": "translated",
-            "value": "Տեքստը կարդացվում է այս iPhone-ում։ Ձեր սերվեր է ուղարկվում միայն տեքստը՝ առանց քարտերի համարների։ Լուսանկարը չի պահպանվում և չի վերբեռնվում։"
+            "value": "Տեքստը կարդացվում է այս հեռախոսում։ Ձեր սերվեր է ուղարկվում միայն տեքստը՝ առանց քարտերի համարների։ Լուսանկարը չի պահպանվում և չի վերբեռնվում։"
           }
         },
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "Teks dibaca di iPhone ini. Hanya teks yang dikirim ke server Anda, dengan nomor kartu dihapus. Foto tidak disimpan atau diunggah."
+            "value": "Teks dibaca di ponsel ini. Hanya teks yang dikirim ke server Anda, dengan nomor kartu dihapus. Foto tidak disimpan atau diunggah."
           }
         },
         "is": {
           "stringUnit": {
             "state": "translated",
-            "value": "Textinn er lesinn á þessum iPhone. Aðeins textinn er sendur á þjóninn þinn, með kortanúmerum fjarlægðum. Myndin er ekki vistuð og henni er ekki hlaðið upp."
+            "value": "Textinn er lesinn á þessum síma. Aðeins textinn er sendur á þjóninn þinn, með kortanúmerum fjarlægðum. Myndin er ekki vistuð og henni er ekki hlaðið upp."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Il testo viene letto su questo iPhone. Al tuo server viene inviato solo il testo, senza i numeri delle carte. La foto non viene salvata né caricata."
+            "value": "Il testo viene letto su questo telefono. Al tuo server viene inviato solo il testo, senza i numeri delle carte. La foto non viene salvata né caricata."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "テキストの読み取りはこのiPhone上で行われます。サーバーに送信されるのは、カード番号を除いたテキストのみです。写真が保存・アップロードされることはありません。"
+            "value": "テキストの読み取りはこのスマートフォン上で行われます。サーバーに送信されるのは、カード番号を除いたテキストのみです。写真が保存・アップロードされることはありません。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "텍스트는 이 iPhone에서 읽힙니다. 카드 번호를 제거한 텍스트만 서버로 전송됩니다. 사진은 저장되거나 업로드되지 않습니다."
+            "value": "텍스트는 이 휴대폰에서 읽힙니다. 카드 번호를 제거한 텍스트만 서버로 전송됩니다. 사진은 저장되거나 업로드되지 않습니다."
           }
         },
         "lt": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tekstas nuskaitomas šiame iPhone. Į jūsų serverį siunčiamas tik tekstas, iš kurio pašalinti kortelių numeriai. Nuotrauka neišsaugoma ir neįkeliama."
+            "value": "Tekstas nuskaitomas šiame telefone. Į jūsų serverį siunčiamas tik tekstas, iš kurio pašalinti kortelių numeriai. Nuotrauka neišsaugoma ir neįkeliama."
           }
         },
         "lv": {
           "stringUnit": {
             "state": "translated",
-            "value": "Teksts tiek nolasīts šajā iPhone. Uz jūsu serveri tiek nosūtīts tikai teksts, no kura izņemti karšu numuri. Fotoattēls netiek ne saglabāts, ne augšupielādēts."
+            "value": "Teksts tiek nolasīts šajā tālrunī. Uz jūsu serveri tiek nosūtīts tikai teksts, no kura izņemti karšu numuri. Fotoattēls netiek ne saglabāts, ne augšupielādēts."
           }
         },
         "ms": {
           "stringUnit": {
             "state": "translated",
-            "value": "Teks dibaca pada iPhone ini. Hanya teks dihantar ke pelayan anda, dengan nombor kad dikeluarkan. Foto tidak disimpan atau dimuat naik."
+            "value": "Teks dibaca pada telefon ini. Hanya teks dihantar ke pelayan anda, dengan nombor kad dikeluarkan. Foto tidak disimpan atau dimuat naik."
           }
         },
         "my": {
           "stringUnit": {
             "state": "translated",
-            "value": "ဤ iPhone ပေါ်တွင် စာသားကို ဖတ်ရှုသည်။ ကတ်နံပါတ်များဖယ်ရှားပြီးသော စာသားကိုသာ သင့်ဆာဗာသို့ ပို့သည်။ ဓာတ်ပုံကို သိမ်းဆည်းခြင်း သို့မဟုတ် အပ်လုဒ်လုပ်ခြင်း မပြုပါ။"
+            "value": "ဤဖုန်းပေါ်တွင် စာသားကို ဖတ်ရှုသည်။ ကတ်နံပါတ်များဖယ်ရှားပြီးသော စာသားကိုသာ သင့်ဆာဗာသို့ ပို့သည်။ ဓာတ်ပုံကို သိမ်းဆည်းခြင်း သို့မဟုတ် အပ်လုဒ်လုပ်ခြင်း မပြုပါ။"
           }
         },
         "nb": {
           "stringUnit": {
             "state": "translated",
-            "value": "Teksten leses på denne iPhonen. Bare teksten sendes til serveren din, med kortnumre fjernet. Bildet verken lagres eller lastes opp."
+            "value": "Teksten leses på denne telefonen. Bare teksten sendes til serveren din, med kortnumre fjernet. Bildet verken lagres eller lastes opp."
           }
         },
         "nl": {
           "stringUnit": {
             "state": "translated",
-            "value": "De tekst wordt op deze iPhone gelezen. Alleen de tekst wordt naar je server gestuurd, zonder kaartnummers. De foto wordt niet bewaard of geüpload."
+            "value": "De tekst wordt op deze telefoon gelezen. Alleen de tekst wordt naar je server gestuurd, zonder kaartnummers. De foto wordt niet bewaard of geüpload."
           }
         },
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tekst jest odczytywany na tym iPhonie. Na Twój serwer trafia tylko tekst, bez numerów kart. Zdjęcie nie jest zapisywane ani wysyłane."
+            "value": "Tekst jest odczytywany na tym telefonie. Na Twój serwer trafia tylko tekst, bez numerów kart. Zdjęcie nie jest zapisywane ani wysyłane."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "O texto é lido neste iPhone. Somente o texto é enviado ao seu servidor, com os números dos cartões removidos. A foto não é salva nem enviada."
+            "value": "O texto é lido neste telefone. Somente o texto é enviado ao seu servidor, com os números dos cartões removidos. A foto não é salva nem enviada."
           }
         },
         "ro": {
           "stringUnit": {
             "state": "translated",
-            "value": "Textul este citit pe acest iPhone. Doar textul este trimis către serverul tău, fără numerele cardurilor. Fotografia nu este nici salvată, nici încărcată."
+            "value": "Textul este citit pe acest telefon. Doar textul este trimis către serverul tău, fără numerele cardurilor. Fotografia nu este nici salvată, nici încărcată."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Текст распознаётся на этом iPhone. На ваш сервер отправляется только текст без номеров карт. Фото не сохраняется и не загружается."
+            "value": "Текст распознаётся на этом телефоне. На ваш сервер отправляется только текст без номеров карт. Фото не сохраняется и не загружается."
           }
         },
         "sk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Text sa číta v tomto iPhone. Na váš server sa odošle len text bez čísel kariet. Fotka sa neukladá ani nenahráva."
+            "value": "Text sa číta v tomto telefóne. Na váš server sa odošle len text bez čísel kariet. Fotka sa neukladá ani nenahráva."
           }
         },
         "sq": {
           "stringUnit": {
             "state": "translated",
-            "value": "Teksti lexohet në këtë iPhone. Vetëm teksti i dërgohet serverit tënd, me numrat e kartave të hequr. Fotoja nuk ruhet dhe nuk ngarkohet."
+            "value": "Teksti lexohet në këtë telefon. Vetëm teksti i dërgohet serverit tënd, me numrat e kartave të hequr. Fotoja nuk ruhet dhe nuk ngarkohet."
           }
         },
         "sr-Latn": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tekst se čita na ovom iPhone-u. Na tvoj server šalje se samo tekst, bez brojeva kartica. Fotografija se ne čuva niti otprema."
+            "value": "Tekst se čita na ovom telefonu. Na tvoj server šalje se samo tekst, bez brojeva kartica. Fotografija se ne čuva niti otprema."
           }
         },
         "sv": {
           "stringUnit": {
             "state": "translated",
-            "value": "Texten läses på den här iPhonen. Endast texten skickas till din server, med kortnummer borttagna. Fotot varken sparas eller laddas upp."
+            "value": "Texten läses på den här telefonen. Endast texten skickas till din server, med kortnummer borttagna. Fotot varken sparas eller laddas upp."
           }
         },
         "sw": {
           "stringUnit": {
             "state": "translated",
-            "value": "Maandishi husomwa kwenye iPhone hii. Maandishi pekee hutumwa kwa seva yako, baada ya namba za kadi kuondolewa. Picha haihifadhiwi wala kupakiwa."
+            "value": "Maandishi husomwa kwenye simu hii. Maandishi pekee hutumwa kwa seva yako, baada ya namba za kadi kuondolewa. Picha haihifadhiwi wala kupakiwa."
           }
         },
         "th": {
           "stringUnit": {
             "state": "translated",
-            "value": "ข้อความจะถูกอ่านบน iPhone เครื่องนี้ เฉพาะข้อความที่ลบหมายเลขบัตรแล้วเท่านั้นที่ส่งไปยังเซิร์ฟเวอร์ของคุณ รูปภาพจะไม่ถูกบันทึกหรืออัปโหลด"
+            "value": "ข้อความจะถูกอ่านบนโทรศัพท์เครื่องนี้ เฉพาะข้อความที่ลบหมายเลขบัตรแล้วเท่านั้นที่ส่งไปยังเซิร์ฟเวอร์ของคุณ รูปภาพจะไม่ถูกบันทึกหรืออัปโหลด"
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Metin bu iPhone’da okunur. Sunucunuza yalnızca kart numaraları kaldırılmış metin gönderilir. Fotoğraf ne kaydedilir ne de yüklenir."
+            "value": "Metin bu telefonda okunur. Sunucunuza yalnızca kart numaraları kaldırılmış metin gönderilir. Fotoğraf ne kaydedilir ne de yüklenir."
           }
         },
         "uk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Текст зчитується на цьому iPhone. На ваш сервер надсилається лише текст без номерів карток. Фото не зберігається й не завантажується."
+            "value": "Текст зчитується на цьому телефоні. На ваш сервер надсилається лише текст без номерів карток. Фото не зберігається й не завантажується."
           }
         },
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Văn bản được đọc trên iPhone này. Chỉ văn bản đã xóa số thẻ được gửi đến máy chủ của bạn. Ảnh không được lưu hoặc tải lên."
+            "value": "Văn bản được đọc trên điện thoại này. Chỉ văn bản đã xóa số thẻ được gửi đến máy chủ của bạn. Ảnh không được lưu hoặc tải lên."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "文本在此 iPhone 上读取。仅文本会发送到你的服务器，卡号会被移除。照片不会存储或上传。"
+            "value": "文本在此手机上读取。仅文本会发送到你的服务器，卡号会被移除。照片不会存储或上传。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "文字會在此 iPhone 上讀取。只有移除卡號後的文字會傳送到你的伺服器。照片不會儲存或上傳。"
+            "value": "文字會在此手機上讀取。只有移除卡號後的文字會傳送到你的伺服器。照片不會儲存或上傳。"
           }
         }
       }
@@ -41095,270 +41095,270 @@
         }
       }
     },
-    "Couldn’t update pairing on this iPhone. Try again while it’s unlocked.": {
+    "Couldn’t update pairing on this phone. Try again while it’s unlocked.": {
       "localizations": {
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "تعذر تحديث الاقتران على جهاز iPhone هذا. حاول مرة أخرى وهو مفتوح القفل."
+            "value": "تعذر تحديث الاقتران على هذا الهاتف. حاول مرة أخرى وهو مفتوح القفل."
           }
         },
         "bn": {
           "stringUnit": {
             "state": "translated",
-            "value": "এই iPhone-এর পেয়ারিং আপডেট করা যায়নি। এটি আনলক করে আবার চেষ্টা করুন।"
+            "value": "এই ফোনের পেয়ারিং আপডেট করা যায়নি। এটি আনলক করে আবার চেষ্টা করুন।"
           }
         },
         "bs": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ažuriranje uparivanja na ovom iPhone uređaju nije uspjelo. Pokušaj ponovo dok je otključan."
+            "value": "Ažuriranje uparivanja na ovom telefonu nije uspjelo. Pokušaj ponovo dok je otključan."
           }
         },
         "cs": {
           "stringUnit": {
             "state": "translated",
-            "value": "Párování na tomto zařízení iPhone se nepodařilo aktualizovat. Zkuste to znovu, až bude odemčené."
+            "value": "Párování na tomto telefonu se nepodařilo aktualizovat. Zkuste to znovu, až bude odemčený."
           }
         },
         "da": {
           "stringUnit": {
             "state": "translated",
-            "value": "Kunne ikke opdatere pardannelsen på denne iPhone. Prøv igen, mens den er låst op."
+            "value": "Kunne ikke opdatere pardannelsen på denne telefon. Prøv igen, mens den er låst op."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Die Kopplung auf diesem iPhone konnte nicht aktualisiert werden. Versuche es erneut, während es entsperrt ist."
+            "value": "Die Kopplung auf diesem Telefon konnte nicht aktualisiert werden. Versuche es erneut, während es entsperrt ist."
           }
         },
         "el": {
           "stringUnit": {
             "state": "translated",
-            "value": "Δεν ήταν δυνατή η ενημέρωση της ζευγοποίησης σε αυτό το iPhone. Δοκιμάστε ξανά ενώ είναι ξεκλείδωτο."
+            "value": "Δεν ήταν δυνατή η ενημέρωση της ζευγοποίησης σε αυτό το τηλέφωνο. Δοκιμάστε ξανά ενώ είναι ξεκλείδωτο."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "No se ha podido actualizar el enlace en este iPhone. Inténtalo de nuevo mientras está desbloqueado."
+            "value": "No se ha podido actualizar el enlace en este teléfono. Inténtalo de nuevo mientras está desbloqueado."
           }
         },
         "fa": {
           "stringUnit": {
             "state": "translated",
-            "value": "به‌روزرسانی جفت‌سازی در این iPhone انجام نشد. وقتی قفل آن باز است دوباره تلاش کنید."
+            "value": "به‌روزرسانی جفت‌سازی در این تلفن انجام نشد. وقتی قفل آن باز است دوباره تلاش کنید."
           }
         },
         "fi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tämän iPhonen laiteparia ei voitu päivittää. Yritä uudelleen, kun sen lukitus on avattu."
+            "value": "Tämän puhelimen laiteparia ei voitu päivittää. Yritä uudelleen, kun sen lukitus on avattu."
           }
         },
         "fil": {
           "stringUnit": {
             "state": "translated",
-            "value": "Hindi ma-update ang pagpapares sa iPhone na ito. Subukan ulit habang naka-unlock ito."
+            "value": "Hindi ma-update ang pagpapares sa teleponong ito. Subukan ulit habang naka-unlock ito."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Impossible de mettre à jour le jumelage sur cet iPhone. Réessayez lorsqu’il est déverrouillé."
+            "value": "Impossible de mettre à jour le jumelage sur ce téléphone. Réessayez lorsqu’il est déverrouillé."
           }
         },
         "ga": {
           "stringUnit": {
             "state": "translated",
-            "value": "Níorbh fhéidir an phéireáil ar an iPhone seo a nuashonrú. Bain triail eile as agus é díghlasáilte."
+            "value": "Níorbh fhéidir an phéireáil ar an bhfón seo a nuashonrú. Bain triail eile as agus é díghlasáilte."
           }
         },
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "לא ניתן היה לעדכן את הקישור ב-iPhone הזה. נסה שוב כשהוא לא נעול."
+            "value": "לא ניתן היה לעדכן את הקישור בטלפון הזה. נסה שוב כשהוא לא נעול."
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "इस iPhone पर पेयरिंग अपडेट नहीं की जा सकी। इसे अनलॉक करके फिर कोशिश करें।"
+            "value": "इस फ़ोन पर पेयरिंग अपडेट नहीं की जा सकी। इसे अनलॉक करके फिर कोशिश करें।"
           }
         },
         "hr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ažuriranje uparivanja na ovom iPhone uređaju nije uspjelo. Pokušaj ponovno dok je otključan."
+            "value": "Ažuriranje uparivanja na ovom telefonu nije uspjelo. Pokušaj ponovno dok je otključan."
           }
         },
         "hu": {
           "stringUnit": {
             "state": "translated",
-            "value": "Nem sikerült frissíteni a párosítást ezen az iPhone készüléken. Próbáld újra, amikor fel van oldva."
+            "value": "Nem sikerült frissíteni a párosítást ezen a telefonon. Próbáld újra, amikor fel van oldva."
           }
         },
         "hy": {
           "stringUnit": {
             "state": "translated",
-            "value": "Չհաջողվեց թարմացնել զուգակցումն այս iPhone-ում։ Կրկին փորձեք, երբ այն ապակողպված է։"
+            "value": "Չհաջողվեց թարմացնել զուգակցումն այս հեռախոսում։ Կրկին փորձեք, երբ այն ապակողպված է։"
           }
         },
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "Pemasangan di iPhone ini tidak dapat diperbarui. Coba lagi saat iPhone tidak terkunci."
+            "value": "Pemasangan di ponsel ini tidak dapat diperbarui. Coba lagi saat ponsel tidak terkunci."
           }
         },
         "is": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ekki tókst að uppfæra pörun á þessum iPhone. Reyndu aftur meðan hann er ólæstur."
+            "value": "Ekki tókst að uppfæra pörun á þessum síma. Reyndu aftur meðan hann er ólæstur."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Impossibile aggiornare l’abbinamento su questo iPhone. Riprova mentre è sbloccato."
+            "value": "Impossibile aggiornare l’abbinamento su questo telefono. Riprova mentre è sbloccato."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "このiPhoneのペアリングを更新できませんでした。ロックを解除した状態で、もう一度お試しください。"
+            "value": "このスマートフォンのペアリングを更新できませんでした。ロックを解除した状態で、もう一度お試しください。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "이 iPhone의 페어링을 업데이트할 수 없습니다. 잠금 해제 상태에서 다시 시도하십시오."
+            "value": "이 휴대폰의 페어링을 업데이트할 수 없습니다. 잠금 해제 상태에서 다시 시도하십시오."
           }
         },
         "lt": {
           "stringUnit": {
             "state": "translated",
-            "value": "Nepavyko atnaujinti susiejimo šiame iPhone. Bandykite dar kartą, kai jis atrakintas."
+            "value": "Nepavyko atnaujinti susiejimo šiame telefone. Bandykite dar kartą, kai jis atrakintas."
           }
         },
         "lv": {
           "stringUnit": {
             "state": "translated",
-            "value": "Neizdevās atjaunināt savienojumu pārī šajā iPhone. Mēģiniet vēlreiz, kamēr tas ir atbloķēts."
+            "value": "Neizdevās atjaunināt savienojumu pārī šajā tālrunī. Mēģiniet vēlreiz, kamēr tas ir atbloķēts."
           }
         },
         "ms": {
           "stringUnit": {
             "state": "translated",
-            "value": "Pemasangan pada iPhone ini tidak dapat dikemas kini. Cuba lagi semasa iPhone tidak dikunci."
+            "value": "Pemasangan pada telefon ini tidak dapat dikemas kini. Cuba lagi semasa telefon tidak dikunci."
           }
         },
         "my": {
           "stringUnit": {
             "state": "translated",
-            "value": "ဤ iPhone ပေါ်ရှိ တွဲချိတ်မှုကို အပ်ဒိတ်လုပ်၍ မရပါ။ လော့ခ်ဖွင့်ထားစဉ် ထပ်မံကြိုးစားပါ။"
+            "value": "ဤဖုန်းပေါ်ရှိ တွဲချိတ်မှုကို အပ်ဒိတ်လုပ်၍ မရပါ။ လော့ခ်ဖွင့်ထားစဉ် ထပ်မံကြိုးစားပါ။"
           }
         },
         "nb": {
           "stringUnit": {
             "state": "translated",
-            "value": "Kunne ikke oppdatere sammenkoblingen på denne iPhonen. Prøv igjen mens den er låst opp."
+            "value": "Kunne ikke oppdatere sammenkoblingen på denne telefonen. Prøv igjen mens den er låst opp."
           }
         },
         "nl": {
           "stringUnit": {
             "state": "translated",
-            "value": "De koppeling op deze iPhone kon niet worden bijgewerkt. Probeer het opnieuw terwijl deze is ontgrendeld."
+            "value": "De koppeling op deze telefoon kon niet worden bijgewerkt. Probeer het opnieuw terwijl deze is ontgrendeld."
           }
         },
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Nie udało się zmienić parowania na tym iPhonie. Odblokuj go i spróbuj ponownie."
+            "value": "Nie udało się zmienić parowania na tym telefonie. Odblokuj go i spróbuj ponownie."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Não foi possível atualizar o emparelhamento neste iPhone. Tente novamente enquanto ele estiver desbloqueado."
+            "value": "Não foi possível atualizar o emparelhamento neste telefone. Tente novamente enquanto ele estiver desbloqueado."
           }
         },
         "ro": {
           "stringUnit": {
             "state": "translated",
-            "value": "Nu s-a putut actualiza asocierea pe acest iPhone. Încearcă din nou când este deblocat."
+            "value": "Nu s-a putut actualiza asocierea pe acest telefon. Încearcă din nou când este deblocat."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Не удалось обновить сопряжение на этом iPhone. Повторите попытку, когда он разблокирован."
+            "value": "Не удалось обновить сопряжение на этом телефоне. Повторите попытку, когда он разблокирован."
           }
         },
         "sk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Párovanie na tomto iPhone sa nepodarilo aktualizovať. Skúste to znova, keď bude odomknutý."
+            "value": "Párovanie na tomto telefóne sa nepodarilo aktualizovať. Skúste to znova, keď bude odomknutý."
           }
         },
         "sq": {
           "stringUnit": {
             "state": "translated",
-            "value": "Nuk u arrit përditësimi i çiftimit në këtë iPhone. Provo përsëri kur të jetë i zhbllokuar."
+            "value": "Nuk u arrit përditësimi i çiftimit në këtë telefon. Provo përsëri kur të jetë i zhbllokuar."
           }
         },
         "sr-Latn": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ažuriranje uparivanja na ovom iPhone uređaju nije uspelo. Pokušaj ponovo dok je otključan."
+            "value": "Ažuriranje uparivanja na ovom telefonu nije uspelo. Pokušaj ponovo dok je otključan."
           }
         },
         "sv": {
           "stringUnit": {
             "state": "translated",
-            "value": "Det gick inte att uppdatera parkopplingen på denna iPhone. Försök igen när den är upplåst."
+            "value": "Det gick inte att uppdatera parkopplingen på den här telefonen. Försök igen när den är upplåst."
           }
         },
         "sw": {
           "stringUnit": {
             "state": "translated",
-            "value": "Imeshindwa kusasisha uoanishaji kwenye iPhone hii. Jaribu tena ikiwa haijafungwa."
+            "value": "Imeshindwa kusasisha uoanishaji kwenye simu hii. Jaribu tena ikiwa haijafungwa."
           }
         },
         "th": {
           "stringUnit": {
             "state": "translated",
-            "value": "ไม่สามารถอัปเดตการจับคู่บน iPhone เครื่องนี้ได้ ลองอีกครั้งขณะที่ปลดล็อคอยู่"
+            "value": "ไม่สามารถอัปเดตการจับคู่บนโทรศัพท์เครื่องนี้ได้ ลองอีกครั้งขณะที่ปลดล็อคอยู่"
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Bu iPhone üzerindeki eşleme güncellenemedi. Kilidi açıkken tekrar deneyin."
+            "value": "Bu telefon üzerindeki eşleme güncellenemedi. Kilidi açıkken tekrar deneyin."
           }
         },
         "uk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Не вдалося оновити пару на цьому iPhone. Повторіть спробу, коли він розблокований."
+            "value": "Не вдалося оновити пару на цьому телефоні. Повторіть спробу, коли він розблокований."
           }
         },
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Không thể cập nhật ghép đôi trên iPhone này. Thử lại khi iPhone đang mở khóa."
+            "value": "Không thể cập nhật ghép đôi trên điện thoại này. Thử lại khi điện thoại đang mở khóa."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "无法更新这部iPhone的配对。请在解锁状态下重试。"
+            "value": "无法更新这部手机的配对。请在解锁状态下重试。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "無法更新這部iPhone的配對。請在解鎖狀態下再試一次。"
+            "value": "無法更新這部手機的配對。請在解鎖狀態下再試一次。"
           }
         }
       }
@@ -42167,538 +42167,538 @@
         }
       }
     },
-    "Pair iPhone": {
+    "Pair phone": {
       "localizations": {
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "إقران iPhone"
+            "value": "إقران الهاتف"
           }
         },
         "bn": {
           "stringUnit": {
             "state": "translated",
-            "value": "iPhone পেয়ার করুন"
+            "value": "ফোন পেয়ার করুন"
           }
         },
         "bs": {
           "stringUnit": {
             "state": "translated",
-            "value": "Upari iPhone"
+            "value": "Upari telefon"
           }
         },
         "cs": {
           "stringUnit": {
             "state": "translated",
-            "value": "Spárovat iPhone"
+            "value": "Spárovat telefon"
           }
         },
         "da": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dan par med iPhone"
+            "value": "Dan par med telefonen"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "iPhone koppeln"
+            "value": "Telefon koppeln"
           }
         },
         "el": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ζευγοποίηση iPhone"
+            "value": "Ζευγοποίηση τηλεφώνου"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Enlazar iPhone"
+            "value": "Enlazar teléfono"
           }
         },
         "fa": {
           "stringUnit": {
             "state": "translated",
-            "value": "جفت‌سازی iPhone"
+            "value": "جفت‌سازی تلفن"
           }
         },
         "fi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Liitä iPhone laitepariksi"
+            "value": "Liitä puhelin laitepariksi"
           }
         },
         "fil": {
           "stringUnit": {
             "state": "translated",
-            "value": "I-pair ang iPhone"
+            "value": "I-pair ang telepono"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Jumeler l’iPhone"
+            "value": "Jumeler le téléphone"
           }
         },
         "ga": {
           "stringUnit": {
             "state": "translated",
-            "value": "Péireáil iPhone"
+            "value": "Péireáil an fón"
           }
         },
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "קשר את ה-iPhone"
+            "value": "קשר את הטלפון"
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "iPhone को पेयर करें"
+            "value": "फ़ोन को पेयर करें"
           }
         },
         "hr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Upari iPhone"
+            "value": "Upari telefon"
           }
         },
         "hu": {
           "stringUnit": {
             "state": "translated",
-            "value": "iPhone párosítása"
+            "value": "Telefon párosítása"
           }
         },
         "hy": {
           "stringUnit": {
             "state": "translated",
-            "value": "Զուգակցել iPhone-ը"
+            "value": "Զուգակցել հեռախոսը"
           }
         },
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "Pasangkan iPhone"
+            "value": "Pasangkan ponsel"
           }
         },
         "is": {
           "stringUnit": {
             "state": "translated",
-            "value": "Para iPhone"
+            "value": "Para síma"
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Abbina iPhone"
+            "value": "Abbina telefono"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "iPhoneをペアリング"
+            "value": "スマートフォンをペアリング"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "iPhone 페어링"
+            "value": "휴대폰 페어링"
           }
         },
         "lt": {
           "stringUnit": {
             "state": "translated",
-            "value": "Susieti iPhone"
+            "value": "Susieti telefoną"
           }
         },
         "lv": {
           "stringUnit": {
             "state": "translated",
-            "value": "Savienot iPhone pārī"
+            "value": "Savienot tālruni pārī"
           }
         },
         "ms": {
           "stringUnit": {
             "state": "translated",
-            "value": "Pasangkan iPhone"
+            "value": "Pasangkan telefon"
           }
         },
         "my": {
           "stringUnit": {
             "state": "translated",
-            "value": "iPhone တွဲချိတ်ရန်"
+            "value": "ဖုန်းတွဲချိတ်ရန်"
           }
         },
         "nb": {
           "stringUnit": {
             "state": "translated",
-            "value": "Koble sammen iPhone"
+            "value": "Koble sammen telefonen"
           }
         },
         "nl": {
           "stringUnit": {
             "state": "translated",
-            "value": "iPhone koppelen"
+            "value": "Telefoon koppelen"
           }
         },
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sparuj iPhone’a"
+            "value": "Sparuj telefon"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Emparelhar iPhone"
+            "value": "Emparelhar telefone"
           }
         },
         "ro": {
           "stringUnit": {
             "state": "translated",
-            "value": "Asociază iPhone"
+            "value": "Asociază telefonul"
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Создать пару с iPhone"
+            "value": "Создать пару с телефоном"
           }
         },
         "sk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Spárovať iPhone"
+            "value": "Spárovať telefón"
           }
         },
         "sq": {
           "stringUnit": {
             "state": "translated",
-            "value": "Çifto iPhone"
+            "value": "Çifto telefonin"
           }
         },
         "sr-Latn": {
           "stringUnit": {
             "state": "translated",
-            "value": "Upari iPhone"
+            "value": "Upari telefon"
           }
         },
         "sv": {
           "stringUnit": {
             "state": "translated",
-            "value": "Parkoppla iPhone"
+            "value": "Parkoppla telefonen"
           }
         },
         "sw": {
           "stringUnit": {
             "state": "translated",
-            "value": "Oanisha iPhone"
+            "value": "Oanisha simu"
           }
         },
         "th": {
           "stringUnit": {
             "state": "translated",
-            "value": "จับคู่ iPhone"
+            "value": "จับคู่โทรศัพท์"
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "iPhone’u eşle"
+            "value": "Telefonu eşle"
           }
         },
         "uk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Створити пару з iPhone"
+            "value": "Створити пару з телефоном"
           }
         },
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ghép đôi iPhone"
+            "value": "Ghép đôi điện thoại"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "配对iPhone"
+            "value": "配对手机"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "配對iPhone"
+            "value": "配對手機"
           }
         }
       }
     },
-    "Pair this iPhone with hestia to continue.": {
+    "Pair this phone with hestia to continue.": {
       "localizations": {
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "أقرن جهاز iPhone هذا مع hestia للمتابعة."
+            "value": "أقرن هذا الهاتف مع hestia للمتابعة."
           }
         },
         "bn": {
           "stringUnit": {
             "state": "translated",
-            "value": "চালিয়ে যেতে এই iPhone-কে hestia-এর সঙ্গে পেয়ার করুন।"
+            "value": "চালিয়ে যেতে এই ফোনটি hestia-এর সঙ্গে পেয়ার করুন।"
           }
         },
         "bs": {
           "stringUnit": {
             "state": "translated",
-            "value": "Upari ovaj iPhone sa sistemom hestia za nastavak."
+            "value": "Upari ovaj telefon sa sistemom hestia za nastavak."
           }
         },
         "cs": {
           "stringUnit": {
             "state": "translated",
-            "value": "Pro pokračování spárujte tento iPhone se systémem hestia."
+            "value": "Pro pokračování spárujte tento telefon se systémem hestia."
           }
         },
         "da": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dan par mellem denne iPhone og hestia for at fortsætte."
+            "value": "Dan par mellem denne telefon og hestia for at fortsætte."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Kopple dieses iPhone mit hestia, um fortzufahren."
+            "value": "Kopple dieses Telefon mit hestia, um fortzufahren."
           }
         },
         "el": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ζευγοποιήστε αυτό το iPhone με το hestia για να συνεχίσετε."
+            "value": "Ζευγοποιήστε αυτό το τηλέφωνο με το hestia για να συνεχίσετε."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Enlaza este iPhone con hestia para continuar."
+            "value": "Enlaza este teléfono con hestia para continuar."
           }
         },
         "fa": {
           "stringUnit": {
             "state": "translated",
-            "value": "برای ادامه، این iPhone را با hestia جفت کنید."
+            "value": "برای ادامه، این تلفن را با hestia جفت کنید."
           }
         },
         "fi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Muodosta laitepari tämän iPhonen ja hestia-palvelimen välille jatkaaksesi."
+            "value": "Muodosta laitepari tämän puhelimen ja hestia-palvelimen välille jatkaaksesi."
           }
         },
         "fil": {
           "stringUnit": {
             "state": "translated",
-            "value": "I-pair ang iPhone na ito sa hestia para magpatuloy."
+            "value": "I-pair ang teleponong ito sa hestia para magpatuloy."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Jumelez cet iPhone à hestia pour continuer."
+            "value": "Jumelez ce téléphone à hestia pour continuer."
           }
         },
         "ga": {
           "stringUnit": {
             "state": "translated",
-            "value": "Péireáil an iPhone seo le hestia chun leanúint ar aghaidh."
+            "value": "Péireáil an fón seo le hestia chun leanúint ar aghaidh."
           }
         },
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "קשר את ה-iPhone הזה ל-hestia כדי להמשיך."
+            "value": "קשר את הטלפון הזה ל-hestia כדי להמשיך."
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "जारी रखने के लिए इस iPhone को hestia से पेयर करें।"
+            "value": "जारी रखने के लिए इस फ़ोन को hestia से पेयर करें।"
           }
         },
         "hr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Upari ovaj iPhone sa sustavom hestia za nastavak."
+            "value": "Upari ovaj telefon sa sustavom hestia za nastavak."
           }
         },
         "hu": {
           "stringUnit": {
             "state": "translated",
-            "value": "A folytatáshoz párosítsd ezt az iPhone készüléket a hestia rendszerrel."
+            "value": "A folytatáshoz párosítsd ezt a telefont a hestia rendszerrel."
           }
         },
         "hy": {
           "stringUnit": {
             "state": "translated",
-            "value": "Շարունակելու համար զուգակցեք այս iPhone-ը hestia-ի հետ։"
+            "value": "Շարունակելու համար զուգակցեք այս հեռախոսը hestia-ի հետ։"
           }
         },
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "Pasangkan iPhone ini dengan hestia untuk melanjutkan."
+            "value": "Pasangkan ponsel ini dengan hestia untuk melanjutkan."
           }
         },
         "is": {
           "stringUnit": {
             "state": "translated",
-            "value": "Paraðu þennan iPhone við hestia til að halda áfram."
+            "value": "Paraðu þennan síma við hestia til að halda áfram."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Abbina questo iPhone a hestia per continuare."
+            "value": "Abbina questo telefono a hestia per continuare."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "続けるには、このiPhoneをhestiaとペアリングしてください。"
+            "value": "続けるには、このスマートフォンをhestiaとペアリングしてください。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "계속하려면 이 iPhone을 hestia와 페어링하십시오."
+            "value": "계속하려면 이 휴대폰을 hestia와 페어링하십시오."
           }
         },
         "lt": {
           "stringUnit": {
             "state": "translated",
-            "value": "Norėdami tęsti, susiekite šį iPhone su hestia."
+            "value": "Norėdami tęsti, susiekite šį telefoną su hestia."
           }
         },
         "lv": {
           "stringUnit": {
             "state": "translated",
-            "value": "Lai turpinātu, savienojiet šo iPhone pārī ar hestia."
+            "value": "Lai turpinātu, savienojiet šo tālruni pārī ar hestia."
           }
         },
         "ms": {
           "stringUnit": {
             "state": "translated",
-            "value": "Pasangkan iPhone ini dengan hestia untuk meneruskan."
+            "value": "Pasangkan telefon ini dengan hestia untuk meneruskan."
           }
         },
         "my": {
           "stringUnit": {
             "state": "translated",
-            "value": "ဆက်လုပ်ရန် ဤ iPhone ကို hestia နှင့် တွဲချိတ်ပါ။"
+            "value": "ဆက်လုပ်ရန် ဤဖုန်းကို hestia နှင့် တွဲချိတ်ပါ။"
           }
         },
         "nb": {
           "stringUnit": {
             "state": "translated",
-            "value": "Koble denne iPhonen sammen med hestia for å fortsette."
+            "value": "Koble denne telefonen sammen med hestia for å fortsette."
           }
         },
         "nl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Koppel deze iPhone met hestia om door te gaan."
+            "value": "Koppel deze telefoon met hestia om door te gaan."
           }
         },
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sparuj tego iPhone’a z hestią, aby kontynuować."
+            "value": "Sparuj ten telefon z hestią, aby kontynuować."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Emparelhe este iPhone com o hestia para continuar."
+            "value": "Emparelhe este telefone com o hestia para continuar."
           }
         },
         "ro": {
           "stringUnit": {
             "state": "translated",
-            "value": "Asociază acest iPhone cu hestia pentru a continua."
+            "value": "Asociază acest telefon cu hestia pentru a continua."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Создайте пару между этим iPhone и hestia, чтобы продолжить."
+            "value": "Создайте пару между этим телефоном и hestia, чтобы продолжить."
           }
         },
         "sk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ak chcete pokračovať, spárujte tento iPhone so systémom hestia."
+            "value": "Ak chcete pokračovať, spárujte tento telefón so systémom hestia."
           }
         },
         "sq": {
           "stringUnit": {
             "state": "translated",
-            "value": "Çifto këtë iPhone me hestia për të vazhduar."
+            "value": "Çifto këtë telefon me hestia për të vazhduar."
           }
         },
         "sr-Latn": {
           "stringUnit": {
             "state": "translated",
-            "value": "Upari ovaj iPhone sa sistemom hestia da nastaviš."
+            "value": "Upari ovaj telefon sa sistemom hestia da nastaviš."
           }
         },
         "sv": {
           "stringUnit": {
             "state": "translated",
-            "value": "Parkoppla denna iPhone med hestia för att fortsätta."
+            "value": "Parkoppla den här telefonen med hestia för att fortsätta."
           }
         },
         "sw": {
           "stringUnit": {
             "state": "translated",
-            "value": "Oanisha iPhone hii na hestia ili uendelee."
+            "value": "Oanisha simu hii na hestia ili uendelee."
           }
         },
         "th": {
           "stringUnit": {
             "state": "translated",
-            "value": "จับคู่ iPhone เครื่องนี้กับ hestia เพื่อดำเนินการต่อ"
+            "value": "จับคู่โทรศัพท์เครื่องนี้กับ hestia เพื่อดำเนินการต่อ"
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Devam etmek için bu iPhone’u hestia ile eşleyin."
+            "value": "Devam etmek için bu telefonu hestia ile eşleyin."
           }
         },
         "uk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Створіть пару між цим iPhone і hestia, щоб продовжити."
+            "value": "Створіть пару між цим телефоном і hestia, щоб продовжити."
           }
         },
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ghép đôi iPhone này với hestia để tiếp tục."
+            "value": "Ghép đôi điện thoại này với hestia để tiếp tục."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "请将这部iPhone与hestia配对以继续。"
+            "value": "请将这部手机与hestia配对以继续。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "請將這部iPhone與hestia配對以繼續。"
+            "value": "請將這部手機與hestia配對以繼續。"
           }
         }
       }
@@ -44585,276 +44585,276 @@
         }
       }
     },
-    "Couldn't reach hestia. Remove this iPhone in hestia's device list.": {
+    "Couldn't reach hestia. Remove this phone in hestia's device list.": {
       "localizations": {
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "تعذّر الاتصال بـ hestia. أزل هذا الـ iPhone من قائمة الأجهزة في hestia."
+            "value": "تعذّر الاتصال بـ hestia. أزل هذا الهاتف من قائمة الأجهزة في hestia."
           }
         },
         "bn": {
           "stringUnit": {
             "state": "translated",
-            "value": "hestia-র সঙ্গে সংযোগ করা যায়নি। hestia-র ডিভাইস তালিকা থেকে এই iPhone সরিয়ে দিন।"
+            "value": "hestia-র সঙ্গে সংযোগ করা যায়নি। hestia-র ডিভাইস তালিকা থেকে এই ফোনটি সরিয়ে দিন।"
           }
         },
         "bs": {
           "stringUnit": {
             "state": "translated",
-            "value": "Nije se moguće povezati s hestijom. Ukloni ovaj iPhone s liste uređaja u hestiji."
+            "value": "Nije se moguće povezati s hestijom. Ukloni ovaj telefon s liste uređaja u hestiji."
           }
         },
         "cs": {
           "stringUnit": {
             "state": "translated",
-            "value": "Nepodařilo se připojit k hestii. Odeberte tento iPhone ze seznamu zařízení v hestii."
+            "value": "Nepodařilo se připojit k hestii. Odeberte tento telefon ze seznamu zařízení v hestii."
           }
         },
         "da": {
           "stringUnit": {
             "state": "translated",
-            "value": "Kunne ikke oprette forbindelse til hestia. Fjern denne iPhone fra enhedslisten i hestia."
+            "value": "Kunne ikke oprette forbindelse til hestia. Fjern denne telefon fra enhedslisten i hestia."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "hestia war nicht erreichbar. Entferne dieses iPhone aus der Geräteliste in hestia."
+            "value": "hestia war nicht erreichbar. Entferne dieses Telefon aus der Geräteliste in hestia."
           }
         },
         "el": {
           "stringUnit": {
             "state": "translated",
-            "value": "Δεν ήταν δυνατή η σύνδεση με το hestia. Αφαιρέστε αυτό το iPhone από τη λίστα συσκευών του hestia."
+            "value": "Δεν ήταν δυνατή η σύνδεση με το hestia. Αφαιρέστε αυτό το τηλέφωνο από τη λίστα συσκευών του hestia."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Couldn't reach hestia. Remove this iPhone in hestia's device list."
+            "value": "Couldn't reach hestia. Remove this phone in hestia's device list."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "No se pudo conectar con hestia. Elimina este iPhone de la lista de dispositivos de hestia."
+            "value": "No se pudo conectar con hestia. Elimina este teléfono de la lista de dispositivos de hestia."
           }
         },
         "fa": {
           "stringUnit": {
             "state": "translated",
-            "value": "اتصال به hestia ممکن نشد. این iPhone را از فهرست دستگاه‌های hestia حذف کنید."
+            "value": "اتصال به hestia ممکن نشد. این تلفن را از فهرست دستگاه‌های hestia حذف کنید."
           }
         },
         "fi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Yhteyttä hestiaan ei saatu. Poista tämä iPhone hestian laiteluettelosta."
+            "value": "Yhteyttä hestiaan ei saatu. Poista tämä puhelin hestian laiteluettelosta."
           }
         },
         "fil": {
           "stringUnit": {
             "state": "translated",
-            "value": "Hindi makakonekta sa hestia. Alisin ang iPhone na ito sa listahan ng mga device sa hestia."
+            "value": "Hindi makakonekta sa hestia. Alisin ang teleponong ito sa listahan ng mga device sa hestia."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Impossible de joindre hestia. Supprimez cet iPhone de la liste des appareils dans hestia."
+            "value": "Impossible de joindre hestia. Supprimez ce téléphone de la liste des appareils dans hestia."
           }
         },
         "ga": {
           "stringUnit": {
             "state": "translated",
-            "value": "Níorbh fhéidir ceangal le hestia. Bain an iPhone seo de liosta na ngléasanna in hestia."
+            "value": "Níorbh fhéidir ceangal le hestia. Bain an fón seo de liosta na ngléasanna in hestia."
           }
         },
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "לא ניתן היה להתחבר ל‑hestia. הסר את ה‑iPhone הזה מרשימת המכשירים ב‑hestia."
+            "value": "לא ניתן היה להתחבר ל‑hestia. הסר את הטלפון הזה מרשימת המכשירים ב‑hestia."
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "hestia से कनेक्ट नहीं हो सका। hestia की डिवाइस सूची से इस iPhone को हटाएँ।"
+            "value": "hestia से कनेक्ट नहीं हो सका। hestia की डिवाइस सूची से इस फ़ोन को हटाएँ।"
           }
         },
         "hr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Povezivanje s hestijom nije uspjelo. Ukloni ovaj iPhone s popisa uređaja u hestiji."
+            "value": "Povezivanje s hestijom nije uspjelo. Ukloni ovaj telefon s popisa uređaja u hestiji."
           }
         },
         "hu": {
           "stringUnit": {
             "state": "translated",
-            "value": "Nem sikerült csatlakozni a hestiához. Távolítsd el ezt az iPhone-t a hestia eszközlistájáról."
+            "value": "Nem sikerült csatlakozni a hestiához. Távolítsd el ezt a telefont a hestia eszközlistájáról."
           }
         },
         "hy": {
           "stringUnit": {
             "state": "translated",
-            "value": "Չհաջողվեց կապ հաստատել hestia-ի հետ։ Հեռացրեք այս iPhone-ը hestia-ի սարքերի ցանկից։"
+            "value": "Չհաջողվեց կապ հաստատել hestia-ի հետ։ Հեռացրեք այս հեռախոսը hestia-ի սարքերի ցանկից։"
           }
         },
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tidak dapat terhubung ke hestia. Hapus iPhone ini dari daftar perangkat di hestia."
+            "value": "Tidak dapat terhubung ke hestia. Hapus ponsel ini dari daftar perangkat di hestia."
           }
         },
         "is": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ekki náðist samband við hestia. Fjarlægðu þennan iPhone af tækjalistanum í hestia."
+            "value": "Ekki náðist samband við hestia. Fjarlægðu þennan síma af tækjalistanum í hestia."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Impossibile connettersi a hestia. Rimuovi questo iPhone dall’elenco dei dispositivi in hestia."
+            "value": "Impossibile connettersi a hestia. Rimuovi questo telefono dall’elenco dei dispositivi in hestia."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "hestiaに接続できませんでした。hestiaのデバイス一覧からこのiPhoneを削除してください。"
+            "value": "hestiaに接続できませんでした。hestiaのデバイス一覧からこのスマートフォンを削除してください。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "hestia에 연결할 수 없습니다. hestia의 기기 목록에서 이 iPhone을 제거하십시오."
+            "value": "hestia에 연결할 수 없습니다. hestia의 기기 목록에서 이 휴대폰을 제거하십시오."
           }
         },
         "lt": {
           "stringUnit": {
             "state": "translated",
-            "value": "Nepavyko prisijungti prie hestia. Pašalinkite šį „iPhone“ iš hestia įrenginių sąrašo."
+            "value": "Nepavyko prisijungti prie hestia. Pašalinkite šį telefoną iš hestia įrenginių sąrašo."
           }
         },
         "lv": {
           "stringUnit": {
             "state": "translated",
-            "value": "Neizdevās izveidot savienojumu ar hestia. Noņemiet šo iPhone no hestia ierīču saraksta."
+            "value": "Neizdevās izveidot savienojumu ar hestia. Noņemiet šo tālruni no hestia ierīču saraksta."
           }
         },
         "ms": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tidak dapat menyambung ke hestia. Alih keluar iPhone ini daripada senarai peranti dalam hestia."
+            "value": "Tidak dapat menyambung ke hestia. Alih keluar telefon ini daripada senarai peranti dalam hestia."
           }
         },
         "my": {
           "stringUnit": {
             "state": "translated",
-            "value": "hestia နှင့် ချိတ်ဆက်၍ မရပါ။ hestia ရှိ စက်ပစ္စည်းစာရင်းမှ ဤ iPhone ကို ဖယ်ရှားပါ။"
+            "value": "hestia နှင့် ချိတ်ဆက်၍ မရပါ။ hestia ရှိ စက်ပစ္စည်းစာရင်းမှ ဤဖုန်းကို ဖယ်ရှားပါ။"
           }
         },
         "nb": {
           "stringUnit": {
             "state": "translated",
-            "value": "Kunne ikke koble til hestia. Fjern denne iPhonen fra enhetslisten i hestia."
+            "value": "Kunne ikke koble til hestia. Fjern denne telefonen fra enhetslisten i hestia."
           }
         },
         "nl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Kan geen verbinding maken met hestia. Verwijder deze iPhone uit de apparatenlijst in hestia."
+            "value": "Kan geen verbinding maken met hestia. Verwijder deze telefoon uit de apparatenlijst in hestia."
           }
         },
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Nie udało się połączyć z hestią. Usuń tego iPhone’a z listy urządzeń w hestii."
+            "value": "Nie udało się połączyć z hestią. Usuń ten telefon z listy urządzeń w hestii."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Não foi possível conectar ao hestia. Remova este iPhone da lista de dispositivos no hestia."
+            "value": "Não foi possível conectar ao hestia. Remova este telefone da lista de dispositivos no hestia."
           }
         },
         "ro": {
           "stringUnit": {
             "state": "translated",
-            "value": "Nu s-a putut stabili conexiunea la hestia. Elimină acest iPhone din lista de dispozitive din hestia."
+            "value": "Nu s-a putut stabili conexiunea la hestia. Elimină acest telefon din lista de dispozitive din hestia."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Не удалось подключиться к hestia. Удалите этот iPhone из списка устройств в hestia."
+            "value": "Не удалось подключиться к hestia. Удалите этот телефон из списка устройств в hestia."
           }
         },
         "sk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Nepodarilo sa pripojiť k hestii. Odstráňte tento iPhone zo zoznamu zariadení v hestii."
+            "value": "Nepodarilo sa pripojiť k hestii. Odstráňte tento telefón zo zoznamu zariadení v hestii."
           }
         },
         "sq": {
           "stringUnit": {
             "state": "translated",
-            "value": "Nuk u arrit të lidhej me hestia. Hiqe këtë iPhone nga lista e pajisjeve në hestia."
+            "value": "Nuk u arrit të lidhej me hestia. Hiqe këtë telefon nga lista e pajisjeve në hestia."
           }
         },
         "sr-Latn": {
           "stringUnit": {
             "state": "translated",
-            "value": "Povezivanje sa hestijom nije uspelo. Ukloni ovaj iPhone sa liste uređaja u hestiji."
+            "value": "Povezivanje sa hestijom nije uspelo. Ukloni ovaj telefon sa liste uređaja u hestiji."
           }
         },
         "sv": {
           "stringUnit": {
             "state": "translated",
-            "value": "Det gick inte att ansluta till hestia. Ta bort denna iPhone från enhetslistan i hestia."
+            "value": "Det gick inte att ansluta till hestia. Ta bort den här telefonen från enhetslistan i hestia."
           }
         },
         "sw": {
           "stringUnit": {
             "state": "translated",
-            "value": "Imeshindikana kuunganishwa na hestia. Ondoa iPhone hii kwenye orodha ya vifaa katika hestia."
+            "value": "Imeshindikana kuunganishwa na hestia. Ondoa simu hii kwenye orodha ya vifaa katika hestia."
           }
         },
         "th": {
           "stringUnit": {
             "state": "translated",
-            "value": "ติดต่อ hestia ไม่ได้ ให้นำ iPhone เครื่องนี้ออกจากรายการอุปกรณ์ใน hestia"
+            "value": "ติดต่อ hestia ไม่ได้ ให้นำโทรศัพท์เครื่องนี้ออกจากรายการอุปกรณ์ใน hestia"
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "hestia’ya bağlanılamadı. Bu iPhone’u hestia’daki aygıt listesinden kaldırın."
+            "value": "hestia’ya bağlanılamadı. Bu telefonu hestia’daki aygıt listesinden kaldırın."
           }
         },
         "uk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Не вдалося підключитися до hestia. Видаліть цей iPhone зі списку пристроїв у hestia."
+            "value": "Не вдалося підключитися до hestia. Видаліть цей телефон зі списку пристроїв у hestia."
           }
         },
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Không thể kết nối với hestia. Hãy xóa iPhone này khỏi danh sách thiết bị trong hestia."
+            "value": "Không thể kết nối với hestia. Hãy xóa điện thoại này khỏi danh sách thiết bị trong hestia."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "无法连接到 hestia。请在 hestia 的设备列表中移除此 iPhone。"
+            "value": "无法连接到 hestia。请在 hestia 的设备列表中移除此手机。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "無法連線至 hestia。請在 hestia 的裝置列表中移除此 iPhone。"
+            "value": "無法連線至 hestia。請在 hestia 的裝置列表中移除此手機。"
           }
         }
       }
@@ -57463,276 +57463,276 @@
         }
       }
     },
-    "This iPhone was paired as a new device.": {
+    "This phone was paired as a new device.": {
       "localizations": {
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "تم إقران هاتف iPhone هذا كجهاز جديد."
+            "value": "تم إقران هذا الهاتف كجهاز جديد."
           }
         },
         "bn": {
           "stringUnit": {
             "state": "translated",
-            "value": "এই iPhone-টি নতুন ডিভাইস হিসেবে পেয়ার করা হয়েছে।"
+            "value": "এই ফোনটি নতুন ডিভাইস হিসেবে পেয়ার করা হয়েছে।"
           }
         },
         "bs": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ovaj iPhone je uparen kao novi uređaj."
+            "value": "Ovaj telefon je uparen kao novi uređaj."
           }
         },
         "cs": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tento iPhone byl spárován jako nové zařízení."
+            "value": "Tento telefon byl spárován jako nové zařízení."
           }
         },
         "da": {
           "stringUnit": {
             "state": "translated",
-            "value": "Denne iPhone blev parret som en ny enhed."
+            "value": "Denne telefon blev parret som en ny enhed."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dieses iPhone wurde als neues Gerät gekoppelt."
+            "value": "Dieses Telefon wurde als neues Gerät gekoppelt."
           }
         },
         "el": {
           "stringUnit": {
             "state": "translated",
-            "value": "Αυτό το iPhone συζεύχθηκε ως νέα συσκευή."
+            "value": "Αυτό το τηλέφωνο συζεύχθηκε ως νέα συσκευή."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "This iPhone was paired as a new device."
+            "value": "This phone was paired as a new device."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Este iPhone se vinculó como un dispositivo nuevo."
+            "value": "Este teléfono se vinculó como un dispositivo nuevo."
           }
         },
         "fa": {
           "stringUnit": {
             "state": "translated",
-            "value": "این iPhone به‌عنوان دستگاه جدید جفت شد."
+            "value": "این تلفن به‌عنوان دستگاه جدید جفت شد."
           }
         },
         "fi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tämä iPhone liitettiin uutena laitteena."
+            "value": "Tämä puhelin liitettiin uutena laitteena."
           }
         },
         "fil": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ipinares ang iPhone na ito bilang bagong device."
+            "value": "Ipinares ang teleponong ito bilang bagong device."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Cet iPhone a été jumelé en tant que nouvel appareil."
+            "value": "Ce téléphone a été jumelé en tant que nouvel appareil."
           }
         },
         "ga": {
           "stringUnit": {
             "state": "translated",
-            "value": "Péireáladh an iPhone seo mar ghléas nua."
+            "value": "Péireáladh an fón seo mar ghléas nua."
           }
         },
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "ה‑iPhone הזה שויך כמכשיר חדש."
+            "value": "הטלפון הזה שויך כמכשיר חדש."
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "यह iPhone एक नए डिवाइस के रूप में पेयर किया गया।"
+            "value": "यह फ़ोन एक नए डिवाइस के रूप में पेयर किया गया।"
           }
         },
         "hr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ovaj je iPhone uparen kao novi uređaj."
+            "value": "Ovaj je telefon uparen kao novi uređaj."
           }
         },
         "hu": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ez az iPhone új eszközként lett párosítva."
+            "value": "Ez a telefon új eszközként lett párosítva."
           }
         },
         "hy": {
           "stringUnit": {
             "state": "translated",
-            "value": "Այս iPhone-ը զուգակցվել է որպես նոր սարք։"
+            "value": "Այս հեռախոսը զուգակցվել է որպես նոր սարք։"
           }
         },
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "iPhone ini dipasangkan sebagai perangkat baru."
+            "value": "Ponsel ini dipasangkan sebagai perangkat baru."
           }
         },
         "is": {
           "stringUnit": {
             "state": "translated",
-            "value": "Þessi iPhone var paraður sem nýtt tæki."
+            "value": "Þessi sími var paraður sem nýtt tæki."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Questo iPhone è stato abbinato come nuovo dispositivo."
+            "value": "Questo telefono è stato abbinato come nuovo dispositivo."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "このiPhoneは新しいデバイスとしてペアリングされました。"
+            "value": "このスマートフォンは新しいデバイスとしてペアリングされました。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "이 iPhone이 새 기기로 페어링되었습니다."
+            "value": "이 휴대폰이 새 기기로 페어링되었습니다."
           }
         },
         "lt": {
           "stringUnit": {
             "state": "translated",
-            "value": "Šis „iPhone“ susietas kaip naujas įrenginys."
+            "value": "Šis telefonas susietas kaip naujas įrenginys."
           }
         },
         "lv": {
           "stringUnit": {
             "state": "translated",
-            "value": "Šis iPhone tika savienots pārī kā jauna ierīce."
+            "value": "Šis tālrunis tika savienots pārī kā jauna ierīce."
           }
         },
         "ms": {
           "stringUnit": {
             "state": "translated",
-            "value": "iPhone ini telah dipasangkan sebagai peranti baharu."
+            "value": "Telefon ini telah dipasangkan sebagai peranti baharu."
           }
         },
         "my": {
           "stringUnit": {
             "state": "translated",
-            "value": "ဤ iPhone ကို စက်အသစ်အဖြစ် ချိတ်ဆက်ပြီးပါပြီ။"
+            "value": "ဤဖုန်းကို စက်အသစ်အဖြစ် ချိတ်ဆက်ပြီးပါပြီ။"
           }
         },
         "nb": {
           "stringUnit": {
             "state": "translated",
-            "value": "Denne iPhonen ble sammenkoblet som en ny enhet."
+            "value": "Denne telefonen ble sammenkoblet som en ny enhet."
           }
         },
         "nl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Deze iPhone is gekoppeld als nieuw apparaat."
+            "value": "Deze telefoon is gekoppeld als nieuw apparaat."
           }
         },
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ten iPhone został sparowany jako nowe urządzenie."
+            "value": "Ten telefon został sparowany jako nowe urządzenie."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Este iPhone foi emparelhado como um novo dispositivo."
+            "value": "Este telefone foi emparelhado como um novo dispositivo."
           }
         },
         "ro": {
           "stringUnit": {
             "state": "translated",
-            "value": "Acest iPhone a fost asociat ca dispozitiv nou."
+            "value": "Acest telefon a fost asociat ca dispozitiv nou."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Этот iPhone сопряжён как новое устройство."
+            "value": "Этот телефон сопряжён как новое устройство."
           }
         },
         "sk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tento iPhone bol spárovaný ako nové zariadenie."
+            "value": "Tento telefón bol spárovaný ako nové zariadenie."
           }
         },
         "sq": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ky iPhone u çiftua si pajisje e re."
+            "value": "Ky telefon u çiftua si pajisje e re."
           }
         },
         "sr-Latn": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ovaj iPhone je uparen kao novi uređaj."
+            "value": "Ovaj telefon je uparen kao novi uređaj."
           }
         },
         "sv": {
           "stringUnit": {
             "state": "translated",
-            "value": "Den här iPhonen parkopplades som en ny enhet."
+            "value": "Den här telefonen parkopplades som en ny enhet."
           }
         },
         "sw": {
           "stringUnit": {
             "state": "translated",
-            "value": "iPhone hii imeoanishwa kama kifaa kipya."
+            "value": "Simu hii imeoanishwa kama kifaa kipya."
           }
         },
         "th": {
           "stringUnit": {
             "state": "translated",
-            "value": "จับคู่ iPhone เครื่องนี้เป็นอุปกรณ์ใหม่แล้ว"
+            "value": "จับคู่โทรศัพท์เครื่องนี้เป็นอุปกรณ์ใหม่แล้ว"
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Bu iPhone yeni bir aygıt olarak eşlendi."
+            "value": "Bu telefon yeni bir aygıt olarak eşlendi."
           }
         },
         "uk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Цей iPhone сполучено як новий пристрій."
+            "value": "Цей телефон сполучено як новий пристрій."
           }
         },
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "iPhone này đã được ghép đôi dưới dạng thiết bị mới."
+            "value": "Điện thoại này đã được ghép đôi dưới dạng thiết bị mới."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "此 iPhone 已作为新设备配对。"
+            "value": "此手机已作为新设备配对。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "這部 iPhone 已配對為新裝置。"
+            "value": "這部手機已配對為新裝置。"
           }
         }
       }
@@ -76083,276 +76083,276 @@
         }
       }
     },
-    "Update Hestia to pair this iPhone.": {
+    "Update Hestia to pair this phone.": {
       "localizations": {
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "حدّث Hestia لإقران جهاز iPhone هذا."
+            "value": "حدّث Hestia لإقران هذا الهاتف."
           }
         },
         "bn": {
           "stringUnit": {
             "state": "translated",
-            "value": "এই iPhone পেয়ার করতে Hestia আপডেট করুন।"
+            "value": "এই ফোনটি পেয়ার করতে Hestia আপডেট করুন।"
           }
         },
         "bs": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ažurirajte Hestiju da biste uparili ovaj iPhone."
+            "value": "Ažurirajte Hestiju da biste uparili ovaj telefon."
           }
         },
         "cs": {
           "stringUnit": {
             "state": "translated",
-            "value": "Aktualizujte Hestii, abyste mohli spárovat tento iPhone."
+            "value": "Aktualizujte Hestii, abyste mohli spárovat tento telefon."
           }
         },
         "da": {
           "stringUnit": {
             "state": "translated",
-            "value": "Opdater Hestia for at parre denne iPhone."
+            "value": "Opdater Hestia for at parre denne telefon."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Aktualisiere Hestia, um dieses iPhone zu koppeln."
+            "value": "Aktualisiere Hestia, um dieses Telefon zu koppeln."
           }
         },
         "el": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ενημερώστε το Hestia για να ζευγοποιήσετε αυτό το iPhone."
+            "value": "Ενημερώστε το Hestia για να ζευγοποιήσετε αυτό το τηλέφωνο."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Update Hestia to pair this iPhone."
+            "value": "Update Hestia to pair this phone."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Actualiza Hestia para enlazar este iPhone."
+            "value": "Actualiza Hestia para enlazar este teléfono."
           }
         },
         "fa": {
           "stringUnit": {
             "state": "translated",
-            "value": "برای جفت کردن این iPhone، Hestia را به‌روزرسانی کنید."
+            "value": "برای جفت کردن این تلفن، Hestia را به‌روزرسانی کنید."
           }
         },
         "fi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Päivitä Hestia, jotta voit muodostaa laiteparin tämän iPhonen kanssa."
+            "value": "Päivitä Hestia, jotta voit muodostaa laiteparin tämän puhelimen kanssa."
           }
         },
         "fil": {
           "stringUnit": {
             "state": "translated",
-            "value": "I-update ang Hestia para i-pair ang iPhone na ito."
+            "value": "I-update ang Hestia para i-pair ang teleponong ito."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mettez à jour Hestia pour jumeler cet iPhone."
+            "value": "Mettez à jour Hestia pour jumeler ce téléphone."
           }
         },
         "ga": {
           "stringUnit": {
             "state": "translated",
-            "value": "Nuashonraigh Hestia chun an iPhone seo a phéireáil."
+            "value": "Nuashonraigh Hestia chun an fón seo a phéireáil."
           }
         },
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "יש לעדכן את Hestia כדי לקשר את ה-iPhone הזה."
+            "value": "יש לעדכן את Hestia כדי לקשר את הטלפון הזה."
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "इस iPhone को पेयर करने के लिए Hestia अपडेट करें।"
+            "value": "इस फ़ोन को पेयर करने के लिए Hestia अपडेट करें।"
           }
         },
         "hr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ažurirajte Hestiju kako biste uparili ovaj iPhone."
+            "value": "Ažurirajte Hestiju kako biste uparili ovaj telefon."
           }
         },
         "hu": {
           "stringUnit": {
             "state": "translated",
-            "value": "Frissítsd a Hestiát, hogy párosíthasd ezt az iPhone készüléket."
+            "value": "Frissítsd a Hestiát, hogy párosíthasd ezt a telefont."
           }
         },
         "hy": {
           "stringUnit": {
             "state": "translated",
-            "value": "Թարմացրեք Hestia-ն՝ այս iPhone-ը զուգակցելու համար։"
+            "value": "Թարմացրեք Hestia-ն՝ այս հեռախոսը զուգակցելու համար։"
           }
         },
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "Perbarui Hestia untuk memasangkan iPhone ini."
+            "value": "Perbarui Hestia untuk memasangkan ponsel ini."
           }
         },
         "is": {
           "stringUnit": {
             "state": "translated",
-            "value": "Uppfærðu Hestia til að para þennan iPhone."
+            "value": "Uppfærðu Hestia til að para þennan síma."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Aggiorna Hestia per abbinare questo iPhone."
+            "value": "Aggiorna Hestia per abbinare questo telefono."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "このiPhoneをペアリングするには、Hestiaをアップデートしてください。"
+            "value": "このスマートフォンをペアリングするには、Hestiaをアップデートしてください。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "이 iPhone을 페어링하려면 Hestia를 업데이트하십시오."
+            "value": "이 휴대폰을 페어링하려면 Hestia를 업데이트하십시오."
           }
         },
         "lt": {
           "stringUnit": {
             "state": "translated",
-            "value": "Atnaujinkite „Hestia“, kad galėtumėte susieti šį iPhone."
+            "value": "Atnaujinkite „Hestia“, kad galėtumėte susieti šį telefoną."
           }
         },
         "lv": {
           "stringUnit": {
             "state": "translated",
-            "value": "Atjauniniet Hestia, lai savienotu šo iPhone pārī."
+            "value": "Atjauniniet Hestia, lai savienotu šo tālruni pārī."
           }
         },
         "ms": {
           "stringUnit": {
             "state": "translated",
-            "value": "Kemas kini Hestia untuk memasangkan iPhone ini."
+            "value": "Kemas kini Hestia untuk memasangkan telefon ini."
           }
         },
         "my": {
           "stringUnit": {
             "state": "translated",
-            "value": "ဤ iPhone ကို တွဲချိတ်ရန် Hestia ကို အပ်ဒိတ်လုပ်ပါ။"
+            "value": "ဤဖုန်းကို တွဲချိတ်ရန် Hestia ကို အပ်ဒိတ်လုပ်ပါ။"
           }
         },
         "nb": {
           "stringUnit": {
             "state": "translated",
-            "value": "Oppdater Hestia for å koble sammen denne iPhonen."
+            "value": "Oppdater Hestia for å koble sammen denne telefonen."
           }
         },
         "nl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Werk Hestia bij om deze iPhone te koppelen."
+            "value": "Werk Hestia bij om deze telefoon te koppelen."
           }
         },
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Zaktualizuj Hestię, aby sparować tego iPhone’a."
+            "value": "Zaktualizuj Hestię, aby sparować ten telefon."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Atualize a Hestia para emparelhar este iPhone."
+            "value": "Atualize a Hestia para emparelhar este telefone."
           }
         },
         "ro": {
           "stringUnit": {
             "state": "translated",
-            "value": "Actualizează Hestia pentru a asocia acest iPhone."
+            "value": "Actualizează Hestia pentru a asocia acest telefon."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Обновите Hestia, чтобы создать пару с этим iPhone."
+            "value": "Обновите Hestia, чтобы создать пару с этим телефоном."
           }
         },
         "sk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Aktualizujte Hestiu, aby ste mohli spárovať tento iPhone."
+            "value": "Aktualizujte Hestiu, aby ste mohli spárovať tento telefón."
           }
         },
         "sq": {
           "stringUnit": {
             "state": "translated",
-            "value": "Përditëso Hestia për të çiftuar këtë iPhone."
+            "value": "Përditëso Hestia për të çiftuar këtë telefon."
           }
         },
         "sr-Latn": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ažuriraj Hestiju za uparivanje ovog iPhone-a."
+            "value": "Ažuriraj Hestiju za uparivanje ovog telefona."
           }
         },
         "sv": {
           "stringUnit": {
             "state": "translated",
-            "value": "Uppdatera Hestia för att parkoppla denna iPhone."
+            "value": "Uppdatera Hestia för att parkoppla den här telefonen."
           }
         },
         "sw": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sasisha Hestia ili uoanishe iPhone hii."
+            "value": "Sasisha Hestia ili uoanishe simu hii."
           }
         },
         "th": {
           "stringUnit": {
             "state": "translated",
-            "value": "อัปเดต Hestia เพื่อจับคู่ iPhone เครื่องนี้"
+            "value": "อัปเดต Hestia เพื่อจับคู่โทรศัพท์เครื่องนี้"
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Bu iPhone’u eşlemek için Hestia’yı güncelleyin."
+            "value": "Bu telefonu eşlemek için Hestia’yı güncelleyin."
           }
         },
         "uk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Оновіть Hestia, щоб створити пару з цим iPhone."
+            "value": "Оновіть Hestia, щоб створити пару з цим телефоном."
           }
         },
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Cập nhật Hestia để ghép đôi iPhone này."
+            "value": "Cập nhật Hestia để ghép đôi điện thoại này."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "请更新 Hestia 以配对这部 iPhone。"
+            "value": "请更新 Hestia 以配对这部手机。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "請更新 Hestia 以配對這部 iPhone。"
+            "value": "請更新 Hestia 以配對這部手機。"
           }
         }
       }
@@ -80157,276 +80157,276 @@
         }
       }
     },
-    "Your home location stays on this iPhone. Vesta only tells hestia whether you’re home or away.": {
+    "Your home location stays on this phone. Vesta only tells hestia whether you’re home or away.": {
       "localizations": {
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "يبقى موقع منزلك على هذا الـ iPhone. لا تُخبر Vesta خادم hestia إلا بما إذا كنت في المنزل أو خارجه."
+            "value": "يبقى موقع منزلك على هذا الهاتف. لا تُخبر Vesta خادم hestia إلا بما إذا كنت في المنزل أو خارجه."
           }
         },
         "bn": {
           "stringUnit": {
             "state": "translated",
-            "value": "আপনার বাড়ির অবস্থান এই iPhone-এই থাকে। Vesta hestia-কে শুধু জানায় আপনি বাড়িতে আছেন নাকি বাইরে।"
+            "value": "আপনার বাড়ির অবস্থান এই ফোনেই থাকে। Vesta hestia-কে শুধু জানায় আপনি বাড়িতে আছেন নাকি বাইরে।"
           }
         },
         "bs": {
           "stringUnit": {
             "state": "translated",
-            "value": "Lokacija vašeg doma ostaje na ovom iPhoneu. Vesta hestiji javlja samo jeste li kod kuće ili ne."
+            "value": "Lokacija vašeg doma ostaje na ovom telefonu. Vesta hestiji javlja samo jeste li kod kuće ili ne."
           }
         },
         "cs": {
           "stringUnit": {
             "state": "translated",
-            "value": "Poloha vašeho domova zůstává v tomto iPhonu. Vesta sděluje hestii jen to, zda jste doma, nebo pryč."
+            "value": "Poloha vašeho domova zůstává v tomto telefonu. Vesta sděluje hestii jen to, zda jste doma, nebo pryč."
           }
         },
         "da": {
           "stringUnit": {
             "state": "translated",
-            "value": "Placeringen af dit hjem bliver på denne iPhone. Vesta fortæller kun hestia, om du er hjemme eller væk."
+            "value": "Placeringen af dit hjem bliver på denne telefon. Vesta fortæller kun hestia, om du er hjemme eller væk."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Der Standort Ihres Zuhauses bleibt auf diesem iPhone. Vesta teilt hestia nur mit, ob Sie zu Hause oder unterwegs sind."
+            "value": "Der Standort Ihres Zuhauses bleibt auf diesem Telefon. Vesta teilt hestia nur mit, ob Sie zu Hause oder unterwegs sind."
           }
         },
         "el": {
           "stringUnit": {
             "state": "translated",
-            "value": "Η τοποθεσία του σπιτιού σας μένει σε αυτό το iPhone. Η Vesta ενημερώνει το hestia μόνο αν είστε στο σπίτι ή λείπετε."
+            "value": "Η τοποθεσία του σπιτιού σας μένει σε αυτό το τηλέφωνο. Η Vesta ενημερώνει το hestia μόνο αν είστε στο σπίτι ή λείπετε."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Your home location stays on this iPhone. Vesta only tells hestia whether you’re home or away."
+            "value": "Your home location stays on this phone. Vesta only tells hestia whether you’re home or away."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "La ubicación de tu casa se queda en este iPhone. Vesta solo le dice a hestia si estás en casa o fuera."
+            "value": "La ubicación de tu casa se queda en este teléfono. Vesta solo le dice a hestia si estás en casa o fuera."
           }
         },
         "fa": {
           "stringUnit": {
             "state": "translated",
-            "value": "موقعیت خانهٔ شما روی همین iPhone می‌ماند. Vesta فقط به hestia می‌گوید که در خانه هستید یا بیرون."
+            "value": "موقعیت خانهٔ شما روی همین تلفن می‌ماند. Vesta فقط به hestia می‌گوید که در خانه هستید یا بیرون."
           }
         },
         "fi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Kotisi sijainti pysyy tässä iPhonessa. Vesta kertoo hestialle vain, oletko kotona vai poissa."
+            "value": "Kotisi sijainti pysyy tässä puhelimessa. Vesta kertoo hestialle vain, oletko kotona vai poissa."
           }
         },
         "fil": {
           "stringUnit": {
             "state": "translated",
-            "value": "Nananatili sa iPhone na ito ang lokasyon ng bahay mo. Sinasabi lang ng Vesta sa hestia kung nasa bahay ka o wala."
+            "value": "Nananatili sa teleponong ito ang lokasyon ng bahay mo. Sinasabi lang ng Vesta sa hestia kung nasa bahay ka o wala."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "L’emplacement de votre domicile reste sur cet iPhone. Vesta indique seulement à hestia si vous êtes chez vous ou absent."
+            "value": "L’emplacement de votre domicile reste sur ce téléphone. Vesta indique seulement à hestia si vous êtes chez vous ou absent."
           }
         },
         "ga": {
           "stringUnit": {
             "state": "translated",
-            "value": "Fanann suíomh do bhaile ar an iPhone seo. Ní insíonn Vesta do hestia ach an bhfuil tú sa bhaile nó as baile."
+            "value": "Fanann suíomh do bhaile ar an bhfón seo. Ní insíonn Vesta do hestia ach an bhfuil tú sa bhaile nó as baile."
           }
         },
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "מיקום הבית שלך נשאר ב‑iPhone הזה. Vesta מדווחת ל‑hestia רק אם את/ה בבית או מחוץ לבית."
+            "value": "מיקום הבית שלך נשאר בטלפון הזה. Vesta מדווחת ל‑hestia רק אם את/ה בבית או מחוץ לבית."
           }
         },
         "hi": {
           "stringUnit": {
             "state": "translated",
-            "value": "आपके घर की लोकेशन इसी iPhone पर रहती है। Vesta hestia को सिर्फ़ यह बताता है कि आप घर पर हैं या बाहर।"
+            "value": "आपके घर की लोकेशन इसी फ़ोन पर रहती है। Vesta hestia को सिर्फ़ यह बताता है कि आप घर पर हैं या बाहर।"
           }
         },
         "hr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Lokacija vašeg doma ostaje na ovom iPhoneu. Vesta hestiji javlja samo jeste li kod kuće ili niste."
+            "value": "Lokacija vašeg doma ostaje na ovom telefonu. Vesta hestiji javlja samo jeste li kod kuće ili niste."
           }
         },
         "hu": {
           "stringUnit": {
             "state": "translated",
-            "value": "Az otthona helye ezen az iPhone-on marad. A Vesta csak azt jelzi a hestiának, hogy otthon van-e vagy távol."
+            "value": "Az otthona helye ezen a telefonon marad. A Vesta csak azt jelzi a hestiának, hogy otthon van-e vagy távol."
           }
         },
         "hy": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ձեր տան դիրքը մնում է այս iPhone-ում։ Vesta-ն hestia-ին հայտնում է միայն՝ տանն եք, թե ոչ։"
+            "value": "Ձեր տան դիրքը մնում է այս հեռախոսում։ Vesta-ն hestia-ին հայտնում է միայն՝ տանն եք, թե ոչ։"
           }
         },
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "Lokasi rumah Anda tetap di iPhone ini. Vesta hanya memberi tahu hestia apakah Anda di rumah atau pergi."
+            "value": "Lokasi rumah Anda tetap di ponsel ini. Vesta hanya memberi tahu hestia apakah Anda di rumah atau pergi."
           }
         },
         "is": {
           "stringUnit": {
             "state": "translated",
-            "value": "Staðsetning heimilisins helst á þessum iPhone. Vesta segir hestia aðeins hvort þú sért heima eða að heiman."
+            "value": "Staðsetning heimilisins helst á þessum síma. Vesta segir hestia aðeins hvort þú sért heima eða að heiman."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "La posizione di casa tua resta su questo iPhone. Vesta comunica a hestia solo se sei a casa o fuori."
+            "value": "La posizione di casa tua resta su questo telefono. Vesta comunica a hestia solo se sei a casa o fuori."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "自宅の位置はこのiPhoneにのみ保存されます。Vestaがhestiaに伝えるのは、在宅か不在かだけです。"
+            "value": "自宅の位置はこのスマートフォンにのみ保存されます。Vestaがhestiaに伝えるのは、在宅か不在かだけです。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "집 위치는 이 iPhone에만 저장됩니다. Vesta는 hestia에 집에 있는지 외출 중인지만 알립니다."
+            "value": "집 위치는 이 휴대폰에만 저장됩니다. Vesta는 hestia에 집에 있는지 외출 중인지만 알립니다."
           }
         },
         "lt": {
           "stringUnit": {
             "state": "translated",
-            "value": "Jūsų namų vieta lieka šiame „iPhone“. „Vesta“ hestiai praneša tik, ar esate namie, ar ne."
+            "value": "Jūsų namų vieta lieka šiame telefone. „Vesta“ hestiai praneša tik, ar esate namie, ar ne."
           }
         },
         "lv": {
           "stringUnit": {
             "state": "translated",
-            "value": "Jūsu māju atrašanās vieta paliek šajā iPhone. Vesta hestia paziņo tikai to, vai esat mājās vai prom."
+            "value": "Jūsu māju atrašanās vieta paliek šajā tālrunī. Vesta hestia paziņo tikai to, vai esat mājās vai prom."
           }
         },
         "ms": {
           "stringUnit": {
             "state": "translated",
-            "value": "Lokasi rumah anda kekal pada iPhone ini. Vesta hanya memberitahu hestia sama ada anda di rumah atau tiada."
+            "value": "Lokasi rumah anda kekal pada telefon ini. Vesta hanya memberitahu hestia sama ada anda di rumah atau tiada."
           }
         },
         "my": {
           "stringUnit": {
             "state": "translated",
-            "value": "သင့်အိမ်တည်နေရာသည် ဤ iPhone ပေါ်တွင်သာ ရှိနေပါသည်။ Vesta သည် hestia ကို သင် အိမ်တွင်ရှိမရှိကိုသာ ပြောပါသည်။"
+            "value": "သင့်အိမ်တည်နေရာသည် ဤဖုန်းပေါ်တွင်သာ ရှိနေပါသည်။ Vesta သည် hestia ကို သင် အိမ်တွင်ရှိမရှိကိုသာ ပြောပါသည်။"
           }
         },
         "nb": {
           "stringUnit": {
             "state": "translated",
-            "value": "Plasseringen til hjemmet ditt blir på denne iPhonen. Vesta forteller bare hestia om du er hjemme eller borte."
+            "value": "Plasseringen til hjemmet ditt blir på denne telefonen. Vesta forteller bare hestia om du er hjemme eller borte."
           }
         },
         "nl": {
           "stringUnit": {
             "state": "translated",
-            "value": "De locatie van je huis blijft op deze iPhone. Vesta laat hestia alleen weten of je thuis of weg bent."
+            "value": "De locatie van je huis blijft op deze telefoon. Vesta laat hestia alleen weten of je thuis of weg bent."
           }
         },
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Lokalizacja Twojego domu zostaje na tym iPhonie. Vesta przekazuje hestii tylko, czy jesteś w domu, czy poza nim."
+            "value": "Lokalizacja Twojego domu zostaje na tym telefonie. Vesta przekazuje hestii tylko, czy jesteś w domu, czy poza nim."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "A localização da sua casa fica neste iPhone. O Vesta só informa ao hestia se você está em casa ou fora."
+            "value": "A localização da sua casa fica neste telefone. O Vesta só informa ao hestia se você está em casa ou fora."
           }
         },
         "ro": {
           "stringUnit": {
             "state": "translated",
-            "value": "Locația casei tale rămâne pe acest iPhone. Vesta îi spune lui hestia doar dacă ești acasă sau plecat."
+            "value": "Locația casei tale rămâne pe acest telefon. Vesta îi spune lui hestia doar dacă ești acasă sau plecat."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Местоположение вашего дома остаётся на этом iPhone. Vesta сообщает hestia только, дома вы или нет."
+            "value": "Местоположение вашего дома остаётся на этом телефоне. Vesta сообщает hestia только, дома вы или нет."
           }
         },
         "sk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Poloha vášho domova zostáva v tomto iPhone. Vesta oznamuje hestii len to, či ste doma, alebo preč."
+            "value": "Poloha vášho domova zostáva v tomto telefóne. Vesta oznamuje hestii len to, či ste doma, alebo preč."
           }
         },
         "sq": {
           "stringUnit": {
             "state": "translated",
-            "value": "Vendndodhja e shtëpisë suaj mbetet në këtë iPhone. Vesta i tregon hestia-s vetëm nëse jeni në shtëpi apo jashtë."
+            "value": "Vendndodhja e shtëpisë suaj mbetet në këtë telefon. Vesta i tregon hestia-s vetëm nëse jeni në shtëpi apo jashtë."
           }
         },
         "sr-Latn": {
           "stringUnit": {
             "state": "translated",
-            "value": "Lokacija vašeg doma ostaje na ovom iPhone-u. Vesta hestiji javlja samo da li ste kod kuće ili ne."
+            "value": "Lokacija vašeg doma ostaje na ovom telefonu. Vesta hestiji javlja samo da li ste kod kuće ili ne."
           }
         },
         "sv": {
           "stringUnit": {
             "state": "translated",
-            "value": "Platsen för ditt hem stannar på den här iPhonen. Vesta berättar bara för hestia om du är hemma eller borta."
+            "value": "Platsen för ditt hem stannar på den här telefonen. Vesta berättar bara för hestia om du är hemma eller borta."
           }
         },
         "sw": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mahali pa nyumba yako hubaki kwenye iPhone hii. Vesta huiambia hestia tu kama uko nyumbani au haupo."
+            "value": "Mahali pa nyumba yako hubaki kwenye simu hii. Vesta huiambia hestia tu kama uko nyumbani au haupo."
           }
         },
         "th": {
           "stringUnit": {
             "state": "translated",
-            "value": "ตำแหน่งบ้านของคุณอยู่บน iPhone เครื่องนี้เท่านั้น Vesta บอก hestia เพียงว่าคุณอยู่บ้านหรือไม่อยู่"
+            "value": "ตำแหน่งบ้านของคุณอยู่บนโทรศัพท์เครื่องนี้เท่านั้น Vesta บอก hestia เพียงว่าคุณอยู่บ้านหรือไม่อยู่"
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Evinizin konumu bu iPhone'da kalır. Vesta, hestia'ya yalnızca evde mi yoksa dışarıda mı olduğunuzu söyler."
+            "value": "Evinizin konumu bu telefonda kalır. Vesta, hestia’ya yalnızca evde mi yoksa dışarıda mı olduğunuzu söyler."
           }
         },
         "uk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Розташування вашого дому залишається на цьому iPhone. Vesta повідомляє hestia лише, чи ви вдома, чи ні."
+            "value": "Розташування вашого дому залишається на цьому телефоні. Vesta повідомляє hestia лише, чи ви вдома, чи ні."
           }
         },
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Vị trí nhà bạn chỉ lưu trên iPhone này. Vesta chỉ cho hestia biết bạn đang ở nhà hay vắng nhà."
+            "value": "Vị trí nhà bạn chỉ lưu trên điện thoại này. Vesta chỉ cho hestia biết bạn đang ở nhà hay vắng nhà."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "你家的位置只保存在这台 iPhone 上。Vesta 只告诉 hestia 你在家还是离家。"
+            "value": "你家的位置只保存在这台手机上。Vesta 只告诉 hestia 你在家还是离家。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "你家的位置只會保留在這部 iPhone 上。Vesta 只會告訴 hestia 你在家還是離家。"
+            "value": "你家的位置只會保留在這部手機上。Vesta 只會告訴 hestia 你在家還是離家。"
           }
         }
       }

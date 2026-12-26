@@ -38,7 +38,7 @@ extension View {
     }
 
     func receiptNewDeviceAlert(app: AppState, enabled: Bool) -> some View {
-        alert("This iPhone was paired as a new device.", isPresented: Binding(
+        alert("This phone was paired as a new device.", isPresented: Binding(
             get: { enabled && app.receiptPairing.showNewDeviceAlert },
             set: { if !$0 { app.receiptPairing.dismissNewDeviceAlert() } }
         )) {
@@ -63,7 +63,7 @@ struct ReceiptPairingView: View {
                     switch app.receiptPairingAction {
                     case .pair:
                         Button { submit() } label: {
-                            if app.receiptPairing.status == .notPaired { Text("Pair iPhone") }
+                            if app.receiptPairing.status == .notPaired { Text("Pair phone") }
                             else { Text("Pair again") }
                         }
                     case .signIn:
@@ -79,7 +79,7 @@ struct ReceiptPairingView: View {
             }
             .scrollContentBackground(.hidden)
             .background(Theme.background)
-            .navigationTitle(app.receiptPairing.status == .notPaired ? Text("Pair iPhone") : Text("Pair again"))
+            .navigationTitle(app.receiptPairing.status == .notPaired ? Text("Pair phone") : Text("Pair again"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
