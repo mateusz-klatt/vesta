@@ -1580,8 +1580,11 @@ final class BudgetStoreTests: XCTestCase {
         let overviews = Counter()
         let gate = BudgetResponseGate()
         let store = store(MockBudgetAPI(overview: { period, currency in
-            if await overviews.next() == 1 { throw BudgetError.failed }
-            await gate.wait()
+            switch await overviews.next() {
+            case 1: throw BudgetError.failed
+            case 2: await gate.wait()
+            default: break
+            }
             return BudgetFixtures.overview(period: period, currency: currency ?? "PLN")
         }))
         await store.load()
