@@ -650,10 +650,6 @@ final class AppState {
         guard phase == .ready, let session = sessionStore.currentSnapshot(),
               let prior = receiptPairing.pendingEndedPresenceOnlyOptOut(for: session),
               !receiptPairing.isBusy else { return }
-        guard isPresenceOnlyAccount(capabilities: capabilities, features: serverFeatures) else {
-            receiptPairing.clearEndedPresenceOnlyToken(for: session)
-            return
-        }
         let generation = sessionGeneration
         let lifecycle = lifecycleGeneration
         let authRevision = receiptPairing.authorizationRevision
@@ -1855,7 +1851,7 @@ final class AppState {
             return false
         }
         let capturedSession = sessionGeneration
-        if presenceOnly, receiptPairing.pendingEndedPresenceOnlyOptOut(for: session) != nil {
+        if receiptPairing.pendingEndedPresenceOnlyOptOut(for: session) != nil {
             await dropEndedPresenceOnlyOptOutIfNeeded(startPendingPair: false)
             guard receiptPairing.pendingEndedPresenceOnlyOptOut(for: session) == nil,
                   capturedSession == sessionGeneration, session == sessionStore.currentSnapshot(),

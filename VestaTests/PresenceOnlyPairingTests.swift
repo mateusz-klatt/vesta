@@ -349,6 +349,7 @@ private actor POWithdrawingAPI: PresenceWithdrawingAPI {
 private final class POLocation: PresenceLocationProviding {
     var authorization: PresenceLocationAuthorization = .always
     var monitoredHome: HomeLocation? = poHome
+    var stateAnswer: ReportedPresence?
     var onEvent: (@MainActor (PresenceLocationEvent) -> Void)?
 
     func setAuthorization(_ auth: PresenceLocationAuthorization) {
@@ -361,7 +362,9 @@ private final class POLocation: PresenceLocationProviding {
     func currentLocation() async throws -> HomeLocation { poHome }
     func startMonitoring(home: HomeLocation, radius: Double) { monitoredHome = home }
     func stopMonitoring() { monitoredHome = nil }
-    func requestState() {}
+    func requestState() {
+        if let stateAnswer { onEvent?(.determined(stateAnswer)) }
+    }
 }
 
 @MainActor
@@ -879,7 +882,10 @@ final class PresenceOnlyPairingTests: XCTestCase {
             await h.pairingAPI.enqueue([.success(reply)])
             _ = try await h.app.pairReceiptsByExchange()
             let calls = await h.pairingAPI.exchangeCalls
-            XCTAssertEqual(calls.first?.contractVersion, nil, "\(name) must keep default contract header")
+            XCTAssertEqual(calls.count, 2, "\(name) must send automatic + manual exchange")
+            for call in calls {
+                XCTAssertNil(call.contractVersion, "\(name) must keep default contract header")
+            }
             let probeCount = await h.api.presenceOnlyProbeCount
             XCTAssertEqual(probeCount, 0, "\(name) must never probe 0.133.0")
         }
@@ -905,7 +911,8 @@ final class PresenceOnlyPairingTests: XCTestCase {
         ])
         await renewalHarness.app.connect()
         let renewalCalls = await renewalHarness.pairingAPI.exchangeCalls
-        XCTAssertEqual(renewalCalls.first?.contractVersion, DeviceRenewalContract.version)
+        XCTAssertEqual(renewalCalls.count, 1)
+        XCTAssertEqual(try XCTUnwrap(renewalCalls.first).contractVersion, DeviceRenewalContract.version)
         let renewal0126 = await renewalHarness.api.renewalRetryProbeCount
         let renewal0133 = await renewalHarness.api.presenceOnlyProbeCount
         XCTAssertGreaterThanOrEqual(renewal0126, 1)
@@ -1416,6 +1423,149 @@ final class PresenceOnlyPairingTests: XCTestCase {
         await coldConnect.value
         XCTAssertNil(cold.tokens.base.load())
         XCTAssertEqual(cold.tokens.base.loadRollbackQuarantine().map(\.credential.token), ["hdt1.synthetic-cold-fail"])
+
+        // Cold start of a paired presence-only phone pauses while waiting on capabilities, then reports exactly once
+        // after 0.133.0 is confirmed.
+        let wakeToken = Self.storedToken("hdt1.synthetic-wake", tokenID: "slot-wake")
+        let wake = try await makeHarness(token: wakeToken, enabled: true, connect: false)
+        await wake.api.armCapabilitiesGate()
+        let wakeConnect = Task { await wake.app.connect() }
+        await wake.api.waitForCapabilities()
+        wake.app.presence.handle(.exited)
+        let wakeWhileHeld = await wake.reporterAPI.calls
+        XCTAssertTrue(wakeWhileHeld.isEmpty, "Reporting must stay paused until 0.133.0 is confirmed")
+
+        await wake.reporterAPI.resetSignal()
+        wake.location.stateAnswer = .away
+        await wake.api.releaseCapabilities()
+        await wakeConnect.value
+        await wake.reporterAPI.waitForReport()
+        let wakeReports = await wake.reporterAPI.calls
+        XCTAssertEqual(wakeReports.map(\.state), [.away])
+        XCTAssertEqual(wakeReports.count, 1)
+    }
+
+    func testFormerDelegateLateReboundRotationIsRevokedOnSignOutAndSwitch() async throws {
+        let formerToken = Self.storedToken(
+            "hdt1.synthetic-former-late", tokenID: "slot-fl",
+            actor: "alice", owner: "former-owner", ownerKey: poForeignOwnerKey,
+            scope: .device, permissions: [Permission.budgetView.rawValue, Permission.presenceReport.rawValue]
+        )
+
+        // Sign-out while former-delegate re-bound rotation is in flight.
+        let outH = try await makeHarness(
+            actor: "alice",
+            capabilities: Capabilities(user: "alice", installation: [.presenceReport]),
+            token: formerToken,
+            enabled: true
+        )
+        await outH.pairingAPI.enqueue([
+            .success(Self.exchangedToken("hdt1.synthetic-fl-out", tokenID: "slot-fl",
+                                         actor: "alice", owner: "alice", ownerKey: poOwnerKey,
+                                         scope: .receipts, permissions: [Permission.presenceReport.rawValue])),
+        ])
+        await outH.pairingAPI.armExchangeGate()
+        await outH.pairingAPI.resetRevokeFinished()
+        let outPair = Task { try? await outH.app.pairReceiptsByExchange() }
+        await outH.pairingAPI.waitForExchange()
+        _ = await outH.app.signOut()
+        await outH.pairingAPI.releaseExchange()
+        await outPair.value
+        await outH.pairingAPI.waitForRevokeFinished()
+        XCTAssertNil(outH.tokens.base.load())
+        let outRevoked = await outH.pairingAPI.revokedTokens
+        XCTAssertTrue(outRevoked.contains("hdt1.synthetic-fl-out"))
+
+        // Account switch while former-delegate re-bound rotation is in flight.
+        let switchH = try await makeHarness(
+            actor: "alice",
+            capabilities: Capabilities(user: "alice", installation: [.presenceReport]),
+            token: formerToken,
+            enabled: true
+        )
+        await switchH.pairingAPI.enqueue([
+            .success(Self.exchangedToken("hdt1.synthetic-fl-switch", tokenID: "slot-fl",
+                                         actor: "alice", owner: "alice", ownerKey: poOwnerKey,
+                                         scope: .receipts, permissions: [Permission.presenceReport.rawValue])),
+        ])
+        await switchH.pairingAPI.armExchangeGate()
+        await switchH.pairingAPI.resetRevokeFinished()
+        let switchPair = Task { try? await switchH.app.pairReceiptsByExchange() }
+        await switchH.pairingAPI.waitForExchange()
+        await switchH.api.setCapabilities(Capabilities(user: "bob", installation: []))
+        await switchH.app.login(user: "bob", password: "pw")
+        await switchH.pairingAPI.releaseExchange()
+        await switchPair.value
+        await switchH.pairingAPI.waitForRevokeFinished()
+        XCTAssertEqual(switchH.session.currentSnapshot()?.actor, "bob")
+        XCTAssertNil(switchH.tokens.base.load())
+        let switchRevoked = await switchH.pairingAPI.revokedTokens
+        XCTAssertTrue(switchRevoked.contains("hdt1.synthetic-fl-switch"))
+    }
+
+    func testOptOutPendingRunsDropEvenAfterAccountGainsReceiptsGrant() async throws {
+        let ended = Self.storedToken("hdt1.synthetic-ended-gain", tokenID: "slot-eg", retired: true)
+        let h = try await makeHarness(token: ended, enabled: true, connect: false)
+        await h.pairingAPI.enqueue([
+            .failure(.http(status: 503, code: "auth_unavailable")), // initial renewal
+            .failure(.http(status: 503, code: "auth_unavailable")), // offline opt-out drop
+            .success(Self.exchangedToken("hdt1.synthetic-eg-unexpected", tokenID: "slot-eg-2",
+                                         owner: "budget-owner", ownerKey: poForeignOwnerKey, scope: .receipts,
+                                         permissions: [Permission.budgetReceiptsAdd.rawValue])), // 200 on drop after grant gain
+            .success(Self.exchangedToken("hdt1.synthetic-eg-paired", tokenID: "slot-eg-3",
+                                         owner: "budget-owner", ownerKey: poForeignOwnerKey, scope: .receipts,
+                                         permissions: [Permission.budgetReceiptsAdd.rawValue])), // ordinary pairing after drop
+        ])
+        await h.app.connect()
+        await h.pairingAPI.resetExchangeFinished()
+        h.app.setPresenceEnabled(false)
+        await h.pairingAPI.waitForExchangeFinished()
+        await waitUntilNotBusy(h.app.receiptPairing)
+        XCTAssertEqual(h.tokens.base.load()?.optOutPending, true)
+
+        // Account now gains receipts; foreground must send the 0.133.0 drop first, revoke the 200, clear prior, then pair.
+        await h.api.setFeatures(Self.baseWithExchangeFeatures)
+        await h.api.setCapabilities(Self.receiptsOnlyCapabilities)
+        await h.pairingAPI.resetRevokeFinished()
+        h.tokens.resetSignals()
+        h.app.enterForeground()
+        await h.pairingAPI.waitForRevokeFinished()
+        await h.tokens.savedSignal.wait()
+
+        let calls = await h.pairingAPI.exchangeCalls
+        XCTAssertEqual(calls.map(\.presenceOptIn), [true, false, false, false])
+        XCTAssertEqual(calls[2].priorToken, "hdt1.synthetic-ended-gain")
+        XCTAssertEqual(calls[2].contractVersion, PresenceOnlyExchangeContract.version)
+        XCTAssertNil(calls[3].priorToken)
+        let revoked = await h.pairingAPI.revokedTokens
+        XCTAssertTrue(revoked.contains("hdt1.synthetic-eg-unexpected"))
+        XCTAssertEqual(h.tokens.base.load()?.credential.token, "hdt1.synthetic-eg-paired")
+    }
+
+    func testPresenceOnlyRenewalForbiddenClearsOnceMarksRemovedAndCanReenable() async throws {
+        let ended = Self.storedToken("hdt1.synthetic-ended-403", tokenID: "slot-e403", retired: true)
+        let h = try await makeHarness(token: ended, enabled: true, connect: false)
+        await h.pairingAPI.enqueue([.failure(.http(status: 403, code: "budget_forbidden"))])
+        await h.app.connect()
+
+        XCTAssertNil(h.tokens.base.load())
+        XCTAssertEqual(h.app.receiptPairing.status, .notPaired)
+        XCTAssertTrue(h.app.presence.isRemoved)
+        let callsAfterFirst = await h.pairingAPI.exchangeCalls
+        XCTAssertEqual(callsAfterFirst.count, 1)
+
+        // Two foregrounds must not send another renewal request.
+        h.app.enterForeground()
+        await h.app.refresh()
+        let callsAfterTwo = await h.pairingAPI.exchangeCalls
+        XCTAssertEqual(callsAfterTwo.count, 1)
+
+        // Turning reporting off and on again clears removed and can re-enable.
+        h.app.setPresenceEnabled(false)
+        h.app.setPresenceEnabled(true)
+        await h.app.setPresenceHome()
+        XCTAssertTrue(h.app.presence.isEnabled)
+        XCTAssertFalse(h.app.presence.isRemoved)
     }
 
     func testPresenceOnlyRetiredPriorInvalidClearsWithoutPresenceOptInFalse() async throws {

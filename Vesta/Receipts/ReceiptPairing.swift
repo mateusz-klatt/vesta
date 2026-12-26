@@ -994,7 +994,13 @@ extension ReceiptPairing {
                 guard isCurrentExchange(session, revision: revision), try store.load() == expectedActive else {
                     throw CancellationError()
                 }
-                if case .http(409, "device_token_prior_invalid") = error as? DeviceExchangeError {
+                let isPriorInvalid: Bool
+                switch error as? DeviceExchangeError {
+                case .http(409, "device_token_prior_invalid"): isPriorInvalid = true
+                case .http(403, "budget_forbidden") where presenceOnly: isPriorInvalid = true
+                default: isPriorInvalid = false
+                }
+                if isPriorInvalid {
                     pendingRetiredPrior = nil
                     if Self.carriesPresence(retiredPrior) { onPresenceDropped(retiredPrior) }
                     if expectedActive?.retired == true { try store.clear() }
@@ -1180,7 +1186,8 @@ extension ReceiptPairing {
                   try matchesActiveSlot(active, retaining: replacement) else {
                 try quarantineUntrusted(replacement)
                 if endedSessions.contains(session), Self.carriesPresence(replacement),
-                   validReplacement(replacement, for: record) {
+                   validReplacement(replacement, for: record, presenceOnly: presenceOnly,
+                                    requireLivePresenceGrant: false) {
                     // hestia committed a presence rotation after sign-out: revoke exactly the replacement it
                     // issued, so the device does not stay in the quorum. Other late rotations keep the journal
                     // for recovery when that account signs in again.
