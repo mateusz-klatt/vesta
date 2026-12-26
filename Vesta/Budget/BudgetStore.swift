@@ -18,8 +18,17 @@ final class BudgetStore {
     enum Balances: Equatable {
         /// An earlier month, no accounts, or a hestia that doesn't offer them.
         case hidden
+        case loading
         case failed
         case loaded(BudgetMoney)
+    }
+
+    /// Independent load state for each native analytics card so one failure leaves the others usable.
+    enum SectionState<Value: Equatable & Sendable>: Equatable, Sendable {
+        case idle
+        case loading
+        case loaded(Value)
+        case failed(BudgetError)
     }
 
     private struct TransactionQuery: Equatable {
@@ -41,6 +50,9 @@ final class BudgetStore {
     private let now: Date
     let access: BudgetAccess?
     private var generation = 0
+    private var overviewRetryID = 0
+    private var categoriesRetryID = 0
+    private var chartsRetryID = 0
     private var activeTask: Task<Void, Never>?
     private var activeQuery: TransactionQuery?
 
@@ -51,10 +63,25 @@ final class BudgetStore {
     private(set) var availableCurrencies: [String] = []
     private(set) var categoryID: String?
     private(set) var overview: BudgetMonthly?
-    private(set) var analyticsOverview: BudgetOverview?
-    private(set) var categoryCatalog: [BudgetCategoryDefinition] = []
-    private(set) var chartSeries: BudgetChartSeries?
+    private(set) var overviewState: SectionState<BudgetOverview> = .idle
+    private(set) var categoriesState: SectionState<[BudgetCategoryDefinition]> = .idle
+    private(set) var chartsState: SectionState<BudgetChartSeries?> = .idle
     private(set) var balances: Balances = .hidden
+
+    var analyticsOverview: BudgetOverview? {
+        if case .loaded(let value) = overviewState { return value }
+        return nil
+    }
+
+    var categoryCatalog: [BudgetCategoryDefinition] {
+        if case .loaded(let value) = categoriesState { return value }
+        return []
+    }
+
+    var chartSeries: BudgetChartSeries? {
+        if case .loaded(let value) = chartsState { return value }
+        return nil
+    }
     private(set) var transactions: [BudgetTransaction] = []
     private(set) var filteredTotal = 0
     private(set) var nextCursor: String?
@@ -162,9 +189,9 @@ final class BudgetStore {
         activeQuery = nil
         if !keepContent {
             overview = nil
-            analyticsOverview = nil
-            categoryCatalog = []
-            chartSeries = nil
+            overviewState = .idle
+            categoriesState = .idle
+            chartsState = .idle
             balances = .hidden
             transactions = []
             filteredTotal = 0
@@ -174,7 +201,7 @@ final class BudgetStore {
             failure = nil
         }
         await runReservedTask(generation: requestGeneration) { [weak self] in
-            await self?.performReload(requestGeneration: requestGeneration)
+            await self?.performReload(requestGeneration: requestGeneration, keepContent: keepContent)
         }
     }
 
@@ -199,15 +226,18 @@ final class BudgetStore {
 
     private func cancelWork() {
         generation += 1
+        overviewRetryID += 1
+        categoriesRetryID += 1
+        chartsRetryID += 1
         activeTask?.cancel()
         activeTask = nil
     }
 
     private func wipeData() {
         overview = nil
-        analyticsOverview = nil
-        categoryCatalog = []
-        chartSeries = nil
+        overviewState = .idle
+        categoriesState = .idle
+        chartsState = .idle
         balances = .hidden
         transactions = []
         filteredTotal = 0
@@ -220,7 +250,7 @@ final class BudgetStore {
         serverCurrentMonth = nil
     }
 
-    private func performReload(requestGeneration: Int) async {
+    private func performReload(requestGeneration: Int, keepContent: Bool) async {
         guard !isTerminal, requestGeneration == generation else { return }
         let requestedPeriod = period
         let requestedCurrency = currency
@@ -239,12 +269,19 @@ final class BudgetStore {
                 categoryID: query.categoryID, cursor: nil, limit: query.limit
             )
             guard !isTerminal, requestGeneration == generation else { return }
+            let isCurrentMonth = query.period == (Self.validPeriod(monthlyResult.currentMonth) ?? maxPeriod)
+            applyLoaded(monthly: monthlyResult, page: pageResult, resolvedPeriod: resolvedPeriod, query: query)
+            if !keepContent {
+                overviewState = .loading
+                categoriesState = .loading
+                chartsState = .loading
+                balances = isCurrentMonth ? .loading : .hidden
+            }
             let native = try await loadNativeAnalytics(
                 period: query.period, currency: query.currency, currentMonth: monthlyResult.currentMonth
             )
             guard !isTerminal, requestGeneration == generation else { return }
             apply(native)
-            applyLoaded(monthly: monthlyResult, page: pageResult, resolvedPeriod: resolvedPeriod, query: query)
             isLoading = false
             isRefreshing = false
         } catch {
@@ -257,19 +294,33 @@ final class BudgetStore {
     }
 
     private struct NativeAnalytics {
-        let overview: BudgetOverview
-        let categories: [BudgetCategoryDefinition]
-        let charts: BudgetChartSeries?
+        let overview: SectionState<BudgetOverview>
+        let categories: SectionState<[BudgetCategoryDefinition]>
+        let charts: SectionState<BudgetChartSeries?>
         let balances: Balances
     }
 
     private func loadNativeAnalytics(period: String, currency: String, currentMonth: String?) async throws -> NativeAnalytics {
         let isCurrentMonth = period == Self.validPeriod(currentMonth) ?? maxPeriod
-        async let overview = api.overview(period: period, currency: currency)
-        async let categories = api.categories()
-        async let charts = api.charts(period: period, currency: currency, history: 6)
+        async let overview = loadSection { try await self.api.overview(period: period, currency: currency) }
+        async let categories = loadSection { try await self.api.categories() }
+        async let charts = loadSection { try await self.api.charts(period: period, currency: currency, history: 6) }
         async let balances = loadBalances(isCurrentMonth: isCurrentMonth)
         return try await NativeAnalytics(overview: overview, categories: categories, charts: charts, balances: balances)
+    }
+
+    private func loadSection<Value: Equatable & Sendable>(
+        _ fetch: () async throws -> Value
+    ) async throws -> SectionState<Value> {
+        do {
+            return .loaded(try await fetch())
+        } catch where Self.isCancellation(error) {
+            throw error
+        } catch {
+            let wrapped = BudgetError.wrap(error)
+            if Self.isAuthDenial(wrapped) { throw wrapped }
+            return .failed(wrapped)
+        }
     }
 
     private func loadBalances(isCurrentMonth: Bool) async throws -> Balances {
@@ -286,10 +337,70 @@ final class BudgetStore {
     }
 
     private func apply(_ native: NativeAnalytics) {
-        analyticsOverview = native.overview
-        categoryCatalog = native.categories
-        chartSeries = native.charts
+        overviewState = native.overview
+        categoriesState = native.categories
+        chartsState = native.charts
         balances = native.balances
+    }
+
+    func retryOverview() async {
+        guard !isTerminal, let query = activeQuery, overviewState != .loading else { return }
+        let requestGeneration = generation
+        overviewRetryID += 1
+        let token = overviewRetryID
+        overviewState = .loading
+        do {
+            let result = try await loadSection { try await self.api.overview(period: query.period, currency: query.currency) }
+            guard !isTerminal, requestGeneration == generation, overviewRetryID == token else { return }
+            overviewState = result
+        } catch {
+            guard !isTerminal, requestGeneration == generation, overviewRetryID == token else { return }
+            if Self.isCancellation(error) { return }
+            publish(BudgetError.wrap(error))
+        }
+    }
+
+    func retryCategories() async {
+        guard !isTerminal, activeQuery != nil, categoriesState != .loading else { return }
+        let requestGeneration = generation
+        categoriesRetryID += 1
+        let token = categoriesRetryID
+        categoriesState = .loading
+        do {
+            let result = try await loadSection { try await self.api.categories() }
+            guard !isTerminal, requestGeneration == generation, categoriesRetryID == token else { return }
+            categoriesState = result
+        } catch {
+            guard !isTerminal, requestGeneration == generation, categoriesRetryID == token else { return }
+            if Self.isCancellation(error) { return }
+            publish(BudgetError.wrap(error))
+        }
+    }
+
+    func retryCharts() async {
+        guard !isTerminal, let query = activeQuery, chartsState != .loading else { return }
+        let requestGeneration = generation
+        chartsRetryID += 1
+        let token = chartsRetryID
+        chartsState = .loading
+        do {
+            let result = try await loadSection {
+                try await self.api.charts(period: query.period, currency: query.currency, history: 6)
+            }
+            guard !isTerminal, requestGeneration == generation, chartsRetryID == token else { return }
+            chartsState = result
+        } catch {
+            guard !isTerminal, requestGeneration == generation, chartsRetryID == token else { return }
+            if Self.isCancellation(error) { return }
+            publish(BudgetError.wrap(error))
+        }
+    }
+
+    private static func isAuthDenial(_ error: BudgetError) -> Bool {
+        switch error {
+        case .unauthorized, .expiredDeviceToken, .revokedDeviceToken, .invalidDeviceToken, .forbidden: true
+        case .unavailable, .staleCursor, .failed: false
+        }
     }
 
     private func performLoadMore(cursor: String, query: TransactionQuery, requestGeneration: Int) async {
