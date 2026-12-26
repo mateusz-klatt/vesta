@@ -181,6 +181,35 @@ final class BlindStateTests: XCTestCase {
         XCTAssertEqual(BlindState.from(percent: 140), .raised)
         XCTAssertEqual(BlindState.from(percent: 42), .partial(42))
     }
+
+    func testFormatPercentRespectsLocale() {
+        XCTAssertEqual(BlindState.formatPercent(50, locale: Locale(identifier: "en_US")), "50%")
+        XCTAssertEqual(
+            BlindState.formatPercent(50, locale: Locale(identifier: "de_DE")),
+            (0.5).formatted(.percent.precision(.fractionLength(0)).locale(Locale(identifier: "de_DE")))
+        )
+    }
+
+    func testKlimaStatusAccessibilityValue() {
+        XCTAssertEqual(
+            KlimaControls.statusAccessibilityValue(
+                power: false, modeLabel: "Cool", formattedTemp: "22°C", onLabel: "On", offLabel: "Off"
+            ),
+            "Off"
+        )
+        XCTAssertEqual(
+            KlimaControls.statusAccessibilityValue(
+                power: true, modeLabel: "Cool", formattedTemp: "22°C", onLabel: "On", offLabel: "Off"
+            ),
+            "On · Cool · 22°C"
+        )
+        XCTAssertEqual(
+            KlimaControls.statusAccessibilityValue(
+                power: true, modeLabel: nil, formattedTemp: nil, onLabel: "On", offLabel: "Off"
+            ),
+            "On"
+        )
+    }
 }
 
 final class GangsTests: XCTestCase {

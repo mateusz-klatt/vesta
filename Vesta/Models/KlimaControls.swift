@@ -51,4 +51,15 @@ struct KlimaControls: Equatable, Sendable {
         }
         return setButton(mode: String(program[..<split]), temp: temp) == button
     }
+
+    static func statusAccessibilityValue(
+        power: Bool,
+        modeLabel: String?,
+        formattedTemp: String?,
+        onLabel: String,
+        offLabel: String
+    ) -> String {
+        guard power else { return offLabel }
+        return [onLabel, modeLabel, formattedTemp].compactMap { $0 }.joined(separator: " · ")
+    }
 }

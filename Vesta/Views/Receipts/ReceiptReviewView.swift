@@ -340,11 +340,17 @@ private struct ReceiptReviewRow: View {
 struct ReceiptLinkIndicator: View {
     let transaction: BudgetReceiptLinkedTransactionWire?
 
-    var text: String? {
+    var accessibilityDetails: String? {
         guard let transaction else { return nil }
         let amount = [transaction.amount, transaction.currency].compactMap { $0 }.joined(separator: " ")
         let details = [transaction.bookingDate ?? "", amount].filter { !$0.isEmpty }.joined(separator: " · ")
-        return details.isEmpty ? "🏦" : "🏦 \(details)"
+        return details.isEmpty ? nil : details
+    }
+
+    var text: String? {
+        guard transaction != nil else { return nil }
+        guard let details = accessibilityDetails else { return "🏦" }
+        return "🏦 \(details)"
     }
 
     var body: some View {
@@ -352,6 +358,9 @@ struct ReceiptLinkIndicator: View {
             Text(verbatim: text)
                 .font(.caption)
                 .foregroundStyle(Theme.textSecondary)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Linked transaction")
+                .accessibilityValue(Text(verbatim: accessibilityDetails ?? ""))
         }
     }
 }

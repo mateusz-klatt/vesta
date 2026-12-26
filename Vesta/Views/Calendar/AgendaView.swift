@@ -76,11 +76,15 @@ struct AgendaView: View {
         case .unavailable:
             ContentUnavailableView("Calendars are unavailable right now", systemImage: "exclamationmark.triangle")
         case .failed(let message):
-            ContentUnavailableView(
-                "Couldn’t load agenda",
-                systemImage: "exclamationmark.triangle",
-                description: Text(verbatim: message)
-            )
+            ContentUnavailableView {
+                Label("Couldn’t load agenda", systemImage: "exclamationmark.triangle")
+            } description: {
+                Text(verbatim: message)
+            } actions: {
+                Button("Try again") {
+                    Task { await store.load() }
+                }
+            }
         }
     }
 }

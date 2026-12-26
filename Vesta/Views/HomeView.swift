@@ -270,6 +270,7 @@ struct HomeView: View {
 
 private struct GlobalsHeader: View {
     @Environment(AppState.self) private var app
+    @Environment(\.locale) private var locale
     let globals: Globals
 
     var body: some View {
@@ -296,7 +297,8 @@ private struct GlobalsHeader: View {
                                 .accessibilityLabel("Outdoor")
                                 .accessibilityValue(Text(verbatim: outdoor))
                             if let hum = globals.outdoorHumidity {
-                                Text(verbatim: "\(Int(hum))%").foregroundStyle(Theme.textSecondary)
+                                Text(verbatim: BlindState.formatPercent(Int(hum), locale: locale))
+                                    .foregroundStyle(Theme.textSecondary)
                             }
                         }
                         // Local 433 feeder: temp + humidity share one battery.
@@ -401,6 +403,7 @@ private struct FreshnessBadge: View {
 
 private struct KlimaCard: View {
     @Environment(AppState.self) private var app
+    @Environment(\.locale) private var locale
     let klima: Components.Schemas.Klima
     let state: Components.Schemas.KlimaState?
 
@@ -419,7 +422,10 @@ private struct KlimaCard: View {
             HStack {
                 Label("Air conditioning", systemImage: "wind").font(.headline)
                 Spacer()
-                Text(verbatim: pictogram).foregroundStyle(Theme.textSecondary)
+                Text(verbatim: pictogram)
+                    .foregroundStyle(Theme.textSecondary)
+                    .accessibilityLabel("Air conditioning")
+                    .accessibilityValue(Text(verbatim: accessibilityStatus))
             }
             Picker("Mode", selection: $mode) {
                 ForEach(modes, id: \.self) { Text(modeLabel($0)).tag($0) }
@@ -465,6 +471,22 @@ private struct KlimaCard: View {
         let icon = ["cool": "❄️", "heat": "🔥", "auto": "🔄", "dry": "💧", "fan": "🌀"][state.mode ?? ""] ?? "❄️"
         if let t = state.temp { return "\(icon) \(app.formatSetpoint(t))" }
         return icon
+    }
+
+    private var accessibilityStatus: String {
+        let modeText = state?.mode.map { mode in
+            var resource = modeLabel(mode)
+            resource.locale = locale
+            return String(localized: resource)
+        }
+        let tempText = state?.temp.map { app.formatSetpoint($0) }
+        return KlimaControls.statusAccessibilityValue(
+            power: state?.power == true,
+            modeLabel: modeText,
+            formattedTemp: tempText,
+            onLabel: String(localized: "On", locale: locale),
+            offLabel: String(localized: "Off", locale: locale)
+        )
     }
 
     private func modeLabel(_ mode: String) -> LocalizedStringResource {
@@ -517,6 +539,7 @@ private struct WholeHomeCard: View {
 /// The handle live-tracks the average reported position, mirroring the per-room row.
 private struct AllBlindsSlider: View {
     @Environment(AppState.self) private var app
+    @Environment(\.locale) private var locale
     @State private var percent: Double
     @State private var commands = SliderCommands()
 
@@ -558,7 +581,9 @@ private struct AllBlindsSlider: View {
     // Show the live handle % while dragging; otherwise the reported average, or a dash
     // when no blind reports a position (never a fabricated "50 %").
     private var readout: String {
-        if commands.isEditing || app.averageBlindPercent != nil { return "\(Int(percent))%" }
+        if commands.isEditing || app.averageBlindPercent != nil {
+            return BlindState.formatPercent(Int(percent), locale: locale)
+        }
         return "—"
     }
 }
@@ -668,6 +693,7 @@ private struct SwitchRow: View {
 
 private struct BlindRow: View {
     @Environment(AppState.self) private var app
+    @Environment(\.locale) private var locale
     let item: IdentifiedDevice
     @State private var percent: Double
     @State private var commands = SliderCommands()
@@ -721,7 +747,7 @@ private struct BlindRow: View {
         switch BlindState.from(percent: Int(percent)) {
         case .lowered: return Text("Lowered")
         case .raised: return Text("Raised")
-        case .partial(let p): return Text(verbatim: "\(p)%")
+        case .partial(let p): return Text(verbatim: BlindState.formatPercent(p, locale: locale))
         }
     }
 }
