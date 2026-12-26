@@ -129,7 +129,7 @@ private actor POHestiaAPI: HestiaAPI {
     }
 
     @discardableResult
-    func remoteLogout(token: String, origin: URL) async -> LogoutOutcome { .completed }
+    func remoteLogout(token: String, origin: URL) async -> LogoutOutcome { .revoked }
 
     func setSwitch(node: Int, on: Bool, endpoint: Int?) async throws {}
     func setCover(node: Int, value: Int) async throws {}
@@ -354,13 +354,13 @@ final class PresenceOnlyPairingTests: XCTestCase {
         delegatedBudget: .init(permissions: [.budgetView], canView: true, canUseReceipts: false)
     )
 
-    static func exchangedToken(
+    nonisolated static func exchangedToken(
         _ token: String,
         tokenID: String = "slot-1",
         actor: String = "member",
         owner: String? = nil,
         ownerKey: String = poOwnerKey,
-        scope: Components.Schemas.AuthDeviceTokenResult.ScopePayload = .receipts,
+        scope: DeviceTokenScope = .receipts,
         permissions: [String] = [Permission.presenceReport.rawValue]
     ) -> ExchangedDeviceToken {
         ExchangedDeviceToken(
@@ -379,7 +379,7 @@ final class PresenceOnlyPairingTests: XCTestCase {
         actor: String = "member",
         owner: String? = nil,
         ownerKey: String = poOwnerKey,
-        scope: Components.Schemas.AuthDeviceTokenResult.ScopePayload = .receipts,
+        scope: DeviceTokenScope = .receipts,
         permissions: [String] = [Permission.presenceReport.rawValue],
         retired: Bool? = nil,
         renewalPrior: StoredDeviceRenewalPrior? = nil
@@ -846,7 +846,8 @@ final class PresenceOnlyPairingTests: XCTestCase {
     }
 
     func testPermissionChangesDoNotLoopAndManagerRemovalDoesNotReenroll() async throws {
-        // Gains own budget later: no rotation loop, offers Unpair rather than rotating Pair again.
+        // Gains own budget later: not paired for receipts/budget (no scan button), presence keeps working,
+        // no rotation loop, offers Unpair rather than rotating Pair again.
         let poToken = Self.storedToken("hdt1.synthetic-upgrade", tokenID: "slot-up")
         let upgraded = try await makeHarness(
             features: Self.baseWithExchangeFeatures,
@@ -854,12 +855,57 @@ final class PresenceOnlyPairingTests: XCTestCase {
             token: poToken,
             enabled: true
         )
+        XCTAssertEqual(upgraded.app.receiptPairing.status, .notPaired)
+        XCTAssertFalse(upgraded.app.canCaptureReceipt)
+        XCTAssertNotNil(upgraded.app.receiptPairing.presenceCredential(for: upgraded.session.currentSnapshot()))
         XCTAssertFalse(upgraded.app.offersRotatingDevicePair)
         await upgraded.app.refresh()
         let upgradeCalls = await upgraded.pairingAPI.exchangeCalls
         XCTAssertTrue(upgradeCalls.isEmpty, "Presence-only token must not loop rotating for own budget")
 
-        // Gains delegated budget later: notice guides unpair+pair, no rotation loop.
+        // Manual upgrade while Always is temporarily missing refuses instead of silently dropping presence.report.
+        upgraded.location.authorization = .whenInUse
+        upgraded.app.presence.refresh()
+        let refusedUpgrade = try await upgraded.app.pairReceiptsByExchange()
+        XCTAssertFalse(refusedUpgrade)
+        XCTAssertEqual(upgraded.tokens.base.load()?.credential.token, "hdt1.synthetic-upgrade")
+
+        // Once Always is granted, manual pair issues fresh on default contract and revokes the presence-only token.
+        upgraded.location.authorization = .always
+        upgraded.app.presence.refresh()
+        await upgraded.pairingAPI.enqueue([
+            .success(Self.exchangedToken(
+                "hdt1.synthetic-upgraded", tokenID: "slot-up-new", owner: "member", ownerKey: poOwnerKey,
+                scope: .device, permissions: [Permission.budgetView.rawValue, Permission.presenceReport.rawValue]
+            )),
+        ])
+        upgraded.tokens.resetSignals()
+        await upgraded.pairingAPI.resetRevokeFinished()
+        let didUpgrade = try await upgraded.app.pairReceiptsByExchange()
+        XCTAssertTrue(didUpgrade)
+        await upgraded.pairingAPI.waitForRevokeFinished()
+        let manualCalls = await upgraded.pairingAPI.exchangeCalls
+        XCTAssertEqual(manualCalls, [.init(actor: "member", priorToken: nil, presenceOptIn: true, contractVersion: nil)])
+        let revokedAfterUpgrade = await upgraded.pairingAPI.revokedTokens
+        XCTAssertEqual(revokedAfterUpgrade, ["hdt1.synthetic-upgrade"])
+        XCTAssertEqual(upgraded.tokens.base.load()?.deviceScope, .device)
+
+        // Gains receipts later: canCaptureReceipt stays false (no scan button), no loop.
+        let receiptsUpgrade = try await makeHarness(
+            features: Self.baseWithExchangeFeatures,
+            capabilities: Self.receiptsOnlyCapabilities,
+            token: poToken,
+            enabled: true
+        )
+        XCTAssertEqual(receiptsUpgrade.app.receiptPairing.status, .notPaired)
+        XCTAssertFalse(receiptsUpgrade.app.canCaptureReceipt)
+        XCTAssertNotNil(receiptsUpgrade.app.receiptPairing.presenceCredential(for: receiptsUpgrade.session.currentSnapshot()))
+        XCTAssertFalse(receiptsUpgrade.app.offersRotatingDevicePair)
+        await receiptsUpgrade.app.refresh()
+        let receiptsAutoCalls = await receiptsUpgrade.pairingAPI.exchangeCalls
+        XCTAssertTrue(receiptsAutoCalls.isEmpty)
+
+        // Gains delegated budget later: notice guides unpair+pair, no rotation loop; manual pair issues fresh.
         let delegatedFeatures = ServerFeatures(
             authContract: 2, features: [.capabilities, .deviceExchange, .budgetNativeRead],
             qrOrigin: nil, isLegacy: false, budgetDelegatedRead: true
@@ -871,8 +917,20 @@ final class PresenceOnlyPairingTests: XCTestCase {
             enabled: true
         )
         XCTAssertNotNil(delegated.app.budgetPairingNotice)
+        XCTAssertEqual(delegated.app.receiptPairing.status, .notPaired)
         let delegatedCalls = await delegated.pairingAPI.exchangeCalls
         XCTAssertTrue(delegatedCalls.isEmpty)
+        await delegated.pairingAPI.enqueue([
+            .success(Self.exchangedToken(
+                "hdt1.synthetic-del-new", tokenID: "slot-del-new", owner: "budget-owner",
+                ownerKey: poForeignOwnerKey, scope: .device,
+                permissions: [Permission.budgetView.rawValue, Permission.presenceReport.rawValue]
+            )),
+        ])
+        let didDelegateUpgrade = try await delegated.app.pairReceiptsByExchange()
+        XCTAssertTrue(didDelegateUpgrade)
+        let delCalls = await delegated.pairingAPI.exchangeCalls
+        XCTAssertEqual(delCalls, [.init(actor: "member", priorToken: nil, presenceOptIn: true, contractVersion: nil)])
 
         // Manager removal: phone must not re-enroll by itself on refresh or foreground.
         let removed = try await makeHarness(enabled: true)
@@ -882,6 +940,158 @@ final class PresenceOnlyPairingTests: XCTestCase {
         removed.app.enterForeground()
         let callsAfter = await removed.pairingAPI.exchangeCalls.count
         XCTAssertEqual(callsAfter, callsBefore)
+    }
+
+    func testPresenceOnlyRotationAndRenewalWorkWithoutLocationConsentButFreshRequiresConsent() async throws {
+        // Fresh pair without Always consent must not exchange.
+        let fresh = try await makeHarness(enabled: true)
+        fresh.location.authorization = .whenInUse
+        fresh.app.presence.refresh()
+        let didFresh = try await fresh.app.pairReceiptsByExchange()
+        XCTAssertFalse(didFresh)
+        let freshCalls = await fresh.pairingAPI.exchangeCalls
+        XCTAssertTrue(freshCalls.isEmpty)
+
+        // Live rotation with an enrolled presence-only token proceeds even without Always consent.
+        let live = Self.storedToken("hdt1.synthetic-noconsent-live", tokenID: "slot-nc")
+        let rot = try await makeHarness(token: live, enabled: true)
+        rot.location.authorization = .whenInUse
+        rot.app.presence.refresh()
+        await rot.pairingAPI.enqueue([.success(Self.exchangedToken("hdt1.synthetic-noconsent-rot", tokenID: "slot-nc"))])
+        let didRotate = try await rot.app.pairReceiptsByExchange()
+        XCTAssertTrue(didRotate)
+        XCTAssertEqual(rot.tokens.base.load()?.credential.token, "hdt1.synthetic-noconsent-rot")
+
+        // Fallback after 409 prior_invalid is fresh issuance, so it must NOT run without Always consent.
+        let invalidPrior = Self.storedToken("hdt1.synthetic-nc-inv", tokenID: "slot-nc-inv")
+        let fallback = try await makeHarness(token: invalidPrior, enabled: true)
+        fallback.location.authorization = .whenInUse
+        fallback.app.presence.refresh()
+        await fallback.pairingAPI.enqueue([.failure(.http(status: 409, code: "device_token_prior_invalid"))])
+        let didFallback = try await fallback.app.pairReceiptsByExchange()
+        XCTAssertFalse(didFallback)
+        let fallbackCalls = await fallback.pairingAPI.exchangeCalls
+        XCTAssertEqual(fallbackCalls.count, 1)
+        XCTAssertNil(fallback.tokens.base.load())
+
+        // Ended-token renewal proceeds even without Always consent.
+        let retired = Self.storedToken("hdt1.synthetic-nc-old", tokenID: "slot-nc-old", retired: true)
+        let renew = try await makeHarness(token: retired, enabled: true, connect: false)
+        renew.location.authorization = .whenInUse
+        renew.app.presence.refresh()
+        await renew.pairingAPI.enqueue([.success(Self.exchangedToken("hdt1.synthetic-nc-new", tokenID: "slot-nc-new"))])
+        await renew.app.connect()
+        XCTAssertEqual(renew.tokens.base.load()?.credential.token, "hdt1.synthetic-nc-new")
+
+        // Journal recovery proceeds even without Always consent.
+        let prior = Self.storedToken("hdt1.synthetic-nc-j", tokenID: "slot-nc-j")
+        let journalH = try await makeHarness(token: prior, enabled: true, connect: false)
+        journalH.location.authorization = .whenInUse
+        journalH.app.presence.refresh()
+        try journalH.tokens.saveRotationJournal([
+            RotationJournalRecord(state: .outcomeUnknown, server: poOrigin, capturedActor: "member",
+                                  expectedOwnerKey: poOwnerKey, slotTokenID: "slot-nc-j", priorToken: prior),
+        ])
+        await journalH.pairingAPI.enqueue([.success(Self.exchangedToken("hdt1.synthetic-nc-j-new", tokenID: "slot-nc-j"))])
+        await journalH.app.connect()
+        XCTAssertEqual(journalH.tokens.base.load()?.credential.token, "hdt1.synthetic-nc-j-new")
+    }
+
+    func testFormerDelegateRebindsToActorOnRotationRenewalAndJournalRecovery() async throws {
+        let formerToken = Self.storedToken(
+            "hdt1.synthetic-former-live", tokenID: "slot-rebind",
+            actor: "member", owner: "former-owner", ownerKey: poForeignOwnerKey,
+            scope: .device, permissions: [Permission.budgetView.rawValue, Permission.presenceReport.rawValue]
+        )
+
+        // Live rotation re-binds owner and owner_key to actor while keeping token_id.
+        let live = try await makeHarness(token: formerToken, enabled: true)
+        await live.pairingAPI.enqueue([
+            .success(Self.exchangedToken("hdt1.synthetic-rebound-live", tokenID: "slot-rebind",
+                                         actor: "member", owner: "member", ownerKey: poOwnerKey,
+                                         scope: .receipts, permissions: [Permission.presenceReport.rawValue])),
+        ])
+        let rotated = try await live.app.pairReceiptsByExchange()
+        XCTAssertTrue(rotated)
+        XCTAssertEqual(live.tokens.base.load()?.owner, "member")
+        XCTAssertEqual(live.tokens.base.load()?.ownerKey, poOwnerKey)
+        XCTAssertEqual(live.tokens.base.load()?.credential.tokenID, "slot-rebind")
+        XCTAssertEqual(live.tokens.base.load()?.issuedPermissions, [Permission.presenceReport.rawValue])
+
+        // Ended-token renewal re-binds owner and owner_key to actor with a new token_id.
+        let formerRetired = Self.storedToken(
+            "hdt1.synthetic-former-old", tokenID: "slot-old-del",
+            actor: "member", owner: "former-owner", ownerKey: poForeignOwnerKey,
+            scope: .device, permissions: [Permission.budgetView.rawValue, Permission.presenceReport.rawValue],
+            retired: true
+        )
+        let renew = try await makeHarness(token: formerRetired, enabled: true, connect: false)
+        await renew.pairingAPI.enqueue([
+            .success(Self.exchangedToken("hdt1.synthetic-rebound-new", tokenID: "slot-new-self",
+                                         actor: "member", owner: "member", ownerKey: poOwnerKey,
+                                         scope: .receipts, permissions: [Permission.presenceReport.rawValue])),
+        ])
+        await renew.app.connect()
+        XCTAssertEqual(renew.tokens.base.load()?.owner, "member")
+        XCTAssertEqual(renew.tokens.base.load()?.ownerKey, poOwnerKey)
+        XCTAssertEqual(renew.tokens.base.load()?.credential.tokenID, "slot-new-self")
+
+        // Journal recovery after lost answer accepts the re-bound replacement and clears old foreign-owner records.
+        let journalH = try await makeHarness(token: formerToken, enabled: true, connect: false)
+        try journalH.tokens.saveRotationJournal([
+            RotationJournalRecord(state: .outcomeUnknown, server: poOrigin, capturedActor: "member",
+                                  expectedOwnerKey: poForeignOwnerKey, slotTokenID: "slot-rebind", priorToken: formerToken),
+        ])
+        await journalH.pairingAPI.enqueue([
+            .success(Self.exchangedToken("hdt1.synthetic-rebound-j", tokenID: "slot-rebind",
+                                         actor: "member", owner: "member", ownerKey: poOwnerKey,
+                                         scope: .receipts, permissions: [Permission.presenceReport.rawValue])),
+        ])
+        await journalH.app.connect()
+        XCTAssertEqual(journalH.tokens.base.load()?.credential.token, "hdt1.synthetic-rebound-j")
+        XCTAssertEqual(journalH.tokens.base.load()?.owner, "member")
+        XCTAssertTrue(journalH.tokens.base.loadRotationJournal().isEmpty)
+
+        // Relaunch promoting a persisted `.replaced` journal record succeeds even before capabilities load.
+        let reboundReplacement = Self.storedToken(
+            "hdt1.synthetic-rebound-replaced", tokenID: "slot-rebind",
+            actor: "member", owner: "member", ownerKey: poOwnerKey,
+            scope: .receipts, permissions: [Permission.presenceReport.rawValue]
+        )
+        let promoStore = ObservingTokenStore(formerToken)
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: "vesta.presence-only.promo.\(UUID())"))
+        let promoSession = CredentialSessionStore(backendURLStore: BackendURLStore(userDefaults: defaults),
+                                                  keychain: TestSessionKeychain())
+        try promoSession.commitAuthoritative(origin: poOrigin, actor: "member", token: "v2.synthetic.promo")
+        try promoStore.saveRotationJournal([
+            RotationJournalRecord(state: .replaced, server: poOrigin, capturedActor: "member",
+                                  expectedOwnerKey: poForeignOwnerKey, slotTokenID: "slot-rebind",
+                                  priorToken: formerToken, replacement: reboundReplacement),
+        ])
+        let promoPairing = ReceiptPairing(api: POPairingAPI(), store: promoStore, serverURL: { poOrigin })
+        promoPairing.bindSessionStore(promoSession)
+        promoPairing.setServerFeatures(
+            ServerFeatures(authContract: 2, features: [.capabilities, .deviceExchange], qrOrigin: nil, isLegacy: false,
+                           supportsPresenceOnlyDeviceExchange: true, presenceOnlyRenewalRetry: true),
+            capabilities: nil
+        )
+        promoPairing.refreshStatus()
+        XCTAssertEqual(promoStore.base.load()?.credential.token, "hdt1.synthetic-rebound-replaced")
+        XCTAssertTrue(promoStore.base.loadRotationJournal().isEmpty)
+
+        // An already self-bound token whose owner_key unexpectedly changes is still refused.
+        let selfToken = Self.storedToken("hdt1.synthetic-self-live", tokenID: "slot-self")
+        let badChange = try await makeHarness(token: selfToken, enabled: true)
+        await badChange.pairingAPI.enqueue([
+            .success(Self.exchangedToken("hdt1.synthetic-bad-key", tokenID: "slot-self",
+                                         actor: "member", owner: "member", ownerKey: poForeignOwnerKey,
+                                         scope: .receipts, permissions: [Permission.presenceReport.rawValue])),
+        ])
+        do {
+            _ = try await badChange.app.pairReceiptsByExchange()
+            XCTFail("Expected self-bound owner_key change to be rejected")
+        } catch {}
+        XCTAssertEqual(badChange.tokens.base.load()?.credential.token, "hdt1.synthetic-self-live")
     }
 
     func testWithdrawOnceSkipsRotationForJournaledPresenceOnlyPrior() async throws {
