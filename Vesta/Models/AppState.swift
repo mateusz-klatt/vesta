@@ -646,7 +646,7 @@ final class AppState {
         }
     }
 
-    private func dropEndedPresenceOnlyOptOutIfNeeded() async {
+    private func dropEndedPresenceOnlyOptOutIfNeeded(startPendingPair: Bool = true) async {
         guard phase == .ready, let session = sessionStore.currentSnapshot(),
               let prior = receiptPairing.pendingEndedPresenceOnlyOptOut(for: session),
               !receiptPairing.isBusy else { return }
@@ -664,11 +664,13 @@ final class AppState {
               receiptPairing.pendingEndedPresenceOnlyOptOut(for: session) == prior else { return }
         guard support.supported, support.renewalRetry else {
             receiptPairing.clearEndedPresenceOnlyToken(for: session)
+            if startPendingPair { pairForPresenceIfNeeded() }
             return
         }
         guard let deviceName = try? ReceiptPairing.deviceName else { return }
         await receiptPairing.dropEndedPresenceOnlySuccessor(session: session, prior: prior, deviceName: deviceName)
-        if !Task.isCancelled, generation == sessionGeneration, session == sessionStore.currentSnapshot(),
+        if startPendingPair, !Task.isCancelled, generation == sessionGeneration,
+           session == sessionStore.currentSnapshot(),
            receiptPairing.pendingEndedPresenceOnlyOptOut(for: session) == nil {
             pairForPresenceIfNeeded()
         }
@@ -730,8 +732,8 @@ final class AppState {
         do {
             guard receiptsUseExchange else { return fallBackFromWithdrawal() ? nil : backoff }
             if let prior = try receiptPairing.withdrawalRotationPrior(for: pending.binding) {
-                if ReceiptPairing.isPresenceOnlyToken(prior),
-                   isPresenceOnlyAccount(capabilities: capabilities, features: serverFeatures) {
+                if isPresenceOnlyAccount(capabilities: capabilities, features: serverFeatures),
+                   serverFeatures?.supportsPresenceOnlyDeviceExchange == true {
                     try await receiptPairing.revokeUnrotatablePresenceWithdrawal(for: pending.binding, prior: prior)
                 } else {
                     do {
@@ -838,6 +840,15 @@ final class AppState {
                 || receiptPairing.boundTokenLacksPresence(for: session)
                 || needsFreshPresenceOnlyPair else { return }
         let generation = sessionGeneration
+        if receiptPairing.pendingEndedPresenceOnlyOptOut(for: session) != nil {
+            // Keep presencePairPending armed so dropEndedPresenceOnlyOptOutIfNeeded starts the fresh pair only after
+            // hestia has dropped any unused renewal successor.
+            Task { [weak self] in
+                guard let self, generation == sessionGeneration, session == sessionStore.currentSnapshot() else { return }
+                await dropEndedPresenceOnlyOptOutIfNeeded()
+            }
+            return
+        }
         Task { [weak self] in
             // Another exchange that got in first keeps the request; it runs when that one settles.
             guard let self, generation == sessionGeneration, session == sessionStore.currentSnapshot(),
@@ -1844,6 +1855,13 @@ final class AppState {
             return false
         }
         let capturedSession = sessionGeneration
+        if presenceOnly, receiptPairing.pendingEndedPresenceOnlyOptOut(for: session) != nil {
+            await dropEndedPresenceOnlyOptOutIfNeeded(startPendingPair: false)
+            guard receiptPairing.pendingEndedPresenceOnlyOptOut(for: session) == nil,
+                  capturedSession == sessionGeneration, session == sessionStore.currentSnapshot(),
+                  !Task.isCancelled else { return false }
+            requestPresencePair(false)
+        }
         let startingToken = try? receiptPairing.currentActiveToken()
         let previous = currentReceiptScope
         let reviewToken = currentReceiptReviewCredential
@@ -2186,14 +2204,19 @@ final class AppState {
         // immediately too so a follow-up /api/whoami failure cannot leave a stale away place
         // queued for replay when recovery restores the token.
         // When budget/receipts HTTP is off, base probe omits `device_exchange`, so wait for
-        // capabilities + the 0.133.0 probe before quarantining a presence-only token.
+        // capabilities + the 0.133.0 probe before quarantining a presence-only (or not-yet-known) token.
+        let knownNonPresenceOnly = capabilities.map { !isPresenceOnlyAccount(capabilities: $0, features: serverFeatures) } ?? false
         let deferDeviceExchangeRollback = (expectedPhase == .ready || expectedPhase == .connecting)
             && features.supports(.capabilities)
             && !features.supports(.deviceExchange)
+            && !knownNonPresenceOnly
             && (serverFeatures?.supportsPresenceOnlyDeviceExchange == true
                 || receiptPairing.hasStoredPresenceToken(for: sessionStore.currentSnapshot()))
         if !features.supports(.deviceExchange), !deferDeviceExchangeRollback {
             updateReceiptPairing(features: features, capabilities: nil)
+            presence.pauseReporting()
+        } else if deferDeviceExchangeRollback, serverFeatures?.supportsPresenceOnlyDeviceExchange != true {
+            // An unknown account waiting on capabilities must not report a place until 0.133.0 is confirmed.
             presence.pauseReporting()
         } else if var published = serverFeatures,
                   (published.receiptDeviceTransactionSearch && !features.receiptDeviceTransactionSearch)
@@ -2305,11 +2328,14 @@ final class AppState {
                     notice = .forbidden
                 }
             case let failure:
-                narrowPublishedFeatures(
-                    probed: features,
-                    preservePresenceOnlyExchange: deferDeviceExchangeRollback
-                        && serverFeatures?.supportsPresenceOnlyDeviceExchange == true
-                )
+                let preservePresenceOnly = deferDeviceExchangeRollback
+                    && serverFeatures?.supportsPresenceOnlyDeviceExchange == true
+                if deferDeviceExchangeRollback, !preservePresenceOnly {
+                    updateReceiptPairing(features: features, capabilities: nil)
+                    presence.pauseReporting()
+                } else {
+                    narrowPublishedFeatures(probed: features, preservePresenceOnlyExchange: preservePresenceOnly)
+                }
                 if phase == .connecting { phase = .failed(failure) }
             }
             // A failed login check leaves the existing device-token and binding checks in place.

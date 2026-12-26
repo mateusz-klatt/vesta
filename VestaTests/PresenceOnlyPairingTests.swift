@@ -74,6 +74,9 @@ private actor POHestiaAPI: HestiaAPI {
     private var holdPresenceOnlyProbe = false
     private var probeEntered = AsyncSignal()
     private var probeGate: CheckedContinuation<Void, Never>?
+    private var holdCapabilities = false
+    private var capabilitiesEntered = AsyncSignal()
+    private var capabilitiesGate: CheckedContinuation<Void, Never>?
 
     init(features: ServerFeatures, capabilities: Capabilities,
          presenceOnlySupport: PresenceOnlyExchangeSupport? = .init(supported: true, renewalRetry: true)) {
@@ -84,8 +87,24 @@ private actor POHestiaAPI: HestiaAPI {
 
     func setFeatures(_ features: ServerFeatures) { featuresResult = .success(features) }
     func setCapabilities(_ capabilities: Capabilities) { capabilitiesResult = .success(capabilities) }
+    func setCapabilitiesError(_ error: any Error) { capabilitiesResult = .failure(error) }
     func setPresenceOnlySupport(_ support: PresenceOnlyExchangeSupport?) { presenceOnlyProbeResult = support }
     func setRenewalRetrySupport(_ supported: Bool) { renewalRetryProbeResult = supported }
+
+    func armCapabilitiesGate() {
+        holdCapabilities = true
+        capabilitiesEntered = AsyncSignal()
+    }
+
+    func waitForCapabilities() async {
+        await capabilitiesEntered.wait()
+    }
+
+    func releaseCapabilities() {
+        holdCapabilities = false
+        capabilitiesGate?.resume()
+        capabilitiesGate = nil
+    }
 
     func armPresenceOnlyProbeGate() {
         holdPresenceOnlyProbe = true
@@ -111,7 +130,11 @@ private actor POHestiaAPI: HestiaAPI {
     }
 
     func capabilities(on origin: URL, features: ServerFeatures) async throws -> Capabilities {
-        try capabilitiesResult.get()
+        if holdCapabilities {
+            await capabilitiesEntered.signal()
+            await withCheckedContinuation { capabilitiesGate = $0 }
+        }
+        return try capabilitiesResult.get()
     }
 
     func probeAlarmAccess(on origin: URL) async throws -> AlarmAccessCheck? { nil }
@@ -1244,6 +1267,155 @@ final class PresenceOnlyPairingTests: XCTestCase {
         XCTAssertTrue(exchanges.isEmpty, "Journaled presence-only withdrawal must revoke directly without 403 rotation")
         let revoked = await h.pairingAPI.revokedTokens
         XCTAssertEqual(revoked, ["hdt1.synthetic-journal"])
+
+        // Former delegate with an unresolved rotation journal (foreign owner, budget.view + presence.report)
+        // must also revoke directly without hitting the silent exchange return-false backoff loop.
+        let formerPrior = Self.storedToken(
+            "hdt1.synthetic-former-journal", tokenID: "slot-fj",
+            actor: "member", owner: "former-owner", ownerKey: poForeignOwnerKey,
+            scope: .device, permissions: [Permission.budgetView.rawValue, Permission.presenceReport.rawValue]
+        )
+        let formerH = try await makeHarness(token: formerPrior, enabled: true)
+        try formerH.tokens.saveRotationJournal([
+            RotationJournalRecord(state: .outcomeUnknown, server: poOrigin, capturedActor: "member",
+                                  expectedOwnerKey: poForeignOwnerKey, slotTokenID: "slot-fj", priorToken: formerPrior),
+        ])
+        formerH.tokens.resetSignals()
+        await formerH.pairingAPI.resetRevokeFinished()
+        formerH.app.setPresenceEnabled(false)
+        await formerH.tokens.clearedSignal.wait()
+        await formerH.pairingAPI.waitForRevokeFinished()
+
+        let formerExchanges = await formerH.pairingAPI.exchangeCalls
+        XCTAssertTrue(formerExchanges.isEmpty, "Former-delegate journaled withdrawal must revoke directly")
+        let formerRevoked = await formerH.pairingAPI.revokedTokens
+        XCTAssertEqual(formerRevoked, ["hdt1.synthetic-former-journal"])
+        XCTAssertTrue(formerH.tokens.base.loadRotationJournal().isEmpty)
+    }
+
+    func testEndedOptOutPendingCompletesDropBeforeFreshPairAfterReenableAndManualPair() async throws {
+        // Re-enabling reporting while optOutPending is stored must finish the 0.133.0 drop before pairing fresh.
+        let ended = Self.storedToken("hdt1.synthetic-ended-pending", tokenID: "slot-ep", retired: true)
+        let h = try await makeHarness(token: ended, enabled: true, connect: false)
+        await h.pairingAPI.enqueue([
+            .failure(.http(status: 503, code: "auth_unavailable")), // initial renewal
+            .failure(.http(status: 503, code: "auth_unavailable")), // opt-out drop offline
+            .failure(.http(status: 503, code: "auth_unavailable")), // retry drop on re-enable fails
+            .failure(.http(status: 403, code: "budget_forbidden")), // manual pair retry drop succeeds
+            .success(Self.exchangedToken("hdt1.synthetic-ep-fresh", tokenID: "slot-ep-fresh")),
+        ])
+        await h.app.connect()
+
+        await h.pairingAPI.resetExchangeFinished()
+        h.app.setPresenceEnabled(false)
+        await h.pairingAPI.waitForExchangeFinished()
+        await waitUntilNotBusy(h.app.receiptPairing)
+        XCTAssertEqual(h.tokens.base.load()?.optOutPending, true)
+
+        await h.pairingAPI.resetExchangeFinished()
+        h.app.setPresenceEnabled(true)
+        await h.app.setPresenceHome()
+        await h.pairingAPI.waitForExchangeFinished()
+        await waitUntilNotBusy(h.app.receiptPairing)
+        XCTAssertEqual(h.tokens.base.load()?.optOutPending, true, "Failed drop must keep optOutPending and not pair yet")
+        let afterFailedDrop = await h.pairingAPI.exchangeCalls
+        XCTAssertEqual(afterFailedDrop.count, 3)
+        XCTAssertEqual(afterFailedDrop.last, .init(actor: "member", priorToken: "hdt1.synthetic-ended-pending",
+                                                   presenceOptIn: false, contractVersion: PresenceOnlyExchangeContract.version))
+
+        h.tokens.resetSignals()
+        let didPair = try await h.app.pairReceiptsByExchange()
+        XCTAssertTrue(didPair)
+        XCTAssertEqual(h.tokens.base.load()?.credential.token, "hdt1.synthetic-ep-fresh")
+        let allCalls = await h.pairingAPI.exchangeCalls
+        XCTAssertEqual(allCalls, [
+            .init(actor: "member", priorToken: "hdt1.synthetic-ended-pending", presenceOptIn: true,
+                  contractVersion: PresenceOnlyExchangeContract.version),
+            .init(actor: "member", priorToken: "hdt1.synthetic-ended-pending", presenceOptIn: false,
+                  contractVersion: PresenceOnlyExchangeContract.version),
+            .init(actor: "member", priorToken: "hdt1.synthetic-ended-pending", presenceOptIn: false,
+                  contractVersion: PresenceOnlyExchangeContract.version),
+            .init(actor: "member", priorToken: "hdt1.synthetic-ended-pending", presenceOptIn: false,
+                  contractVersion: PresenceOnlyExchangeContract.version),
+            .init(actor: "member", priorToken: nil, presenceOptIn: true,
+                  contractVersion: PresenceOnlyExchangeContract.version),
+        ])
+
+        // Re-enable path: once the drop succeeds with 403, the pending fresh pair starts automatically.
+        let endedAuto = Self.storedToken("hdt1.synthetic-ep-auto", tokenID: "slot-ep-auto", retired: true)
+        let autoH = try await makeHarness(token: endedAuto, enabled: true, connect: false)
+        await autoH.pairingAPI.enqueue([
+            .failure(.http(status: 503, code: "auth_unavailable")), // initial renewal
+            .failure(.http(status: 503, code: "auth_unavailable")), // opt-out drop offline
+            .failure(.http(status: 403, code: "budget_forbidden")), // drop on re-enable succeeds
+            .success(Self.exchangedToken("hdt1.synthetic-ep-auto-fresh", tokenID: "slot-ep-auto-fresh")),
+        ])
+        await autoH.app.connect()
+        await autoH.pairingAPI.resetExchangeFinished()
+        autoH.app.setPresenceEnabled(false)
+        await autoH.pairingAPI.waitForExchangeFinished()
+        await waitUntilNotBusy(autoH.app.receiptPairing)
+
+        autoH.tokens.resetSignals()
+        autoH.app.setPresenceEnabled(true)
+        await autoH.app.setPresenceHome()
+        await autoH.tokens.savedSignal.wait()
+        XCTAssertEqual(autoH.tokens.base.load()?.credential.token, "hdt1.synthetic-ep-auto-fresh")
+        let autoCalls = await autoH.pairingAPI.exchangeCalls
+        XCTAssertEqual(autoCalls.map(\.presenceOptIn), [true, false, false, true])
+        XCTAssertNil(autoCalls.last?.priorToken)
+    }
+
+    func testReceiptsAccountRollsBackImmediatelyWhenDeviceExchangeWithdrawn() async throws {
+        let receiptToken = Self.storedToken(
+            "hdt1.synthetic-receipt-live", tokenID: "slot-rl",
+            owner: "budget-owner", ownerKey: poForeignOwnerKey, scope: .receipts,
+            permissions: [Permission.budgetReceiptsAdd.rawValue, Permission.presenceReport.rawValue]
+        )
+        let h = try await makeHarness(
+            features: Self.baseWithExchangeFeatures,
+            capabilities: Self.receiptsOnlyCapabilities,
+            token: receiptToken,
+            enabled: true
+        )
+        XCTAssertNotNil(h.tokens.base.load())
+
+        // Withdraw device_exchange from the base probe and hold capabilities.
+        await h.api.setFeatures(Self.baseNoBudgetFeatures)
+        await h.api.armCapabilitiesGate()
+        let refreshTask = Task { await h.app.refresh() }
+        await h.api.waitForCapabilities()
+
+        // Receipts account must stop immediately before capabilities finishes.
+        XCTAssertNil(h.tokens.base.load())
+        XCTAssertEqual(h.tokens.base.loadRollbackQuarantine().map(\.credential.token), ["hdt1.synthetic-receipt-live"])
+        h.app.presence.handle(.exited)
+        let whileHeld = await h.reporterAPI.calls
+        XCTAssertTrue(whileHeld.isEmpty)
+
+        await h.api.setCapabilitiesError(URLError(.cannotConnectToHost))
+        await h.api.releaseCapabilities()
+        await refreshTask.value
+        XCTAssertNil(h.tokens.base.load())
+        XCTAssertEqual(h.tokens.base.loadRollbackQuarantine().map(\.credential.token), ["hdt1.synthetic-receipt-live"])
+        let afterFail = await h.reporterAPI.calls
+        XCTAssertTrue(afterFail.isEmpty)
+
+        // Unknown account on cold start pauses reporting while waiting for capabilities and rolls back if it fails.
+        let coldToken = Self.storedToken("hdt1.synthetic-cold-fail", tokenID: "slot-cf")
+        let cold = try await makeHarness(token: coldToken, enabled: true, connect: false)
+        await cold.api.armCapabilitiesGate()
+        let coldConnect = Task { await cold.app.connect() }
+        await cold.api.waitForCapabilities()
+        cold.app.presence.handle(.exited)
+        let coldWhileHeld = await cold.reporterAPI.calls
+        XCTAssertTrue(coldWhileHeld.isEmpty, "Unknown cold-start account must not send a place while waiting")
+
+        await cold.api.setCapabilitiesError(URLError(.cannotConnectToHost))
+        await cold.api.releaseCapabilities()
+        await coldConnect.value
+        XCTAssertNil(cold.tokens.base.load())
+        XCTAssertEqual(cold.tokens.base.loadRollbackQuarantine().map(\.credential.token), ["hdt1.synthetic-cold-fail"])
     }
 
     func testPresenceOnlyRetiredPriorInvalidClearsWithoutPresenceOptInFalse() async throws {
