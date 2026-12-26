@@ -150,7 +150,8 @@ final class BudgetStore {
     func loadMore() async {
         guard !isTerminal, !isLoading, !isLoadingMore, state == .loaded,
               let cursor = nextCursor, let query = activeQuery else { return }
-        cancelWork()
+        // More rows leave the cards alone, so a card retry still in flight may finish.
+        cancelWork(keepingCardRetries: true)
         let requestGeneration = generation
         isLoadingMore = true
         await runReservedTask(generation: requestGeneration) { [weak self] in
@@ -224,13 +225,32 @@ final class BudgetStore {
         }
     }
 
-    private func cancelWork() {
+    private func cancelWork(keepingCardRetries: Bool = false) {
         generation += 1
+        if !keepingCardRetries { cancelCardRetries() }
+        activeTask?.cancel()
+        activeTask = nil
+    }
+
+    private func cancelCardRetries() {
         overviewRetryID += 1
         categoriesRetryID += 1
         chartsRetryID += 1
-        activeTask?.cancel()
-        activeTask = nil
+    }
+
+    /// A load that ended early no longer fills the cards: offer a retry instead of an endless spinner.
+    private func settleLoadingCards() {
+        if overviewState == .loading { overviewState = .failed(.failed) }
+        if categoriesState == .loading { categoriesState = .failed(.failed) }
+        if chartsState == .loading { chartsState = .failed(.failed) }
+        if balances == .loading { balances = .failed }
+        // A refresh clears the query first. The cards still belong to the month on screen, so their retries need it.
+        if activeQuery == nil, let overview {
+            activeQuery = TransactionQuery(
+                period: Self.validPeriod(overview.period) ?? period, currency: overview.currency,
+                categoryID: categoryID, limit: Self.pageLimit
+            )
+        }
     }
 
     private func wipeData() {
@@ -288,6 +308,7 @@ final class BudgetStore {
             guard !isTerminal, requestGeneration == generation else { return }
             isLoading = false
             isRefreshing = false
+            settleLoadingCards()
             if Self.isCancellation(error) { return }
             publish(BudgetError.wrap(error))
         }
@@ -345,41 +366,44 @@ final class BudgetStore {
 
     func retryOverview() async {
         guard !isTerminal, let query = activeQuery, overviewState != .loading else { return }
-        let requestGeneration = generation
         overviewRetryID += 1
         let token = overviewRetryID
         overviewState = .loading
         do {
             let result = try await loadSection { try await self.api.overview(period: query.period, currency: query.currency) }
-            guard !isTerminal, requestGeneration == generation, overviewRetryID == token else { return }
+            guard !isTerminal, overviewRetryID == token else { return }
             overviewState = result
         } catch {
-            guard !isTerminal, requestGeneration == generation, overviewRetryID == token else { return }
-            if Self.isCancellation(error) { return }
+            guard !isTerminal, overviewRetryID == token else { return }
+            if Self.isCancellation(error) {
+                overviewState = .failed(.failed)
+                return
+            }
             publish(BudgetError.wrap(error))
         }
     }
 
     func retryCategories() async {
         guard !isTerminal, activeQuery != nil, categoriesState != .loading else { return }
-        let requestGeneration = generation
         categoriesRetryID += 1
         let token = categoriesRetryID
         categoriesState = .loading
         do {
             let result = try await loadSection { try await self.api.categories() }
-            guard !isTerminal, requestGeneration == generation, categoriesRetryID == token else { return }
+            guard !isTerminal, categoriesRetryID == token else { return }
             categoriesState = result
         } catch {
-            guard !isTerminal, requestGeneration == generation, categoriesRetryID == token else { return }
-            if Self.isCancellation(error) { return }
+            guard !isTerminal, categoriesRetryID == token else { return }
+            if Self.isCancellation(error) {
+                categoriesState = .failed(.failed)
+                return
+            }
             publish(BudgetError.wrap(error))
         }
     }
 
     func retryCharts() async {
         guard !isTerminal, let query = activeQuery, chartsState != .loading else { return }
-        let requestGeneration = generation
         chartsRetryID += 1
         let token = chartsRetryID
         chartsState = .loading
@@ -387,11 +411,14 @@ final class BudgetStore {
             let result = try await loadSection {
                 try await self.api.charts(period: query.period, currency: query.currency, history: 6)
             }
-            guard !isTerminal, requestGeneration == generation, chartsRetryID == token else { return }
+            guard !isTerminal, chartsRetryID == token else { return }
             chartsState = result
         } catch {
-            guard !isTerminal, requestGeneration == generation, chartsRetryID == token else { return }
-            if Self.isCancellation(error) { return }
+            guard !isTerminal, chartsRetryID == token else { return }
+            if Self.isCancellation(error) {
+                chartsState = .failed(.failed)
+                return
+            }
             publish(BudgetError.wrap(error))
         }
     }
@@ -448,6 +475,7 @@ final class BudgetStore {
                     period: refreshedQuery.period, currency: refreshedQuery.currency, currentMonth: monthlyResult.currentMonth
                 )
                 guard !isTerminal, requestGeneration == generation else { return }
+                cancelCardRetries()
                 apply(native)
                 applyLoaded(monthly: monthlyResult, page: restarted, resolvedPeriod: resolvedPeriod, query: refreshedQuery)
                 isLoadingMore = false
