@@ -1339,6 +1339,12 @@ final class AppState {
         self.presence.onReady = { [weak self] in self?.pairForPresenceIfNeeded() }
         self.presence.isAllowed = { [weak self] in self?.presenceAllowedByCapabilities ?? false }
         self.presence.onExpired = { [weak self] in self?.replaceExpiredDeviceToken($0) }
+        self.presence.onInvalid = { [weak self] in self?.replaceInvalidDeviceToken($0) }
+        self.presence.onTokenAccepted = { [weak self] target in
+            guard let self, let token = try? self.receiptPairing.currentActiveToken(),
+                  token.credential == target.credential, OriginMatcher.matches(token.server, target.origin) else { return }
+            self.receiptPairing.confirmTokenAccepted(token)
+        }
         self.alarmPush.target = { [weak self] in self?.alarmTarget(forPush: true) }
         self.alarmPush.isAllowed = { [weak self] in self?.hasAlarmAccess ?? false }
         // A wake on a locked iPhone needs no session to see that it is paired again.
@@ -1605,6 +1611,7 @@ final class AppState {
         backendURLString = committed.origin.absoluteString
         prepareInitialAuth(features: preloadedProbe ?? serverFeatures)
         let detached = stagedDevice.flatMap { receiptPairing.finishStagedDetachment($0) }
+        let revocable = detached?.retired == true ? nil : detached
         // Another account or server: the previous opt-in and home point do not carry over.
         if stagedDevice != nil { presence.stop(clearingOptIn: true) }
         if let oldSession, oldSession.actor != committed.actor || !OriginMatcher.matches(oldSession.origin, committed.origin) {
@@ -1619,8 +1626,8 @@ final class AppState {
             guard !sameOrigin || (old.actor != committed.actor && old.token != committed.token) else { return nil }
             return old
         }
-        let cleanupTask = logout != nil || detached != nil
-            ? scheduleCleanup(.init(oldSession: logout, detachedDevice: detached)) : nil
+        let cleanupTask = logout != nil || revocable != nil
+            ? scheduleCleanup(.init(oldSession: logout, detachedDevice: revocable)) : nil
         let hydration = beginCapabilityRefresh(source: .initialAuth, preloadedProbe: preloadedProbe)
         retryPendingLogouts()
         return LoginCommit(hydration: hydration, cleanup: cleanupTask)
@@ -1760,6 +1767,26 @@ final class AppState {
             !suppressPresence && presence.isEnabled(for: binding)
                 && presence.isMonitoringReady && (manual || asked || !(presence.isUnpaired || presence.isRemoved))
         }
+        let usesRetiredRenewal = reason == .retired || reason == .automatic || reason == .refresh
+        let capturedPriorToken = usesRetiredRenewal ? receiptPairing.pendingRetiredRenewalToken(for: session) : nil
+        let allowEndedPrior: Bool
+        if let capturedPriorToken {
+            let capturedAuthRevision = receiptPairing.authorizationRevision
+            let capturedLifecycle = lifecycleGeneration
+            let probed = await api.probeDeviceTokenRenewalRetry(on: session.origin)
+            guard capturedSession == sessionGeneration, session == sessionStore.currentSnapshot(),
+                  !Task.isCancelled, isInForeground, lifecycleGeneration == capturedLifecycle,
+                  capturedAuthRevision == receiptPairing.authorizationRevision,
+                  receiptPairing.pendingRetiredRenewalToken(for: session) == capturedPriorToken else {
+                throw CancellationError()
+            }
+            allowEndedPrior = probed
+            receiptPairing.renewalRetryEnabled = allowEndedPrior
+        } else {
+            allowEndedPrior = false
+        }
+        let endedPresenceAllowed = !suppressPresence && presence.isEnabled(for: binding)
+            && !presence.isRemoved && !presence.isUnpaired
         do {
             return try await receiptPairing.exchange(
                 session: session, capabilities: capabilities, deviceName: ReceiptPairing.deviceName,
@@ -1768,7 +1795,11 @@ final class AppState {
                 presenceOptIn: keepPresence,
                 allowRollbackPresence: allowRollbackPresence,
                 withdrawingPresence: suppressPresence, replacePresence: replacing,
-                presenceConsent: consents, didInstall: { installedToken = $0 }
+                presenceConsent: consents,
+                allowEndedPrior: allowEndedPrior,
+                endedPresenceAllowed: endedPresenceAllowed,
+                onPresenceDropped: { _ in presence.markRemoved() },
+                didInstall: { installedToken = $0 }
             )
         } catch DeviceExchangeError.http(403, "budget_forbidden") {
             guard capturedSession == sessionGeneration, session == sessionStore.currentSnapshot(),
@@ -2346,6 +2377,13 @@ final class AppState {
         guard !receiptPairing.isBusy, let token = try? receiptPairing.currentActiveToken(),
               token.credential == target.credential, OriginMatcher.matches(token.server, target.origin) else { return }
         handleDeviceFailure(.expiredDeviceToken, used: token)
+    }
+
+    private func replaceInvalidDeviceToken(_ target: PresenceReportTarget) {
+        guard !receiptPairing.isBusy, let token = try? receiptPairing.currentActiveToken(),
+              token.retired != true, token.renewalPrior != nil,
+              token.credential == target.credential, OriginMatcher.matches(token.server, target.origin) else { return }
+        handleDeviceFailure(.invalidDeviceToken, used: token)
     }
 
     private func applyIOCGrant(_ granted: Bool) {

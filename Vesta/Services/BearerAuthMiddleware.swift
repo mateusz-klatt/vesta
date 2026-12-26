@@ -215,7 +215,10 @@ struct BearerAuthMiddleware: ClientMiddleware {
                 request.headerFields[Self.contractHeader] = contractVersion
             }
             var (response, responseBody) = try await next(request, body, baseURL)
-            if response.status.code == 200 { return (response, responseBody) }
+            if response.status.code == 200 {
+                await confirmAccepted(device)
+                return (response, responseBody)
+            }
             if operationID == Operations.GetBudgetAnalyticsMoney.id, [403, 404].contains(response.status.code) {
                 throw BudgetMoneyNotOffered()
             }
@@ -228,7 +231,10 @@ struct BearerAuthMiddleware: ClientMiddleware {
                         == device.credential.token else { throw CancellationError() }
                 request.headerFields[Self.contractHeader] = nil
                 (response, responseBody) = try await next(request, body, baseURL)
-                if response.status.code == 200 { return (response, responseBody) }
+                if response.status.code == 200 {
+                    await confirmAccepted(device)
+                    return (response, responseBody)
+                }
                 code = await Self.errorCode(in: responseBody)
             }
             throw BudgetError.from(status: response.status.code, code: code)
@@ -281,7 +287,10 @@ struct BearerAuthMiddleware: ClientMiddleware {
 
         let (response, responseBody) = try await next(request, body, baseURL)
         let status = response.status.code
-        guard status != 200 else { return (response, responseBody) }
+        guard status != 200 else {
+            await confirmAccepted(pairedDevice)
+            return (response, responseBody)
+        }
         let retryAfter = status == 429 ? HTTPRetryAfter.delay(
             response.headerFields[Self.retryAfterHeader], now: Date(), maximum: ReceiptRateLimit.maximumRetryAfter
         ) : nil
@@ -316,7 +325,7 @@ struct BearerAuthMiddleware: ClientMiddleware {
     }
 
     private static let presenceRefusals: [String: PresenceReportFailure] = [
-        "auth_unauthenticated": .unauthorized, "device_token_invalid": .unauthorized,
+        "auth_unauthenticated": .unauthorized, "device_token_invalid": .invalid,
         "device_token_revoked": .unauthorized, "device_token_rejected": .unauthorized,
         "auth_forbidden": .forbidden, "alarm_device_forbidden": .forbidden, "budget_forbidden": .forbidden,
         "device_token_expired": .expired,
@@ -351,6 +360,11 @@ struct BearerAuthMiddleware: ClientMiddleware {
         // Also a 404: the app reports only to a hestia that has the route, so it comes from a proxy or a deploy (#147).
         default: throw PresenceReportFailure.retryable(delay: nil)
         }
+    }
+
+    private func confirmAccepted(_ token: StoredReceiptDeviceToken?) async {
+        guard let token, let receiptPairing else { return }
+        await receiptPairing.confirmTokenAccepted(token)
     }
 
     private static func errorCode(in body: HTTPBody?) async -> String? {
