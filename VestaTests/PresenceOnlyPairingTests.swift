@@ -1408,7 +1408,8 @@ final class PresenceOnlyPairingTests: XCTestCase {
         let afterFail = await h.reporterAPI.calls
         XCTAssertTrue(afterFail.isEmpty)
 
-        // Unknown account on cold start pauses reporting while waiting for capabilities and rolls back if it fails.
+        // Cold start of a presence-only phone: transient capabilities failure keeps the token active (not quarantined)
+        // and paused; the next successful refresh confirms 0.133.0 and reports once with the same bearer and no rotation.
         let coldToken = Self.storedToken("hdt1.synthetic-cold-fail", tokenID: "slot-cf")
         let cold = try await makeHarness(token: coldToken, enabled: true, connect: false)
         await cold.api.armCapabilitiesGate()
@@ -1421,8 +1422,38 @@ final class PresenceOnlyPairingTests: XCTestCase {
         await cold.api.setCapabilitiesError(URLError(.cannotConnectToHost))
         await cold.api.releaseCapabilities()
         await coldConnect.value
-        XCTAssertNil(cold.tokens.base.load())
-        XCTAssertEqual(cold.tokens.base.loadRollbackQuarantine().map(\.credential.token), ["hdt1.synthetic-cold-fail"])
+        XCTAssertEqual(cold.tokens.base.load()?.credential.token, "hdt1.synthetic-cold-fail")
+        XCTAssertTrue(cold.tokens.base.loadRollbackQuarantine().isEmpty)
+        cold.app.presence.handle(.exited)
+        let coldAfterFail = await cold.reporterAPI.calls
+        XCTAssertTrue(coldAfterFail.isEmpty, "Reporting must stay paused after transient capabilities failure")
+
+        await cold.api.setCapabilities(Self.presenceOnlyCapabilities)
+        await cold.reporterAPI.resetSignal()
+        cold.location.stateAnswer = .away
+        await cold.app.connect()
+        await cold.reporterAPI.waitForReport()
+        let coldReports = await cold.reporterAPI.calls
+        XCTAssertEqual(coldReports.map(\.state), [.away])
+        XCTAssertEqual(coldReports.first?.target.credential.token, "hdt1.synthetic-cold-fail")
+        let coldExchanges = await cold.pairingAPI.exchangeCalls
+        XCTAssertTrue(coldExchanges.isEmpty, "Recovery after transient cold-start failure must not rotate")
+
+        // Cold start with a token carrying more than presence.report keeps today's quarantine on failure.
+        let coldMultiToken = Self.storedToken(
+            "hdt1.synthetic-cold-multi", tokenID: "slot-cm",
+            owner: "budget-owner", ownerKey: poForeignOwnerKey, scope: .receipts,
+            permissions: [Permission.budgetReceiptsAdd.rawValue, Permission.presenceReport.rawValue]
+        )
+        let coldMulti = try await makeHarness(token: coldMultiToken, enabled: true, connect: false)
+        await coldMulti.api.armCapabilitiesGate()
+        let coldMultiConnect = Task { await coldMulti.app.connect() }
+        await coldMulti.api.waitForCapabilities()
+        await coldMulti.api.setCapabilitiesError(URLError(.cannotConnectToHost))
+        await coldMulti.api.releaseCapabilities()
+        await coldMultiConnect.value
+        XCTAssertNil(coldMulti.tokens.base.load())
+        XCTAssertEqual(coldMulti.tokens.base.loadRollbackQuarantine().map(\.credential.token), ["hdt1.synthetic-cold-multi"])
 
         // Cold start of a paired presence-only phone pauses while waiting on capabilities, then reports exactly once
         // after 0.133.0 is confirmed.
@@ -1566,6 +1597,39 @@ final class PresenceOnlyPairingTests: XCTestCase {
         await h.app.setPresenceHome()
         XCTAssertTrue(h.app.presence.isEnabled)
         XCTAssertFalse(h.app.presence.isRemoved)
+    }
+
+    func testForegroundDropAfterFailedReenableStartsPendingFreshPair() async throws {
+        let ended = Self.storedToken("hdt1.synthetic-fg-drop", tokenID: "slot-fg-drop", retired: true)
+        let h = try await makeHarness(token: ended, enabled: true, connect: false)
+        await h.pairingAPI.enqueue([
+            .failure(.http(status: 503, code: "auth_unavailable")), // initial renewal
+            .failure(.http(status: 503, code: "auth_unavailable")), // opt-out drop fails
+            .failure(.http(status: 503, code: "auth_unavailable")), // drop on re-enable fails
+            .failure(.http(status: 403, code: "budget_forbidden")), // drop on foreground succeeds
+            .success(Self.exchangedToken("hdt1.synthetic-fg-fresh", tokenID: "slot-fg-fresh")),
+        ])
+        await h.app.connect()
+
+        await h.pairingAPI.resetExchangeFinished()
+        h.app.setPresenceEnabled(false)
+        await h.pairingAPI.waitForExchangeFinished()
+        await waitUntilNotBusy(h.app.receiptPairing)
+
+        await h.pairingAPI.resetExchangeFinished()
+        h.app.setPresenceEnabled(true)
+        await h.app.setPresenceHome()
+        await h.pairingAPI.waitForExchangeFinished()
+        await waitUntilNotBusy(h.app.receiptPairing)
+        XCTAssertEqual(h.tokens.base.load()?.optOutPending, true)
+
+        h.tokens.resetSignals()
+        h.app.enterForeground()
+        await h.tokens.savedSignal.wait()
+        XCTAssertEqual(h.tokens.base.load()?.credential.token, "hdt1.synthetic-fg-fresh")
+        let calls = await h.pairingAPI.exchangeCalls
+        XCTAssertEqual(calls.map(\.presenceOptIn), [true, false, false, false, true])
+        XCTAssertNil(calls.last?.priorToken)
     }
 
     func testPresenceOnlyRetiredPriorInvalidClearsWithoutPresenceOptInFalse() async throws {

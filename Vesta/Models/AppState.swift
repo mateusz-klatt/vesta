@@ -1856,7 +1856,7 @@ final class AppState {
             guard receiptPairing.pendingEndedPresenceOnlyOptOut(for: session) == nil,
                   capturedSession == sessionGeneration, session == sessionStore.currentSnapshot(),
                   !Task.isCancelled else { return false }
-            requestPresencePair(false)
+            if reason == .manual { requestPresencePair(false) }
         }
         let startingToken = try? receiptPairing.currentActiveToken()
         let previous = currentReceiptScope
@@ -2326,9 +2326,18 @@ final class AppState {
             case let failure:
                 let preservePresenceOnly = deferDeviceExchangeRollback
                     && serverFeatures?.supportsPresenceOnlyDeviceExchange == true
+                let keepColdStartPresenceOnly = deferDeviceExchangeRollback
+                    && capabilities == nil
+                    && receiptPairing.hasStoredPresenceOnlyToken(for: sessionStore.currentSnapshot())
                 if deferDeviceExchangeRollback, !preservePresenceOnly {
-                    updateReceiptPairing(features: features, capabilities: nil)
-                    presence.pauseReporting()
+                    if keepColdStartPresenceOnly {
+                        // Keep a presence-only token out of quarantine across a transient cold-start failure;
+                        // reporting stays paused until a successful refresh confirms 0.133.0.
+                        presence.pauseReporting()
+                    } else {
+                        updateReceiptPairing(features: features, capabilities: nil)
+                        presence.pauseReporting()
+                    }
                 } else {
                     narrowPublishedFeatures(probed: features, preservePresenceOnlyExchange: preservePresenceOnly)
                 }
