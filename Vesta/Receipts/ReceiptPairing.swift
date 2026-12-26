@@ -177,8 +177,23 @@ final class ReceiptPairing {
     /// disturbing an active rollback session fence.
     func narrowServerFeatures(_ features: ServerFeatures) {
         if publishedFeatures != features { exchangeAuthorizationRevision += 1 }
+        if !features.supports(.deviceExchange) {
+            pendingRetiredPrior = nil
+            renewalRetryEnabled = false
+        }
         publishedFeatures = features
         refreshDisplayedStatus()
+    }
+
+    var authorizationRevision: Int { exchangeAuthorizationRevision }
+
+    func hasPendingRetiredRenewal(for session: BoundSession?) -> Bool {
+        guard let session else { return false }
+        if let active = try? store.load(), active.retired == true,
+           isBound(active, to: session), active.provenance == .exchanged {
+            return true
+        }
+        return pendingRetiredPrior.map { isBound($0, to: session) && $0.provenance == .exchanged } ?? false
     }
 
     func dismissNewDeviceAlert() {
@@ -339,6 +354,13 @@ final class ReceiptPairing {
 
     func prepareForLogin(from old: BoundSession?, to new: BoundSession) throws -> StoredReceiptDeviceToken? {
         guard let active = try store.load() else { return nil }
+        if active.retired == true {
+            let sessionChanged = old.map { !OriginMatcher.matches($0.origin, new.origin) || $0.actor != new.actor } ?? false
+            let deviceOriginChanged = !OriginMatcher.matches(active.server, new.origin)
+            let deviceActorChanged = active.actor.map { $0 != new.actor } ?? false
+            // An expired slot holds no live quorum vote on hestia: clear locally after commit without queuing revoke.
+            return (sessionChanged || deviceOriginChanged || deviceActorChanged) ? active : nil
+        }
         let alreadyStaged = try store.loadPendingRevocations().contains {
             active.matchesBearer($0) && $0.fromExplicitUnpair != true
         }
@@ -778,8 +800,9 @@ extension ReceiptPairing {
         } ?? pendingRetiredPrior.flatMap { token in
             isBound(token, to: session) && token.provenance == .exchanged ? token : nil
         }
-        let retiredPrior = (reason == .retired && allowEndedPrior) ? retiredCandidate : nil
-        if reason == .retired && !allowEndedPrior { pendingRetiredPrior = nil }
+        let usesRetiredRenewal = reason == .retired || reason == .automatic || reason == .refresh
+        let retiredPrior = (usesRetiredRenewal && allowEndedPrior) ? retiredCandidate : nil
+        if usesRetiredRenewal && !allowEndedPrior, retiredCandidate != nil { pendingRetiredPrior = nil }
         let journal = try matchingRotation(for: session, active: active)
         guard mayExchange || journal != nil else { return false }
         let hasUnattributedActive = active.map {
@@ -887,7 +910,7 @@ extension ReceiptPairing {
             (prior, priorFromRollback) = (nil, false)
         } else if let journal {
             (prior, priorFromRollback) = (journal.priorToken, false)
-        } else if reason == .retired {
+        } else if reason == .retired || (usesRetiredRenewal && active?.retired == true) {
             (prior, priorFromRollback) = (nil, false)
         } else if let eligibleActive {
             (prior, priorFromRollback) = (eligibleActive, false)

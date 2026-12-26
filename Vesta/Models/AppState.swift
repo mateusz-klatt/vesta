@@ -1611,6 +1611,7 @@ final class AppState {
         backendURLString = committed.origin.absoluteString
         prepareInitialAuth(features: preloadedProbe ?? serverFeatures)
         let detached = stagedDevice.flatMap { receiptPairing.finishStagedDetachment($0) }
+        let revocable = detached?.retired == true ? nil : detached
         // Another account or server: the previous opt-in and home point do not carry over.
         if stagedDevice != nil { presence.stop(clearingOptIn: true) }
         if let oldSession, oldSession.actor != committed.actor || !OriginMatcher.matches(oldSession.origin, committed.origin) {
@@ -1625,8 +1626,8 @@ final class AppState {
             guard !sameOrigin || (old.actor != committed.actor && old.token != committed.token) else { return nil }
             return old
         }
-        let cleanupTask = logout != nil || detached != nil
-            ? scheduleCleanup(.init(oldSession: logout, detachedDevice: detached)) : nil
+        let cleanupTask = logout != nil || revocable != nil
+            ? scheduleCleanup(.init(oldSession: logout, detachedDevice: revocable)) : nil
         let hydration = beginCapabilityRefresh(source: .initialAuth, preloadedProbe: preloadedProbe)
         retryPendingLogouts()
         return LoginCommit(hydration: hydration, cleanup: cleanupTask)
@@ -1766,11 +1767,21 @@ final class AppState {
             !suppressPresence && presence.isEnabled(for: binding)
                 && presence.isMonitoringReady && (manual || asked || !(presence.isUnpaired || presence.isRemoved))
         }
+        let needsEndedPriorProbe = reason == .retired
+            || ((reason == .automatic || reason == .refresh) && receiptPairing.hasPendingRetiredRenewal(for: session))
         let allowEndedPrior: Bool
-        if reason == .retired {
-            allowEndedPrior = await api.probeDeviceTokenRenewalRetry(on: session.origin)
+        if needsEndedPriorProbe {
+            let capturedAuthRevision = receiptPairing.authorizationRevision
+            let capturedHadRetired = receiptPairing.hasPendingRetiredRenewal(for: session)
+            let capturedLifecycle = lifecycleGeneration
+            let probed = await api.probeDeviceTokenRenewalRetry(on: session.origin)
             guard capturedSession == sessionGeneration, session == sessionStore.currentSnapshot(),
-                  !Task.isCancelled else { throw CancellationError() }
+                  !Task.isCancelled, isInForeground, lifecycleGeneration == capturedLifecycle,
+                  capturedAuthRevision == receiptPairing.authorizationRevision,
+                  !capturedHadRetired || receiptPairing.hasPendingRetiredRenewal(for: session) else {
+                throw CancellationError()
+            }
+            allowEndedPrior = probed
             receiptPairing.renewalRetryEnabled = allowEndedPrior
         } else {
             allowEndedPrior = false

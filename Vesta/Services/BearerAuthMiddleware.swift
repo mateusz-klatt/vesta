@@ -325,7 +325,7 @@ struct BearerAuthMiddleware: ClientMiddleware {
     }
 
     private static let presenceRefusals: [String: PresenceReportFailure] = [
-        "auth_unauthenticated": .unauthorized, "device_token_invalid": .unauthorized,
+        "auth_unauthenticated": .unauthorized, "device_token_invalid": .invalid,
         "device_token_revoked": .unauthorized, "device_token_rejected": .unauthorized,
         "auth_forbidden": .forbidden, "alarm_device_forbidden": .forbidden, "budget_forbidden": .forbidden,
         "device_token_expired": .expired,

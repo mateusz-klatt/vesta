@@ -1001,21 +1001,21 @@ final class PresenceReporter {
         target: PresenceReportTarget, run: inout DrainRun
     ) async -> Bool {
         let failure = (error as? PresenceReportFailure) ?? .retryable(delay: nil)
-        if [.unauthorized, .forbidden, .expired].contains(failure), self.target() == target {
+        if [.unauthorized, .invalid, .forbidden, .expired].contains(failure), self.target() == target {
             // Every state would be refused alike. A newer place waits for another credential or try.
             reportingRefused = true
             refusedTarget = target
             if desired?.revision == next.revision { dropPending() }
             if failure == .forbidden { setRemoved(true) }
             if failure == .expired, isInForeground { onExpired(target) }
-            if failure == .unauthorized, isInForeground { onInvalid(target) }
+            if failure == .invalid, isInForeground { onInvalid(target) }
             return false
         }
         // Fence by credential and revision: a failure for an old bearer or a superseded state
         // must not drop a newer place or ask for a new pairing. Try the newest state again.
         let superseded = desired?.revision != next.revision || self.target() != target
         switch failure {
-        case .unauthorized, .forbidden, .expired, .rejected:
+        case .unauthorized, .invalid, .forbidden, .expired, .rejected:
             if superseded { return true }
             dropPending()
             return false

@@ -3409,9 +3409,10 @@ final class AlarmPresenceWireTests: XCTestCase {
 
     func testOnlyHestiasOwnCodesRefuseTheDeviceToken() async throws {
         let refusals = [
-            (401, #"{"ok":false,"error":"auth_unauthenticated"}"#), (401, #"{"ok":false,"error":"device_token_invalid"}"#),
+            (401, #"{"ok":false,"error":"auth_unauthenticated"}"#),
             (401, #"{"ok":false,"error":"device_token_revoked"}"#), (401, #"{"ok":false,"error":"device_token_rejected"}"#),
         ]
+        let invalid = [(401, #"{"ok":false,"error":"device_token_invalid"}"#)]
         let notEnrolled = [
             (403, #"{"ok":false,"error":"auth_forbidden"}"#), (403, #"{"ok":false,"error":"alarm_device_forbidden"}"#),
             (403, #"{"ok":false,"error":"budget_forbidden"}"#),
@@ -3421,8 +3422,8 @@ final class AlarmPresenceWireTests: XCTestCase {
             (401, "<html>Unauthorized</html>"), (403, "<html>Forbidden</html>"), (401, "{}"),
             (403, #"{"ok":false,"error":"proxy_denied"}"#),
         ]
-        for (responses, expected) in [(refusals, PresenceReportFailure.unauthorized), (notEnrolled, .forbidden),
-                                      (ended, .expired), (foreign, .retryable(delay: nil))] {
+        for (responses, expected) in [(refusals, PresenceReportFailure.unauthorized), (invalid, .invalid),
+                                      (notEnrolled, .forbidden), (ended, .expired), (foreign, .retryable(delay: nil))] {
             for (status, json) in responses {
                 let client = APIClient(transport: PresenceTransport(status: status, json: json))
                 do {

@@ -377,10 +377,9 @@ final class DeviceTokenRenewalTests: XCTestCase {
         let decoded = try JSONDecoder().decode(StoredReceiptDeviceToken.self, from: encoded)
         XCTAssertEqual(decoded, saved)
 
-        // Foreign retired token does not show .pairAgain after feature update / refresh
-        let otherOrigin = URL(string: "https://other.example")!
+        // Foreign retired token on same origin with another actor does not show .pairAgain
         let foreignRetired = StoredReceiptDeviceToken(
-            server: otherOrigin, provenance: .exchanged, actor: "other", owner: "other",
+            server: renewalOrigin, provenance: .exchanged, actor: "other", owner: "other",
             ownerKey: renewalOwnerKey, issuedPermissions: ["budget.view"],
             lastUsableCeiling: ["budget.view"], deviceScope: .device, retired: true,
             credential: ReceiptDeviceToken(token: "hdt1.synthetic-foreign", tokenID: "slot-f", expiresAt: .string("2027-03-01T00:00:00Z"))
@@ -398,15 +397,79 @@ final class DeviceTokenRenewalTests: XCTestCase {
         XCTAssertNil(store.load())
     }
 
-    func testPresenceReporterCallsOnInvalidOnlyInForeground() async throws {
-        let api = RenewalPresenceStub(failure: .unauthorized)
+    func testAutomaticAndRefreshRecoverPersistedRetiredPriorAndNarrowDowngradesAndLoginSkipsRevoke() async throws {
+        let old = Self.makeToken("hdt1.synthetic-old", tokenID: "slot-old", presence: true, retired: true)
+        for reason in [ReceiptPairing.ExchangeReason.automatic, .refresh] {
+            let store = MemoryDeviceTokenStore(old)
+            let stub = RenewalPairingStub([.success(Self.makeExchanged("hdt1.synthetic-recovered", tokenID: "slot-new", presence: true))])
+            let (pairing, session) = try makePairing(api: stub, store: store)
+            XCTAssertTrue(pairing.hasPendingRetiredRenewal(for: session))
+            _ = try await pairing.exchange(
+                session: session, capabilities: Self.makeCapabilities(), deviceName: "Vesta iOS",
+                nativeBudgetEnabled: true, reason: reason, presenceOptIn: true,
+                allowEndedPrior: true, endedPresenceAllowed: true
+            )
+            let calls = await stub.calls
+            XCTAssertEqual(calls, [.init(priorToken: "hdt1.synthetic-old", presenceOptIn: true, contractVersion: DeviceRenewalContract.version)])
+        }
+
+        // narrowServerFeatures without .deviceExchange clears pendingRetiredPrior, resets flag, bumps revision
+        let narrowStore = MemoryDeviceTokenStore(Self.makeToken("hdt1.synthetic-live", tokenID: "slot-live", presence: true))
+        let (narrowPairing, narrowSession) = try makePairing(api: RenewalPairingStub([]), store: narrowStore)
+        XCTAssertEqual(narrowPairing.handleTokenRejection(narrowStore.load()!, status: 401, code: "device_token_expired"), .retired)
+        narrowPairing.renewalRetryEnabled = true
+        let revisionBefore = narrowPairing.authorizationRevision
+        narrowPairing.narrowServerFeatures(ServerFeatures(authContract: 2, features: [.capabilities], qrOrigin: nil, isLegacy: false))
+        XCTAssertFalse(narrowPairing.renewalRetryEnabled)
+        XCTAssertFalse(narrowPairing.hasPendingRetiredRenewal(for: narrowSession))
+        XCTAssertNotEqual(narrowPairing.authorizationRevision, revisionBefore)
+
+        // Account switch in prepareForLogin returns retired token for local clear without queuing revocation
+        let switchStore = MemoryDeviceTokenStore(old)
+        let (switchPairing, oldSession) = try makePairing(api: RenewalPairingStub([]), store: switchStore)
+        let newDefaults = try XCTUnwrap(UserDefaults(suiteName: "vesta.renewal.switch.\(UUID())"))
+        let newSessionStore = CredentialSessionStore(backendURLStore: BackendURLStore(userDefaults: newDefaults),
+                                                     keychain: TestSessionKeychain())
+        try newSessionStore.commitAuthoritative(origin: renewalOrigin, actor: "other", token: "v2.synthetic.other")
+        let newSession = try XCTUnwrap(newSessionStore.currentSnapshot())
+        let staged = try switchPairing.prepareForLogin(from: oldSession, to: newSession)
+        XCTAssertEqual(staged?.retired, true)
+        XCTAssertTrue(switchStore.loadPendingRevocations().isEmpty)
+        _ = switchPairing.finishStagedDetachment(staged)
+        XCTAssertNil(switchStore.load())
+    }
+
+    func testPresenceReporterCallsOnInvalidOnlyForInvalidInForeground() async throws {
         let target = PresenceReportTarget(
             origin: renewalOrigin,
             credential: ReceiptDeviceToken(token: "hdt1.synthetic-new", tokenID: "slot-new", expiresAt: .string("2027-03-01T00:00:00Z"))
         )
+
+        // .unauthorized (e.g. device_token_revoked) must NOT fire onInvalid even in foreground
+        let revokedStore = MemoryPresenceHomeStore()
+        revokedStore.isEnabled = true
+        try revokedStore.saveHome(HomeLocation(latitude: 10.0, longitude: 20.0))
+        let revokedReporter = PresenceReporter(api: RenewalPresenceStub(failure: .unauthorized),
+                                               location: RenewalPresenceLocation(), store: revokedStore,
+                                               backgroundTasks: RenewalBackgroundTasks(),
+                                               sleep: { _ in try Task.checkCancellation() })
+        revokedReporter.target = { target }
+        revokedReporter.isAllowed = { true }
+        var revokedInvalidCalls = 0
+        revokedReporter.onInvalid = { _ in revokedInvalidCalls += 1 }
+        revokedReporter.enterForeground()
+        revokedReporter.handle(.entered)
+        for _ in 0..<100 where !revokedReporter.reportingRefused {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        XCTAssertTrue(revokedReporter.reportingRefused)
+        XCTAssertEqual(revokedInvalidCalls, 0)
+
+        // .invalid (device_token_invalid) fires onInvalid only in foreground
+        let api = RenewalPresenceStub(failure: .invalid)
         let store = MemoryPresenceHomeStore()
         store.isEnabled = true
-        try store.saveHome(HomeLocation(latitude: 52.2297, longitude: 21.0122))
+        try store.saveHome(HomeLocation(latitude: 10.0, longitude: 20.0))
         let reporter = PresenceReporter(api: api, location: RenewalPresenceLocation(), store: store,
                                         backgroundTasks: RenewalBackgroundTasks(),
                                         sleep: { _ in try Task.checkCancellation() })
