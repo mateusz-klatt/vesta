@@ -84,7 +84,7 @@ struct SettingsView: View {
                                     pairingPresentation.present(in: app)
                                 } label: {
                                     if app.receiptPairing.status == .pairAgain { Text("Pair again") }
-                                    else { Text("Pair iPhone") }
+                                    else { Text("Pair phone") }
                                 }
                             }
                         }
@@ -151,7 +151,7 @@ struct SettingsView: View {
                         Text("Away alarm")
                     } footer: {
                         if app.showsPresenceSettings {
-                            Text("Your home location stays on this iPhone. Vesta only tells hestia whether you’re home or away.")
+                            Text("Your home location stays on this phone. Vesta only tells hestia whether you’re home or away.")
                         }
                     }
                 }

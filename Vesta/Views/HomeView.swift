@@ -99,7 +99,7 @@ struct HomeView: View {
                             Image(systemName: app.canCaptureReceipt ? "doc.text.viewfinder" : "link")
                         }
                         .tint(Theme.accent)
-                        .accessibilityLabel(app.canCaptureReceipt ? Text("Add receipt") : Text("Pair iPhone"))
+                        .accessibilityLabel(app.canCaptureReceipt ? Text("Add receipt") : Text("Pair phone"))
                         .disabled(app.receiptPairing.isBusy)
                     }
                 }

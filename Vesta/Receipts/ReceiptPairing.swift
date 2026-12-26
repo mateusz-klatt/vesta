@@ -15,8 +15,8 @@ final class ReceiptPairing {
     }
 
     private static let failedRevocationNotice: LocalizedStringResource =
-        "Couldn't reach hestia. Remove this iPhone in hestia's device list."
-    private static let newDeviceNotice: LocalizedStringResource = "This iPhone was paired as a new device."
+        "Couldn't reach hestia. Remove this phone in hestia's device list."
+    private static let newDeviceNotice: LocalizedStringResource = "This phone was paired as a new device."
 
     private(set) var status: Status = .notPaired
     private(set) var revocationNotice: LocalizedStringResource?

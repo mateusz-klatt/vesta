@@ -664,7 +664,7 @@ final class DevicePairingTests: XCTestCase {
         XCTAssertEqual(store.pending.count, 1)
         XCTAssertNil(pairing.credential(for: fakeServer))
         XCTAssertEqual(pairing.status, .notPaired)
-        XCTAssertEqual(pairing.revocationNotice?.key, "Couldn't reach hestia. Remove this iPhone in hestia's device list.")
+        XCTAssertEqual(pairing.revocationNotice?.key, "Couldn't reach hestia. Remove this phone in hestia's device list.")
     }
 
     func testSignOutRevokesAndClearsEvenWhenOffline() async throws {
@@ -1554,7 +1554,7 @@ extension DevicePairingTests {
         XCTAssertEqual(pairing.credential(for: fakeServer)?.credential, result.credential)
         XCTAssertTrue(f.store.loadRotationJournal().isEmpty)
         XCTAssertTrue(f.store.pending.isEmpty)
-        XCTAssertEqual(pairing.pairingNotice?.key, "This iPhone was paired as a new device.")
+        XCTAssertEqual(pairing.pairingNotice?.key, "This phone was paired as a new device.")
         XCTAssertTrue(pairing.showNewDeviceAlert)
         pairing.dismissNewDeviceAlert()
         XCTAssertFalse(pairing.showNewDeviceAlert)
@@ -2276,7 +2276,7 @@ extension DevicePairingTests {
         XCTAssertEqual(app.serverFeatures, ExchangeFixture.rolledBack)
         XCTAssertNotNil(app.receiptsAPI)
         XCTAssertEqual(app.receiptPairingAction, .updateServer)
-        XCTAssertEqual(AppState.updateServerToPairNotice.key, "Update Hestia to pair this iPhone.")
+        XCTAssertEqual(AppState.updateServerToPairNotice.key, "Update Hestia to pair this phone.")
         try await app.pairReceiptsByExchange()
         XCTAssertEqual(pairing.status, .notPaired)
         XCTAssertNil(f.store.load())
