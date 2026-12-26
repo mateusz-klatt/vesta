@@ -448,7 +448,7 @@ final class AppState {
     var offersRotatingDevicePair: Bool {
         guard receiptPairingAction == .pair, hasBoundDeviceForSettings else { return false }
         if budgetAccess?.role == .delegate, budgetAPI == nil { return false }
-        if (receiptsAPI != nil || budgetAccess != nil),
+        if (capabilities?.canUseReceipts == true || budgetAccess != nil),
            receiptPairing.hasStoredPresenceOnlyToken(for: sessionStore.currentSnapshot()) { return false }
         // A rotation keeps the token's ceiling, so it cannot add presence.report either.
         if presenceOptInNotice != nil { return false }
@@ -765,7 +765,7 @@ final class AppState {
            let token = try? receiptPairing.currentActiveToken(),
            token.issuedPermissions?.contains(Permission.presenceReport.rawValue) == true { requestPresencePair(false) }
         let needsFreshPresenceOnlyPair = isPresenceOnlyAccount(capabilities: capabilities, features: serverFeatures)
-            && !hasBoundDeviceForSettings
+            && !hasBoundDeviceForSettings && !isPresenceRemoved
         guard let session = presencePairPending, session == sessionStore.currentSnapshot(), presence.isMonitoringReady,
               !isPresenceWithdrawn, showsPresenceSettings, !receiptPairing.isBusy,
               presence.reenrollAfterWithdrawal != nil
@@ -2122,7 +2122,7 @@ final class AppState {
             && features.supports(.capabilities)
             && !features.supports(.deviceExchange)
             && (serverFeatures?.supportsPresenceOnlyDeviceExchange == true
-                || receiptPairing.hasStoredPresenceOnlyToken(for: sessionStore.currentSnapshot()))
+                || receiptPairing.hasStoredPresenceToken(for: sessionStore.currentSnapshot()))
         if !features.supports(.deviceExchange), !deferDeviceExchangeRollback {
             updateReceiptPairing(features: features, capabilities: nil)
             presence.pauseReporting()

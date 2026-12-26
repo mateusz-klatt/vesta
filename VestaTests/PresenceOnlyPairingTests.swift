@@ -11,18 +11,33 @@ private let poHome = HomeLocation(latitude: 10.5, longitude: 20.25)
 
 private actor AsyncSignal {
     private var signaled = false
-    private var waiters: [CheckedContinuation<Void, Never>] = []
+    private var waiters: [CheckedContinuation<Bool, Never>] = []
 
     func signal() {
         signaled = true
         let pending = waiters
         waiters.removeAll()
-        pending.forEach { $0.resume() }
+        pending.forEach { $0.resume(returning: true) }
     }
 
-    func wait() async {
+    private func timeoutWaiter() {
+        guard !signaled else { return }
+        let pending = waiters
+        waiters.removeAll()
+        pending.forEach { $0.resume(returning: false) }
+    }
+
+    func wait(timeout: Duration = .seconds(5), file: StaticString = #filePath, line: UInt = #line) async {
         if signaled { return }
-        await withCheckedContinuation { waiters.append($0) }
+        let timer = Task {
+            try? await Task.sleep(for: timeout)
+            await timeoutWaiter()
+        }
+        let ok = await withCheckedContinuation { waiters.append($0) }
+        timer.cancel()
+        if !ok {
+            XCTFail("Timed out waiting for signal", file: file, line: line)
+        }
     }
 }
 
@@ -312,6 +327,11 @@ private final class POLocation: PresenceLocationProviding {
     var authorization: PresenceLocationAuthorization = .always
     var monitoredHome: HomeLocation? = poHome
     var onEvent: (@MainActor (PresenceLocationEvent) -> Void)?
+
+    func setAuthorization(_ auth: PresenceLocationAuthorization) {
+        authorization = auth
+        onEvent?(.authorizationChanged(auth))
+    }
 
     func requestWhenInUse() {}
     func requestAlways() {}
@@ -864,15 +884,13 @@ final class PresenceOnlyPairingTests: XCTestCase {
         XCTAssertTrue(upgradeCalls.isEmpty, "Presence-only token must not loop rotating for own budget")
 
         // Manual upgrade while Always is temporarily missing refuses instead of silently dropping presence.report.
-        upgraded.location.authorization = .whenInUse
-        upgraded.app.presence.refresh()
+        upgraded.location.setAuthorization(.whenInUse)
         let refusedUpgrade = try await upgraded.app.pairReceiptsByExchange()
         XCTAssertFalse(refusedUpgrade)
         XCTAssertEqual(upgraded.tokens.base.load()?.credential.token, "hdt1.synthetic-upgrade")
 
         // Once Always is granted, manual pair issues fresh on default contract and revokes the presence-only token.
-        upgraded.location.authorization = .always
-        upgraded.app.presence.refresh()
+        upgraded.location.setAuthorization(.always)
         await upgraded.pairingAPI.enqueue([
             .success(Self.exchangedToken(
                 "hdt1.synthetic-upgraded", tokenID: "slot-up-new", owner: "member", ownerKey: poOwnerKey,
@@ -945,8 +963,7 @@ final class PresenceOnlyPairingTests: XCTestCase {
     func testPresenceOnlyRotationAndRenewalWorkWithoutLocationConsentButFreshRequiresConsent() async throws {
         // Fresh pair without Always consent must not exchange.
         let fresh = try await makeHarness(enabled: true)
-        fresh.location.authorization = .whenInUse
-        fresh.app.presence.refresh()
+        fresh.location.setAuthorization(.whenInUse)
         let didFresh = try await fresh.app.pairReceiptsByExchange()
         XCTAssertFalse(didFresh)
         let freshCalls = await fresh.pairingAPI.exchangeCalls
@@ -955,8 +972,7 @@ final class PresenceOnlyPairingTests: XCTestCase {
         // Live rotation with an enrolled presence-only token proceeds even without Always consent.
         let live = Self.storedToken("hdt1.synthetic-noconsent-live", tokenID: "slot-nc")
         let rot = try await makeHarness(token: live, enabled: true)
-        rot.location.authorization = .whenInUse
-        rot.app.presence.refresh()
+        rot.location.setAuthorization(.whenInUse)
         await rot.pairingAPI.enqueue([.success(Self.exchangedToken("hdt1.synthetic-noconsent-rot", tokenID: "slot-nc"))])
         let didRotate = try await rot.app.pairReceiptsByExchange()
         XCTAssertTrue(didRotate)
@@ -965,8 +981,7 @@ final class PresenceOnlyPairingTests: XCTestCase {
         // Fallback after 409 prior_invalid is fresh issuance, so it must NOT run without Always consent.
         let invalidPrior = Self.storedToken("hdt1.synthetic-nc-inv", tokenID: "slot-nc-inv")
         let fallback = try await makeHarness(token: invalidPrior, enabled: true)
-        fallback.location.authorization = .whenInUse
-        fallback.app.presence.refresh()
+        fallback.location.setAuthorization(.whenInUse)
         await fallback.pairingAPI.enqueue([.failure(.http(status: 409, code: "device_token_prior_invalid"))])
         let didFallback = try await fallback.app.pairReceiptsByExchange()
         XCTAssertFalse(didFallback)
@@ -977,8 +992,7 @@ final class PresenceOnlyPairingTests: XCTestCase {
         // Ended-token renewal proceeds even without Always consent.
         let retired = Self.storedToken("hdt1.synthetic-nc-old", tokenID: "slot-nc-old", retired: true)
         let renew = try await makeHarness(token: retired, enabled: true, connect: false)
-        renew.location.authorization = .whenInUse
-        renew.app.presence.refresh()
+        renew.location.setAuthorization(.whenInUse)
         await renew.pairingAPI.enqueue([.success(Self.exchangedToken("hdt1.synthetic-nc-new", tokenID: "slot-nc-new"))])
         await renew.app.connect()
         XCTAssertEqual(renew.tokens.base.load()?.credential.token, "hdt1.synthetic-nc-new")
@@ -986,8 +1000,7 @@ final class PresenceOnlyPairingTests: XCTestCase {
         // Journal recovery proceeds even without Always consent.
         let prior = Self.storedToken("hdt1.synthetic-nc-j", tokenID: "slot-nc-j")
         let journalH = try await makeHarness(token: prior, enabled: true, connect: false)
-        journalH.location.authorization = .whenInUse
-        journalH.app.presence.refresh()
+        journalH.location.setAuthorization(.whenInUse)
         try journalH.tokens.saveRotationJournal([
             RotationJournalRecord(state: .outcomeUnknown, server: poOrigin, capturedActor: "member",
                                   expectedOwnerKey: poOwnerKey, slotTokenID: "slot-nc-j", priorToken: prior),

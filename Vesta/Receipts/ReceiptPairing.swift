@@ -148,7 +148,7 @@ final class ReceiptPairing {
         publishedCapabilities = capabilities
         if capabilities != nil, features?.supports(.deviceExchange) == true { rollbackSession = nil }
         if let session, let features, !features.supports(.deviceExchange) {
-            let keepStoredPresenceOnly = preservePresenceOnlyOnProbeFailure && hasStoredPresenceOnlyToken(for: session)
+            let keepStoredPresenceOnly = preservePresenceOnlyOnProbeFailure && hasStoredPresenceToken(for: session)
             if !keepStoredPresenceOnly {
                 pendingRetiredPrior = nil
                 renewalRetryEnabled = false
@@ -218,6 +218,13 @@ final class ReceiptPairing {
     func hasStoredPresenceOnlyToken(for session: BoundSession?) -> Bool {
         guard let session, let token = try? store.load() else { return false }
         return isBound(token, to: session) && Self.isPresenceOnlyToken(token)
+    }
+
+    /// True when the stored token is bound to `session` and carries `presence.report` (including a former
+    /// delegate/budget token not yet rotated under 0.133.0).
+    func hasStoredPresenceToken(for session: BoundSession?) -> Bool {
+        guard let session, let token = try? store.load() else { return false }
+        return isBound(token, to: session) && token.provenance == .exchanged && Self.carriesPresence(token)
     }
 
     /// Drops an ended presence-only token on opt-out so nothing later renews it or loops on 403.
@@ -669,7 +676,11 @@ final class ReceiptPairing {
     func revokeDetached(_ token: StoredReceiptDeviceToken, onlyIfPending: Bool = false) async throws {
         if onlyIfPending, try !store.loadPendingRevocations().contains(where: token.matchesBearer) { return }
         guard try canRevokeDetached(token), !hasInFlightRevoke(for: token) else { return }
-        if token.provenance == .exchanged, exchangeKnownUnavailable(at: token.server) {
+        // A presence-only token is issued only at 0.133.0, where hdt1 self-revoke stays enabled even when
+        // budget/receipt HTTP is off (and another account signed in afterwards may never have probed 0.133.0).
+        let skipRollbackQuarantine = Self.isPresenceOnlyToken(token)
+            && publishedFeatures?.supportsPresenceOnlyDeviceExchange != false
+        if token.provenance == .exchanged, !skipRollbackQuarantine, exchangeKnownUnavailable(at: token.server) {
             try moveToRollbackQuarantine(token)
             updateRevocationNotice()
             return
@@ -845,9 +856,11 @@ extension ReceiptPairing {
                                                          capabilities: capabilities)
         let reviewEligible = ReceiptReviewGate.isEligible(enabled: receiptReviewEnabled, capabilities: capabilities)
         // Consent gates fresh issuance only; an already-enrolled presence-only phone keeps rotating/renewing without Always.
+        // Background automatic/refresh runs renew or rotate an existing token, never enroll a brand-new presence-only one.
+        let allowFreshForPresenceOnly = reason == .manual || reason == .presence
         let mayExchange = capabilities.canUseReceipts || budgetEligible
             || (replacePresence && canEnrollFresh)
-            || (presenceOnly && (canEnrollFresh || (wantsPresence && hasPresencePrior)))
+            || (presenceOnly && ((allowFreshForPresenceOnly && canEnrollFresh) || (wantsPresence && hasPresencePrior)))
         guard mayExchange || withdrawingPresence else { return false }
         let retryingRejectedRequest = rejectedRequestSession == session
         if retryingRejectedRequest, reason != .manual, reason != .refresh { return false }
@@ -975,6 +988,7 @@ extension ReceiptPairing {
             token.retired != true && isBound(token, to: session) && (token.provenance == .exchanged || selfSlotEligible) ? token : nil
         }
         // A rotation cannot add presence.report, so turning reporting on replaces a token without it.
+        let needsFreshPresenceOnly = presenceOnly && canEnrollFresh && eligibleActive == nil
         let replacesForPresence = canEnrollFresh && journal == nil
             && (replacePresence || (reason == .presence && eligibleActive.map(Self.carriesPresence) == false))
         // A rotation intersects issued_permissions, so upgrading a presence-only token to receipts/budget needs a fresh issue.
@@ -982,7 +996,7 @@ extension ReceiptPairing {
             && (capabilities.canUseReceipts || budgetEligible)
             && eligibleActive.map(Self.isPresenceOnlyToken) == true
         if replacesPresenceOnlyForLedger && wantsPresence && !presenceConsent() { return false }
-        if reason == .presence, !replacesForPresence { return false }
+        if reason == .presence, !replacesForPresence, !needsFreshPresenceOnly { return false }
         let prior: StoredReceiptDeviceToken?
         let priorFromRollback: Bool
         if replacesForPresence || replacesPresenceOnlyForLedger {
