@@ -153,6 +153,10 @@ enum BlindState: Equatable {
         if percent >= 100 { return .raised }
         return .partial(percent)
     }
+
+    static func formatPercent(_ value: Int, locale: Locale = .current) -> String {
+        (Double(value) / 100.0).formatted(.percent.precision(.fractionLength(0)).locale(locale))
+    }
 }
 
 enum Lang {

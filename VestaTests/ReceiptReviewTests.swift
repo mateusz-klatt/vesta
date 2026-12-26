@@ -910,11 +910,17 @@ final class ReceiptReviewStoreTests: XCTestCase {
             ReceiptLinkIndicator(transaction: ReviewFixtures.linkedTransaction).text,
             "🏦 2026-11-23 · -12.34 PLN"
         )
+        XCTAssertEqual(
+            ReceiptLinkIndicator(transaction: ReviewFixtures.linkedTransaction).accessibilityDetails,
+            "2026-11-23 · -12.34 PLN"
+        )
         let transaction = BudgetReceiptLinkedTransactionWire(
             accountLabel: "Test account", bookingDate: nil, amount: nil, currency: nil
         )
         XCTAssertEqual(ReceiptLinkIndicator(transaction: transaction).text, "🏦")
+        XCTAssertNil(ReceiptLinkIndicator(transaction: transaction).accessibilityDetails)
         XCTAssertNil(ReceiptLinkIndicator(transaction: nil).text)
+        XCTAssertNil(ReceiptLinkIndicator(transaction: nil).accessibilityDetails)
     }
 
     func testLinkedReceiptCarriesListTransactionIntoReadOnlyDetail() async throws {

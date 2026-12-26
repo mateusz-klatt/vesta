@@ -102,6 +102,9 @@ struct SettingsView: View {
                         Text(pairingSectionTitle)
                     }
                     .disabled(app.receiptPairing.isBusy)
+                    .overlay {
+                        if app.receiptPairing.isBusy { ProgressView() }
+                    }
                 }
 
                 if app.showsAwayAlarmSettings {
