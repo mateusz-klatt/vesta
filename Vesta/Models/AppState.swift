@@ -422,10 +422,11 @@ final class AppState {
         return "To see the shared budget, pair this device in Settings."
     }
 
-    /// Pair, unpair, and the five-device notice. Reachable for a budget grant, receipts, or opted-in/bound presence-only.
+    /// Pair, unpair, and the five-device notice. For a presence-only phone without a token yet, pairing appears
+    /// only once consent (Always + home) is ready so the button never does nothing; a bound phone keeps Unpair.
     var showsDevicePairingSettings: Bool {
         receiptsAPI != nil || budgetAccess != nil
-            || (showsPresenceSettings && (presence.isEnabled || hasBoundDeviceForSettings))
+            || (showsPresenceSettings && (hasBoundDeviceForSettings || (presence.isEnabled && presence.isMonitoringReady)))
     }
 
     var pairingSectionTitle: LocalizedStringResource {
@@ -509,12 +510,19 @@ final class AppState {
             let presenceOnly = isPresenceOnlyAccount(capabilities: capabilities, features: serverFeatures)
             let hasJournalPrior = binding.flatMap { try? receiptPairing.withdrawalRotationPrior(for: $0) } != nil
             if presenceOnly, !hasJournalPrior {
-                // Opting out by rotation returns 403 for presence-only accounts: clear any ended token and revoke live ones.
+                // Opting out revokes a live presence-only token directly. For an ended token on a server that may
+                // hold an unused renewal successor, mark it for the single 0.133.0 opt-out drop instead of renewing.
                 let pending = presence.pendingWithdrawal
                 presence.setEnabled(false)
                 if let pending { endPresenceWithdrawal(pending) }
                 if let session = sessionStore.currentSnapshot() {
-                    receiptPairing.clearEndedPresenceOnlyToken(for: session)
+                    if serverFeatures?.supportsPresenceOnlyDeviceExchange == false
+                        || (serverFeatures?.supportsPresenceOnlyDeviceExchange == true
+                            && serverFeatures?.presenceOnlyRenewalRetry == false) {
+                        receiptPairing.clearEndedPresenceOnlyToken(for: session)
+                    } else {
+                        receiptPairing.markEndedPresenceOnlyOptOut(for: session)
+                    }
                 }
                 requestPresencePair(false)
                 presenceUnenrollPending = true
@@ -590,15 +598,34 @@ final class AppState {
     }
 
     /// With the intent off, a token still carrying presence.report rotates once without the opt-in
-    /// (or revokes directly when it is a self-bound presence-only token).
-    /// A busy exchange defers this until it settles; a failed rotation retries on foreground.
+    /// (or revokes directly when it is a presence-only account's token).
+    /// An ended presence-only token marked `optOutPending` runs the single 0.133.0 drop request instead of renewing.
+    /// A busy exchange defers this until it settles; a failed attempt retries on foreground.
     private func unenrollPresenceIfNeeded() {
         guard phase == .ready, presenceUnenrollPending, !presence.isEnabled, !receiptPairing.isBusy else { return }
         presenceUnenrollPending = false
         guard let session = sessionStore.currentSnapshot() else { return }
         let presenceOnly = isPresenceOnlyAccount(capabilities: capabilities, features: serverFeatures)
         if presenceOnly {
-            receiptPairing.clearEndedPresenceOnlyToken(for: session)
+            if receiptPairing.pendingEndedPresenceOnlyOptOut(for: session) == nil,
+               receiptPairing.endedPresenceOnlyToken(for: session) != nil {
+                if serverFeatures?.supportsPresenceOnlyDeviceExchange == false
+                    || (serverFeatures?.supportsPresenceOnlyDeviceExchange == true
+                        && serverFeatures?.presenceOnlyRenewalRetry == false) {
+                    receiptPairing.clearEndedPresenceOnlyToken(for: session)
+                } else {
+                    receiptPairing.markEndedPresenceOnlyOptOut(for: session)
+                }
+            }
+            if receiptPairing.pendingEndedPresenceOnlyOptOut(for: session) != nil {
+                let generation = sessionGeneration
+                Task { [weak self] in
+                    guard let self, generation == sessionGeneration, session == sessionStore.currentSnapshot(),
+                          !presence.isEnabled else { return }
+                    await dropEndedPresenceOnlyOptOutIfNeeded()
+                }
+                return
+            }
         }
         guard let token = try? receiptPairing.currentActiveToken(),
               token.issuedPermissions?.contains(Permission.presenceReport.rawValue) == true else { return }
@@ -613,6 +640,30 @@ final class AppState {
                 try? await exchangeDeviceToken(reason: .refresh)
             }
         }
+    }
+
+    private func dropEndedPresenceOnlyOptOutIfNeeded() async {
+        guard phase == .ready, let session = sessionStore.currentSnapshot(),
+              let prior = receiptPairing.pendingEndedPresenceOnlyOptOut(for: session),
+              !receiptPairing.isBusy else { return }
+        guard isPresenceOnlyAccount(capabilities: capabilities, features: serverFeatures) else {
+            receiptPairing.clearEndedPresenceOnlyToken(for: session)
+            return
+        }
+        let generation = sessionGeneration
+        let lifecycle = lifecycleGeneration
+        let authRevision = receiptPairing.authorizationRevision
+        guard let support = await api.probePresenceOnlyDeviceExchange(on: session.origin) else { return }
+        guard generation == sessionGeneration, session == sessionStore.currentSnapshot(),
+              !Task.isCancelled, lifecycle == lifecycleGeneration,
+              authRevision == receiptPairing.authorizationRevision,
+              receiptPairing.pendingEndedPresenceOnlyOptOut(for: session) == prior else { return }
+        guard support.supported, support.renewalRetry else {
+            receiptPairing.clearEndedPresenceOnlyToken(for: session)
+            return
+        }
+        guard let deviceName = try? ReceiptPairing.deviceName else { return }
+        await receiptPairing.dropEndedPresenceOnlySuccessor(session: session, prior: prior, deviceName: deviceName)
     }
 
     private func isWithdrawalCredential(_ token: StoredReceiptDeviceToken, for binding: PresenceBinding) -> Bool {
@@ -1715,6 +1766,7 @@ final class AppState {
         }
         guard isCurrent(fence), matchesRefresh(refreshSnapshot) else { return }
         try? await exchangeDeviceToken(reason: .automatic)
+        await dropEndedPresenceOnlyOptOutIfNeeded()
         if isCurrent(fence), matchesRefresh(refreshSnapshot) {
             unenrollPresenceIfNeeded()
             pairForPresenceIfNeeded()
@@ -2609,6 +2661,7 @@ final class AppState {
                 // A pull to refresh may have started them already.
                 if canViewIOC, refresh.snapshot == first.snapshot || eventStage == nil { startEvents() }
                 try? await exchangeDeviceToken(reason: .refresh)
+                await dropEndedPresenceOnlyOptOutIfNeeded()
                 // A quiet alarm access check updates alarm grants without bumping refreshRevision,
                 // so it must not skip the post-exchange presence or push refreshes.
                 if !Task.isCancelled, isForegroundFollowUpOwed(since: refresh.snapshot, lifecycle: lifecycle),

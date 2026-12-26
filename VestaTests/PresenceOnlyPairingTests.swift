@@ -516,15 +516,27 @@ final class PresenceOnlyPairingTests: XCTestCase {
 
         h.tokens.resetSignals()
         h.app.setPresenceEnabled(true)
-        XCTAssertTrue(h.app.showsDevicePairingSettings)
+        XCTAssertFalse(h.app.showsDevicePairingSettings, "Hidden until Always + Home consent is ready (no dead button)")
         let beforeHome = await h.pairingAPI.exchangeCalls
         XCTAssertTrue(beforeHome.isEmpty, "Must not pair until Home is set and Always is granted")
 
+        h.location.setAuthorization(.whenInUse)
+        await h.app.setPresenceHome()
+        XCTAssertFalse(h.app.showsDevicePairingSettings, "Still hidden while Always is missing")
+        let beforeAlways = await h.pairingAPI.exchangeCalls
+        XCTAssertTrue(beforeAlways.isEmpty)
+
+        h.location.setAuthorization(.always)
         await h.app.setPresenceHome()
         await h.tokens.savedSignal.wait()
         XCTAssertTrue(h.app.showsDevicePairingSettings)
         XCTAssertTrue(h.app.hasBoundDeviceForSettings)
         XCTAssertEqual(h.app.pairingSectionTitle.key, "Away alarm")
+
+        // A phone that already has a token keeps its pairing section (Unpair) even without Always.
+        h.location.setAuthorization(.whenInUse)
+        XCTAssertTrue(h.app.showsDevicePairingSettings)
+        h.location.setAuthorization(.always)
 
         let calls = await h.pairingAPI.exchangeCalls
         XCTAssertEqual(calls, [.init(actor: "member", priorToken: nil, presenceOptIn: true,
@@ -636,22 +648,80 @@ final class PresenceOnlyPairingTests: XCTestCase {
     }
 
     func testPresenceOnlyOptOutWithEndedTokenClearsWithoutRenewalOr403() async throws {
+        // On a server confirming 0.133.0 + renewal retry, opt-out sends prior_token with presence_opt_in: false once
+        // so hestia drops any unused renewal successor created before a lost answer; 403 budget_forbidden clears it.
         let ended = Self.storedToken("hdt1.synthetic-ended", tokenID: "slot-ended", retired: true)
         let h = try await makeHarness(token: ended, enabled: true, connect: false)
-        await h.pairingAPI.enqueue([.failure(.http(status: 503, code: "auth_unavailable"))])
+        await h.pairingAPI.enqueue([
+            .failure(.http(status: 503, code: "auth_unavailable")),
+            .failure(.http(status: 403, code: "budget_forbidden")),
+        ])
         await h.app.connect()
         XCTAssertEqual(h.app.receiptPairing.status, .pairAgain)
-        let countBefore = await h.pairingAPI.exchangeCalls.count
 
+        h.tokens.resetSignals()
         h.app.setPresenceEnabled(false)
+        await h.tokens.clearedSignal.wait()
         XCTAssertFalse(h.app.presence.isEnabled)
         XCTAssertNil(h.tokens.base.load())
         XCTAssertFalse(h.app.receiptPairing.hasPendingRetiredRenewal(for: h.session.currentSnapshot()))
         XCTAssertEqual(h.app.receiptPairing.status, .notPaired)
+        let callsAfterOptOut = await h.pairingAPI.exchangeCalls
+        XCTAssertEqual(callsAfterOptOut, [
+            .init(actor: "member", priorToken: "hdt1.synthetic-ended", presenceOptIn: true,
+                  contractVersion: PresenceOnlyExchangeContract.version),
+            .init(actor: "member", priorToken: "hdt1.synthetic-ended", presenceOptIn: false,
+                  contractVersion: PresenceOnlyExchangeContract.version),
+        ])
 
         await h.app.refresh()
-        let countAfter = await h.pairingAPI.exchangeCalls.count
-        XCTAssertEqual(countAfter, countBefore, "Ended token cleared on opt-out must never renew or loop on 403")
+        let countAfterRefresh = await h.pairingAPI.exchangeCalls.count
+        XCTAssertEqual(countAfterRefresh, 2, "Ended token cleared after 403 must never renew or loop")
+
+        // Offline opt-out keeps the ended token marked optOutPending, never renews with opt-in on, and retries on foreground.
+        let offlineEnded = Self.storedToken("hdt1.synthetic-ended-off", tokenID: "slot-ended-off", retired: true)
+        let offline = try await makeHarness(token: offlineEnded, enabled: true, connect: false)
+        await offline.pairingAPI.enqueue([
+            .failure(.http(status: 503, code: "auth_unavailable")),
+            .failure(.http(status: 503, code: "auth_unavailable")),
+            .failure(.http(status: 403, code: "budget_forbidden")),
+        ])
+        await offline.app.connect()
+        await offline.pairingAPI.resetExchangeFinished()
+        offline.app.setPresenceEnabled(false)
+        await offline.pairingAPI.waitForExchangeFinished()
+        XCTAssertFalse(offline.app.presence.isEnabled)
+        XCTAssertEqual(offline.tokens.base.load()?.optOutPending, true)
+        XCTAssertEqual(offline.app.receiptPairing.status, .notPaired)
+        XCTAssertFalse(offline.app.receiptPairing.hasPendingRetiredRenewal(for: offline.session.currentSnapshot()))
+
+        offline.tokens.resetSignals()
+        offline.app.enterForeground()
+        await offline.tokens.clearedSignal.wait()
+        XCTAssertNil(offline.tokens.base.load())
+        let offlineCalls = await offline.pairingAPI.exchangeCalls
+        XCTAssertEqual(offlineCalls, [
+            .init(actor: "member", priorToken: "hdt1.synthetic-ended-off", presenceOptIn: true,
+                  contractVersion: PresenceOnlyExchangeContract.version),
+            .init(actor: "member", priorToken: "hdt1.synthetic-ended-off", presenceOptIn: false,
+                  contractVersion: PresenceOnlyExchangeContract.version),
+            .init(actor: "member", priorToken: "hdt1.synthetic-ended-off", presenceOptIn: false,
+                  contractVersion: PresenceOnlyExchangeContract.version),
+        ])
+
+        // Without renewalRetry confirmed on 0.133.0, clear locally without sending 0.133.0 opt-out.
+        let noRetryEnded = Self.storedToken("hdt1.synthetic-ended-nr", tokenID: "slot-ended-nr", retired: true)
+        let noRetry = try await makeHarness(
+            presenceOnlySupport: .init(supported: true, renewalRetry: false),
+            token: noRetryEnded, enabled: true, connect: false
+        )
+        await noRetry.pairingAPI.enqueue([.failure(.http(status: 503, code: "auth_unavailable"))])
+        await noRetry.app.connect()
+        let beforeNoRetry = await noRetry.pairingAPI.exchangeCalls.count
+        noRetry.app.setPresenceEnabled(false)
+        XCTAssertNil(noRetry.tokens.base.load())
+        let afterNoRetry = await noRetry.pairingAPI.exchangeCalls.count
+        XCTAssertEqual(afterNoRetry, beforeNoRetry)
     }
 
     func testOlderServerHidesToggleAndNeverSends0133() async throws {

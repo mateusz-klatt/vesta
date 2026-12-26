@@ -111,7 +111,7 @@ final class ReceiptPairing {
         guard !isBusy, status != .pairAgain else { return }
         if credential(for: server) != nil {
             status = .paired
-        } else if let token = try? store.load(), token.retired == true,
+        } else if let token = try? store.load(), token.retired == true, token.optOutPending != true,
                   isBound(token, to: sessionStore?.currentSnapshot()) {
             status = .pairAgain
         } else {
@@ -197,10 +197,11 @@ final class ReceiptPairing {
         guard let session else { return nil }
         if let active = try? store.load(), active.retired == true,
            isBound(active, to: session), active.provenance == .exchanged {
-            return active.credential.token
+            return active.optOutPending == true ? nil : active.credential.token
         }
         return pendingRetiredPrior.flatMap {
-            isBound($0, to: session) && $0.provenance == .exchanged ? $0.credential.token : nil
+            isBound($0, to: session) && $0.provenance == .exchanged && $0.optOutPending != true
+                ? $0.credential.token : nil
         }
     }
 
@@ -227,7 +228,7 @@ final class ReceiptPairing {
         return isBound(token, to: session) && token.provenance == .exchanged && Self.carriesPresence(token)
     }
 
-    /// Drops an ended presence-only token on opt-out so nothing later renews it or loops on 403.
+    /// Drops an ended presence-only token locally when no 0.133.0 opt-out request is applicable.
     func clearEndedPresenceOnlyToken(for session: BoundSession?) {
         guard let session else { return }
         var cleared = false
@@ -245,6 +246,69 @@ final class ReceiptPairing {
             status = .notPaired
         }
         refreshDisplayedStatus()
+    }
+
+    func endedPresenceOnlyToken(for session: BoundSession?) -> StoredReceiptDeviceToken? {
+        guard let session else { return nil }
+        if let stored = try? store.load(), stored.retired == true,
+           isBound(stored, to: session), Self.isPresenceOnlyToken(stored) {
+            return stored
+        }
+        return pendingRetiredPrior.flatMap {
+            isBound($0, to: session) && Self.isPresenceOnlyToken($0) ? $0 : nil
+        }
+    }
+
+    func pendingEndedPresenceOnlyOptOut(for session: BoundSession?) -> StoredReceiptDeviceToken? {
+        guard let session, let stored = try? store.load(),
+              stored.retired == true, stored.optOutPending == true,
+              isBound(stored, to: session), Self.isPresenceOnlyToken(stored) else { return nil }
+        return stored
+    }
+
+    /// Marks an ended presence-only token for opt-out so it never renews with `presence_opt_in: true` while waiting
+    /// to tell hestia to drop any unused renewal successor created before a lost reply.
+    @discardableResult
+    func markEndedPresenceOnlyOptOut(for session: BoundSession?) -> StoredReceiptDeviceToken? {
+        guard let session, let token = endedPresenceOnlyToken(for: session) else { return nil }
+        let marked = token.withRetired(true).withOptOutPending(true)
+        try? store.save(marked)
+        pendingRetiredPrior = nil
+        if status == .pairAgain { status = .notPaired }
+        refreshDisplayedStatus()
+        return (try? store.load()) == marked ? marked : nil
+    }
+
+    /// Sends the single 0.133.0 opt-out request for an ended presence-only token so hestia drops any unused renewal
+    /// successor created before a lost reply. `403 budget_forbidden` is the expected success answer.
+    func dropEndedPresenceOnlySuccessor(session: BoundSession, prior: StoredReceiptDeviceToken,
+                                        deviceName: String) async {
+        guard !isBusy, sessionStore?.currentSnapshot() == session,
+              pendingEndedPresenceOnlyOptOut(for: session) == prior else { return }
+        isRevoking = true
+        defer {
+            isRevoking = false
+            refreshDisplayedStatus()
+        }
+        do {
+            let result = try await api.exchange(
+                session: session, deviceName: deviceName, priorToken: prior.credential,
+                presenceOptIn: false, contractVersion: PresenceOnlyExchangeContract.version
+            )
+            // Unexpected 200: never install a presence-only token during opt-out; revoke it and clear the ended prior.
+            let unexpected = storedExchange(result, server: session.origin)
+            try? await revokeLateReplacement(unexpected)
+            guard sessionStore?.currentSnapshot() == session, (try? store.load()) == prior else { return }
+            try? store.clear()
+            pendingRetiredPrior = nil
+        } catch DeviceExchangeError.http(403, "budget_forbidden"),
+                DeviceExchangeError.http(409, "device_token_prior_invalid") {
+            guard sessionStore?.currentSnapshot() == session, (try? store.load()) == prior else { return }
+            try? store.clear()
+            pendingRetiredPrior = nil
+        } catch {
+            // Keep the ended token marked `optOutPending` so the next foreground retries it without renewing.
+        }
     }
 
     func dismissNewDeviceAlert() {
@@ -838,10 +902,10 @@ extension ReceiptPairing {
         let renewalVersion = presenceOnly ? PresenceOnlyExchangeContract.version : DeviceRenewalContract.version
         let storedBeforeReconcile = try? store.load()
         let hasPresencePrior = storedBeforeReconcile.map {
-            isBound($0, to: session) && $0.provenance == .exchanged && Self.carriesPresence($0)
+            $0.optOutPending != true && isBound($0, to: session) && $0.provenance == .exchanged && Self.carriesPresence($0)
         } == true
             || pendingRetiredPrior.map {
-                isBound($0, to: session) && $0.provenance == .exchanged && Self.carriesPresence($0)
+                $0.optOutPending != true && isBound($0, to: session) && $0.provenance == .exchanged && Self.carriesPresence($0)
             } == true
             || (try? matchingRotation(for: session, active: storedBeforeReconcile)).map {
                 Self.carriesPresence($0.priorToken)
@@ -876,9 +940,10 @@ extension ReceiptPairing {
 
         let active = try store.load()
         let retiredCandidate = active.flatMap { token in
-            token.retired == true && isBound(token, to: session) && token.provenance == .exchanged ? token : nil
+            token.retired == true && token.optOutPending != true
+                && isBound(token, to: session) && token.provenance == .exchanged ? token : nil
         } ?? pendingRetiredPrior.flatMap { token in
-            isBound(token, to: session) && token.provenance == .exchanged ? token : nil
+            token.optOutPending != true && isBound(token, to: session) && token.provenance == .exchanged ? token : nil
         }
         let usesRetiredRenewal = reason == .retired || reason == .automatic || reason == .refresh
         let retiredPrior = (usesRetiredRenewal && allowEndedPrior) ? retiredCandidate : nil
