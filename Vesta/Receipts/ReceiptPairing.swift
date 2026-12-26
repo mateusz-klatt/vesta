@@ -187,13 +187,19 @@ final class ReceiptPairing {
 
     var authorizationRevision: Int { exchangeAuthorizationRevision }
 
-    func hasPendingRetiredRenewal(for session: BoundSession?) -> Bool {
-        guard let session else { return false }
+    func pendingRetiredRenewalToken(for session: BoundSession?) -> String? {
+        guard let session else { return nil }
         if let active = try? store.load(), active.retired == true,
            isBound(active, to: session), active.provenance == .exchanged {
-            return true
+            return active.credential.token
         }
-        return pendingRetiredPrior.map { isBound($0, to: session) && $0.provenance == .exchanged } ?? false
+        return pendingRetiredPrior.flatMap {
+            isBound($0, to: session) && $0.provenance == .exchanged ? $0.credential.token : nil
+        }
+    }
+
+    func hasPendingRetiredRenewal(for session: BoundSession?) -> Bool {
+        pendingRetiredRenewalToken(for: session) != nil
     }
 
     func dismissNewDeviceAlert() {
@@ -792,7 +798,6 @@ extension ReceiptPairing {
             try reconcileRotation(for: session) { recoveredToken = $0 }
         }
         try restoreDeviceLimit(for: session)
-        guard deviceLimit == nil || reason == .manual || reason == .retired || reason == .presence else { return false }
 
         let active = try store.load()
         let retiredCandidate = active.flatMap { token in
@@ -803,6 +808,8 @@ extension ReceiptPairing {
         let usesRetiredRenewal = reason == .retired || reason == .automatic || reason == .refresh
         let retiredPrior = (usesRetiredRenewal && allowEndedPrior) ? retiredCandidate : nil
         if usesRetiredRenewal && !allowEndedPrior, retiredCandidate != nil { pendingRetiredPrior = nil }
+        guard deviceLimit == nil || reason == .manual || reason == .retired || reason == .presence
+            || retiredPrior != nil else { return false }
         let journal = try matchingRotation(for: session, active: active)
         guard mayExchange || journal != nil else { return false }
         let hasUnattributedActive = active.map {

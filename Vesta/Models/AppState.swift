@@ -1767,18 +1767,17 @@ final class AppState {
             !suppressPresence && presence.isEnabled(for: binding)
                 && presence.isMonitoringReady && (manual || asked || !(presence.isUnpaired || presence.isRemoved))
         }
-        let needsEndedPriorProbe = reason == .retired
-            || ((reason == .automatic || reason == .refresh) && receiptPairing.hasPendingRetiredRenewal(for: session))
+        let usesRetiredRenewal = reason == .retired || reason == .automatic || reason == .refresh
+        let capturedPriorToken = usesRetiredRenewal ? receiptPairing.pendingRetiredRenewalToken(for: session) : nil
         let allowEndedPrior: Bool
-        if needsEndedPriorProbe {
+        if let capturedPriorToken {
             let capturedAuthRevision = receiptPairing.authorizationRevision
-            let capturedHadRetired = receiptPairing.hasPendingRetiredRenewal(for: session)
             let capturedLifecycle = lifecycleGeneration
             let probed = await api.probeDeviceTokenRenewalRetry(on: session.origin)
             guard capturedSession == sessionGeneration, session == sessionStore.currentSnapshot(),
                   !Task.isCancelled, isInForeground, lifecycleGeneration == capturedLifecycle,
                   capturedAuthRevision == receiptPairing.authorizationRevision,
-                  !capturedHadRetired || receiptPairing.hasPendingRetiredRenewal(for: session) else {
+                  receiptPairing.pendingRetiredRenewalToken(for: session) == capturedPriorToken else {
                 throw CancellationError()
             }
             allowEndedPrior = probed

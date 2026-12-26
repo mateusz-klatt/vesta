@@ -437,6 +437,39 @@ final class DeviceTokenRenewalTests: XCTestCase {
         XCTAssertTrue(switchStore.loadPendingRevocations().isEmpty)
         _ = switchPairing.finishStagedDetachment(staged)
         XCTAssertNil(switchStore.load())
+
+        // Saved device-limit allows negotiated retired-prior recovery on .automatic and .refresh, and blocks without 0.126.0
+        for reason in [ReceiptPairing.ExchangeReason.automatic, .refresh] {
+            let limitStore = MemoryDeviceTokenStore(old)
+            let limitStub = RenewalPairingStub([
+                .failure(.http(status: 409, code: "device_token_limit_reached")),
+                .success(Self.makeExchanged("hdt1.synthetic-after-slot", tokenID: "slot-new", presence: true)),
+            ])
+            let (limitPairing, limitSession) = try makePairing(api: limitStub, store: limitStore)
+            XCTAssertEqual(limitPairing.pendingRetiredRenewalToken(for: limitSession), "hdt1.synthetic-old")
+            do {
+                _ = try await limitPairing.exchange(
+                    session: limitSession, capabilities: Self.makeCapabilities(), deviceName: "Vesta iOS",
+                    nativeBudgetEnabled: true, reason: .retired, presenceOptIn: true,
+                    allowEndedPrior: true, endedPresenceAllowed: true
+                )
+                XCTFail("Expected deviceLimit")
+            } catch {}
+            XCTAssertNotNil(limitPairing.deviceLimit)
+            let blocked = try await limitPairing.exchange(
+                session: limitSession, capabilities: Self.makeCapabilities(), deviceName: "Vesta iOS",
+                nativeBudgetEnabled: true, reason: reason, presenceOptIn: true,
+                allowEndedPrior: false, endedPresenceAllowed: true
+            )
+            XCTAssertFalse(blocked)
+            let recovered = try await limitPairing.exchange(
+                session: limitSession, capabilities: Self.makeCapabilities(), deviceName: "Vesta iOS",
+                nativeBudgetEnabled: true, reason: reason, presenceOptIn: true,
+                allowEndedPrior: true, endedPresenceAllowed: true
+            )
+            XCTAssertTrue(recovered)
+            XCTAssertNil(limitPairing.pendingRetiredRenewalToken(for: limitSession))
+        }
     }
 
     func testPresenceReporterCallsOnInvalidOnlyForInvalidInForeground() async throws {
