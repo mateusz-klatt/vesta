@@ -509,7 +509,11 @@ final class AppState {
         guard enabled else {
             let presenceOnly = isPresenceOnlyAccount(capabilities: capabilities, features: serverFeatures)
             let hasJournalPrior = binding.flatMap { try? receiptPairing.withdrawalRotationPrior(for: $0) } != nil
-            if presenceOnly, !hasJournalPrior {
+            let hasEndedPO = sessionStore.currentSnapshot().flatMap {
+                receiptPairing.endedPresenceOnlyToken(for: $0)
+            } != nil
+            if presenceOnly, !hasJournalPrior,
+               serverFeatures?.supportsPresenceOnlyDeviceExchange == true || hasEndedPO {
                 // Opting out revokes a live presence-only token directly. For an ended token on a server that may
                 // hold an unused renewal successor, mark it for the single 0.133.0 opt-out drop instead of renewing.
                 let pending = presence.pendingWithdrawal
@@ -664,6 +668,10 @@ final class AppState {
         }
         guard let deviceName = try? ReceiptPairing.deviceName else { return }
         await receiptPairing.dropEndedPresenceOnlySuccessor(session: session, prior: prior, deviceName: deviceName)
+        if !Task.isCancelled, generation == sessionGeneration, session == sessionStore.currentSnapshot(),
+           receiptPairing.pendingEndedPresenceOnlyOptOut(for: session) == nil {
+            pairForPresenceIfNeeded()
+        }
     }
 
     private func isWithdrawalCredential(_ token: StoredReceiptDeviceToken, for binding: PresenceBinding) -> Bool {
@@ -722,7 +730,7 @@ final class AppState {
         do {
             guard receiptsUseExchange else { return fallBackFromWithdrawal() ? nil : backoff }
             if let prior = try receiptPairing.withdrawalRotationPrior(for: pending.binding) {
-                if prior.issuedPermissions == [Permission.presenceReport.rawValue],
+                if ReceiptPairing.isPresenceOnlyToken(prior),
                    isPresenceOnlyAccount(capabilities: capabilities, features: serverFeatures) {
                     try await receiptPairing.revokeUnrotatablePresenceWithdrawal(for: pending.binding, prior: prior)
                 } else {
@@ -817,8 +825,15 @@ final class AppState {
            token.issuedPermissions?.contains(Permission.presenceReport.rawValue) == true { requestPresencePair(false) }
         let needsFreshPresenceOnlyPair = isPresenceOnlyAccount(capabilities: capabilities, features: serverFeatures)
             && !hasBoundDeviceForSettings && !isPresenceRemoved
+        let canPairForPresence = showsPresenceSettings
+            || (presence.reenrollAfterWithdrawal != nil
+                && phase == .ready
+                && capabilities?.isAuthOff == false
+                && capabilities?.installation.contains(.presenceReport) == true
+                && serverFeatures?.supports(.deviceExchange) == true
+                && sessionStore.currentSnapshot()?.actor?.isEmpty == false)
         guard let session = presencePairPending, session == sessionStore.currentSnapshot(), presence.isMonitoringReady,
-              !isPresenceWithdrawn, showsPresenceSettings, !receiptPairing.isBusy,
+              !isPresenceWithdrawn, canPairForPresence, !receiptPairing.isBusy,
               presence.reenrollAfterWithdrawal != nil
                 || receiptPairing.boundTokenLacksPresence(for: session)
                 || needsFreshPresenceOnlyPair else { return }
@@ -1811,7 +1826,7 @@ final class AppState {
                 if let token = receiptPairing.presenceCredential(for: session) {
                     try await receiptPairing.unpair(expected: token)
                 }
-                if presenceOnly {
+                if presenceOnly, receiptPairing.pendingEndedPresenceOnlyOptOut(for: session) == nil {
                     receiptPairing.clearEndedPresenceOnlyToken(for: session)
                 }
             }
@@ -1819,11 +1834,13 @@ final class AppState {
         }
         // An unreadable opt-in is not an opt-out: exchanging now would drop presence.report from the token.
         guard presence.isIntentKnown() else { throw DevicePairingError.storage }
-        if presenceOnly, !presence.isEnabled {
+        if presenceOnly, !presence.isEnabled, !withdrawing {
             if let token = receiptPairing.presenceCredential(for: session) {
                 try await receiptPairing.unpair(expected: token)
             }
-            receiptPairing.clearEndedPresenceOnlyToken(for: session)
+            if receiptPairing.pendingEndedPresenceOnlyOptOut(for: session) == nil {
+                receiptPairing.clearEndedPresenceOnlyToken(for: session)
+            }
             return false
         }
         let capturedSession = sessionGeneration
@@ -1942,7 +1959,7 @@ final class AppState {
                 presenceConsent: consents,
                 allowEndedPrior: allowEndedPrior,
                 endedPresenceAllowed: endedPresenceAllowed,
-                presenceOnly: presenceOnly,
+                presenceOnly: canUsePresenceOnly,
                 onPresenceDropped: { _ in presence.markRemoved() },
                 didInstall: { installedToken = $0 }
             )

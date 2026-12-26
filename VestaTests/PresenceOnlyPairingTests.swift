@@ -621,6 +621,20 @@ final class PresenceOnlyPairingTests: XCTestCase {
         XCTAssertEqual(withdraws, 0)
     }
 
+    private func waitUntilNotBusy(_ pairing: ReceiptPairing, timeout: Duration = .seconds(5),
+                                  file: StaticString = #filePath, line: UInt = #line) async {
+        while pairing.isBusy {
+            let signal = AsyncSignal()
+            withObservationTracking {
+                _ = pairing.isBusy
+            } onChange: {
+                Task { await signal.signal() }
+            }
+            if !pairing.isBusy { return }
+            await signal.wait(timeout: timeout, file: file, line: line)
+        }
+    }
+
     func testPresenceOnlyOptOutOfflineQueuesRevocationAndRetriesOnForeground() async throws {
         let live = Self.storedToken("hdt1.synthetic-offline", tokenID: "slot-off")
         let h = try await makeHarness(token: live, enabled: true)
@@ -630,6 +644,7 @@ final class PresenceOnlyPairingTests: XCTestCase {
         await h.pairingAPI.resetRevokeFinished()
         h.app.setPresenceEnabled(false)
         await h.tokens.pendingAddedSignal.wait()
+        await waitUntilNotBusy(h.app.receiptPairing)
 
         XCTAssertNil(h.tokens.base.load())
         XCTAssertEqual(h.tokens.base.pending.map(\.credential.token), ["hdt1.synthetic-offline"])
@@ -690,6 +705,7 @@ final class PresenceOnlyPairingTests: XCTestCase {
         await offline.pairingAPI.resetExchangeFinished()
         offline.app.setPresenceEnabled(false)
         await offline.pairingAPI.waitForExchangeFinished()
+        await waitUntilNotBusy(offline.app.receiptPairing)
         XCTAssertFalse(offline.app.presence.isEnabled)
         XCTAssertEqual(offline.tokens.base.load()?.optOutPending, true)
         XCTAssertEqual(offline.app.receiptPairing.status, .notPaired)
@@ -722,6 +738,39 @@ final class PresenceOnlyPairingTests: XCTestCase {
         XCTAssertNil(noRetry.tokens.base.load())
         let afterNoRetry = await noRetry.pairingAPI.exchangeCalls.count
         XCTAssertEqual(afterNoRetry, beforeNoRetry)
+    }
+
+    func testPresenceOnlyQuickOffThenOnDuringEndedOptOutStartsPendingPair() async throws {
+        let ended = Self.storedToken("hdt1.synthetic-ended-race", tokenID: "slot-ended-race", retired: true)
+        let h = try await makeHarness(token: ended, enabled: true, connect: false)
+        await h.pairingAPI.enqueue([
+            .failure(.http(status: 503, code: "auth_unavailable")),
+            .failure(.http(status: 403, code: "budget_forbidden")),
+            .success(Self.exchangedToken("hdt1.synthetic-repaired", tokenID: "slot-repaired")),
+        ])
+        await h.app.connect()
+
+        // Hold the single 0.133.0 opt-out drop request, turn reporting back ON and set home while it is in flight, then release.
+        await h.pairingAPI.armExchangeGate()
+        h.app.setPresenceEnabled(false)
+        await h.pairingAPI.waitForExchange()
+        h.app.setPresenceEnabled(true)
+        await h.app.setPresenceHome()
+        h.tokens.resetSignals()
+        await h.pairingAPI.releaseExchange()
+
+        await h.tokens.savedSignal.wait()
+        XCTAssertTrue(h.app.presence.isEnabled)
+        XCTAssertEqual(h.tokens.base.load()?.credential.token, "hdt1.synthetic-repaired")
+        let calls = await h.pairingAPI.exchangeCalls
+        XCTAssertEqual(calls, [
+            .init(actor: "member", priorToken: "hdt1.synthetic-ended-race", presenceOptIn: true,
+                  contractVersion: PresenceOnlyExchangeContract.version),
+            .init(actor: "member", priorToken: "hdt1.synthetic-ended-race", presenceOptIn: false,
+                  contractVersion: PresenceOnlyExchangeContract.version),
+            .init(actor: "member", priorToken: nil, presenceOptIn: true,
+                  contractVersion: PresenceOnlyExchangeContract.version),
+        ])
     }
 
     func testOlderServerHidesToggleAndNeverSends0133() async throws {

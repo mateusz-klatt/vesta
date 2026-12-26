@@ -213,6 +213,7 @@ final class ReceiptPairing {
         token.provenance == .exchanged
             && token.actor != nil
             && token.owner == token.actor
+            && token.deviceScope == .receipts
             && token.issuedPermissions == [Permission.presenceReport.rawValue]
     }
 
