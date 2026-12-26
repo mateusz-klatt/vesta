@@ -94,9 +94,22 @@ struct BudgetView: View {
                 BudgetBalancesCard(balances: store.balances)
                 forecast(overview)
                 categories(overview)
-                if let analytics = store.analyticsOverview {
-                    BudgetNativeOverviewCard(overview: analytics, charts: store.chartSeries, currency: overview.currency)
-                    BudgetNativeCategoriesCard(overview: analytics, definitions: store.categoryCatalog)
+                if store.overviewState != .idle || store.chartsState != .idle {
+                    BudgetNativeOverviewCard(
+                        overviewState: store.overviewState,
+                        chartsState: store.chartsState,
+                        currency: overview.currency,
+                        onRetryOverview: { Task { await store.retryOverview() } },
+                        onRetryCharts: { Task { await store.retryCharts() } }
+                    )
+                }
+                if store.categoriesState != .idle || store.overviewState != .idle {
+                    BudgetNativeCategoriesCard(
+                        overviewState: store.overviewState,
+                        categoriesState: store.categoriesState,
+                        onRetryOverview: { Task { await store.retryOverview() } },
+                        onRetryCategories: { Task { await store.retryCategories() } }
+                    )
                 }
                 BudgetTransactionsCard(store: store)
             }
@@ -386,35 +399,72 @@ private struct BudgetCategoryRow: View {
 
 private struct BudgetNativeOverviewCard: View {
     @Environment(\.locale) private var locale
-    let overview: BudgetOverview
-    let charts: BudgetChartSeries?
+    let overviewState: BudgetStore.SectionState<BudgetOverview>
+    let chartsState: BudgetStore.SectionState<BudgetChartSeries?>
     let currency: String
+    let onRetryOverview: () -> Void
+    let onRetryCharts: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Text("Total").font(.headline)
                 Spacer()
-                Text(verbatim: overview.period)
-                    .font(.caption)
-                    .foregroundStyle(Theme.textSecondary)
-            }
-            ForEach(overview.currencies, id: \.currency) { total in
-                HStack {
-                    Text(verbatim: total.currency)
-                    Spacer()
-                    Text("Spent").foregroundStyle(Theme.textSecondary)
-                    Text(verbatim: total.netSpending.formatted(.currency(code: total.currency).locale(locale)))
+                if case .loaded(let overview) = overviewState {
+                    Text(verbatim: overview.period)
+                        .font(.caption)
+                        .foregroundStyle(Theme.textSecondary)
                 }
-                .font(.subheadline)
             }
-            if let charts, !charts.months.isEmpty {
-                Text("Spent").font(.caption).foregroundStyle(Theme.textSecondary)
-                BudgetMonthlyBars(months: charts.months, currency: currency)
+            switch overviewState {
+            case .idle:
+                EmptyView()
+            case .loading:
+                ProgressView().frame(maxWidth: .infinity)
+            case .failed(let error):
+                BudgetCardFailure(error: error, onRetry: onRetryOverview)
+            case .loaded(let overview):
+                ForEach(overview.currencies, id: \.currency) { total in
+                    HStack {
+                        Text(verbatim: total.currency)
+                        Spacer()
+                        Text("Spent").foregroundStyle(Theme.textSecondary)
+                        Text(verbatim: total.netSpending.formatted(.currency(code: total.currency).locale(locale)))
+                    }
+                    .font(.subheadline)
+                }
+            }
+            switch chartsState {
+            case .idle:
+                EmptyView()
+            case .loading:
+                ProgressView().frame(maxWidth: .infinity)
+            case .failed(let error):
+                BudgetCardFailure(error: error, onRetry: onRetryCharts)
+            case .loaded(let charts):
+                if let charts, !charts.months.isEmpty {
+                    Text("Spent").font(.caption).foregroundStyle(Theme.textSecondary)
+                    BudgetMonthlyBars(months: charts.months, currency: currency)
+                }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .vestaCard()
+    }
+}
+
+private struct BudgetCardFailure: View {
+    let error: BudgetError
+    let onRetry: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(error.message)
+                .font(.subheadline)
+                .foregroundStyle(Theme.textSecondary)
+            Button("Try again", action: onRetry)
+                .font(.subheadline)
+        }
     }
 }
 
@@ -475,8 +525,20 @@ private struct BudgetCategoryDot: View {
 
 private struct BudgetNativeCategoriesCard: View {
     @Environment(\.locale) private var locale
-    let overview: BudgetOverview
-    let definitions: [BudgetCategoryDefinition]
+    let overviewState: BudgetStore.SectionState<BudgetOverview>
+    let categoriesState: BudgetStore.SectionState<[BudgetCategoryDefinition]>
+    let onRetryOverview: () -> Void
+    let onRetryCategories: () -> Void
+
+    private var overview: BudgetOverview? {
+        if case .loaded(let value) = overviewState { return value }
+        return nil
+    }
+
+    private var definitions: [BudgetCategoryDefinition] {
+        if case .loaded(let value) = categoriesState { return value }
+        return []
+    }
 
     private struct Row: Identifiable {
         let id: String
@@ -488,14 +550,14 @@ private struct BudgetNativeCategoriesCard: View {
 
     private var rows: [Row] {
         let byID = Dictionary(definitions.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        var result = overview.categories.sorted { $0.netSpending > $1.netSpending }.map { total in
+        var result = (overview?.categories ?? []).sorted { $0.netSpending > $1.netSpending }.map { total in
             let definition = total.categoryID.flatMap { byID[$0] }
             return Row(
                 id: total.id, title: total.name ?? definition?.title, total: total,
                 colorHue: definition?.colorHue, archived: definition?.archived ?? total.archived
             )
         }
-        let represented = Set(overview.categories.compactMap(\.categoryID))
+        let represented = Set((overview?.categories ?? []).compactMap(\.categoryID))
         result.append(contentsOf: definitions.filter { !represented.contains($0.id) }.map {
             Row(id: $0.id, title: $0.title, total: nil, colorHue: $0.colorHue, archived: $0.archived)
         })
@@ -506,7 +568,13 @@ private struct BudgetNativeCategoriesCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Categories").font(.headline)
-            if rows.isEmpty {
+            if case .loading = categoriesState {
+                ProgressView().frame(maxWidth: .infinity)
+            } else if case .failed(let error) = categoriesState {
+                BudgetCardFailure(error: error, onRetry: onRetryCategories)
+            } else if case .failed(let error) = overviewState, rows.isEmpty {
+                BudgetCardFailure(error: error, onRetry: onRetryOverview)
+            } else if rows.isEmpty {
                 Text("No categories").foregroundStyle(Theme.textSecondary)
             }
             ForEach(rows) { row in

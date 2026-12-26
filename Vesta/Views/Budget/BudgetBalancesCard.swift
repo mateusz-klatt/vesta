@@ -10,6 +10,8 @@ struct BudgetBalancesCard: View {
         switch balances {
         case .hidden:
             EmptyView()
+        case .loading:
+            card { ProgressView().frame(maxWidth: .infinity) }
         case .failed:
             card { Text("Account balances could not be loaded.").foregroundStyle(Theme.textSecondary) }
         case .loaded(let money):

@@ -1392,6 +1392,137 @@ final class BudgetStoreTests: XCTestCase {
         XCTAssertNotNil(store.chartSeries)
     }
 
+    func testBalancesShowLoadingWhileMoneyIsHeld() async throws {
+        let gate = BudgetResponseGate()
+        let store = store(MockBudgetAPI(money: {
+            await gate.wait()
+            return BudgetFixtures.money
+        }))
+        let load = Task { await store.load() }
+        try await waitUntil("the balances request") { await gate.isWaiting }
+        XCTAssertEqual(store.state, .loaded)
+        XCTAssertEqual(store.balances, .loading)
+
+        await gate.release()
+        await load.value
+        XCTAssertEqual(store.balances, .loaded(BudgetFixtures.money))
+    }
+
+    func testNativeCardFailuresIsolateAndRetryIndependently() async {
+        actor Flag {
+            var value = true
+            func set(_ next: Bool) { value = next }
+        }
+        let failOverview = Flag()
+        let failCategories = Flag()
+        let failCharts = Flag()
+        let mock = MockBudgetAPI(
+            overview: { period, currency in
+                if await failOverview.value { throw BudgetError.failed }
+                return BudgetFixtures.overview(period: period, currency: currency ?? "PLN")
+            },
+            categories: {
+                if await failCategories.value { throw BudgetError.unavailable }
+                return BudgetFixtures.categoryCatalog
+            },
+            charts: { _, _, _ in
+                if await failCharts.value { throw BudgetError.failed }
+                return BudgetFixtures.chartSeries
+            },
+            money: { BudgetFixtures.money }
+        )
+        let store = store(mock)
+        await store.load()
+
+        XCTAssertEqual(store.state, .loaded)
+        XCTAssertEqual(store.overview, BudgetFixtures.monthly())
+        XCTAssertEqual(store.balances, .loaded(BudgetFixtures.money))
+        XCTAssertEqual(store.overviewState, .failed(.failed))
+        XCTAssertEqual(store.categoriesState, .failed(.unavailable))
+        XCTAssertEqual(store.chartsState, .failed(.failed))
+        XCTAssertNil(store.analyticsOverview)
+        XCTAssertTrue(store.categoryCatalog.isEmpty)
+        XCTAssertNil(store.chartSeries)
+
+        await failOverview.set(false)
+        await store.retryOverview()
+        XCTAssertEqual(store.overviewState, .loaded(BudgetFixtures.overview()))
+        XCTAssertEqual(store.categoriesState, .failed(.unavailable))
+        XCTAssertEqual(store.chartsState, .failed(.failed))
+
+        await failCategories.set(false)
+        await store.retryCategories()
+        XCTAssertEqual(store.categoriesState, .loaded(BudgetFixtures.categoryCatalog))
+        XCTAssertEqual(store.chartsState, .failed(.failed))
+
+        await failCharts.set(false)
+        await store.retryCharts()
+        XCTAssertEqual(store.chartsState, .loaded(BudgetFixtures.chartSeries))
+    }
+
+    func testCardRetryIgnoresStaleResponseAfterMonthChange() async throws {
+        actor Counter {
+            var value = 0
+            func next() -> Int { value += 1; return value }
+        }
+        let overviewAttempts = Counter()
+        let gate = BudgetResponseGate()
+        let mock = MockBudgetAPI(overview: { period, currency in
+            if period == "2026-11" {
+                if await overviewAttempts.next() == 1 { throw BudgetError.failed }
+                await gate.wait()
+            }
+            return BudgetFixtures.overview(period: period, currency: currency ?? "PLN")
+        })
+        let store = store(mock)
+        await store.load()
+        XCTAssertEqual(store.overviewState, .failed(.failed))
+
+        let retry = Task { await store.retryOverview() }
+        try await waitUntil("the overview retry") { await gate.isWaiting }
+        await store.previousMonth()
+        await gate.release()
+        await retry.value
+
+        XCTAssertEqual(store.period, "2026-10")
+        XCTAssertEqual(store.analyticsOverview?.period, "2026-10")
+    }
+
+    func testCardRetryAndInitialNativeAuthDenialPublishDenialState() async {
+        actor ErrorBox {
+            var value: BudgetError = .failed
+            func set(_ next: BudgetError) { value = next }
+        }
+        let overviewError = ErrorBox()
+        let store1 = store(MockBudgetAPI(overview: { _, _ in throw await overviewError.value }))
+        await store1.load()
+        XCTAssertEqual(store1.state, .loaded)
+        await overviewError.set(.unauthorized)
+        await store1.retryOverview()
+        XCTAssertEqual(store1.state, .unauthorized)
+        XCTAssertNil(store1.overview)
+
+        let categoriesError = ErrorBox()
+        let store2 = store(MockBudgetAPI(categories: { throw await categoriesError.value }))
+        await store2.load()
+        XCTAssertEqual(store2.state, .loaded)
+        await categoriesError.set(.forbidden)
+        await store2.retryCategories()
+        XCTAssertEqual(store2.state, .forbidden)
+
+        let chartsError = ErrorBox()
+        let store3 = store(MockBudgetAPI(charts: { _, _, _ in throw await chartsError.value }))
+        await store3.load()
+        XCTAssertEqual(store3.state, .loaded)
+        await chartsError.set(.unauthorized)
+        await store3.retryCharts()
+        XCTAssertEqual(store3.state, .unauthorized)
+
+        let store4 = store(MockBudgetAPI(categories: { throw BudgetError.forbidden }))
+        await store4.load()
+        XCTAssertEqual(store4.state, .forbidden)
+    }
+
     func testPeriodNavigationDoesNotEnterFutureMonth() async {
         let mock = MockBudgetAPI()
         let store = store(mock)
