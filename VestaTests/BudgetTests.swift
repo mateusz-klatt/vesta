@@ -1488,6 +1488,151 @@ final class BudgetStoreTests: XCTestCase {
         XCTAssertEqual(store.analyticsOverview?.period, "2026-10")
     }
 
+    func testCancelledCardLoadOffersRetryInsteadOfEndlessLoading() async {
+        actor Flag {
+            var value = true
+            func clear() { value = false }
+        }
+        let cancelled = Flag()
+        let store = store(MockBudgetAPI(
+            overview: { period, currency in
+                if await cancelled.value { throw URLError(.cancelled) }
+                return BudgetFixtures.overview(period: period, currency: currency ?? "PLN")
+            },
+            categories: {
+                if await cancelled.value { throw CancellationError() }
+                return BudgetFixtures.categoryCatalog
+            },
+            charts: { _, _, _ in
+                if await cancelled.value { throw CancellationError() }
+                return BudgetFixtures.chartSeries
+            },
+            money: {
+                if await cancelled.value { throw CancellationError() }
+                return BudgetFixtures.money
+            }
+        ))
+        await store.load()
+
+        XCTAssertEqual(store.state, .loaded)
+        XCTAssertNil(store.failure)
+        XCTAssertEqual(store.overviewState, .failed(.failed))
+        XCTAssertEqual(store.categoriesState, .failed(.failed))
+        XCTAssertEqual(store.chartsState, .failed(.failed))
+        XCTAssertEqual(store.balances, .failed)
+
+        // A cancelled retry can be tried again too.
+        await store.retryOverview()
+        await store.retryCategories()
+        await store.retryCharts()
+        XCTAssertEqual(store.overviewState, .failed(.failed))
+        XCTAssertEqual(store.categoriesState, .failed(.failed))
+        XCTAssertEqual(store.chartsState, .failed(.failed))
+
+        await cancelled.clear()
+        await store.retryOverview()
+        await store.retryCategories()
+        await store.retryCharts()
+        XCTAssertEqual(store.overviewState, .loaded(BudgetFixtures.overview()))
+        XCTAssertEqual(store.categoriesState, .loaded(BudgetFixtures.categoryCatalog))
+        XCTAssertEqual(store.chartsState, .loaded(BudgetFixtures.chartSeries))
+    }
+
+    func testRefreshCancelledOverLoadingCardsKeepsTheirRetriesUsable() async throws {
+        actor Counter {
+            var value = 0
+            func next() -> Int { value += 1; return value }
+        }
+        let months = Counter()
+        let overviews = Counter()
+        let gate = BudgetResponseGate()
+        let store = store(MockBudgetAPI(
+            monthly: { period, currency in
+                if await months.next() == 2 { throw CancellationError() }
+                return BudgetFixtures.monthly(period: period, currency: currency ?? "PLN")
+            },
+            overview: { period, currency in
+                if await overviews.next() == 1 { await gate.wait() }
+                return BudgetFixtures.overview(period: period, currency: currency ?? "PLN")
+            }
+        ))
+        let load = Task { await store.load() }
+        try await waitUntil("the overview request") { await gate.isWaiting }
+        XCTAssertEqual(store.overviewState, .loading)
+
+        await store.refresh()
+        await gate.release()
+        await load.value
+        XCTAssertFalse(store.isLoading)
+        XCTAssertEqual(store.overviewState, .failed(.failed))
+        XCTAssertEqual(store.categoriesState, .failed(.failed))
+        XCTAssertEqual(store.chartsState, .failed(.failed))
+
+        await store.retryOverview()
+        XCTAssertEqual(store.overviewState, .loaded(BudgetFixtures.overview()))
+    }
+
+    func testCardRetryWaitsForARunningRefresh() async throws {
+        actor Counter {
+            var value = 0
+            func next() -> Int { value += 1; return value }
+        }
+        let overviews = Counter()
+        let gate = BudgetResponseGate()
+        let store = store(MockBudgetAPI(overview: { period, currency in
+            switch await overviews.next() {
+            case 1: throw BudgetError.failed
+            case 2: await gate.wait()
+            default: break
+            }
+            return BudgetFixtures.overview(period: period, currency: currency ?? "PLN")
+        }))
+        await store.load()
+        XCTAssertEqual(store.overviewState, .failed(.failed))
+
+        let refresh = Task { await store.refresh() }
+        try await waitUntil("the refreshed overview") { await gate.isWaiting }
+        await store.retryOverview()
+        let requests = await overviews.value
+        XCTAssertEqual(requests, 2)
+        XCTAssertEqual(store.overviewState, .failed(.failed))
+
+        await gate.release()
+        await refresh.value
+        XCTAssertEqual(store.overviewState, .loaded(BudgetFixtures.overview()))
+    }
+
+    func testCardRetryFinishesWhileMoreTransactionsLoad() async throws {
+        actor Counter {
+            var value = 0
+            func next() -> Int { value += 1; return value }
+        }
+        let overviews = Counter()
+        let gate = BudgetResponseGate()
+        let store = store(MockBudgetAPI(
+            transactions: { _, _, _, cursor, _ in
+                cursor == nil
+                    ? BudgetFixtures.page([BudgetFixtures.transaction("first")], nextCursor: "next", total: 2)
+                    : BudgetFixtures.page([BudgetFixtures.transaction("second")], total: 2)
+            },
+            overview: { period, currency in
+                if await overviews.next() == 1 { throw BudgetError.failed }
+                await gate.wait()
+                return BudgetFixtures.overview(period: period, currency: currency ?? "PLN")
+            }
+        ))
+        await store.load()
+        XCTAssertEqual(store.overviewState, .failed(.failed))
+
+        let retry = Task { await store.retryOverview() }
+        try await waitUntil("the overview retry") { await gate.isWaiting }
+        await store.loadMore()
+        XCTAssertEqual(store.transactions.map(\.entryReference), ["first", "second"])
+        await gate.release()
+        await retry.value
+        XCTAssertEqual(store.overviewState, .loaded(BudgetFixtures.overview()))
+    }
+
     func testCardRetryAndInitialNativeAuthDenialPublishDenialState() async {
         actor ErrorBox {
             var value: BudgetError = .failed
