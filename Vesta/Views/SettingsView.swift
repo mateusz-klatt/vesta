@@ -99,7 +99,7 @@ struct SettingsView: View {
                         }
                         ReceiptDeviceLimitDetails(limit: app.receiptPairing.deviceLimit)
                     } header: {
-                        Text(pairingSectionTitle)
+                        Text(app.pairingSectionTitle)
                     }
                     .disabled(app.receiptPairing.isBusy)
                     .overlay {
@@ -174,7 +174,7 @@ struct SettingsView: View {
                 app.receiptPairing.refreshStatus()
             }
             .alert(
-                Text(pairingSectionTitle),
+                Text(app.pairingSectionTitle),
                 isPresented: Binding(
                     get: { unpairRequest != nil },
                     set: { if !$0 { unpairConfirmation.dismiss() } }
@@ -185,15 +185,13 @@ struct SettingsView: View {
                     .disabled(app.receiptPairing.isBusy)
                 Button("Cancel", role: .cancel) { unpairConfirmation.dismiss() }
             } message: { _ in
-                if let message = UnpairConfirmation.message(includesBudget: app.budgetAPI != nil) { Text(message) }
+                if let message = UnpairConfirmation.message(
+                    includesBudget: app.budgetAPI != nil, includesReceipts: app.receiptsAPI != nil
+                ) { Text(message) }
             }
             .receiptPairingSheet($pairingPresentation, app: app)
             .receiptNewDeviceAlert(app: app, enabled: !pairingPresentation.isPresented(accessGeneration: app.receiptAccessGeneration))
         }
-    }
-
-    private var pairingSectionTitle: LocalizedStringResource {
-        app.receiptsAPI == nil ? "Budget" : "Receipts"
     }
 
     private var unpairRequest: UnpairConfirmation.Request? {

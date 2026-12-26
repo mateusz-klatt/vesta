@@ -5,6 +5,11 @@ struct AlarmAccessCheck: Equatable, Sendable {
     let supportsAlarmMemberAccess: Bool?
 }
 
+struct PresenceOnlyExchangeSupport: Equatable, Sendable {
+    let supported: Bool
+    let renewalRetry: Bool
+}
+
 /// The hestia operations the app needs. Abstracted so `AppState` can be unit-
 /// tested against a mock (the real implementation is ``APIClient``).
 protocol HestiaAPI: Sendable {
@@ -13,6 +18,8 @@ protocol HestiaAPI: Sendable {
     func capabilities(on origin: URL, features: ServerFeatures) async throws -> Capabilities
     func probeAlarmAccess(on origin: URL) async throws -> AlarmAccessCheck?
     func probeDeviceTokenRenewalRetry(on origin: URL) async -> Bool
+    /// Probes contract 0.133.0 for presence-only device exchange. Returns `nil` on a transient failure.
+    func probePresenceOnlyDeviceExchange(on origin: URL) async -> PresenceOnlyExchangeSupport?
     func verifyLegacySession(_ session: BoundSession, features: ServerFeatures) async throws -> Capabilities
     func discovery() async throws -> Components.Schemas.Discovery
     @discardableResult
@@ -31,6 +38,9 @@ protocol HestiaAPI: Sendable {
 
 extension HestiaAPI {
     func probeDeviceTokenRenewalRetry(on origin: URL) async -> Bool { false }
+    func probePresenceOnlyDeviceExchange(on origin: URL) async -> PresenceOnlyExchangeSupport? {
+        .init(supported: false, renewalRetry: false)
+    }
 
     /// Convenience for the valueless sweeps (lights on/off, blinds up/down).
     func scene(_ op: Components.Schemas.SceneRequest.OpPayload) async throws {
