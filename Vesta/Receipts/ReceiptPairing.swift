@@ -111,7 +111,7 @@ final class ReceiptPairing {
         guard !isBusy, status != .pairAgain else { return }
         if credential(for: server) != nil {
             status = .paired
-        } else if let token = try? store.load(), token.retired == true,
+        } else if let token = try? store.load(), token.retired == true, token.optOutPending != true,
                   isBound(token, to: sessionStore?.currentSnapshot()) {
             status = .pairAgain
         } else {
@@ -125,7 +125,8 @@ final class ReceiptPairing {
         activeCredential(for: server, session: sessionStore?.currentSnapshot()) != nil
     }
 
-    func setServerFeatures(_ features: ServerFeatures?, capabilities: Capabilities? = nil) {
+    func setServerFeatures(_ features: ServerFeatures?, capabilities: Capabilities? = nil,
+                           preservePresenceOnlyOnProbeFailure: Bool = false) {
         let session = sessionStore?.currentSnapshot()
         if authorizationSession != session || publishedFeatures != features || publishedCapabilities != capabilities {
             exchangeAuthorizationRevision += 1
@@ -147,27 +148,32 @@ final class ReceiptPairing {
         publishedCapabilities = capabilities
         if capabilities != nil, features?.supports(.deviceExchange) == true { rollbackSession = nil }
         if let session, let features, !features.supports(.deviceExchange) {
-            pendingRetiredPrior = nil
-            renewalRetryEnabled = false
+            let keepStoredPresenceOnly = preservePresenceOnlyOnProbeFailure && hasStoredPresenceToken(for: session)
+            if !keepStoredPresenceOnly {
+                pendingRetiredPrior = nil
+                renewalRetryEnabled = false
+            }
             if deviceLimit != nil { pairingNotice = nil }
             deviceLimit = nil
             requiresExchangeSignIn = false
             showNewDeviceAlert = false
-            do {
-                if let active = try store.load(), active.provenance == .exchanged, active.retired != true,
-                   isBound(active, to: session) {
-                    do {
-                        try moveToRollbackQuarantine(active)
-                    } catch {
-                        if !pendingRollbackQuarantine.contains(where: active.matchesBearer) {
-                            pendingRollbackQuarantine.append(active)
+            if !keepStoredPresenceOnly {
+                do {
+                    if let active = try store.load(), active.provenance == .exchanged, active.retired != true,
+                       isBound(active, to: session) {
+                        do {
+                            try moveToRollbackQuarantine(active)
+                        } catch {
+                            if !pendingRollbackQuarantine.contains(where: active.matchesBearer) {
+                                pendingRollbackQuarantine.append(active)
+                            }
+                            pairingNotice = DevicePairingError.storage.message
                         }
-                        pairingNotice = DevicePairingError.storage.message
+                        status = .pairAgain
                     }
-                    status = .pairAgain
+                } catch {
+                    pairingNotice = DevicePairingError.storage.message
                 }
-            } catch {
-                pairingNotice = DevicePairingError.storage.message
             }
         }
         refreshDisplayedStatus()
@@ -191,15 +197,118 @@ final class ReceiptPairing {
         guard let session else { return nil }
         if let active = try? store.load(), active.retired == true,
            isBound(active, to: session), active.provenance == .exchanged {
-            return active.credential.token
+            return active.optOutPending == true ? nil : active.credential.token
         }
         return pendingRetiredPrior.flatMap {
-            isBound($0, to: session) && $0.provenance == .exchanged ? $0.credential.token : nil
+            isBound($0, to: session) && $0.provenance == .exchanged && $0.optOutPending != true
+                ? $0.credential.token : nil
         }
     }
 
     func hasPendingRetiredRenewal(for session: BoundSession?) -> Bool {
         pendingRetiredRenewalToken(for: session) != nil
+    }
+
+    static func isPresenceOnlyToken(_ token: StoredReceiptDeviceToken) -> Bool {
+        token.provenance == .exchanged
+            && token.actor != nil
+            && token.owner == token.actor
+            && token.issuedPermissions == [Permission.presenceReport.rawValue]
+    }
+
+    func hasStoredPresenceOnlyToken(for session: BoundSession?) -> Bool {
+        guard let session, let token = try? store.load() else { return false }
+        return isBound(token, to: session) && Self.isPresenceOnlyToken(token)
+    }
+
+    /// True when the stored token is bound to `session` and carries `presence.report` (including a former
+    /// delegate/budget token not yet rotated under 0.133.0).
+    func hasStoredPresenceToken(for session: BoundSession?) -> Bool {
+        guard let session, let token = try? store.load() else { return false }
+        return isBound(token, to: session) && token.provenance == .exchanged && Self.carriesPresence(token)
+    }
+
+    /// Drops an ended presence-only token locally when no 0.133.0 opt-out request is applicable.
+    func clearEndedPresenceOnlyToken(for session: BoundSession?) {
+        guard let session else { return }
+        var cleared = false
+        if let stored = try? store.load(), stored.retired == true,
+           isBound(stored, to: session), Self.isPresenceOnlyToken(stored) {
+            try? store.clear()
+            cleared = true
+        }
+        if let pending = pendingRetiredPrior,
+           isBound(pending, to: session), Self.isPresenceOnlyToken(pending) {
+            pendingRetiredPrior = nil
+            cleared = true
+        }
+        if cleared, status == .pairAgain, !hasPendingRetiredRenewal(for: session) {
+            status = .notPaired
+        }
+        refreshDisplayedStatus()
+    }
+
+    func endedPresenceOnlyToken(for session: BoundSession?) -> StoredReceiptDeviceToken? {
+        guard let session else { return nil }
+        if let stored = try? store.load(), stored.retired == true,
+           isBound(stored, to: session), Self.isPresenceOnlyToken(stored) {
+            return stored
+        }
+        return pendingRetiredPrior.flatMap {
+            isBound($0, to: session) && Self.isPresenceOnlyToken($0) ? $0 : nil
+        }
+    }
+
+    func pendingEndedPresenceOnlyOptOut(for session: BoundSession?) -> StoredReceiptDeviceToken? {
+        guard let session, let stored = try? store.load(),
+              stored.retired == true, stored.optOutPending == true,
+              isBound(stored, to: session), Self.isPresenceOnlyToken(stored) else { return nil }
+        return stored
+    }
+
+    /// Marks an ended presence-only token for opt-out so it never renews with `presence_opt_in: true` while waiting
+    /// to tell hestia to drop any unused renewal successor created before a lost reply.
+    @discardableResult
+    func markEndedPresenceOnlyOptOut(for session: BoundSession?) -> StoredReceiptDeviceToken? {
+        guard let session, let token = endedPresenceOnlyToken(for: session) else { return nil }
+        let marked = token.withRetired(true).withOptOutPending(true)
+        try? store.save(marked)
+        pendingRetiredPrior = nil
+        if status == .pairAgain { status = .notPaired }
+        refreshDisplayedStatus()
+        return (try? store.load()) == marked ? marked : nil
+    }
+
+    /// Sends the single 0.133.0 opt-out request for an ended presence-only token so hestia drops any unused renewal
+    /// successor created before a lost reply. `403 budget_forbidden` is the expected success answer.
+    func dropEndedPresenceOnlySuccessor(session: BoundSession, prior: StoredReceiptDeviceToken,
+                                        deviceName: String) async {
+        guard !isBusy, sessionStore?.currentSnapshot() == session,
+              pendingEndedPresenceOnlyOptOut(for: session) == prior else { return }
+        isRevoking = true
+        defer {
+            isRevoking = false
+            refreshDisplayedStatus()
+        }
+        do {
+            let result = try await api.exchange(
+                session: session, deviceName: deviceName, priorToken: prior.credential,
+                presenceOptIn: false, contractVersion: PresenceOnlyExchangeContract.version
+            )
+            // Unexpected 200: never install a presence-only token during opt-out; revoke it and clear the ended prior.
+            let unexpected = storedExchange(result, server: session.origin)
+            try? await revokeLateReplacement(unexpected)
+            guard sessionStore?.currentSnapshot() == session, (try? store.load()) == prior else { return }
+            try? store.clear()
+            pendingRetiredPrior = nil
+        } catch DeviceExchangeError.http(403, "budget_forbidden"),
+                DeviceExchangeError.http(409, "device_token_prior_invalid") {
+            guard sessionStore?.currentSnapshot() == session, (try? store.load()) == prior else { return }
+            try? store.clear()
+            pendingRetiredPrior = nil
+        } catch {
+            // Keep the ended token marked `optOutPending` so the next foreground retries it without renewing.
+        }
     }
 
     func dismissNewDeviceAlert() {
@@ -631,7 +740,11 @@ final class ReceiptPairing {
     func revokeDetached(_ token: StoredReceiptDeviceToken, onlyIfPending: Bool = false) async throws {
         if onlyIfPending, try !store.loadPendingRevocations().contains(where: token.matchesBearer) { return }
         guard try canRevokeDetached(token), !hasInFlightRevoke(for: token) else { return }
-        if token.provenance == .exchanged, exchangeKnownUnavailable(at: token.server) {
+        // A presence-only token is issued only at 0.133.0, where hdt1 self-revoke stays enabled even when
+        // budget/receipt HTTP is off (and another account signed in afterwards may never have probed 0.133.0).
+        let skipRollbackQuarantine = Self.isPresenceOnlyToken(token)
+            && publishedFeatures?.supportsPresenceOnlyDeviceExchange != false
+        if token.provenance == .exchanged, !skipRollbackQuarantine, exchangeKnownUnavailable(at: token.server) {
             try moveToRollbackQuarantine(token)
             updateRevocationNotice()
             return
@@ -770,6 +883,7 @@ extension ReceiptPairing {
                   presenceConsent: @MainActor () -> Bool = { true },
                   allowEndedPrior: Bool = false,
                   endedPresenceAllowed: Bool = true,
+                  presenceOnly: Bool = false,
                   onPresenceDropped: @MainActor (StoredReceiptDeviceToken) -> Void = { _ in },
                   didInstall: @MainActor (StoredReceiptDeviceToken) -> Void = { _ in }) async throws -> Bool {
         guard !isBusy, let actor = session.actor, !actor.isEmpty,
@@ -782,10 +896,35 @@ extension ReceiptPairing {
         // presence.report enrolls this iPhone in the household quorum, where a silent device blocks auto-arm.
         let wantsPresence = presenceOptIn && capabilities.installation.contains(.presenceReport)
         let canEnrollFresh = wantsPresence && presenceConsent()
+        // Opting out by rotation returns 403 for presence-only accounts; callers revoke the token instead.
+        if presenceOnly && !presenceOptIn { return false }
+        let exchangeVersion = presenceOnly ? PresenceOnlyExchangeContract.version : nil
+        let renewalVersion = presenceOnly ? PresenceOnlyExchangeContract.version : DeviceRenewalContract.version
+        let storedBeforeReconcile = try? store.load()
+        let hasPresencePrior = storedBeforeReconcile.map {
+            $0.optOutPending != true && isBound($0, to: session) && $0.provenance == .exchanged && Self.carriesPresence($0)
+        } == true
+            || pendingRetiredPrior.map {
+                $0.optOutPending != true && isBound($0, to: session) && $0.provenance == .exchanged && Self.carriesPresence($0)
+            } == true
+            || (try? matchingRotation(for: session, active: storedBeforeReconcile)).map {
+                Self.carriesPresence($0.priorToken)
+            } == true
+            || (try? store.loadRollbackQuarantine().contains {
+                isBound($0, to: session) && Self.carriesPresence($0)
+            }) == true
+            || pendingRollbackQuarantine.contains {
+                isBound($0, to: session) && Self.carriesPresence($0)
+            }
         let budgetEligible = NativeBudgetGate.isEligible(enabled: nativeBudgetEnabled, features: publishedFeatures,
                                                          capabilities: capabilities)
         let reviewEligible = ReceiptReviewGate.isEligible(enabled: receiptReviewEnabled, capabilities: capabilities)
-        let mayExchange = capabilities.canUseReceipts || budgetEligible || (replacePresence && canEnrollFresh)
+        // Consent gates fresh issuance only; an already-enrolled presence-only phone keeps rotating/renewing without Always.
+        // Background automatic/refresh runs renew or rotate an existing token, never enroll a brand-new presence-only one.
+        let allowFreshForPresenceOnly = reason == .manual || reason == .presence
+        let mayExchange = capabilities.canUseReceipts || budgetEligible
+            || (replacePresence && canEnrollFresh)
+            || (presenceOnly && ((allowFreshForPresenceOnly && canEnrollFresh) || (wantsPresence && hasPresencePrior)))
         guard mayExchange || withdrawingPresence else { return false }
         let retryingRejectedRequest = rejectedRequestSession == session
         if retryingRejectedRequest, reason != .manual, reason != .refresh { return false }
@@ -801,9 +940,10 @@ extension ReceiptPairing {
 
         let active = try store.load()
         let retiredCandidate = active.flatMap { token in
-            token.retired == true && isBound(token, to: session) && token.provenance == .exchanged ? token : nil
+            token.retired == true && token.optOutPending != true
+                && isBound(token, to: session) && token.provenance == .exchanged ? token : nil
         } ?? pendingRetiredPrior.flatMap { token in
-            isBound(token, to: session) && token.provenance == .exchanged ? token : nil
+            token.optOutPending != true && isBound(token, to: session) && token.provenance == .exchanged ? token : nil
         }
         let usesRetiredRenewal = reason == .retired || reason == .automatic || reason == .refresh
         let retiredPrior = (usesRetiredRenewal && allowEndedPrior) ? retiredCandidate : nil
@@ -847,7 +987,7 @@ extension ReceiptPairing {
             do {
                 result = try await api.exchange(
                     session: session, deviceName: deviceName, priorToken: retiredPrior.credential,
-                    presenceOptIn: renewalOptIn, contractVersion: DeviceRenewalContract.version
+                    presenceOptIn: renewalOptIn, contractVersion: renewalVersion
                 )
             } catch {
                 guard isCurrentExchange(session, revision: revision), try store.load() == expectedActive else {
@@ -858,9 +998,14 @@ extension ReceiptPairing {
                     if Self.carriesPresence(retiredPrior) { onPresenceDropped(retiredPrior) }
                     if expectedActive?.retired == true { try store.clear() }
                     isPairingPresence = false
+                    if presenceOnly {
+                        status = .notPaired
+                        return false
+                    }
                     try await issueFresh(session: session, actor: actor, deviceName: deviceName, isOwner: knownOwner,
                                          invalidPrior: nil, revision: revision, startingActive: store.load(),
-                                         presenceOptIn: false, didInstall: didInstall)
+                                         presenceOptIn: false, contractVersion: exchangeVersion,
+                                         presenceOnly: false, didInstall: didInstall)
                     return true
                 }
                 recordRequestRejection(error, session: session)
@@ -879,9 +1024,11 @@ extension ReceiptPairing {
                 }
                 throw CancellationError()
             }
-            guard validExchange(replacement, actor: actor),
+            guard validExchange(replacement, actor: actor, presenceOnly: presenceOnly),
                   OriginMatcher.matches(replacement.server, retiredPrior.server),
-                  replacement.ownerKey == retiredPrior.ownerKey else {
+                  ownerKeyMatches(replacement, priorOwnerKey: retiredPrior.ownerKey,
+                                  priorOwner: retiredPrior.owner, actor: actor,
+                                  presenceOnly: presenceOnly) else {
                 try quarantineUntrusted(replacement)
                 throw invalidExchangeResponse()
             }
@@ -906,12 +1053,18 @@ extension ReceiptPairing {
             token.retired != true && isBound(token, to: session) && (token.provenance == .exchanged || selfSlotEligible) ? token : nil
         }
         // A rotation cannot add presence.report, so turning reporting on replaces a token without it.
+        let needsFreshPresenceOnly = presenceOnly && canEnrollFresh && eligibleActive == nil
         let replacesForPresence = canEnrollFresh && journal == nil
             && (replacePresence || (reason == .presence && eligibleActive.map(Self.carriesPresence) == false))
-        if reason == .presence, !replacesForPresence { return false }
+        // A rotation intersects issued_permissions, so upgrading a presence-only token to receipts/budget needs a fresh issue.
+        let replacesPresenceOnlyForLedger = !presenceOnly && reason == .manual && !replacesForPresence && journal == nil
+            && (capabilities.canUseReceipts || budgetEligible)
+            && eligibleActive.map(Self.isPresenceOnlyToken) == true
+        if replacesPresenceOnlyForLedger && wantsPresence && !presenceConsent() { return false }
+        if reason == .presence, !replacesForPresence, !needsFreshPresenceOnly { return false }
         let prior: StoredReceiptDeviceToken?
         let priorFromRollback: Bool
-        if replacesForPresence {
+        if replacesForPresence || replacesPresenceOnlyForLedger {
             (prior, priorFromRollback) = (nil, false)
         } else if reason == .manual, hasUnattributedActive {
             (prior, priorFromRollback) = (nil, false)
@@ -994,7 +1147,7 @@ extension ReceiptPairing {
                 // A rotation keeps presence.report only with the intent on and the prior token carrying it.
                 // Without the key hestia drops the grant and unenrolls this iPhone (toggle off).
                 result = try await api.exchange(session: session, deviceName: deviceName, priorToken: prior.credential,
-                                                presenceOptIn: rotationOptIn)
+                                                presenceOptIn: rotationOptIn, contractVersion: exchangeVersion)
             } catch {
                 guard isCurrentExchange(session, revision: revision), try store.load() == active else {
                     try saveRotation(record.transitioning(to: .outcomeUnknown))
@@ -1006,10 +1159,12 @@ extension ReceiptPairing {
                     try discardInvalidPrior(record)
                     guard mayExchange else { return false }
                     let fallbackOptIn = wantsPresence && presenceConsent()
+                    if presenceOnly && !fallbackOptIn { return false }
                     isPairingPresence = fallbackOptIn
                     try await issueFresh(session: session, actor: actor, deviceName: deviceName, isOwner: knownOwner,
                                          invalidPrior: prior, revision: revision, startingActive: store.load(),
-                                         presenceOptIn: fallbackOptIn, didInstall: didInstall)
+                                         presenceOptIn: fallbackOptIn, contractVersion: exchangeVersion,
+                                         presenceOnly: presenceOnly, didInstall: didInstall)
                     return true
                 }
                 recordRequestRejection(error, session: session)
@@ -1037,7 +1192,7 @@ extension ReceiptPairing {
                 }
                 throw CancellationError()
             }
-            guard validReplacement(replacement, for: record) else {
+            guard validReplacement(replacement, for: record, presenceOnly: presenceOnly) else {
                 try quarantineUntrusted(replacement)
                 if !isRetry { try removeRotation(record) }
                 if isRetry { status = .pairAgain }
@@ -1048,10 +1203,13 @@ extension ReceiptPairing {
             try persistPendingExchangeWrites()
             try promoteRotation(replaced, didInstall: didInstall)
         } else {
+            // Fresh presence-only issuance always requires location consent (including fallback when renewal is unavailable).
+            if presenceOnly && !canEnrollFresh { return false }
             try await issueFresh(session: session, actor: actor, deviceName: deviceName, isOwner: knownOwner,
                                  invalidPrior: nil, revision: revision, startingActive: active,
                                  presenceOptIn: canEnrollFresh,
-                                 upgradesPresence: replacesForPresence, didInstall: didInstall)
+                                 upgradesPresence: replacesForPresence, contractVersion: exchangeVersion,
+                                 presenceOnly: presenceOnly, didInstall: didInstall)
         }
         return true
     }
@@ -1059,13 +1217,14 @@ extension ReceiptPairing {
     private func issueFresh(session: BoundSession, actor: String, deviceName: String, isOwner: Bool,
                             invalidPrior: StoredReceiptDeviceToken?, revision: Int,
                             startingActive: StoredReceiptDeviceToken?, presenceOptIn: Bool,
-                            upgradesPresence: Bool = false,
+                            upgradesPresence: Bool = false, contractVersion: String? = nil,
+                            presenceOnly: Bool = false,
                             didInstall: @MainActor (StoredReceiptDeviceToken) -> Void) async throws {
         let result: ExchangedDeviceToken
         rejectedRequestSession = nil
         do {
             result = try await api.exchange(session: session, deviceName: deviceName, priorToken: nil,
-                                            presenceOptIn: presenceOptIn)
+                                            presenceOptIn: presenceOptIn, contractVersion: contractVersion)
         } catch {
             guard isCurrentExchange(session, revision: revision), try store.load() == startingActive else {
                 throw CancellationError()
@@ -1083,7 +1242,8 @@ extension ReceiptPairing {
         let old = invalidPrior ?? startingActive
         do {
             try await saveFresh(replacement, session: session, actor: actor, old: old,
-                                revision: revision, startingActive: startingActive, upgradesPresence: upgradesPresence)
+                                revision: revision, startingActive: startingActive, upgradesPresence: upgradesPresence,
+                                presenceOnly: presenceOnly)
         } catch {
             // Not installed, whatever failed, so it would never report: revoke it, or this device holds up the quorum.
             if Self.carriesPresence(replacement), validExchange(replacement, actor: actor) {
@@ -1106,13 +1266,14 @@ extension ReceiptPairing {
     /// Saves a fresh token as the active one, or throws without having installed it.
     private func saveFresh(_ replacement: StoredReceiptDeviceToken, session: BoundSession, actor: String,
                            old: StoredReceiptDeviceToken?, revision: Int,
-                           startingActive: StoredReceiptDeviceToken?, upgradesPresence: Bool) async throws {
+                           startingActive: StoredReceiptDeviceToken?, upgradesPresence: Bool,
+                           presenceOnly: Bool = false) async throws {
         guard isCurrentExchange(session, revision: revision),
               try matchesActiveSlot(startingActive, retaining: replacement) else {
             try quarantineUntrusted(replacement)
             throw CancellationError()
         }
-        guard validExchange(replacement, actor: actor) else {
+        guard validExchange(replacement, actor: actor, presenceOnly: presenceOnly) else {
             try quarantineUntrusted(replacement)
             throw invalidExchangeResponse()
         }
@@ -1183,6 +1344,8 @@ extension ReceiptPairing {
     private func needsSameLedgerScopeUpgrade(
         _ token: StoredReceiptDeviceToken, capabilities: Capabilities, budgetEligible: Bool, reviewEligible: Bool
     ) -> Bool {
+        // Server rotation intersects with issued_permissions, so a presence-only token can never widen to budget/receipts.
+        if Self.isPresenceOnlyToken(token) { return false }
         let issued = Set((token.issuedPermissions ?? []).compactMap(Permission.init(rawValue:)))
         let ledgerReceipts = receiptPermissions(for: token, capabilities: capabilities)
         if ledgerReceipts.contains(.budgetReceiptsAdd), !issued.contains(.budgetReceiptsAdd) { return true }
@@ -1240,15 +1403,43 @@ extension ReceiptPairing {
                      lastUsableCeiling: ceiling, deviceScope: result.scope, credential: result.credential)
     }
 
-    private func validExchange(_ token: StoredReceiptDeviceToken, actor: String) -> Bool {
-        token.provenance == .exchanged && token.actor == actor && token.owner?.isEmpty == false
-            && token.ownerKey?.isEmpty == false && !token.credential.tokenID.isEmpty && !token.credential.token.isEmpty
+    private func ownerKeyMatches(_ replacement: StoredReceiptDeviceToken, priorOwnerKey: String?,
+                                 priorOwner: String?, actor: String, presenceOnly: Bool) -> Bool {
+        if let priorOwnerKey, replacement.ownerKey == priorOwnerKey { return true }
+        // Under 0.133.0, hestia re-binds a former delegate's presence-only slot to the actor (#721).
+        return presenceOnly
+            && priorOwner != nil
+            && priorOwner != actor
+            && replacement.owner == actor
+            && replacement.deviceScope == .receipts
+            && replacement.issuedPermissions == [Permission.presenceReport.rawValue]
     }
 
-    private func validReplacement(_ token: StoredReceiptDeviceToken, for record: RotationJournalRecord) -> Bool {
-        guard validExchange(token, actor: record.capturedActor), OriginMatcher.matches(token.server, record.server),
+    private func validExchange(_ token: StoredReceiptDeviceToken, actor: String, presenceOnly: Bool = false,
+                               requireLivePresenceGrant: Bool = true) -> Bool {
+        guard token.provenance == .exchanged && token.actor == actor && token.owner?.isEmpty == false
+                && token.ownerKey?.isEmpty == false && !token.credential.tokenID.isEmpty
+                && !token.credential.token.isEmpty else { return false }
+        guard presenceOnly else { return true }
+        let liveGrantOK = !requireLivePresenceGrant || publishedCapabilities?.installation.contains(.presenceReport) == true
+        return token.owner == actor
+            && token.deviceScope == .receipts
+            && token.issuedPermissions == [Permission.presenceReport.rawValue]
+            && liveGrantOK
+    }
+
+    private func validReplacement(_ token: StoredReceiptDeviceToken, for record: RotationJournalRecord,
+                                  presenceOnly: Bool = false,
+                                  requireLivePresenceGrant: Bool = true) -> Bool {
+        guard validExchange(token, actor: record.capturedActor, presenceOnly: presenceOnly,
+                            requireLivePresenceGrant: requireLivePresenceGrant),
+              OriginMatcher.matches(token.server, record.server),
               token.credential.tokenID == record.slotTokenID else { return false }
-        if let expectedOwnerKey = record.expectedOwnerKey { return token.ownerKey == expectedOwnerKey }
+        if let expectedOwnerKey = record.expectedOwnerKey {
+            return ownerKeyMatches(token, priorOwnerKey: expectedOwnerKey,
+                                   priorOwner: record.priorToken.owner, actor: record.capturedActor,
+                                   presenceOnly: presenceOnly)
+        }
         return token.actor == token.owner
     }
 
@@ -1389,7 +1580,14 @@ extension ReceiptPairing {
 
     private func promoteRotation(_ record: RotationJournalRecord,
                                  didInstall: @MainActor (StoredReceiptDeviceToken) -> Void) throws {
-        guard let replacement = record.replacement, validReplacement(replacement, for: record) else {
+        let isReboundPresenceOnly = record.replacement.map {
+            Self.isPresenceOnlyToken($0)
+                && record.priorToken.owner != record.capturedActor
+                && Self.carriesPresence(record.priorToken)
+        } == true
+        guard let replacement = record.replacement,
+              validReplacement(replacement, for: record, presenceOnly: isReboundPresenceOnly,
+                               requireLivePresenceGrant: publishedCapabilities != nil) else {
             throw DevicePairingError.storage
         }
         try store.save(replacement)
@@ -1409,7 +1607,12 @@ extension ReceiptPairing {
                   OriginMatcher.matches(candidate.server, record.server) else { return true }
             if candidate.priorToken.matchesBearer(record.priorToken) { return false }
             guard candidate.state == .outcomeUnknown, candidate.matchesPriorScope else { return true }
-            let sameLedger = candidate.expectedOwnerKey.map { $0 == replacement.ownerKey } ?? (replacement.actor == replacement.owner)
+            let sameLedger = candidate.expectedOwnerKey.map {
+                ownerKeyMatches(replacement, priorOwnerKey: $0, priorOwner: candidate.priorToken.owner,
+                                actor: candidate.capturedActor,
+                                presenceOnly: Self.isPresenceOnlyToken(replacement)
+                                    && Self.carriesPresence(candidate.priorToken))
+            } ?? (replacement.actor == replacement.owner)
             return !sameLedger || candidate.priorToken.matchesBearer(replacement) ||
                 candidate.replacement?.matchesBearer(replacement) == true
         }
@@ -1418,14 +1621,20 @@ extension ReceiptPairing {
         let retained = rollback.filter { token in
             if replacementQuarantined, token.matchesBearer(replacement) { return true }
             guard token.actor == record.capturedActor, token.matchesDevice(replacement),
-                  token.ownerKey == replacement.ownerKey else { return true }
+                  ownerKeyMatches(replacement, priorOwnerKey: token.ownerKey, priorOwner: token.owner,
+                                  actor: record.capturedActor,
+                                  presenceOnly: Self.isPresenceOnlyToken(replacement)
+                                      && Self.carriesPresence(token)) else { return true }
             return remaining.contains { token.matchesBearer($0.priorToken) || $0.replacement.map(token.matchesBearer) == true }
         }
         pendingRollbackQuarantine.removeAll { token in
             if replacementQuarantined, token.matchesBearer(replacement) { return false }
             if token.matchesBearer(record.priorToken) { return true }
             guard token.actor == record.capturedActor, token.matchesDevice(replacement),
-                  token.ownerKey == replacement.ownerKey else { return false }
+                  ownerKeyMatches(replacement, priorOwnerKey: token.ownerKey, priorOwner: token.owner,
+                                  actor: record.capturedActor,
+                                  presenceOnly: Self.isPresenceOnlyToken(replacement)
+                                      && Self.carriesPresence(token)) else { return false }
             return !remaining.contains { token.matchesBearer($0.priorToken) || $0.replacement.map(token.matchesBearer) == true }
         }
         // Remove staged duplicates while rollback and journal protection still holds.
