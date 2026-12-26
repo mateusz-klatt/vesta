@@ -364,8 +364,9 @@ final class BudgetStore {
         balances = native.balances
     }
 
+    // A reload fills every card itself, so the card retries wait until none is running.
     func retryOverview() async {
-        guard !isTerminal, let query = activeQuery, overviewState != .loading else { return }
+        guard !isTerminal, !isLoading, let query = activeQuery, overviewState != .loading else { return }
         overviewRetryID += 1
         let token = overviewRetryID
         overviewState = .loading
@@ -384,7 +385,7 @@ final class BudgetStore {
     }
 
     func retryCategories() async {
-        guard !isTerminal, activeQuery != nil, categoriesState != .loading else { return }
+        guard !isTerminal, !isLoading, activeQuery != nil, categoriesState != .loading else { return }
         categoriesRetryID += 1
         let token = categoriesRetryID
         categoriesState = .loading
@@ -403,7 +404,7 @@ final class BudgetStore {
     }
 
     func retryCharts() async {
-        guard !isTerminal, let query = activeQuery, chartsState != .loading else { return }
+        guard !isTerminal, !isLoading, let query = activeQuery, chartsState != .loading else { return }
         chartsRetryID += 1
         let token = chartsRetryID
         chartsState = .loading

@@ -1572,6 +1572,33 @@ final class BudgetStoreTests: XCTestCase {
         XCTAssertEqual(store.overviewState, .loaded(BudgetFixtures.overview()))
     }
 
+    func testCardRetryWaitsForARunningRefresh() async throws {
+        actor Counter {
+            var value = 0
+            func next() -> Int { value += 1; return value }
+        }
+        let overviews = Counter()
+        let gate = BudgetResponseGate()
+        let store = store(MockBudgetAPI(overview: { period, currency in
+            if await overviews.next() == 1 { throw BudgetError.failed }
+            await gate.wait()
+            return BudgetFixtures.overview(period: period, currency: currency ?? "PLN")
+        }))
+        await store.load()
+        XCTAssertEqual(store.overviewState, .failed(.failed))
+
+        let refresh = Task { await store.refresh() }
+        try await waitUntil("the refreshed overview") { await gate.isWaiting }
+        await store.retryOverview()
+        let requests = await overviews.value
+        XCTAssertEqual(requests, 2)
+        XCTAssertEqual(store.overviewState, .failed(.failed))
+
+        await gate.release()
+        await refresh.value
+        XCTAssertEqual(store.overviewState, .loaded(BudgetFixtures.overview()))
+    }
+
     func testCardRetryFinishesWhileMoreTransactionsLoad() async throws {
         actor Counter {
             var value = 0
