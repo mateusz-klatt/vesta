@@ -36,9 +36,12 @@ private actor RenewalPairingStub: DevicePairingAPI {
 
     private(set) var calls: [Call] = []
     private var replies: [Result<ExchangedDeviceToken, DeviceExchangeError>]
+    private let onExchange: (@MainActor @Sendable () -> Void)?
 
-    init(_ replies: [Result<ExchangedDeviceToken, DeviceExchangeError>]) {
+    init(_ replies: [Result<ExchangedDeviceToken, DeviceExchangeError>],
+         onExchange: (@MainActor @Sendable () -> Void)? = nil) {
         self.replies = replies
+        self.onExchange = onExchange
     }
 
     func exchange(session: BoundSession, deviceName: String, priorToken: ReceiptDeviceToken?,
@@ -50,6 +53,7 @@ private actor RenewalPairingStub: DevicePairingAPI {
     func exchange(session: BoundSession, deviceName: String, priorToken: ReceiptDeviceToken?,
                   presenceOptIn: Bool, contractVersion: String?) async throws -> ExchangedDeviceToken {
         calls.append(.init(priorToken: priorToken?.token, presenceOptIn: presenceOptIn, contractVersion: contractVersion))
+        if let onExchange { await onExchange() }
         switch replies.removeFirst() {
         case .success(let token): return token
         case .failure(let error): throw error
@@ -231,4 +235,233 @@ final class DeviceTokenRenewalTests: XCTestCase {
         let calls = await stub.calls
         XCTAssertEqual(calls.first?.priorToken, nil)
     }
+
+    func testEligibleActiveExcludesRetiredTokenOnManualExchange() async throws {
+        let old = Self.makeToken("hdt1.synthetic-old", tokenID: "slot-old", presence: true, retired: true)
+        let store = MemoryDeviceTokenStore(old)
+        let stub = RenewalPairingStub([.success(Self.makeExchanged("hdt1.synthetic-fresh", tokenID: "slot-fresh", presence: true))])
+        let (pairing, session) = try makePairing(api: stub, store: store)
+
+        _ = try await pairing.exchange(
+            session: session, capabilities: Self.makeCapabilities(), deviceName: "Vesta iOS",
+            nativeBudgetEnabled: true, reason: .manual, presenceOptIn: true,
+            allowEndedPrior: false, endedPresenceAllowed: true
+        )
+        let calls = await stub.calls
+        XCTAssertEqual(calls.first?.priorToken, nil)
+    }
+
+    func testRetriedRenewalPriorsKeyedByPriorTokenAndClearedOnSessionChange() async throws {
+        let old = Self.makeToken("hdt1.synthetic-old", tokenID: "slot-old", presence: true, retired: true)
+        let prior = StoredDeviceRenewalPrior(old)
+        let saved1 = Self.makeToken("hdt1.synthetic-succ-1", tokenID: "slot-new", presence: true, renewalPrior: prior)
+        let saved2 = Self.makeToken("hdt1.synthetic-succ-2", tokenID: "slot-new", presence: true, renewalPrior: prior)
+        let store = MemoryDeviceTokenStore(saved1)
+        let stub = RenewalPairingStub([])
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: "vesta.renewal.\(UUID())"))
+        let sessionStore = CredentialSessionStore(backendURLStore: BackendURLStore(userDefaults: defaults),
+                                                  keychain: TestSessionKeychain())
+        try sessionStore.commitAuthoritative(origin: renewalOrigin, actor: "owner", token: "v2.synthetic.session1")
+        let pairing = ReceiptPairing(api: stub, store: store, serverURL: { renewalOrigin })
+        pairing.bindSessionStore(sessionStore)
+        pairing.setServerFeatures(Self.makeFeatures(), capabilities: Self.makeCapabilities())
+
+        XCTAssertEqual(pairing.handleTokenRejection(saved1, status: 401, code: "device_token_invalid"), .retired)
+        XCTAssertEqual(try store.load()?.credential.token, "hdt1.synthetic-old")
+        XCTAssertEqual(try store.load()?.retired, true)
+
+        try store.save(saved2)
+        XCTAssertEqual(pairing.handleTokenRejection(saved2, status: 401, code: "device_token_invalid"), .rollback)
+
+        try sessionStore.commitAuthoritative(origin: renewalOrigin, actor: "owner", token: "v2.synthetic.session2")
+        pairing.renewalRetryEnabled = true
+        pairing.setServerFeatures(Self.makeFeatures(), capabilities: Self.makeCapabilities())
+        XCTAssertFalse(pairing.renewalRetryEnabled)
+        try store.save(saved2)
+        XCTAssertEqual(pairing.handleTokenRejection(saved2, status: 401, code: "device_token_invalid"), .retired)
+    }
+
+    func testPendingRetiredPriorClearedOnDowngradeRevocationAndDetachment() async throws {
+        let old = Self.makeToken("hdt1.synthetic-old", tokenID: "slot-old", presence: true)
+
+        // Feature downgrade clears pendingRetiredPrior and renewalRetryEnabled
+        let downgradeStore = MemoryDeviceTokenStore(old)
+        let downgradeStub = RenewalPairingStub([.success(Self.makeExchanged("hdt1.synthetic-fresh", tokenID: "slot-new", presence: true))])
+        let (downgradePairing, downgradeSession) = try makePairing(api: downgradeStub, store: downgradeStore)
+        XCTAssertEqual(downgradePairing.handleTokenRejection(old, status: 401, code: "device_token_expired"), .retired)
+        XCTAssertNil(try downgradeStore.load())
+        downgradePairing.renewalRetryEnabled = true
+        let noExchange = ServerFeatures(authContract: 2, features: [.capabilities], qrOrigin: nil, isLegacy: false)
+        downgradePairing.setServerFeatures(noExchange, capabilities: Self.makeCapabilities())
+        XCTAssertFalse(downgradePairing.renewalRetryEnabled)
+        downgradePairing.setServerFeatures(Self.makeFeatures(), capabilities: Self.makeCapabilities())
+        _ = try await downgradePairing.exchange(
+            session: downgradeSession, capabilities: Self.makeCapabilities(), deviceName: "Vesta iOS",
+            nativeBudgetEnabled: true, reason: .retired, presenceOptIn: true,
+            allowEndedPrior: true, endedPresenceAllowed: true
+        )
+        let downgradeCalls = await downgradeStub.calls
+        XCTAssertEqual(downgradeCalls.first?.priorToken, nil)
+
+        // Revocation clears pendingRetiredPrior
+        let revokeStore = MemoryDeviceTokenStore(old)
+        let revokeStub = RenewalPairingStub([.success(Self.makeExchanged("hdt1.synthetic-fresh", tokenID: "slot-new", presence: true))])
+        let (revokePairing, revokeSession) = try makePairing(api: revokeStub, store: revokeStore)
+        XCTAssertEqual(revokePairing.handleTokenRejection(old, status: 401, code: "device_token_expired"), .retired)
+        try revokeStore.save(old)
+        XCTAssertEqual(revokePairing.handleTokenRejection(old, status: 401, code: "device_token_revoked"), .retired)
+        _ = try await revokePairing.exchange(
+            session: revokeSession, capabilities: Self.makeCapabilities(), deviceName: "Vesta iOS",
+            nativeBudgetEnabled: true, reason: .retired, presenceOptIn: true,
+            allowEndedPrior: true, endedPresenceAllowed: true
+        )
+        let revokeCalls = await revokeStub.calls
+        XCTAssertEqual(revokeCalls.first?.priorToken, nil)
+
+        // Detachment clears pendingRetiredPrior
+        let detachStore = MemoryDeviceTokenStore(old)
+        let detachStub = RenewalPairingStub([.success(Self.makeExchanged("hdt1.synthetic-fresh", tokenID: "slot-new", presence: true))])
+        let (detachPairing, detachSession) = try makePairing(api: detachStub, store: detachStore)
+        XCTAssertEqual(detachPairing.handleTokenRejection(old, status: 401, code: "device_token_expired"), .retired)
+        try detachStore.save(old)
+        _ = detachPairing.finishStagedDetachment(old)
+        _ = try await detachPairing.exchange(
+            session: detachSession, capabilities: Self.makeCapabilities(), deviceName: "Vesta iOS",
+            nativeBudgetEnabled: true, reason: .retired, presenceOptIn: true,
+            allowEndedPrior: true, endedPresenceAllowed: true
+        )
+        let detachCalls = await detachStub.calls
+        XCTAssertEqual(detachCalls.first?.priorToken, nil)
+    }
+
+    func testPersistsRetiredPriorBeforeExchangeAndSaveFailureSkipsPresenceDrop() async throws {
+        let old = Self.makeToken("hdt1.synthetic-old", tokenID: "slot-old", presence: true)
+        let store = MemoryDeviceTokenStore(old)
+        var persistedBeforeExchange: StoredReceiptDeviceToken?
+        let stub = RenewalPairingStub(
+            [.success(Self.makeExchanged("hdt1.synthetic-new", tokenID: "slot-new", presence: false))],
+            onExchange: {
+                persistedBeforeExchange = store.load()
+                store.failNextSave()
+            }
+        )
+        let (pairing, session) = try makePairing(api: stub, store: store)
+        XCTAssertEqual(pairing.handleTokenRejection(old, status: 401, code: "device_token_expired"), .retired)
+        XCTAssertNil(store.load())
+
+        var dropped = false
+        do {
+            _ = try await pairing.exchange(
+                session: session, capabilities: Self.makeCapabilities(), deviceName: "Vesta iOS",
+                nativeBudgetEnabled: true, reason: .retired, presenceOptIn: true,
+                allowEndedPrior: true, endedPresenceAllowed: true,
+                onPresenceDropped: { _ in dropped = true }
+            )
+            XCTFail("Expected storage error")
+        } catch DevicePairingError.storage {
+            // expected
+        } catch {
+            XCTFail("Expected DevicePairingError.storage, got \(error)")
+        }
+        XCTAssertEqual(persistedBeforeExchange?.credential.token, "hdt1.synthetic-old")
+        XCTAssertEqual(persistedBeforeExchange?.retired, true)
+        XCTAssertFalse(dropped)
+        XCTAssertEqual(store.loadUntrustedExchangeTokens().map(\.credential.token), ["hdt1.synthetic-new"])
+    }
+
+    func testRetiredPriorCodableStatusBindingMatchesActiveAndSignOutClear() async throws {
+        let old = Self.makeToken("hdt1.synthetic-old", tokenID: "slot-old", presence: true, retired: true)
+        let saved = Self.makeToken("hdt1.synthetic-new", tokenID: "slot-new", presence: true,
+                                   renewalPrior: StoredDeviceRenewalPrior(old))
+        let encoded = try JSONEncoder().encode(saved)
+        let decoded = try JSONDecoder().decode(StoredReceiptDeviceToken.self, from: encoded)
+        XCTAssertEqual(decoded, saved)
+
+        // Foreign retired token does not show .pairAgain after feature update / refresh
+        let otherOrigin = URL(string: "https://other.example")!
+        let foreignRetired = StoredReceiptDeviceToken(
+            server: otherOrigin, provenance: .exchanged, actor: "other", owner: "other",
+            ownerKey: renewalOwnerKey, issuedPermissions: ["budget.view"],
+            lastUsableCeiling: ["budget.view"], deviceScope: .device, retired: true,
+            credential: ReceiptDeviceToken(token: "hdt1.synthetic-foreign", tokenID: "slot-f", expiresAt: .string("2027-03-01T00:00:00Z"))
+        )
+        let foreignStore = MemoryDeviceTokenStore(foreignRetired)
+        let (foreignPairing, _) = try makePairing(api: RenewalPairingStub([]), store: foreignStore)
+        foreignPairing.setServerFeatures(Self.makeFeatures(), capabilities: Self.makeCapabilities())
+        XCTAssertEqual(foreignPairing.status, .notPaired)
+
+        // matchesActiveCredential ignores retired token, and endSession clears retired token bound to session
+        let store = MemoryDeviceTokenStore(old)
+        let (pairing, session) = try makePairing(api: RenewalPairingStub([]), store: store)
+        XCTAssertFalse(pairing.matchesActiveCredential(old))
+        pairing.endSession(session)
+        XCTAssertNil(store.load())
+    }
+
+    func testPresenceReporterCallsOnInvalidOnlyInForeground() async throws {
+        let api = RenewalPresenceStub(failure: .unauthorized)
+        let target = PresenceReportTarget(
+            origin: renewalOrigin,
+            credential: ReceiptDeviceToken(token: "hdt1.synthetic-new", tokenID: "slot-new", expiresAt: .string("2027-03-01T00:00:00Z"))
+        )
+        let store = MemoryPresenceHomeStore()
+        store.isEnabled = true
+        try store.saveHome(HomeLocation(latitude: 52.2297, longitude: 21.0122))
+        let reporter = PresenceReporter(api: api, location: RenewalPresenceLocation(), store: store,
+                                        backgroundTasks: RenewalBackgroundTasks(),
+                                        sleep: { _ in try Task.checkCancellation() })
+        reporter.target = { target }
+        reporter.isAllowed = { true }
+        var invalidCalls = 0
+        reporter.onInvalid = { _ in invalidCalls += 1 }
+
+        reporter.handle(.exited)
+        for _ in 0..<100 where !reporter.reportingRefused {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        XCTAssertTrue(reporter.reportingRefused)
+        XCTAssertEqual(invalidCalls, 0)
+
+        reporter.enterForeground()
+        reporter.handle(.entered)
+        for _ in 0..<100 where invalidCalls == 0 {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        XCTAssertEqual(invalidCalls, 1)
+    }
+}
+
+private actor RenewalPresenceStub: PresenceReportingAPI {
+    let failure: PresenceReportFailure
+
+    init(failure: PresenceReportFailure) {
+        self.failure = failure
+    }
+
+    func reportPresence(_ state: ReportedPresence, to target: PresenceReportTarget,
+                        timeout: TimeInterval) async throws -> AlarmPresenceResultWire {
+        throw failure
+    }
+}
+
+@MainActor
+private final class RenewalPresenceLocation: PresenceLocationProviding {
+    var authorization: PresenceLocationAuthorization { .always }
+    var monitoredHome: HomeLocation? { nil }
+    var onEvent: (@MainActor (PresenceLocationEvent) -> Void)?
+    func requestWhenInUse() {}
+    func requestAlways() {}
+    func currentLocation() async throws -> HomeLocation { throw PresenceLocationError.unavailable }
+    func startMonitoring(home: HomeLocation, radius: Double) {}
+    func stopMonitoring() {}
+    func requestState() {}
+}
+
+@MainActor
+private final class RenewalBackgroundTasks: PresenceBackgroundTaskRunning {
+    var isInBackground: Bool { true }
+    func beginBackgroundTask(expirationHandler: @escaping @MainActor @Sendable () -> Void) -> UIBackgroundTaskIdentifier {
+        UIBackgroundTaskIdentifier(rawValue: 1)
+    }
+    func endBackgroundTask(_ identifier: UIBackgroundTaskIdentifier) {}
 }

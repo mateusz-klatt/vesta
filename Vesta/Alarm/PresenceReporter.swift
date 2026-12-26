@@ -59,6 +59,7 @@ final class PresenceReporter {
     /// hestia answered a report that the device token has ended, and the app is in the foreground. In the background
     /// iOS could cut a pairing off and leave an enrollment that never reports.
     @ObservationIgnored var onExpired: @MainActor (PresenceReportTarget) -> Void = { _ in }
+    @ObservationIgnored var onInvalid: @MainActor (PresenceReportTarget) -> Void = { _ in }
     @ObservationIgnored var onTokenAccepted: @MainActor (PresenceReportTarget) -> Void = { _ in }
 
     @ObservationIgnored private var generation = 0
@@ -1007,6 +1008,7 @@ final class PresenceReporter {
             if desired?.revision == next.revision { dropPending() }
             if failure == .forbidden { setRemoved(true) }
             if failure == .expired, isInForeground { onExpired(target) }
+            if failure == .unauthorized, isInForeground { onInvalid(target) }
             return false
         }
         // Fence by credential and revision: a failure for an old bearer or a superseded state

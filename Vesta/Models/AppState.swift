@@ -1339,6 +1339,7 @@ final class AppState {
         self.presence.onReady = { [weak self] in self?.pairForPresenceIfNeeded() }
         self.presence.isAllowed = { [weak self] in self?.presenceAllowedByCapabilities ?? false }
         self.presence.onExpired = { [weak self] in self?.replaceExpiredDeviceToken($0) }
+        self.presence.onInvalid = { [weak self] in self?.replaceInvalidDeviceToken($0) }
         self.presence.onTokenAccepted = { [weak self] target in
             guard let self, let token = try? self.receiptPairing.currentActiveToken(),
                   token.credential == target.credential, OriginMatcher.matches(token.server, target.origin) else { return }
@@ -1770,7 +1771,7 @@ final class AppState {
             allowEndedPrior = await api.probeDeviceTokenRenewalRetry(on: session.origin)
             guard capturedSession == sessionGeneration, session == sessionStore.currentSnapshot(),
                   !Task.isCancelled else { throw CancellationError() }
-            if allowEndedPrior { receiptPairing.renewalRetryEnabled = true }
+            receiptPairing.renewalRetryEnabled = allowEndedPrior
         } else {
             allowEndedPrior = false
         }
@@ -2366,6 +2367,13 @@ final class AppState {
         guard !receiptPairing.isBusy, let token = try? receiptPairing.currentActiveToken(),
               token.credential == target.credential, OriginMatcher.matches(token.server, target.origin) else { return }
         handleDeviceFailure(.expiredDeviceToken, used: token)
+    }
+
+    private func replaceInvalidDeviceToken(_ target: PresenceReportTarget) {
+        guard !receiptPairing.isBusy, let token = try? receiptPairing.currentActiveToken(),
+              token.retired != true, token.renewalPrior != nil,
+              token.credential == target.credential, OriginMatcher.matches(token.server, target.origin) else { return }
+        handleDeviceFailure(.invalidDeviceToken, used: token)
     }
 
     private func applyIOCGrant(_ granted: Bool) {

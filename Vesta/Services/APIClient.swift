@@ -374,7 +374,7 @@ actor APIClient: HestiaAPI {
                 && features.supports(.deviceExchange) && groupAdvertised == true
             // Hestia omits every versioned flag when it rejects the requested contract.
             let alarmFlags = features.supports(.capabilities) ? await metadata.hasAlarmContractFlags : nil
-            let renewalRetry = await metadata.deviceTokenRenewalRetry
+            let renewalRetry = version == DeviceRenewalContract.version ? await metadata.deviceTokenRenewalRetry : nil
             try Task.checkCancellation()
             return (features, payload.receiptDeviceEvidence != nil || payload.receiptDeviceTransactionSearch != nil,
                     alarmFlags, renewalRetry)
