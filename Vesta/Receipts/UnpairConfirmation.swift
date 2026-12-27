@@ -51,8 +51,9 @@ struct UnpairConfirmation: Equatable, Sendable {
         return true
     }
 
-    /// The alert message: the consequence, or none when the credential also opens the budget.
-    static func message(includesBudget: Bool) -> LocalizedStringResource? {
-        includesBudget ? nil : consequence
+    /// The alert message: the receipts consequence, or none when the credential also opens the budget
+    /// or only reports presence.
+    static func message(includesBudget: Bool, includesReceipts: Bool = true) -> LocalizedStringResource? {
+        includesBudget || !includesReceipts ? nil : consequence
     }
 }

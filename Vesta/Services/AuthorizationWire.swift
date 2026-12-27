@@ -8,12 +8,14 @@ actor AuthFeaturesMetadata: ClientMiddleware {
     private(set) var receiptDeviceGroupDetail: Bool?
     private(set) var hasAlarmContractFlags: Bool?
     private(set) var deviceTokenRenewalRetry: Bool?
+    private(set) var deviceTokenPresenceOnly: Bool?
 
     private struct Payload: Decodable {
         let qrOrigin: String?
         let receiptDeviceGroupDetail: Bool?
         let hasAlarmContractFlags: Bool?
         let deviceTokenRenewalRetry: Bool?
+        let deviceTokenPresenceOnly: Bool?
 
         private enum CodingKeys: String, CodingKey {
             case qrOrigin = "qr_origin"
@@ -23,6 +25,7 @@ actor AuthFeaturesMetadata: ClientMiddleware {
             case budgetDelegatedRead = "budget_delegated_read"
             case budgetNativeEdit = "budget_native_edit"
             case deviceTokenRenewalRetry = "device_token_renewal_retry"
+            case deviceTokenPresenceOnly = "device_token_presence_only"
         }
 
         init(from decoder: any Decoder) throws {
@@ -30,6 +33,7 @@ actor AuthFeaturesMetadata: ClientMiddleware {
             qrOrigin = try values.decode(String?.self, forKey: .qrOrigin)
             receiptDeviceGroupDetail = try? values.decode(Bool.self, forKey: .receiptDeviceGroupDetail)
             deviceTokenRenewalRetry = try? values.decode(Bool.self, forKey: .deviceTokenRenewalRetry)
+            deviceTokenPresenceOnly = try? values.decode(Bool.self, forKey: .deviceTokenPresenceOnly)
             let versionedFlags: [CodingKeys] = [
                 .receiptDeviceTransactionSearch, .receiptDeviceEvidence, .receiptDeviceGroupDetail,
                 .budgetDelegatedRead, .budgetNativeEdit,
@@ -56,6 +60,7 @@ actor AuthFeaturesMetadata: ClientMiddleware {
         receiptDeviceGroupDetail = payload.receiptDeviceGroupDetail
         hasAlarmContractFlags = payload.hasAlarmContractFlags
         deviceTokenRenewalRetry = payload.deviceTokenRenewalRetry
+        deviceTokenPresenceOnly = payload.deviceTokenPresenceOnly
         return (response, HTTPBody(data))
     }
 }
@@ -66,6 +71,10 @@ enum DelegatedBudgetContract {
 
 enum DeviceRenewalContract {
     static let version = "0.126.0"
+}
+
+enum PresenceOnlyExchangeContract {
+    static let version = "0.133.0"
 }
 
 extension Components.Schemas.AuthFeatures {

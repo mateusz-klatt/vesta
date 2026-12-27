@@ -349,8 +349,28 @@ actor APIClient: HestiaAPI {
             && probe.deviceTokenRenewalRetry == true
     }
 
+    func probePresenceOnlyDeviceExchange(on origin: URL) async -> PresenceOnlyExchangeSupport? {
+        guard origin.user == nil, origin.password == nil else {
+            return .init(supported: false, renewalRetry: false)
+        }
+        let probe: FeaturesProbe
+        do {
+            probe = try await probeFeatures(on: origin, version: PresenceOnlyExchangeContract.version)
+        } catch {
+            return nil
+        }
+        guard !probe.features.isLegacy,
+              probe.features.supports(.capabilities),
+              probe.features.supports(.deviceExchange),
+              probe.deviceTokenPresenceOnly == true else {
+            return .init(supported: false, renewalRetry: false)
+        }
+        return .init(supported: true, renewalRetry: probe.deviceTokenRenewalRetry == true)
+    }
+
     private typealias FeaturesProbe = (features: ServerFeatures, hasReceiptAdvertisement: Bool,
-                                       hasAlarmContractFlags: Bool?, deviceTokenRenewalRetry: Bool?)
+                                       hasAlarmContractFlags: Bool?, deviceTokenRenewalRetry: Bool?,
+                                       deviceTokenPresenceOnly: Bool?)
 
     /// `.legacy` only for an answer an old hestia gives: no such route, or its login middleware. Anything else, such as
     /// a proxy page during a deploy, throws, so the app keeps what it last knew (#145).
@@ -364,7 +384,7 @@ actor APIClient: HestiaAPI {
             switch try await probe.authFeatures(.init(headers: headers)) {
             case .ok(let answer): ok = answer
             case .undocumented(401, _), .undocumented(403, _), .undocumented(404, _), .undocumented(405, _):
-                return (.legacy, false, nil, nil)
+                return (.legacy, false, nil, nil, nil)
             case .undocumented(let code, _): throw mapStatus(code)
             }
             let payload = try ok.body.json
@@ -374,10 +394,13 @@ actor APIClient: HestiaAPI {
                 && features.supports(.deviceExchange) && groupAdvertised == true
             // Hestia omits every versioned flag when it rejects the requested contract.
             let alarmFlags = features.supports(.capabilities) ? await metadata.hasAlarmContractFlags : nil
-            let renewalRetry = version == DeviceRenewalContract.version ? await metadata.deviceTokenRenewalRetry : nil
+            let renewalRetry = version == DeviceRenewalContract.version || version == PresenceOnlyExchangeContract.version
+                ? await metadata.deviceTokenRenewalRetry : nil
+            let presenceOnly = version == PresenceOnlyExchangeContract.version
+                ? await metadata.deviceTokenPresenceOnly : nil
             try Task.checkCancellation()
             return (features, payload.receiptDeviceEvidence != nil || payload.receiptDeviceTransactionSearch != nil,
-                    alarmFlags, renewalRetry)
+                    alarmFlags, renewalRetry, presenceOnly)
         } catch {
             let underlying = (error as? ClientError)?.underlyingError ?? error
             if let urlError = underlying as? URLError { throw urlError }

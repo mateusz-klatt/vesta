@@ -63,6 +63,8 @@ struct StoredReceiptDeviceToken: Codable, Equatable, Sendable {
     let retired: Bool?
     /// Ended bearer used to obtain this token; kept until the replacement is accepted once.
     let renewalPrior: StoredDeviceRenewalPrior?
+    /// True after opting out on an ended presence-only token until hestia drops any unused renewal successor.
+    let optOutPending: Bool?
     let credential: ReceiptDeviceToken
 
     init(server: URL, provenance: DeviceTokenProvenance = .legacyMigrated1x,
@@ -72,6 +74,7 @@ struct StoredReceiptDeviceToken: Codable, Equatable, Sendable {
          fromExplicitUnpair: Bool? = nil,
          retired: Bool? = nil,
          renewalPrior: StoredDeviceRenewalPrior? = nil,
+         optOutPending: Bool? = nil,
          credential: ReceiptDeviceToken) {
         self.server = server
         self.provenance = provenance
@@ -86,11 +89,12 @@ struct StoredReceiptDeviceToken: Codable, Equatable, Sendable {
         self.fromExplicitUnpair = fromExplicitUnpair
         self.retired = retired
         self.renewalPrior = renewalPrior
+        self.optOutPending = optOutPending
         self.credential = credential
     }
 
     private enum CodingKeys: String, CodingKey {
-        case server, provenance, actor, owner, ownerKey, deviceScope, issuedPermissions, lastUsableCeiling, sessionCommitID, codeSessionHandoff, fromExplicitUnpair, retired, renewalPrior, credential
+        case server, provenance, actor, owner, ownerKey, deviceScope, issuedPermissions, lastUsableCeiling, sessionCommitID, codeSessionHandoff, fromExplicitUnpair, retired, renewalPrior, optOutPending, credential
     }
 
     init(from decoder: any Decoder) throws {
@@ -108,6 +112,7 @@ struct StoredReceiptDeviceToken: Codable, Equatable, Sendable {
         fromExplicitUnpair = try container.decodeIfPresent(Bool.self, forKey: .fromExplicitUnpair)
         retired = try container.decodeIfPresent(Bool.self, forKey: .retired)
         renewalPrior = try container.decodeIfPresent(StoredDeviceRenewalPrior.self, forKey: .renewalPrior)
+        optOutPending = try container.decodeIfPresent(Bool.self, forKey: .optOutPending)
         credential = try container.decode(ReceiptDeviceToken.self, forKey: .credential)
     }
 
@@ -115,28 +120,40 @@ struct StoredReceiptDeviceToken: Codable, Equatable, Sendable {
         Self(server: server, provenance: provenance, actor: actor, owner: owner, ownerKey: ownerKey,
              issuedPermissions: issuedPermissions, lastUsableCeiling: lastUsableCeiling, deviceScope: deviceScope,
              sessionCommitID: sessionCommitID, codeSessionHandoff: codeSessionHandoff,
-             fromExplicitUnpair: fromExplicitUnpair, retired: retired, renewalPrior: renewalPrior, credential: credential)
+             fromExplicitUnpair: fromExplicitUnpair, retired: retired, renewalPrior: renewalPrior,
+             optOutPending: optOutPending, credential: credential)
     }
 
     func withExplicitUnpair(_ value: Bool?) -> Self {
         Self(server: server, provenance: provenance, actor: actor, owner: owner, ownerKey: ownerKey,
              issuedPermissions: issuedPermissions, lastUsableCeiling: lastUsableCeiling, deviceScope: deviceScope,
              sessionCommitID: sessionCommitID, codeSessionHandoff: codeSessionHandoff,
-             fromExplicitUnpair: value, retired: retired, renewalPrior: renewalPrior, credential: credential)
+             fromExplicitUnpair: value, retired: retired, renewalPrior: renewalPrior,
+             optOutPending: optOutPending, credential: credential)
     }
 
     func withRetired(_ value: Bool?) -> Self {
         Self(server: server, provenance: provenance, actor: actor, owner: owner, ownerKey: ownerKey,
              issuedPermissions: issuedPermissions, lastUsableCeiling: lastUsableCeiling, deviceScope: deviceScope,
              sessionCommitID: sessionCommitID, codeSessionHandoff: codeSessionHandoff,
-             fromExplicitUnpair: fromExplicitUnpair, retired: value, renewalPrior: nil, credential: credential)
+             fromExplicitUnpair: fromExplicitUnpair, retired: value, renewalPrior: nil,
+             optOutPending: optOutPending, credential: credential)
     }
 
     func withRenewalPrior(_ value: StoredDeviceRenewalPrior?) -> Self {
         Self(server: server, provenance: provenance, actor: actor, owner: owner, ownerKey: ownerKey,
              issuedPermissions: issuedPermissions, lastUsableCeiling: lastUsableCeiling, deviceScope: deviceScope,
              sessionCommitID: sessionCommitID, codeSessionHandoff: codeSessionHandoff,
-             fromExplicitUnpair: fromExplicitUnpair, retired: retired, renewalPrior: value, credential: credential)
+             fromExplicitUnpair: fromExplicitUnpair, retired: retired, renewalPrior: value,
+             optOutPending: optOutPending, credential: credential)
+    }
+
+    func withOptOutPending(_ value: Bool?) -> Self {
+        Self(server: server, provenance: provenance, actor: actor, owner: owner, ownerKey: ownerKey,
+             issuedPermissions: issuedPermissions, lastUsableCeiling: lastUsableCeiling, deviceScope: deviceScope,
+             sessionCommitID: sessionCommitID, codeSessionHandoff: codeSessionHandoff,
+             fromExplicitUnpair: fromExplicitUnpair, retired: retired, renewalPrior: renewalPrior,
+             optOutPending: value, credential: credential)
     }
 
     func isCodeBound(to commitID: UUID) -> Bool {
