@@ -2441,8 +2441,10 @@ final class BudgetSavingsCardTests: XCTestCase {
             return String(localized: message)
         }
         XCTAssertEqual(sentence(100), "On Nov 22 you may be $100.00 short even if you stay within budget.")
-        let tiny = try XCTUnwrap(Decimal(string: "0.004", locale: Locale(identifier: "en_US_POSIX")))
-        XCTAssertEqual(sentence(tiny), "On Nov 22 you may be $0.004 short even if you stay within budget.", "Never zero")
+        for tiny in ["0.004", "0.00001"] {
+            let amount = try XCTUnwrap(Decimal(string: tiny, locale: Locale(identifier: "en_US_POSIX")))
+            XCTAssertEqual(sentence(amount), "On Nov 22 you may be $\(tiny) short even if you stay within budget.", "Never zero")
+        }
     }
 
     func testWhatItAddsUpToIsClosedAtFirst() {

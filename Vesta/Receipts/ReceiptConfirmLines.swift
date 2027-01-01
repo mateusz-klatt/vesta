@@ -37,8 +37,8 @@ enum ReceiptTotalAdjustment: Equatable, Sendable {
         }
     }
 
-    /// Also shows decimals that the currency doesn't have, up to the four that hestia keeps.
-    static func money(_ amount: String, _ currency: String?, _ locale: Locale) -> String {
+    /// Also shows decimals that the currency doesn't have. hestia keeps up to four of them in a receipt.
+    static func money(_ amount: String, _ currency: String?, _ locale: Locale, decimals: Int = 4) -> String {
         guard let currency, currency.wholeMatch(of: /[A-Z]{3}/) != nil,
               let value = Decimal(string: amount, locale: Locale(identifier: "en_US_POSIX")) else {
             let trimmedCurrency = currency?.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -49,7 +49,7 @@ enum ReceiptTotalAdjustment: Equatable, Sendable {
         formatter.numberStyle = .currency
         formatter.currencyCode = currency
         let digits = formatter.maximumFractionDigits
-        return value.formatted(.currency(code: currency).precision(.fractionLength(digits...max(digits, 4))).locale(locale))
+        return value.formatted(.currency(code: currency).precision(.fractionLength(digits...max(digits, decimals))).locale(locale))
     }
 }
 

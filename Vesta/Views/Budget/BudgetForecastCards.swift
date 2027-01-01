@@ -66,7 +66,7 @@ extension BudgetForecast.Savings.Advice {
         switch self {
         case .shortfall(let amount, let date, _):
             // With every decimal, so that missing money never reads as zero.
-            let money = ReceiptTotalAdjustment.money("\(amount)", currency, locale)
+            let money = ReceiptTotalAdjustment.money("\(amount)", currency, locale, decimals: -amount.exponent)
             return "On \(BudgetStore.dayTitle(for: date, locale: locale)) you may be \(money) short even if you stay within budget."
         case .noTransfer:
             return "No transfer needed if you stay within budget and income arrives on time."
