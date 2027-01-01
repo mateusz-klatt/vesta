@@ -104,10 +104,11 @@ struct BudgetForecast: Equatable, Sendable {
         case available(BudgetForecast)
     }
 
-    /// The first version with an outlook for the accounts. An older hestia refuses a request that names it.
-    static let contractVersion = "0.141.0"
-    /// What an older hestia is asked for then, one after the other: the first version with a forecast, and no version.
-    static let olderContractVersions: [String?] = ["0.111.0", nil]
+    /// The first version with the savings runway. An older hestia refuses a request that names it.
+    static let contractVersion = "0.142.0"
+    /// What an older hestia is asked for then, one after the other: the first version with an outlook for the accounts,
+    /// the first one with a forecast, and no version.
+    static let olderContractVersions: [String?] = ["0.141.0", "0.111.0", nil]
     static let versionRefusal = "budget_analytics_contract_version_invalid"
 }
 
@@ -279,10 +280,12 @@ struct BudgetAnalyticsMonthlyBudgetWire: Codable, Hashable, Sendable {
     let pace: Components.Schemas.BudgetAnalyticsMonthlyBudgetPace?
     /// The outer nil is an answer without the field, the inner one an explicit null.
     let forecast: Forecast??
+    /// From 0.142.0, and only for the current month.
+    let savingsRunway: SavingsRunway?
 
     private enum CodingKeys: String, CodingKey {
         case period, currentMonth = "current_month", currency, availableCurrencies = "available_currencies"
-        case coverage, categorySpend = "category_spend", summary, pace, forecast
+        case coverage, categorySpend = "category_spend", summary, pace, forecast, savingsRunway = "savings_runway"
     }
 
     init(from decoder: any Decoder) throws {
@@ -301,5 +304,6 @@ struct BudgetAnalyticsMonthlyBudgetWire: Codable, Hashable, Sendable {
         pace = try values.decodeIfPresent(Components.Schemas.BudgetAnalyticsMonthlyBudgetPace.self, forKey: .pace)
         forecast = values.contains(.forecast)
             ? .some(try values.decodeIfPresent(Forecast.self, forKey: .forecast)) : nil
+        savingsRunway = try values.decodeIfPresent(SavingsRunway.self, forKey: .savingsRunway)
     }
 }

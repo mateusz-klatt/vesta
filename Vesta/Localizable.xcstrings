@@ -117932,6 +117932,1376 @@
           }
         }
       }
+    },
+    "Savings cover this many months of spending": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "المدخرات تغطي هذا العدد من أشهر الإنفاق"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "সঞ্চয় দিয়ে এত মাসের খরচ চলবে"
+          }
+        },
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Štednja pokriva ovoliko mjeseci troškova"
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Úspory pokryjí tolik měsíců výdajů"
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opsparingen dækker så mange måneders udgifter"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ersparnisse decken so viele Monate an Ausgaben"
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Οι αποταμιεύσεις καλύπτουν τόσους μήνες εξόδων"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Savings cover this many months of spending"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Los ahorros cubren estos meses de gastos"
+          }
+        },
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "پس‌انداز هزینه‌های این تعداد ماه را پوشش می‌دهد"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Säästöt kattavat näin monen kuukauden menot"
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ganito karaming buwan ng gastos ang kaya ng ipon"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L’épargne couvre ce nombre de mois de dépenses"
+          }
+        },
+        "ga": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clúdaíonn an coigilteas an líon seo míonna caiteachais"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "החסכונות יכסו מספר כזה של חודשי הוצאות"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "बचत से इतने महीनों का खर्च चलेगा"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Štednja pokriva ovoliko mjeseci troškova"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A megtakarítások ennyi havi kiadást fedeznek"
+          }
+        },
+        "hy": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Խնայողությունները կբավականացնեն այսքան ամսվա ծախսերի համար"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tabungan cukup untuk pengeluaran selama sekian bulan"
+          }
+        },
+        "is": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sparnaðurinn dugar fyrir útgjöldum í svona marga mánuði"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "I risparmi coprono questi mesi di spese"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "貯蓄でまかなえる支出の月数"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "저축으로 지출을 감당할 수 있는 개월 수"
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Santaupos padengs tiek mėnesių išlaidų"
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uzkrājumi segs izdevumus tik mēnešiem"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Simpanan dapat menampung perbelanjaan selama sekian bulan"
+          }
+        },
+        "my": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "စုဆောင်းငွေဖြင့် အသုံးစရိတ် ကာမိမည့် လအရေအတွက်"
+          }
+        },
+        "nb": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sparingen dekker utgiftene i så mange måneder"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Spaargeld dekt zoveel maanden aan uitgaven"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Oszczędności pokryją tyle miesięcy wydatków"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A poupança cobre este número de meses de despesas"
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Economiile acoperă atâtea luni de cheltuieli"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "На столько месяцев расходов хватит сбережений"
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Úspory pokryjú toľkoto mesiacov výdavkov"
+          }
+        },
+        "sq": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kursimet mbulojnë kaq muaj shpenzimesh"
+          }
+        },
+        "sr-Latn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Štednja pokriva ovoliko meseci troškova"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sparandet täcker så här många månaders utgifter"
+          }
+        },
+        "sw": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Miezi ya matumizi inayoweza kulipwa kwa akiba"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "จำนวนเดือนที่เงินออมพอสำหรับรายจ่าย"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Birikimler şu kadar aylık harcamayı karşılar"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "На стільки місяців витрат вистачить заощаджень"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Số tháng chi tiêu mà tiền tiết kiệm đủ trang trải"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "储蓄可支付支出的月数"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "儲蓄可支付支出的月數"
+          }
+        }
+      }
+    },
+    "Not enough history: three complete months are needed.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "البيانات السابقة غير كافية: يلزم توفر ثلاثة أشهر كاملة."
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "আগের তথ্য যথেষ্ট নয়: তিনটি সম্পূর্ণ মাস প্রয়োজন।"
+          }
+        },
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Premalo podataka: potrebna su tri potpuna mjeseca."
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Příliš krátká historie: jsou potřeba tři úplné měsíce."
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "For få data: der skal bruges tre hele måneder."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zu wenig Daten: Es werden drei vollständige Monate benötigt."
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Πολύ λίγα δεδομένα: χρειάζονται τρεις πλήρεις μήνες."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not enough history: three complete months are needed."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Faltan datos: se necesitan tres meses completos."
+          }
+        },
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "دادهٔ گذشته کافی نیست: سه ماه کامل لازم است."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Liian vähän tietoja: tarvitaan kolme täyttä kuukautta."
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kulang ang datos: kailangan ng tatlong kumpletong buwan."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trop peu de données : il faut trois mois complets."
+          }
+        },
+        "ga": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Róbheagán sonraí: tá trí mhí iomlána ag teastáil."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "אין מספיק נתונים: נדרשים שלושה חודשים מלאים."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "पिछला डेटा कम है: तीन पूरे महीने चाहिए।"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Premalo podataka: potrebna su tri potpuna mjeseca."
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kevés a korábbi adat: három teljes hónap szükséges."
+          }
+        },
+        "hy": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Նախորդ տվյալները քիչ են․ անհրաժեշտ է երեք ամբողջական ամիս։"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Data belum cukup: diperlukan tiga bulan lengkap."
+          }
+        },
+        "is": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Of lítil gögn: þrjá heila mánuði þarf."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dati insufficienti: servono tre mesi completi."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "過去のデータが不足しています。完全な3か月分が必要です。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이전 데이터가 부족합니다. 온전한 3개월이 필요합니다."
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Per mažai duomenų: reikia trijų pilnų mėnesių."
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Par maz datu: vajadzīgi trīs pilni mēneši."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Data tidak cukup: tiga bulan lengkap diperlukan."
+          }
+        },
+        "my": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ယခင်အချက်အလက် မလုံလောက်ပါ။ ပြည့်စုံသော သုံးလ လိုအပ်သည်။"
+          }
+        },
+        "nb": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "For lite data: det trengs tre hele måneder."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Te weinig gegevens: er zijn drie volledige maanden nodig."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Za mało historii: potrzebne są trzy pełne miesiące."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Poucos dados: são necessários três meses completos."
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prea puține date: sunt necesare trei luni complete."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Слишком мало данных: нужны три полных месяца."
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Príliš málo údajov: potrebné sú tri úplné mesiace."
+          }
+        },
+        "sq": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shumë pak të dhëna: nevojiten tre muaj të plotë."
+          }
+        },
+        "sr-Latn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Premalo podataka: potrebna su tri potpuna meseca."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "För lite data: tre hela månader behövs."
+          }
+        },
+        "sw": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Data haitoshi: inahitajika miezi mitatu kamili."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ข้อมูลย้อนหลังไม่พอ ต้องมีข้อมูลครบสามเดือนเต็ม"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yeterli geçmiş veri yok: üç tam ay gerekir."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Замало даних: потрібні три повні місяці."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chưa đủ dữ liệu: cần ba tháng đầy đủ."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "历史数据不足：需要三个完整月份。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "歷史資料不足：需要三個完整月份。"
+          }
+        }
+      }
+    },
+    "No spending was recorded in these months.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "لم يُسجَّل أي إنفاق في هذه الأشهر."
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "এই মাসগুলোতে কোনো খরচ নথিভুক্ত হয়নি।"
+          }
+        },
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "U ovim mjesecima nisu zabilježeni troškovi."
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "V těchto měsících nebyly zaznamenány žádné výdaje."
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der er ikke registreret udgifter i disse måneder."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In diesen Monaten wurden keine Ausgaben erfasst."
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Δεν καταγράφηκαν έξοδα αυτούς τους μήνες."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No spending was recorded in these months."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se registraron gastos en estos meses."
+          }
+        },
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "در این ماه‌ها هیچ هزینه‌ای ثبت نشده است."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Näiltä kuukausilta ei ole kirjattu menoja."
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Walang naitalang gastos sa mga buwang ito."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucune dépense n’a été enregistrée au cours de ces mois."
+          }
+        },
+        "ga": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Níor taifeadadh aon chaiteachas sna míonna seo."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "לא נרשמו הוצאות בחודשים האלה."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "इन महीनों में कोई खर्च दर्ज नहीं हुआ।"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "U ovim mjesecima nisu zabilježeni troškovi."
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ezekben a hónapokban nem volt rögzített kiadás."
+          }
+        },
+        "hy": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Այս ամիսներին ծախսեր չեն գրանցվել։"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tidak ada pengeluaran yang tercatat pada bulan-bulan ini."
+          }
+        },
+        "is": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Engin útgjöld voru skráð í þessum mánuðum."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In questi mesi non è stata registrata nessuna spesa."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "これらの月に記録された支出はありません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 기간에 기록된 지출이 없습니다."
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Šiais mėnesiais išlaidų neužregistruota."
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Šajos mēnešos nav reģistrēti izdevumi."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tiada perbelanjaan direkodkan pada bulan-bulan ini."
+          }
+        },
+        "my": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ဤလများတွင် အသုံးစရိတ် မှတ်တမ်းတင်ထားခြင်း မရှိပါ။"
+          }
+        },
+        "nb": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Det er ikke registrert utgifter i disse månedene."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In deze maanden zijn geen uitgaven geregistreerd."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "W tych miesiącach nie zapisano żadnych wydatków."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nenhuma despesa foi registrada nesses meses."
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nu s-au înregistrat cheltuieli în aceste luni."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "За эти месяцы расходов не записано."
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "V týchto mesiacoch neboli zaznamenané žiadne výdavky."
+          }
+        },
+        "sq": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nuk është regjistruar asnjë shpenzim në këta muaj."
+          }
+        },
+        "sr-Latn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "U ovim mesecima nisu zabeleženi troškovi."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inga utgifter har registrerats under de här månaderna."
+          }
+        },
+        "sw": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hakuna matumizi yaliyorekodiwa katika miezi hii."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ไม่มีรายจ่ายที่บันทึกไว้ในเดือนเหล่านี้"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu aylarda hiç harcama kaydedilmedi."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "За ці місяці витрат не записано."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không có chi tiêu nào được ghi nhận trong những tháng này."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这些月份没有支出记录。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "這些月份沒有支出記錄。"
+          }
+        }
+      }
+    },
+    "Average monthly spending (%@ – %@)": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "متوسط الإنفاق الشهري (%1$@ – %2$@)"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "গড় মাসিক খরচ (%1$@ – %2$@)"
+          }
+        },
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prosječni mjesečni troškovi (%1$@ – %2$@)"
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Průměrné měsíční výdaje (%1$@ – %2$@)"
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gennemsnitlige månedlige udgifter (%1$@ – %2$@)"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Durchschnittliche monatliche Ausgaben (%1$@ – %2$@)"
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Μέσα μηνιαία έξοδα (%1$@ – %2$@)"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Average monthly spending (%1$@ – %2$@)"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gasto mensual medio (%1$@ – %2$@)"
+          }
+        },
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "میانگین هزینهٔ ماهانه (%1$@ – %2$@)"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keskimääräiset kuukausimenot (%1$@ – %2$@)"
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Karaniwang buwanang gastos (%1$@ – %2$@)"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dépenses mensuelles moyennes (%1$@ – %2$@)"
+          }
+        },
+        "ga": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Meánchaiteachas míosúil (%1$@ – %2$@)"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "הוצאה חודשית ממוצעת (%1$@ – %2$@)"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "औसत मासिक खर्च (%1$@ – %2$@)"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prosječni mjesečni troškovi (%1$@ – %2$@)"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Átlagos havi kiadás (%1$@ – %2$@)"
+          }
+        },
+        "hy": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Միջին ամսական ծախսեր (%1$@ – %2$@)"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rata-rata pengeluaran bulanan (%1$@ – %2$@)"
+          }
+        },
+        "is": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Meðalútgjöld á mánuði (%1$@ – %2$@)"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Spesa mensile media (%1$@ – %2$@)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "月平均支出（%1$@ – %2$@）"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "월평균 지출 (%1$@ – %2$@)"
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vidutinės mėnesio išlaidos (%1$@ – %2$@)"
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vidējie mēneša izdevumi (%1$@ – %2$@)"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Purata perbelanjaan bulanan (%1$@ – %2$@)"
+          }
+        },
+        "my": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ပျမ်းမျှ လစဉ်အသုံးစရိတ် (%1$@ – %2$@)"
+          }
+        },
+        "nb": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gjennomsnittlige månedlige utgifter (%1$@ – %2$@)"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gemiddelde maandelijkse uitgaven (%1$@ – %2$@)"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Średnie miesięczne wydatki (%1$@ – %2$@)"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Despesa mensal média (%1$@ – %2$@)"
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cheltuieli lunare medii (%1$@ – %2$@)"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Средние расходы в месяц (%1$@ – %2$@)"
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Priemerné mesačné výdavky (%1$@ – %2$@)"
+          }
+        },
+        "sq": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shpenzimet mesatare mujore (%1$@ – %2$@)"
+          }
+        },
+        "sr-Latn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prosečni mesečni troškovi (%1$@ – %2$@)"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Genomsnittliga månadsutgifter (%1$@ – %2$@)"
+          }
+        },
+        "sw": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wastani wa matumizi ya kila mwezi (%1$@ – %2$@)"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "รายจ่ายเฉลี่ยต่อเดือน (%1$@ – %2$@)"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ortalama aylık harcama (%1$@ – %2$@)"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Середні витрати на місяць (%1$@ – %2$@)"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chi tiêu trung bình hằng tháng (%1$@ – %2$@)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "月均支出（%1$@ – %2$@）"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "每月平均支出（%1$@ – %2$@）"
+          }
+        }
+      }
+    },
+    "No income is counted, so no salary, rent or benefit. Loan instalments count in full.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "لا يُحتسب أي دخل، أي لا راتب ولا إيجار ولا إعانات. وتُحتسب أقساط القروض بالكامل."
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "কোনো আয় ধরা হয়নি, অর্থাৎ বেতন, ভাড়া বা সরকারি ভাতা নেই। ঋণের কিস্তি পুরোপুরি ধরা হয়েছে।"
+          }
+        },
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ne računaju se nikakvi prihodi, dakle ni plata, ni najamnina, ni socijalna davanja. Rate kredita računaju se u cijelosti."
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nepočítají se žádné příjmy, tedy ani mzda, nájemné nebo sociální dávky. Splátky úvěrů se počítají v plné výši."
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ingen indtægter er regnet med, altså hverken løn, husleje eller offentlig støtte. Ydelser på lån er regnet med fuldt ud."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ohne jegliche Einnahmen, also ohne Gehalt, Mieteinnahmen und Sozialleistungen. Kreditraten zählen in voller Höhe."
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Δεν υπολογίζονται έσοδα, δηλαδή ούτε μισθός, ούτε ενοίκιο, ούτε επιδόματα. Οι δόσεις των δανείων υπολογίζονται ολόκληρες."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No income is counted, so no salary, rent or benefit. Loan instalments count in full."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se cuenta ningún ingreso: ni sueldo, ni alquiler, ni ayudas públicas. Las cuotas de préstamos se cuentan íntegras."
+          }
+        },
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "هیچ درآمدی حساب نشده است، یعنی نه حقوق، نه اجاره و نه کمک‌هزینهٔ دولتی. اقساط وام به‌طور کامل حساب شده‌اند."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tuloja ei lasketa mukaan, eli ei palkkaa, vuokraa eikä tukia. Lainojen maksuerät lasketaan täysimääräisinä."
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Walang ibinibilang na kita, kaya walang suweldo, upa o ayuda. Buong ibinibilang ang mga hulog sa utang."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucun revenu n’est compté : ni salaire, ni loyer, ni allocations. Les mensualités de prêt sont comptées en entier."
+          }
+        },
+        "ga": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ní áirítear aon ioncam, mar sin níl tuarastal, cíos ná sochar san áireamh. Áirítear tráthchodanna iasachta ina n-iomláine."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "לא נספרת שום הכנסה, כלומר בלי משכורת, שכירות או קצבאות. תשלומי ההלוואות נספרים במלואם."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "कोई आय नहीं गिनी गई है, यानी न वेतन, न किराया, न सरकारी भत्ता। ऋण की किस्तें पूरी गिनी गई हैं।"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ne računaju se nikakvi prihodi, dakle ni plaća, ni najamnina, ni socijalne naknade. Rate kredita računaju se u cijelosti."
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Semmilyen bevétel nem számít bele, tehát sem fizetés, sem bérleti díj, sem állami juttatás. A hitelek törlesztőrészletei teljes összegben számítanak."
+          }
+        },
+        "hy": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ոչ մի եկամուտ չի հաշվվում՝ ո՛չ աշխատավարձ, ո՛չ վարձավճար, ո՛չ նպաստ։ Վարկերի վճարամասերը հաշվվում են ամբողջությամբ։"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tidak ada pendapatan yang dihitung, jadi tanpa gaji, sewa, atau tunjangan pemerintah. Angsuran pinjaman dihitung penuh."
+          }
+        },
+        "is": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Engar tekjur eru taldar með, hvorki laun, leiga né bætur. Afborganir lána eru taldar að fullu."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Non si conta nessuna entrata, quindi niente stipendio, affitto o sussidi. Le rate dei prestiti si contano per intero."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "給与、家賃収入、公的給付などの収入は一切含めません。ローンの返済は全額を含めます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "급여, 임대료, 정부 지원금 등 수입은 전혀 계산하지 않습니다. 대출 납입금은 전액 계산합니다."
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Neskaičiuojamos jokios pajamos, tad nei atlyginimas, nei nuoma, nei išmokos. Paskolų įmokos skaičiuojamos visos."
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ienākumi netiek skaitīti, tātad ne alga, ne īre, ne pabalsti. Aizdevumu maksājumi tiek skaitīti pilnā apmērā."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tiada pendapatan dikira, jadi tiada gaji, sewa atau bantuan kerajaan. Ansuran pinjaman dikira sepenuhnya."
+          }
+        },
+        "my": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "မည်သည့်ဝင်ငွေကိုမျှ မထည့်တွက်ပါ၊ ထို့ကြောင့် လစာ၊ အိမ်ငှားခနှင့် အစိုးရထောက်ပံ့ကြေး မပါပါ။ ချေးငွေအရစ်ကျငွေများကို အပြည့်အဝ ထည့်တွက်ထားသည်။"
+          }
+        },
+        "nb": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ingen inntekter regnes med, altså verken lønn, husleie eller offentlige stønader. Låneterminer regnes med fullt ut."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Er worden geen inkomsten meegeteld, dus geen salaris, huur of toeslagen. Leningtermijnen tellen volledig mee."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bez żadnych wpływów, czyli bez pensji, czynszu i świadczeń. Raty kredytów są liczone w całości."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nenhuma receita é contada, ou seja, nem salário, nem aluguel, nem benefícios sociais. As parcelas de empréstimos contam por inteiro."
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nu se ia în calcul niciun venit, deci nici salariu, nici chirie, nici alocații. Ratele la credite se iau în calcul integral."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Доходы не учитываются: ни зарплата, ни арендная плата, ни пособия. Платежи по кредитам учитываются полностью."
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nepočítajú sa žiadne príjmy, teda ani mzda, nájomné či sociálne dávky. Splátky úverov sa počítajú v plnej výške."
+          }
+        },
+        "sq": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nuk llogaritet asnjë e ardhur, pra as paga, as qiraja, as ndihmat shtetërore. Këstet e kredive llogariten të plota."
+          }
+        },
+        "sr-Latn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ne računaju se nikakvi prihodi, dakle ni plata, ni zakupnina, ni socijalna davanja. Rate kredita računaju se u celosti."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inga inkomster räknas med, alltså varken lön, hyra eller bidrag. Delbetalningar på lån räknas fullt ut."
+          }
+        },
+        "sw": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hakuna mapato yanayohesabiwa, yaani hakuna mshahara, kodi ya nyumba wala ruzuku ya serikali. Awamu za mikopo zinahesabiwa kikamilifu."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ไม่นับรายรับใด ๆ จึงไม่รวมเงินเดือน ค่าเช่า หรือเงินช่วยเหลือจากรัฐ ส่วนค่างวดเงินกู้นับเต็มจำนวน"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hiçbir gelir hesaba katılmaz; yani maaş, kira veya devlet yardımı yoktur. Kredi taksitleri tam olarak hesaba katılır."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Доходи не враховуються: ні зарплата, ні орендна плата, ні соціальні виплати. Платежі за кредитами враховуються повністю."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không tính bất kỳ thu nhập nào, tức là không có lương, tiền thuê hay trợ cấp. Các khoản trả góp khoản vay được tính đầy đủ."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不计入任何收入，即不含工资、租金或政府补贴。贷款分期还款全额计入。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不計入任何收入，即不含薪資、租金或政府補助。貸款期款全額計入。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

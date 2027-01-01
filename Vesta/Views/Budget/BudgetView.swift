@@ -93,6 +93,9 @@ struct BudgetView: View {
                 BudgetSummaryCard(overview: overview, dataAsOf: store.dataAsOf)
                 BudgetBalancesCard(balances: store.balances)
                 forecast(overview)
+                if let runway = overview.savingsRunway {
+                    BudgetRunwayCard(runway: runway, currency: overview.currency)
+                }
                 categories(overview)
                 if store.overviewState != .idle || store.chartsState != .idle {
                     BudgetNativeOverviewCard(
