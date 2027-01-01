@@ -104,8 +104,10 @@ struct BudgetForecast: Equatable, Sendable {
         case available(BudgetForecast)
     }
 
-    /// The first version with a forecast. An older hestia refuses a request that names it.
-    static let contractVersion = "0.111.0"
+    /// The first version with an outlook for the accounts. An older hestia refuses a request that names it.
+    static let contractVersion = "0.141.0"
+    /// What an older hestia is asked for then, one after the other: the first version with a forecast, and no version.
+    static let olderContractVersions: [String?] = ["0.111.0", nil]
     static let versionRefusal = "budget_analytics_contract_version_invalid"
 }
 

@@ -2632,7 +2632,7 @@ final class BudgetClientTests: XCTestCase {
     func testMonthWireRequestAsksForTheForecast() async throws {
         let transport = CapturingTransport(status: 200, body: BudgetMappingTests.monthlyJSON)
         _ = try await pairedClient(transport).monthlyBudget(period: "2026-11", currency: "PLN")
-        XCTAssertEqual(transport.last?.request.headerFields[contractVersionHeader], "0.111.0")
+        XCTAssertEqual(transport.last?.request.headerFields[contractVersionHeader], "0.141.0")
     }
 
     func testAnOlderHestiaIsAskedForTheMonthWithoutAForecast() async throws {
@@ -2650,7 +2650,24 @@ final class BudgetClientTests: XCTestCase {
 
         XCTAssertEqual(monthly.forecast, .notOffered)
         XCTAssertEqual(monthly.pace?.status, .runsOut)
-        XCTAssertEqual(versions.withLock { $0 }, ["0.111.0", nil])
+        XCTAssertEqual(versions.withLock { $0 }, ["0.141.0", "0.111.0", nil])
+    }
+
+    func testAHestiaThatOnlyRefusesTheNewestVersionIsAskedForItsForecast() async throws {
+        for status in [200, 503] {
+            let versions = OSAllocatedUnfairLock(initialState: [String?]())
+            let api = try pairedClient(StubTransport { request in
+                let version = request.headerFields[contractVersionHeader]
+                versions.withLock { $0.append(version) }
+                guard version == "0.141.0" else { return (status, Data(BudgetMappingTests.monthlyJSON.utf8)) }
+                return (400, Data(#"{"ok":false,"error":"budget_analytics_contract_version_invalid"}"#.utf8))
+            })
+
+            let monthly = try? await api.monthlyBudget(period: "2026-11", currency: "PLN")
+
+            XCTAssertEqual(monthly?.period, status == 200 ? "2026-11" : nil)
+            XCTAssertEqual(versions.withLock { $0 }, ["0.141.0", "0.111.0"], "No third request, also after another error")
+        }
     }
 
     func testABudgetTurnedOffMeanwhileIsNotAskedForAgain() async throws {
@@ -2665,7 +2682,7 @@ final class BudgetClientTests: XCTestCase {
             _ = try await api.monthlyBudget(period: "2026-11", currency: "PLN")
             XCTFail("Expected no answer")
         } catch {
-            XCTAssertEqual(versions.withLock { $0 }, ["0.111.0"])
+            XCTAssertEqual(versions.withLock { $0 }, ["0.141.0"])
         }
     }
 
@@ -2685,7 +2702,7 @@ final class BudgetClientTests: XCTestCase {
             } catch {
                 XCTAssertNotNil(error as? BudgetError, "\(status)")
             }
-            XCTAssertEqual(versions.withLock { $0 }, ["0.111.0"], "\(status)")
+            XCTAssertEqual(versions.withLock { $0 }, ["0.141.0"], "\(status)")
         }
     }
 
@@ -3542,7 +3559,7 @@ final class BudgetAuthTests: XCTestCase {
             XCTAssertNil(sent.headerFields[.cookie], path)
             let expectedVersion = [
                 Operations.GetBudgetAnalyticsTransactions.id: "0.60.0", Operations.GetBudgetAnalyticsMoney.id: "0.110.0",
-                Operations.GetBudgetAnalyticsMonthlyBudget.id: "0.111.0",
+                Operations.GetBudgetAnalyticsMonthlyBudget.id: "0.141.0",
             ][operation]
             XCTAssertEqual(sent.headerFields[HTTPField.Name("X-Hestia-Contract-Version")!], expectedVersion, path)
         }

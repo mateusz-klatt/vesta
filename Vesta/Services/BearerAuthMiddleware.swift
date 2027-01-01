@@ -223,19 +223,21 @@ struct BearerAuthMiddleware: ClientMiddleware {
                 throw BudgetMoneyNotOffered()
             }
             var code = await Self.errorCode(in: responseBody)
-            if operationID == Operations.GetBudgetAnalyticsMonthlyBudget.id, code == BudgetForecast.versionRefusal {
-                // hestia is older than the forecast. It still has the month without one.
-                try Task.checkCancellation()
-                guard budgetEnabled(),
-                      await receiptPairing?.nativeBudgetCredential(for: baseURL, session: session)?.credential.token
-                        == device.credential.token else { throw CancellationError() }
-                request.headerFields[Self.contractHeader] = nil
-                (response, responseBody) = try await next(request, body, baseURL)
-                if response.status.code == 200 {
-                    await confirmAccepted(device)
-                    return (response, responseBody)
+            if operationID == Operations.GetBudgetAnalyticsMonthlyBudget.id {
+                // An older hestia still has the month in an earlier form.
+                for version in BudgetForecast.olderContractVersions where code == BudgetForecast.versionRefusal {
+                    try Task.checkCancellation()
+                    guard budgetEnabled(),
+                          await receiptPairing?.nativeBudgetCredential(for: baseURL, session: session)?.credential.token
+                            == device.credential.token else { throw CancellationError() }
+                    request.headerFields[Self.contractHeader] = version
+                    (response, responseBody) = try await next(request, body, baseURL)
+                    if response.status.code == 200 {
+                        await confirmAccepted(device)
+                        return (response, responseBody)
+                    }
+                    code = await Self.errorCode(in: responseBody)
                 }
-                code = await Self.errorCode(in: responseBody)
             }
             throw BudgetError.from(status: response.status.code, code: code)
         }
