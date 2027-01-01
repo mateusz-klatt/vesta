@@ -19,9 +19,13 @@ final class MemoryDeviceTokenStore: DeviceTokenStoring {
     private var rollback: [StoredReceiptDeviceToken] = []
     private var untrusted: [StoredReceiptDeviceToken] = []
     private var limits: [DeviceExchangeLimit] = []
+    var onLoad: () -> Void = {}
 
     init(_ token: StoredReceiptDeviceToken? = nil) { self.token = token }
-    func load() -> StoredReceiptDeviceToken? { token }
+    func load() -> StoredReceiptDeviceToken? {
+        onLoad()
+        return token
+    }
     func failNextSave() { shouldFailSave = true }
     func failNextClear() { shouldFailClear = true }
     func failNextPendingSave() { shouldFailPendingSave = true }

@@ -57,6 +57,23 @@ struct BudgetForecastCard: View {
     }
 }
 
+extension BudgetForecast.Savings.Advice {
+    var isAlarming: Bool {
+        if case .shortfall(_, _, let isMinor) = self { !isMinor } else { false }
+    }
+
+    @MainActor func message(currency: String, locale: Locale) -> LocalizedStringResource {
+        switch self {
+        case .shortfall(let amount, let date, _):
+            // With every decimal, so that missing money never reads as zero.
+            let money = ReceiptTotalAdjustment.money("\(amount)", currency, locale)
+            return "On \(BudgetStore.dayTitle(for: date, locale: locale)) you may be \(money) short even if you stay within budget."
+        case .noTransfer:
+            return "No transfer needed if you stay within budget and income arrives on time."
+        }
+    }
+}
+
 /// What the current accounts hold now, and how far that goes until the month ends.
 struct BudgetSavingsCard: View {
     @Environment(\.locale) private var locale
@@ -115,15 +132,9 @@ struct BudgetSavingsCard: View {
     }
 
     @ViewBuilder private var advice: some View {
-        switch savings.advice {
-        case .shortfall(let amount, let date, let isMinor):
-            Text("On \(day(date)) you may be \(format(amount)) short even if you stay within budget.")
-                .foregroundStyle(isMinor ? Theme.textSecondary : Color.red)
-        case .noTransfer:
-            Text("No transfer needed if you stay within budget and income arrives on time.")
-                .foregroundStyle(Theme.textSecondary)
-        case nil:
-            EmptyView()
+        if let advice = savings.advice {
+            Text(advice.message(currency: currency, locale: locale))
+                .foregroundStyle(advice.isAlarming ? Color.red : Theme.textSecondary)
         }
     }
 

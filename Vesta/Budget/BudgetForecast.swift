@@ -157,13 +157,15 @@ private extension BudgetForecast.Savings {
 
 private extension BudgetForecast.Savings.Outlook {
     init?(wire: BudgetAnalyticsMonthlyBudgetWire.Savings) throws {
-        guard let inBudget = wire.inBudget, let day = wire.lowestOn.flatMap(BudgetWire.day) else { return nil }
-        lowest = try BudgetWire.decimal(inBudget)
-        lowestOn = day
+        // Every amount is read first: a bad one is an error, also where the card would show nothing of it.
+        let inBudget = try wire.inBudget.map(BudgetWire.decimal)
         // An amount of nothing explains nothing.
         expectedIncome = try wire.expectedIncome.map(BudgetWire.decimal).flatMap { $0.isZero ? nil : $0 }
         rentCover = try wire.rentCover.map(BudgetWire.decimal).flatMap { $0.isZero ? nil : $0 }
         everydaySpending = try wire.everydayInBudget.map(BudgetWire.decimal)
+        guard let inBudget, let day = wire.lowestOn.flatMap(BudgetWire.day) else { return nil }
+        lowest = inBudget
+        lowestOn = day
         isMinor = wire.shortfallIsMinor == true
     }
 }

@@ -24,8 +24,11 @@ private enum BudgetFixtures {
 
     @MainActor
     static func paired(_ sessionStore: CredentialSessionStore,
-                       device: StoredReceiptDeviceToken = device()) -> ReceiptPairing {
-        let pairing = ReceiptPairing(store: MemoryDeviceTokenStore(device), serverURL: { origin })
+                       device: StoredReceiptDeviceToken = device(),
+                       onLoad: @escaping () -> Void = {}) -> ReceiptPairing {
+        let store = MemoryDeviceTokenStore(device)
+        store.onLoad = onLoad
+        let pairing = ReceiptPairing(store: store, serverURL: { origin })
         pairing.bindSessionStore(sessionStore)
         pairing.setServerFeatures(features, capabilities: owner)
         return pairing
@@ -312,6 +315,11 @@ final class BudgetMappingTests: XCTestCase {
             "left_now", "still_to_pay", "spare", "at_pace", "in_budget", "expected_income", "rent_cover", "everyday_in_budget",
         ] {
             XCTAssertThrowsError(try savings(Self.shortfall.merging([key: "a lot"]) { $1 }), key) {
+                XCTAssertEqual($0 as? BudgetError, .failed, key)
+            }
+        }
+        for key in ["in_budget", "expected_income", "rent_cover", "everyday_in_budget"] {
+            XCTAssertThrowsError(try savings(Self.shortfall.merging([key: "a lot", "lowest_on": NSNull()]) { $1 }), key) {
                 XCTAssertEqual($0 as? BudgetError, .failed, key)
             }
         }
@@ -2423,6 +2431,20 @@ final class BudgetSavingsCardTests: XCTestCase {
         XCTAssertTrue(try hasRed(savings(leftNow: -25, forecast: -25, spare: -25)))
     }
 
+    func testTheWarningNamesItsDayAndWhatIsMissing() throws {
+        let english = Locale(identifier: "en_US")
+        let november22 = try Date("2026-11-22T00:00:00+01:00", strategy: .iso8601)
+        func sentence(_ amount: Decimal) -> String {
+            var message = BudgetForecast.Savings.Advice.shortfall(amount, on: november22, isMinor: false)
+                .message(currency: "USD", locale: english)
+            message.locale = english
+            return String(localized: message)
+        }
+        XCTAssertEqual(sentence(100), "On Nov 22 you may be $100.00 short even if you stay within budget.")
+        let tiny = try XCTUnwrap(Decimal(string: "0.004", locale: Locale(identifier: "en_US_POSIX")))
+        XCTAssertEqual(sentence(tiny), "On Nov 22 you may be $0.004 short even if you stay within budget.", "Never zero")
+    }
+
     func testWhatItAddsUpToIsClosedAtFirst() {
         let withPeople = savings(forecast: 200, spare: 200, shares: people)
         let withoutPeople = savings(forecast: 200, spare: 200)
@@ -2488,12 +2510,13 @@ final class BudgetSavingsCardTests: XCTestCase {
 final class BudgetClientTests: XCTestCase {
     private func pairedClient(
         _ transport: any ClientTransport,
+        onCredentialLookup: @escaping () -> Void = {},
         budgetEnabled: @escaping @Sendable () -> Bool = { true }
     ) throws -> APIClient {
         let sessionStore = try testCredentialSessionStore(origin: BudgetFixtures.origin, token: "session-token")
         return APIClient(
             transport: transport,
-            receiptPairing: BudgetFixtures.paired(sessionStore),
+            receiptPairing: BudgetFixtures.paired(sessionStore, onLoad: onCredentialLookup),
             sessionStore: sessionStore,
             budgetEnabled: budgetEnabled
         )
@@ -2654,13 +2677,13 @@ final class BudgetClientTests: XCTestCase {
     }
 
     func testAHestiaThatOnlyRefusesTheNewestVersionIsAskedForItsForecast() async throws {
-        for status in [200, 503] {
+        let refusal = #"{"ok":false,"error":"budget_analytics_contract_version_invalid"}"#
+        for (status, body) in [(200, BudgetMappingTests.monthlyJSON), (503, ""), (403, refusal)] {
             let versions = OSAllocatedUnfairLock(initialState: [String?]())
             let api = try pairedClient(StubTransport { request in
                 let version = request.headerFields[contractVersionHeader]
                 versions.withLock { $0.append(version) }
-                guard version == "0.141.0" else { return (status, Data(BudgetMappingTests.monthlyJSON.utf8)) }
-                return (400, Data(#"{"ok":false,"error":"budget_analytics_contract_version_invalid"}"#.utf8))
+                return version == "0.141.0" ? (400, Data(refusal.utf8)) : (status, Data(body.utf8))
             })
 
             let monthly = try? await api.monthlyBudget(period: "2026-11", currency: "PLN")
@@ -2686,9 +2709,27 @@ final class BudgetClientTests: XCTestCase {
         }
     }
 
+    func testABudgetTurnedOffDuringTheCredentialLookupIsNotAskedForAgain() async throws {
+        let isOn = OSAllocatedUnfairLock(initialState: true)
+        let versions = OSAllocatedUnfairLock(initialState: [String?]())
+        let api = try pairedClient(StubTransport { request in
+            versions.withLock { $0.append(request.headerFields[contractVersionHeader]) }
+            return (400, Data(#"{"ok":false,"error":"budget_analytics_contract_version_invalid"}"#.utf8))
+        }, onCredentialLookup: {
+            if versions.withLock({ !$0.isEmpty }) { isOn.withLock { $0 = false } }
+        }, budgetEnabled: { isOn.withLock { $0 } })
+        do {
+            _ = try await api.monthlyBudget(period: "2026-11", currency: "PLN")
+            XCTFail("Expected no answer")
+        } catch {
+            XCTAssertEqual(versions.withLock { $0 }, ["0.141.0"])
+        }
+    }
+
     func testOnlyARefusedVersionIsAskedAgain() async throws {
         for (status, body) in [
             (400, #"{"ok":false,"error":"budget_analytics_invalid_period"}"#), (403, #"{"ok":false,"error":"budget_forbidden"}"#),
+            (403, #"{"ok":false,"error":"budget_analytics_contract_version_invalid"}"#),
             (401, #"{"ok":false,"error":"device_token_revoked"}"#), (503, ""),
         ] {
             let versions = OSAllocatedUnfairLock(initialState: [String?]())
