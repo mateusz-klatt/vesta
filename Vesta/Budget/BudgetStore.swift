@@ -39,7 +39,7 @@ final class BudgetStore {
     }
 
     private static let pageLimit = 50
-    static let warsawTimeZone = TimeZone(identifier: "Europe/Warsaw") ?? TimeZone(secondsFromGMT: 3600)!
+    nonisolated static let warsawTimeZone = TimeZone(identifier: "Europe/Warsaw") ?? TimeZone(secondsFromGMT: 3600)!
     static let warsawCalendar: Calendar = {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = warsawTimeZone
@@ -96,6 +96,10 @@ final class BudgetStore {
     var isDelegatedReadOnly: Bool { access?.isDelegatedReadOnly == true }
     private var isTerminal: Bool { isCleared || isDenied }
     var period: String { Self.period(for: monthDate) }
+    /// The last day of the shown month.
+    var monthEnd: Date {
+        Self.warsawCalendar.date(byAdding: DateComponents(month: 1, day: -1), to: monthDate) ?? monthDate
+    }
     var maxPeriod: String { serverCurrentMonth ?? Self.period(for: now) }
     var canGoNext: Bool { period < maxPeriod }
 
@@ -107,7 +111,16 @@ final class BudgetStore {
     }
 
     static func monthTitle(for date: Date, locale: Locale) -> String {
-        var style = Date.FormatStyle.dateTime.month(.wide).year().locale(locale)
+        format(date, .dateTime.month(.wide).year(), locale: locale)
+    }
+
+    /// A day without its year, such as "31 Dec".
+    static func dayTitle(for date: Date, locale: Locale) -> String {
+        format(date, .dateTime.day().month(.abbreviated), locale: locale)
+    }
+
+    private static func format(_ date: Date, _ style: Date.FormatStyle, locale: Locale) -> String {
+        var style = style.locale(locale)
         style.calendar = warsawCalendar
         style.timeZone = warsawTimeZone
         return date.formatted(style)

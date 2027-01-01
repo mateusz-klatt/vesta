@@ -133,7 +133,7 @@ struct BudgetView: View {
                 forecast: forecast, remainingNow: overview.summary?.remaining, currency: overview.currency
             )
             if let savings = forecast.savings {
-                BudgetSavingsCard(savings: savings, currency: overview.currency)
+                BudgetSavingsCard(savings: savings, currency: overview.currency, monthEnd: store.monthEnd)
             }
         }
     }

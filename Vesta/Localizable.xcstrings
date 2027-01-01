@@ -110819,274 +110819,6 @@
         }
       }
     },
-    "Missing on the accounts": {
-      "localizations": {
-        "ar": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ينقص في الحسابات"
-          }
-        },
-        "bn": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "অ্যাকাউন্টে ঘাটতি"
-          }
-        },
-        "bs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nedostaje na računima"
-          }
-        },
-        "cs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Na účtech chybí"
-          }
-        },
-        "da": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mangler på kontiene"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Auf den Konten fehlen"
-          }
-        },
-        "el": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Λείπουν από τους λογαριασμούς"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Falta en las cuentas"
-          }
-        },
-        "fa": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "کسری در حساب‌ها"
-          }
-        },
-        "fi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tileiltä puuttuu"
-          }
-        },
-        "fil": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Kulang sa mga account"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Manque sur les comptes"
-          }
-        },
-        "ga": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "In easnamh ar na cuntais"
-          }
-        },
-        "he": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "חסר בחשבונות"
-          }
-        },
-        "hi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "खातों में कमी"
-          }
-        },
-        "hr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nedostaje na računima"
-          }
-        },
-        "hu": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Hiányzik a számlákról"
-          }
-        },
-        "hy": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Պակասում է հաշիվներում"
-          }
-        },
-        "id": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Kurang di rekening"
-          }
-        },
-        "is": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Vantar á reikningana"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Manca sui conti"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "口座の不足額"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "계좌 부족액"
-          }
-        },
-        "lt": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Trūksta sąskaitose"
-          }
-        },
-        "lv": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Kontos trūkst"
-          }
-        },
-        "ms": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Kurang dalam akaun"
-          }
-        },
-        "my": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "အကောင့်များတွင် လိုငွေ"
-          }
-        },
-        "nb": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mangler på kontoene"
-          }
-        },
-        "nl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tekort op de rekeningen"
-          }
-        },
-        "pl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Brakuje na kontach"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Falta nas contas"
-          }
-        },
-        "ro": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Lipsește din conturi"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Не хватает на счетах"
-          }
-        },
-        "sk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Na účtoch chýba"
-          }
-        },
-        "sq": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mungon në llogari"
-          }
-        },
-        "sr-Latn": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nedostaje na računima"
-          }
-        },
-        "sv": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Saknas på kontona"
-          }
-        },
-        "sw": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Pungufu kwenye akaunti"
-          }
-        },
-        "th": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "เงินในบัญชีขาดอยู่"
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Hesaplarda eksik"
-          }
-        },
-        "uk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Бракує на рахунках"
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Còn thiếu trong tài khoản"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "账户缺口"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "帳戶缺口"
-          }
-        }
-      }
-    },
     "Too little history for a forecast": {
       "localizations": {
         "ar": {
@@ -114909,6 +114641,3294 @@
           "stringUnit": {
             "state": "translated",
             "value": "關閉"
+          }
+        }
+      }
+    },
+    "Available on accounts now": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "المتاح في الحسابات الآن"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "এখন অ্যাকাউন্টে ব্যবহারযোগ্য"
+          }
+        },
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sada dostupno na računima"
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nyní k dispozici na účtech"
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Til rådighed på kontiene nu"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jetzt auf den Konten verfügbar"
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Διαθέσιμα τώρα στους λογαριασμούς"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Available on accounts now"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Disponible ahora en las cuentas"
+          }
+        },
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "موجودی قابل استفادهٔ فعلی حساب‌ها"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tileillä käytettävissä nyt"
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Magagamit ngayon sa mga account"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Disponible sur les comptes aujourd’hui"
+          }
+        },
+        "ga": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ar fáil sna cuntais anois"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "זמין כעת בחשבונות"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "अभी खातों में उपलब्ध"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trenutačno dostupno na računima"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A számlákon most elérhető"
+          }
+        },
+        "hy": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Հիմա հասանելի է հաշիվներում"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tersedia di rekening sekarang"
+          }
+        },
+        "is": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tiltækt á reikningum núna"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Disponibile ora sui conti"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "現在口座で利用できる金額"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "현재 계좌에서 사용 가능한 금액"
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dabar sąskaitose galima naudoti"
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Šobrīd kontos pieejams"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tersedia dalam akaun sekarang"
+          }
+        },
+        "my": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ယခု အကောင့်များတွင် သုံးနိုင်သောငွေ"
+          }
+        },
+        "nb": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tilgjengelig på kontoene nå"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nu beschikbaar op de rekeningen"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dostępne teraz na kontach"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Disponível agora nas contas"
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Disponibil acum în conturi"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сейчас доступно на счетах"
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Teraz k dispozícii na účtoch"
+          }
+        },
+        "sq": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Në dispozicion tani në llogari"
+          }
+        },
+        "sr-Latn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trenutno dostupno na računima"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tillgängligt på kontona nu"
+          }
+        },
+        "sw": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pesa zinazopatikana sasa kwenye akaunti"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ยอดที่ใช้ได้ในบัญชีตอนนี้"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Şu anda hesaplarda kullanılabilir"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Зараз доступно на рахунках"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hiện có thể dùng trong các tài khoản"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "账户当前可用金额"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "帳戶目前可用金額"
+          }
+        }
+      }
+    },
+    "Left, not counting next month's income": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "المتبقي دون دخل الشهر المقبل"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "আগামী মাসের আয় ছাড়া অবশিষ্ট"
+          }
+        },
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preostalo bez prihoda za sljedeći mjesec"
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zbývá bez příjmů na příští měsíc"
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tilbage uden næste måneds indkomst"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Übrig ohne Einnahmen für den nächsten Monat"
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Υπόλοιπο χωρίς το εισόδημα του επόμενου μήνα"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Left, not counting next month's income"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restante, sin contar los ingresos del próximo mes"
+          }
+        },
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "مانده بدون درآمد ماه آینده"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jäljellä ilman ensi kuun tuloja"
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Natitira nang wala ang kita sa susunod na buwan"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reste hors revenus du mois prochain"
+          }
+        },
+        "ga": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fágtha gan ioncam na chéad mhíosa eile a áireamh"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "נותר ללא הכנסות החודש הבא"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "अगले महीने की आय के बिना शेष"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preostalo bez prihoda za sljedeći mjesec"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Maradék a következő havi bevétel nélkül"
+          }
+        },
+        "hy": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Մնացորդն առանց հաջորդ ամսվա եկամտի"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sisa tanpa pemasukan bulan depan"
+          }
+        },
+        "is": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eftir án tekna næsta mánaðar"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Resta, escluse le entrate del mese prossimo"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "翌月分の収入を除いた残額"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "다음 달 수입을 제외한 잔여액"
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Likutis be kito mėnesio pajamų"
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Atlikums bez nākamā mēneša ienākumiem"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Baki tanpa pendapatan bulan hadapan"
+          }
+        },
+        "my": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "နောက်လဝင်ငွေ မပါဘဲ ကျန်ငွေ"
+          }
+        },
+        "nb": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Igjen uten neste måneds inntekt"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Over zonder inkomsten voor volgende maand"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zostaje, nie licząc wpływów na następny miesiąc"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restante, sem contar as receitas do próximo mês"
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sumă rămasă, exclusiv veniturile pentru luna viitoare"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Остаётся без учёта доходов на следующий месяц"
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zostáva bez započítania príjmov na budúci mesiac"
+          }
+        },
+        "sq": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mbetet pa të ardhurat e muajit tjetër"
+          }
+        },
+        "sr-Latn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preostalo bez prihoda za sledeći mesec"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kvar utan nästa månads inkomst"
+          }
+        },
+        "sw": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kilichobaki bila mapato ya mwezi ujao"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "คงเหลือโดยไม่รวมรายรับเดือนหน้า"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gelecek ayın geliri hariç kalan"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Залишається без урахування доходів на наступний місяць"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Còn lại chưa tính thu nhập tháng sau"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不含下月收入的剩余金额"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不含下月收入的剩餘金額"
+          }
+        }
+      }
+    },
+    "Unknown: an account balance, card limit, or up-to-date transaction list is missing": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "غير معروف: لا يتوفر رصيد حساب أو حد بطاقة أو قائمة معاملات محدّثة"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "অজানা: অ্যাকাউন্টের স্থিতি, কার্ডের সীমা বা হালনাগাদ লেনদেনের তালিকা অনুপস্থিত"
+          }
+        },
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nepoznato: nedostaje stanje računa, limit kartice ili ažurna lista transakcija"
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Neznámé: chybí zůstatek účtu, limit karty nebo aktuální seznam transakcí"
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ukendt: der mangler en kontosaldo, en kortgrænse eller en opdateret transaktionsliste"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unbekannt: Kontosaldo, Kartenlimit oder aktuelle Transaktionsliste fehlt"
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Άγνωστο: λείπει υπόλοιπο λογαριασμού, όριο κάρτας ή ενημερωμένη λίστα συναλλαγών"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unknown: an account balance, card limit, or up-to-date transaction list is missing"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Desconocido: falta el saldo de una cuenta, el límite de una tarjeta o la lista actualizada de transacciones"
+          }
+        },
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "نامشخص: ماندهٔ حساب، سقف کارت یا فهرست به‌روز تراکنش‌ها موجود نیست"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tuntematon: tilin saldo, kortin luottoraja tai ajantasainen tapahtumalista puuttuu"
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hindi alam: hindi nakuha ang balanse ng account, limit ng card, o updated na listahan ng transaksyon"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inconnu : il manque un solde de compte, un plafond de carte ou une liste de transactions à jour"
+          }
+        },
+        "ga": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anaithnid: tá iarmhéid cuntais, teorainn chárta nó liosta nuashonraithe idirbheart ar iarraidh"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "לא ידוע: חסרה יתרת חשבון, מסגרת כרטיס או רשימת עסקאות עדכנית"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "अज्ञात: खाते की शेष राशि, कार्ड सीमा या अद्यतन लेनदेन सूची अनुपलब्ध है"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nepoznato: nedostaje stanje računa, limit kartice ili ažuran popis transakcija"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ismeretlen: hiányzik egy számlaegyenleg, kártyalimit vagy naprakész tranzakciólista"
+          }
+        },
+        "hy": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Անհայտ է․ բացակայում է հաշվի մնացորդը, քարտի սահմանաչափը կամ գործարքների թարմ ցանկը"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tidak diketahui: saldo rekening, batas kartu, atau daftar transaksi terbaru belum lengkap"
+          }
+        },
+        "is": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Óþekkt: vantar reikningsstöðu, kortamörk eða uppfærðan færslulista"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sconosciuto: manca il saldo di un conto, il plafond di una carta o l’elenco aggiornato delle transazioni"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不明：口座残高、カード利用枠、または最新の取引明細を取得できていません"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "알 수 없음: 계좌 잔액, 카드 한도 또는 최신 거래 내역 정보가 없습니다"
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nežinoma: trūksta sąskaitos likučio, kortelės limito arba atnaujinto operacijų sąrašo"
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nezināms: trūkst konta atlikuma, kartes limita vai aktuāla darījumu saraksta"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tidak diketahui: baki akaun, had kad atau senarai transaksi terkini tiada"
+          }
+        },
+        "my": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "မသိနိုင်ပါ- အကောင့်လက်ကျန်၊ ကတ်ပမာဏ သို့မဟုတ် နောက်ဆုံးငွေစာရင်း လိုအပ်နေသည်"
+          }
+        },
+        "nb": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ukjent: kontosaldo, kortgrense eller oppdatert transaksjonsliste mangler"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Onbekend: een rekeningsaldo, kaartlimiet of bijgewerkte transactielijst ontbreekt"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nie wiadomo: brakuje salda konta, limitu karty lub aktualnej listy transakcji"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Desconhecido: falta o saldo de uma conta, o limite de um cartão ou a lista atualizada de transações"
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Necunoscut: lipsește soldul unui cont, limita unui card sau lista actualizată de tranzacții"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Неизвестно: отсутствует остаток счёта, лимит карты или актуальный список операций"
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Neznáme: chýba zostatok účtu, limit karty alebo aktuálny zoznam transakcií"
+          }
+        },
+        "sq": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "E panjohur: mungon gjendja e llogarisë, limiti i kartës ose lista e përditësuar e transaksioneve"
+          }
+        },
+        "sr-Latn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nepoznato: nedostaje stanje računa, limit kartice ili ažurna lista transakcija"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Okänt: kontosaldo, kortgräns eller uppdaterad transaktionslista saknas"
+          }
+        },
+        "sw": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Haijulikani: salio la akaunti, kikomo cha kadi au orodha mpya ya miamala inakosekana"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ไม่ทราบ: ขาดยอดคงเหลือบัญชี วงเงินบัตร หรือรายการธุรกรรมล่าสุด"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bilinmiyor: hesap bakiyesi, kart limiti veya güncel işlem listesi eksik"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Невідомо: бракує залишку рахунку, ліміту картки або актуального списку операцій"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không rõ: thiếu thông tin số dư tài khoản, hạn mức thẻ hoặc danh sách giao dịch mới nhất"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未知：缺少账户余额、卡片额度或最新交易列表"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未知：缺少帳戶餘額、卡片額度或最新交易清單"
+          }
+        }
+      }
+    },
+    "Expected spending": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "الإنفاق المتوقع"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "আনুমানিক খরচ"
+          }
+        },
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Očekivani troškovi"
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Očekávané výdaje"
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Forventede udgifter"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Erwartete Ausgaben"
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Αναμενόμενα έξοδα"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Expected spending"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gastos previstos"
+          }
+        },
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "هزینه‌های پیش‌بینی‌شده"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arvioidut menot"
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inaasahang gastos"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dépenses prévues"
+          }
+        },
+        "ga": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Caiteachas measta"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "הוצאות צפויות"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "अनुमानित खर्च"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Očekivani troškovi"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Várható kiadások"
+          }
+        },
+        "hy": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Սպասվող ծախսեր"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Perkiraan pengeluaran"
+          }
+        },
+        "is": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Áætluð útgjöld"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Spese previste"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "支出見込み"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "예상 지출"
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Numatomos išlaidos"
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Paredzamie izdevumi"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Perbelanjaan dijangka"
+          }
+        },
+        "my": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ခန့်မှန်းအသုံးစရိတ်"
+          }
+        },
+        "nb": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Forventede utgifter"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verwachte uitgaven"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Przewidywane wydatki"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Despesas previstas"
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cheltuieli estimate"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ожидаемые расходы"
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Očakávané výdavky"
+          }
+        },
+        "sq": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shpenzimet e pritshme"
+          }
+        },
+        "sr-Latn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Očekivani troškovi"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Förväntade utgifter"
+          }
+        },
+        "sw": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Matumizi yanayotarajiwa"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "รายจ่ายที่คาดไว้"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Beklenen harcamalar"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Очікувані витрати"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chi tiêu dự kiến"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "预计支出"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "預計支出"
+          }
+        }
+      }
+    },
+    "Forecast for %@ without further income": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "توقعات %@ من دون دخل إضافي"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "আর কোনো আয় না হলে %@ তারিখের পূর্বাভাস"
+          }
+        },
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Procjena za %@ bez novih uplata"
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Odhad k %@ bez dalších příjmů"
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prognose for %@ uden flere indtægter"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prognose für %@ ohne weitere Einnahmen"
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Πρόβλεψη για %@ χωρίς άλλα έσοδα"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Forecast for %@ without further income"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Previsión para el %@ sin más ingresos"
+          }
+        },
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "پیش‌بینی برای %@ بدون درآمد بیشتر"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ennuste päivälle %@ ilman lisätuloja"
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tantiya sa %@ kung walang karagdagang kita"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prévision au %@ sans autre rentrée d’argent"
+          }
+        },
+        "ga": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Réamhaisnéis don %@ gan ioncam breise"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "תחזית ל־%@ ללא הכנסות נוספות"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "और आय न होने पर %@ का अनुमान"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Procjena za %@ bez novih uplata"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Előrejelzés további bevétel nélkül (%@)"
+          }
+        },
+        "hy": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Կանխատեսում %@ դրությամբ՝ առանց նոր մուտքերի"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Proyeksi pada %@ tanpa pemasukan tambahan"
+          }
+        },
+        "is": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Spá fyrir %@ án frekari tekna"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Previsione al %@ senza altre entrate"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "今後の入金がない場合の%@の予測"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "추가 수입이 없을 경우 %@ 예상 잔액"
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prognozė be papildomų pajamų (%@)"
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prognoze bez papildu ienākumiem (%@)"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ramalan pada %@ tanpa pendapatan tambahan"
+          }
+        },
+        "my": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ထပ်မံဝင်ငွေမရှိပါက %@ အတွက် ခန့်မှန်းချက်"
+          }
+        },
+        "nb": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prognose for %@ uten flere inntekter"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prognose voor %@ zonder verdere inkomsten"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prognoza na %@ bez nowych wpływów"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Previsão para %@ sem novas entradas"
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Estimare pentru %@ fără alte venituri"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Прогноз на %@ без новых поступлений"
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Odhad k %@ bez ďalších príjmov"
+          }
+        },
+        "sq": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Parashikimi për %@ pa të ardhura të tjera"
+          }
+        },
+        "sr-Latn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Procena za %@ bez novih uplata"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prognos för %@ utan fler inkomster"
+          }
+        },
+        "sw": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Makadirio ya %@ bila mapato zaidi"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ประมาณการ ณ %@ หากไม่มีรายรับเพิ่ม"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yeni gelir olmadan %@ için tahmin"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Прогноз на %@ без нових надходжень"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dự báo ngày %@ nếu không có thêm thu nhập"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无新增收入时的%@预计余额"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無新增收入時的%@預估餘額"
+          }
+        }
+      }
+    },
+    "On %@ you may be %@ short even if you stay within budget.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "في %1$@ قد ينقصك %2$@ حتى لو التزمت بالميزانية."
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "বাজেট মেনে চললেও %1$@ তারিখে %2$@ কম পড়তে পারে।"
+          }
+        },
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Čak i ako se držite budžeta, %1$@ može nedostajati %2$@."
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "I při dodržení rozpočtu vám může %1$@ chybět %2$@."
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Den %1$@ kan du komme til at mangle %2$@, selv hvis du holder budgettet."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Selbst wenn du das Budget einhältst, könnten dir am %1$@ %2$@ fehlen."
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ακόμα κι αν τηρήσεις τον προϋπολογισμό, στις %1$@ μπορεί να σου λείψουν %2$@."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "On %1$@ you may be %2$@ short even if you stay within budget."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El %1$@ podrían faltarte %2$@ aunque respetes el presupuesto."
+          }
+        },
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "حتی اگر در محدودهٔ بودجه خرج کنید، ممکن است در %1$@ به اندازهٔ %2$@ کسری داشته باشید."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ sinulta voi puuttua %2$@, vaikka pysyisit budjetissa."
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kahit pasok sa badyet ang gastos, maaaring kulang ka ng %2$@ sa %1$@."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le %1$@, il pourrait manquer %2$@ même en respectant le budget."
+          }
+        },
+        "ga": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fiú má chloíonn tú leis an mbuiséad, d’fhéadfadh easnamh %2$@ a bheith ort ar %1$@."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "גם אם תעמדו בתקציב, ייתכן שב־%1$@ יחסרו לכם %2$@."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "बजट के भीतर खर्च करने पर भी %1$@ को %2$@ की कमी हो सकती है।"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Čak i ako se držite proračuna, %1$@ može vam nedostajati %2$@."
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A költségkeret betartása esetén is hiányozhat %2$@ (%1$@)."
+          }
+        },
+        "hy": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Նույնիսկ բյուջեն չգերազանցելու դեպքում %1$@ դրությամբ կարող է պակասել %2$@։"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pada %1$@, dana Anda mungkin kurang %2$@ meski pengeluaran sesuai anggaran."
+          }
+        },
+        "is": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Þann %1$@ gæti vantað %2$@, jafnvel þótt þú haldir þig við áætlunina."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il %1$@ potrebbero mancarti %2$@ anche se rispetti il budget."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "予算を守っても、%1$@に%2$@不足する可能性があります。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "예산을 지켜도 %1$@에 %2$@이 부족할 수 있습니다."
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Net ir laikantis biudžeto %1$@ gali trūkti %2$@."
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pat ievērojot budžetu, %1$@ var pietrūkt %2$@."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pada %1$@, wang anda mungkin kurang %2$@ walaupun anda mematuhi bajet."
+          }
+        },
+        "my": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ဘတ်ဂျက်အတွင်း သုံးစွဲလျှင်ပင် %1$@ တွင် %2$@ လိုနေနိုင်သည်။"
+          }
+        },
+        "nb": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Den %1$@ kan du mangle %2$@, selv om du holder budsjettet."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ook als je binnen je budget blijft, kom je op %1$@ mogelijk %2$@ tekort."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ może zabraknąć %2$@, nawet jeśli zmieścisz się w budżecie."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Em %1$@, podem faltar %2$@ mesmo que respeite o orçamento."
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pe %1$@ îți pot lipsi %2$@ chiar dacă te încadrezi în buget."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Даже если уложиться в бюджет, %1$@ может не хватить %2$@."
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aj pri dodržaní rozpočtu vám môže %1$@ chýbať %2$@."
+          }
+        },
+        "sq": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Edhe nëse i përmbahesh buxhetit, më %1$@ mund të të mungojnë %2$@."
+          }
+        },
+        "sr-Latn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Čak i ako se držite budžeta, %1$@ može vam nedostajati %2$@."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Den %1$@ kan du sakna %2$@, även om du håller budgeten."
+          }
+        },
+        "sw": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hata ukifuata bajeti, huenda ukapungukiwa na %2$@ tarehe %1$@."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "แม้จะใช้จ่ายตามงบ แต่ในวันที่ %1$@ อาจขาดเงิน %2$@"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bütçeyi aşmasanız bile %1$@ tarihinde %2$@ eksik kalabilir."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Навіть якщо вкластися в бюджет, %1$@ може забракнути %2$@."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vào %1$@, bạn có thể thiếu %2$@ ngay cả khi chi tiêu trong ngân sách."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "即使支出控制在预算内，%1$@仍可能短缺%2$@。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "即使支出控制在預算內，%1$@仍可能短缺%2$@。"
+          }
+        }
+      }
+    },
+    "No transfer needed if you stay within budget and income arrives on time.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "لا حاجة إلى تحويل إذا التزمت بالميزانية ووصل الدخل في موعده."
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "বাজেট মেনে চললে এবং সময়মতো আয় এলে টাকা সরানোর প্রয়োজন নেই।"
+          }
+        },
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ako se držite budžeta i prihodi stignu na vrijeme, prijenos nije potreban."
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pokud dodržíte rozpočet a příjmy dorazí včas, převod nebude potřeba."
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hvis du holder budgettet, og indtægterne kommer til tiden, behøver du ikke overføre penge."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wenn du das Budget einhältst und die Einnahmen pünktlich eingehen, ist keine Überweisung nötig."
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Αν τηρήσεις τον προϋπολογισμό και τα έσοδα έρθουν στην ώρα τους, δεν χρειάζεται μεταφορά."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No transfer needed if you stay within budget and income arrives on time."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Si respetas el presupuesto y los ingresos llegan a tiempo, no necesitas hacer una transferencia."
+          }
+        },
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "اگر در محدودهٔ بودجه خرج کنید و درآمد به‌موقع برسد، نیازی به انتقال پول نیست."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Siirtoa ei tarvita, jos pysyt budjetissa ja tulot saapuvat ajoissa."
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hindi mo kailangang maglipat ng pera kung pasok sa badyet ang gastos at darating sa oras ang kita."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucun virement n’est nécessaire si vous respectez le budget et si vos revenus arrivent à temps."
+          }
+        },
+        "ga": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ní gá airgead a aistriú má chloíonn tú leis an mbuiséad agus má thagann an t-ioncam in am."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "אין צורך בהעברה אם תעמדו בתקציב וההכנסות יתקבלו בזמן."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "अगर खर्च बजट में रहे और आय समय पर आए, तो पैसे ट्रांसफ़र करने की ज़रूरत नहीं है।"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ako se držite proračuna i prihodi stignu na vrijeme, prijenos nije potreban."
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ha betartod a költségkeretet és a bevételek időben megérkeznek, nincs szükség átutalásra."
+          }
+        },
+        "hy": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Եթե չգերազանցեք բյուջեն, և եկամուտները ժամանակին ստացվեն, փոխանցման կարիք չի լինի։"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tidak perlu transfer jika pengeluaran sesuai anggaran dan pemasukan diterima tepat waktu."
+          }
+        },
+        "is": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Þú þarft ekki að millifæra ef þú heldur þig við áætlunina og tekjur berast á réttum tíma."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Non serve un trasferimento se rispetti il budget e le entrate arrivano in tempo."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "予算内に収まり、予定どおり入金されれば、振替は不要です。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "예산을 지키고 수입이 제때 들어오면 이체할 필요가 없습니다."
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jei laikysitės biudžeto ir pajamos bus gautos laiku, pervesti pinigų nereikės."
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ja ievērosiet budžetu un ienākumi būs saņemti laikus, pārskaitījums nebūs vajadzīgs."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pemindahan tidak diperlukan jika anda mematuhi bajet dan menerima pendapatan tepat pada masanya."
+          }
+        },
+        "my": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ဘတ်ဂျက်အတွင်း သုံးစွဲပြီး ဝင်ငွေ အချိန်မီရရှိပါက ငွေလွှဲရန် မလိုပါ။"
+          }
+        },
+        "nb": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Du trenger ikke overføre penger hvis du holder budsjettet og inntektene kommer i tide."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Als je binnen je budget blijft en je inkomsten op tijd binnenkomen, hoef je geen geld over te maken."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jeśli zmieścisz się w budżecie i wpływy dotrą na czas, przelew nie będzie potrzebny."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não é preciso fazer uma transferência se respeitar o orçamento e as entradas chegarem a tempo."
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nu este nevoie de transfer dacă te încadrezi în buget și veniturile sosesc la timp."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Если расходы останутся в пределах бюджета и деньги поступят вовремя, перевод не понадобится."
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ak dodržíte rozpočet a príjmy prídu načas, prevod nebude potrebný."
+          }
+        },
+        "sq": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nuk duhet të transferosh para nëse i përmbahesh buxhetit dhe të ardhurat vijnë në kohë."
+          }
+        },
+        "sr-Latn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ako se držite budžeta i prihodi stignu na vreme, prenos nije potreban."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Du behöver inte föra över pengar om du håller budgeten och inkomsterna kommer i tid."
+          }
+        },
+        "sw": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Huhitaji kuhamisha pesa ukifuata bajeti na ukipokea mapato kwa wakati."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ไม่ต้องโอนเงินหากใช้จ่ายตามงบและได้รับเงินตรงเวลา"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bütçeyi aşmazsanız ve geliriniz zamanında yatarsa para aktarmanıza gerek kalmaz."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Якщо витрати будуть у межах бюджету, а кошти надійдуть вчасно, переказ не знадобиться."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bạn không cần chuyển tiền nếu chi tiêu trong ngân sách và nhận được thu nhập đúng hạn."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "如果支出控制在预算内且收入按时到账，就无需转账。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "如果支出控制在預算內且收入準時入帳，就不必轉帳。"
+          }
+        }
+      }
+    },
+    "How it adds up": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "كيف يُحسب ذلك"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "হিসাবটি যেভাবে হয়েছে"
+          }
+        },
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kako se to računa"
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jak to vychází"
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sådan er det beregnet"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "So ergibt sich das"
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Πώς προκύπτει"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "How it adds up"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cómo se calcula"
+          }
+        },
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "نحوهٔ محاسبه"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Näin se muodostuu"
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Paano ito nabuo"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Détail du calcul"
+          }
+        },
+        "ga": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conas a ríomhtar é"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "איך זה מחושב"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "यह कैसे निकला"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kako se to izračunava"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Így jön ki"
+          }
+        },
+        "hy": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ինչպես է հաշվարկվում"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cara menghitungnya"
+          }
+        },
+        "is": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Svona er reiknað"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Come si ottiene"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "内訳"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "계산 내역"
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kaip tai apskaičiuota"
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kā tas aprēķināts"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cara ia dikira"
+          }
+        },
+        "my": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "တွက်ချက်ပုံ"
+          }
+        },
+        "nb": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Slik er det beregnet"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zo is dit berekend"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Z czego to wynika"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Como se chega a este valor"
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cum se calculează"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Как это получается"
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ako to vychádza"
+          }
+        },
+        "sq": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Si llogaritet"
+          }
+        },
+        "sr-Latn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kako se to računa"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Så räknas det fram"
+          }
+        },
+        "sw": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jinsi inavyohesabiwa"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ที่มาของตัวเลข"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nasıl hesaplandı"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Як це виходить"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cách tính"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "计算方式"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "計算方式"
+          }
+        }
+      }
+    },
+    "What is left is the current accounts minus card debt and income that already came in for the next month. It includes money from earlier months. Spending until the month ends still has to come out of it.": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "المتبقي هو رصيد الحسابات الجارية ناقص ديون البطاقات والدخل الوارد مسبقًا للشهر المقبل، ويشمل أموالًا من أشهر سابقة، ولا يزال يتعيّن تغطية إنفاق بقية الشهر منه."
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "অবশিষ্ট অর্থ হলো চলতি অ্যাকাউন্ট থেকে কার্ডের বকেয়া ঋণ এবং আগামী মাসের জন্য ইতিমধ্যে আসা আয় বাদ দেওয়ার পর যা থাকে। এতে আগের মাসের অর্থও রয়েছে। মাস শেষ হওয়া পর্যন্ত খরচ এখান থেকেই মেটাতে হবে।"
+          }
+        },
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ono što ostaje čine tekući računi umanjeni za dug na karticama i prihode koji su već stigli za sljedeći mjesec. U to je uključen i novac iz ranijih mjeseci. Potrošnja do kraja mjeseca još se mora pokriti iz tog iznosa."
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zbývající částku tvoří běžné účty minus dluh na kartách a příjmy, které již přišly na příští měsíc. Zahrnuje i peníze z dřívějších měsíců. Výdaje do konce měsíce je z ní stále nutné pokrýt."
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Det resterende beløb er betalingskonti minus kortgæld og indkomst, der allerede er gået ind til næste måned. Det omfatter penge fra tidligere måneder. Forbrug frem til månedens udgang skal stadig dækkes heraf."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Übrig bleibt der Stand der Girokonten abzüglich Kartenschulden und bereits eingegangener Einnahmen für den nächsten Monat. Darin ist auch Geld aus früheren Monaten enthalten. Ausgaben bis zum Monatsende müssen noch daraus bezahlt werden."
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ό,τι απομένει είναι οι τρεχούμενοι λογαριασμοί μείον την οφειλή καρτών και το εισόδημα που έχει ήδη εισπραχθεί για τον επόμενο μήνα. Περιλαμβάνει χρήματα από προηγούμενους μήνες. Οι δαπάνες έως το τέλος του μήνα πρέπει ακόμη να καλυφθούν από αυτό."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "What is left is the current accounts minus card debt and income that already came in for the next month. It includes money from earlier months. Spending until the month ends still has to come out of it."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lo que queda son las cuentas corrientes menos la deuda de tarjetas y los ingresos ya recibidos para el próximo mes. Incluye dinero de meses anteriores. Los gastos hasta fin de mes aún deben salir de ahí."
+          }
+        },
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "آنچه باقی می‌ماند، حساب‌های جاری منهای بدهی کارت‌ها و درآمدی است که از قبل برای ماه آینده واریز شده است. این مبلغ شامل پول ماه‌های گذشته نیز هست و هزینه‌ها تا پایان ماه باید از آن تأمین شود."
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jäljellä oleva summa on käyttötilit miinus korttivelka ja ensi kuulle jo saapuneet tulot. Mukana on myös aiempien kuukausien rahaa. Loppukuun menot on vielä katettava tästä."
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ang natitira ay ang mga current account na binawasan ng utang sa card at kitang pumasok na para sa susunod na buwan. Kasama rito ang pera mula sa mga naunang buwan. Dito pa rin kukunin ang gastusin hanggang matapos ang buwan."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ce qu’il reste correspond aux comptes courants moins l’encours des cartes et les revenus déjà reçus pour le mois prochain. Cela inclut l’argent des mois précédents. Les dépenses jusqu’à la fin du mois doivent encore en être déduites."
+          }
+        },
+        "ga": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Is é an méid atá fágtha ná na cuntais reatha lúide fiachas cártaí agus ioncam a tháinig isteach cheana don chéad mhí eile. Áirítear airgead ó mhíonna roimhe seo ann. Ní mór caiteachas go deireadh na míosa a íoc as fós."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "מה שנותר הוא חשבונות העו״ש בניכוי חוב בכרטיסים והכנסות שכבר נכנסו עבור החודש הבא. הסכום כולל כסף מחודשים קודמים, וההוצאות עד סוף החודש עדיין צריכות לצאת ממנו."
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "जो बचता है वह चालू खातों में से कार्ड बकाया और अगले महीने के लिए पहले से आई आय घटाने के बाद की राशि है। इसमें पिछले महीनों का पैसा भी शामिल है। महीने के अंत तक का खर्च अभी इसी में से होना है।"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ono što ostaje jesu tekući računi umanjeni za dug na karticama i prihode koji su već stigli za sljedeći mjesec. To uključuje i novac iz ranijih mjeseci. Potrošnja do kraja mjeseca još se mora podmiriti iz tog iznosa."
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A maradék a folyószámlák összege mínusz a kártyatartozás és a következő hónapra már beérkezett bevétel. Tartalmazza a korábbi hónapokból maradt pénzt is. A hónap végéig esedékes kiadásokat még ebből kell fedezni."
+          }
+        },
+        "hy": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Մնացածը ընթացիկ հաշիվներն են՝ հանած քարտերի պարտքը և հաջորդ ամսվա համար արդեն ստացված եկամուտը։ Այն ներառում է նաև նախորդ ամիսների գումարը։ Մինչև ամսվա վերջ ծախսերը դեռ պետք է փակվեն դրանից։"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yang tersisa adalah rekening giro dikurangi utang kartu dan pemasukan yang sudah masuk untuk bulan depan. Ini mencakup uang dari bulan-bulan sebelumnya. Pengeluaran hingga akhir bulan masih harus diambil dari sini."
+          }
+        },
+        "is": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Það sem stendur eftir eru veltureikningar að frádreginni kortaskuld og tekjum sem þegar hafa borist fyrir næsta mánuð. Þetta felur einnig í sér fé frá fyrri mánuðum. Útgjöld út mánuðinn þurfa enn að greiðast af þessu."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ciò che resta sono i conti correnti meno il debito delle carte e le entrate già arrivate per il mese prossimo. Include denaro dei mesi precedenti. Le spese fino a fine mese devono ancora uscire da qui."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "残額は普通口座の合計からカード残債とすでに入金された翌月分の収入を差し引いた金額です。前月以前からのお金も含まれ、月末までの支出はまだここから賄う必要があります。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "남은 금액은 입출금 계좌에서 카드 부채와 다음 달 분으로 이미 입금된 수입을 뺀 값입니다. 이전 달에서 넘어온 돈도 포함되며, 월말까지의 지출을 여기서 충당해야 합니다."
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Likutį sudaro einamosios sąskaitos atėmus kortelių skolą ir jau gautas kito mėnesio pajamas. Į jį įeina ir ankstesnių mėnesių pinigai. Išlaidos iki mėnesio pabaigos dar turi būti padengtos iš šios sumos."
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Atlikumu veido norēķinu konti mīnus karšu parāds un ienākumi, kas jau saņemti nākamajam mēnesim. Tajā ietilpst arī iepriekšējo mēnešu nauda. Tēriņi līdz mēneša beigām joprojām jāsedz no šīs summas."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yang tinggal ialah akaun semasa ditolak hutang kad dan pendapatan yang sudah masuk untuk bulan hadapan. Ia termasuk wang daripada bulan-bulan terdahulu. Perbelanjaan sehingga hujung bulan masih perlu ditampung daripadanya."
+          }
+        },
+        "my": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ကျန်ရှိငွေသည် စာရင်းရှင်အကောင့်များမှ ကတ်ကြွေးမြီနှင့် နောက်လအတွက် ကြိုဝင်ထားသော ဝင်ငွေကို နုတ်ထားသည့် ပမာဏဖြစ်သည်။ ယခင်လများမှ ငွေလည်း ပါဝင်ပြီး လကုန်အထိ အသုံးစရိတ်များကို ၎င်းမှ ဆက်လက်သုံးစွဲရမည်။"
+          }
+        },
+        "nb": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Det som står igjen er brukskontoer minus kortgjeld og inntekt som allerede har kommet inn for neste måned. Det inkluderer penger fra tidligere måneder. Utgifter ut måneden må fortsatt dekkes av dette."
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wat overblijft zijn de betaalrekeningen min kaartschuld en inkomsten die al voor volgende maand zijn binnengekomen. Dit omvat ook geld uit eerdere maanden. Uitgaven tot het einde van de maand moeten hier nog van worden betaald."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "To, co zostaje, to konta bieżące minus zadłużenie kart i wpływy, które przyszły już na następny miesiąc. Są w tym też pieniądze z wcześniejszych miesięcy. Wydatki do końca miesiąca trzeba z tego jeszcze pokryć."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O que resta corresponde às contas correntes menos a dívida nos cartões e as receitas que já entraram para o próximo mês. Inclui dinheiro de meses anteriores. As despesas até o fim do mês ainda precisam sair daqui."
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ceea ce rămâne reprezintă conturile curente minus datoria pe carduri și veniturile deja încasate pentru luna viitoare. Include și bani din lunile anterioare. Cheltuielile până la sfârșitul lunii trebuie acoperite tot de aici."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Остаток — это текущие счета минус задолженность по картам и доходы, которые уже поступили на следующий месяц. Сюда входят и деньги с прошлых месяцев. Расходы до конца месяца ещё нужно покрыть из этой суммы."
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "To, čo zostáva, sú bežné účty mínus dlh na kartách a príjmy, ktoré už prišli na budúci mesiac. Zahŕňa to aj peniaze z predchádzajúcich mesiacov. Výdavky do konca mesiaca je z toho ešte potrebné pokryť."
+          }
+        },
+        "sq": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ajo që mbetet janë llogaritë rrjedhëse minus borxhin e kartave dhe të ardhurat që kanë ardhur tashmë për muajin tjetër. Këtu përfshihen edhe para nga muajt e mëparshëm. Shpenzimet deri në fund të muajit ende duhet të mbulohen prej saj."
+          }
+        },
+        "sr-Latn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ono što ostaje čine tekući računi umanjeni za dug na karticama i prihode koji su već stigli za sledeći mesec. U to je uključen i novac iz ranijih meseci. Potrošnja do kraja meseca još mora da se pokrije iz tog iznosa."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Det som är kvar är transaktionskonton minus kortskuld och inkomster som redan har kommit in för nästa månad. Pengar från tidigare månader ingår också. Utgifter fram till månadens slut ska fortfarande täckas av detta."
+          }
+        },
+        "sw": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kilichobaki ni akaunti za hundi ukitoa deni la kadi na mapato ambayo tayari yameingia kwa mwezi ujao. Inajumuisha pesa za miezi iliyopita. Matumizi hadi mwisho wa mwezi bado yanapaswa kutoka humo."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ยอดที่เหลือคือบัญชีกระแสรายวันหักด้วยหนี้บัตรเครดิตและรายรับที่เข้ามาแล้วสำหรับเดือนหน้า ซึ่งรวมเงินจากเดือนก่อนๆ ด้วย ค่าใช้จ่ายจนถึงสิ้นเดือนยังต้องหักจากยอดนี้"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kalan tutar; vadesiz hesaplardan kart borcu ve gelecek ay için şimdiden gelen gelir düşüldükten sonra elde edilir. Önceki aylardan kalan parayı da içerir. Ay sonuna kadarki harcamalar hâlâ buradan karşılanmalıdır."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Те, що залишається, — це поточні рахунки мінус борг за картками та доходи, які вже надійшли на наступний місяць. Сюди входять і гроші з попередніх місяців. Витрати до кінця місяця ще потрібно покрити з цієї суми."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Phần còn lại là tài khoản vãng lai trừ dư nợ thẻ và khoản thu nhập đã về cho tháng sau. Khoản này bao gồm cả tiền từ các tháng trước. Chi tiêu đến cuối tháng vẫn phải lấy từ đây."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "剩余金额为活期账户减去信用卡欠款和已提前到账的下月收入，其中也包含往月留下的资金；月底前的支出仍需由此支付。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "剩餘金額為活期帳戶減去信用卡負債與已提前入帳的下月收入，其中也包含先前月份留下的資金；月底前的支出仍須由此支付。"
+          }
+        }
+      }
+    },
+    "Lowest projected balance with expected income · %@": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "أدنى رصيد متوقع مع الدخل المرتقب · %@"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "প্রত্যাশিত আয়সহ সর্বনিম্ন সম্ভাব্য ব্যালেন্স · %@"
+          }
+        },
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Najniže procijenjeno stanje s očekivanim prihodima · %@"
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nejnižší odhadovaný zůstatek s očekávanými příjmy · %@"
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Laveste anslåede saldo med forventede indtægter · %@"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Niedrigster geschätzter Kontostand mit erwarteten Einnahmen · %@"
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Χαμηλότερο εκτιμώμενο υπόλοιπο με τα αναμενόμενα έσοδα · %@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lowest projected balance with expected income · %@"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saldo mínimo previsto con los ingresos esperados · %@"
+          }
+        },
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "کمترین موجودی برآوردشده با احتساب درآمد مورد انتظار · %@"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pienin arvioitu saldo odotetut tulot huomioiden · %@"
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pinakamababang tinatayang balanse kasama ang inaasahang kita · %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Solde minimal prévu avec les revenus attendus · %@"
+          }
+        },
+        "ga": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "An t-iarmhéid measta is ísle agus an t-ioncam a bhfuiltear ag súil leis san áireamh · %@"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "היתרה החזויה הנמוכה ביותר כולל הכנסות צפויות · %@"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "अपेक्षित आय सहित सबसे कम अनुमानित शेष राशि · %@"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Najniže procijenjeno stanje s očekivanim prihodima · %@"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Becsült legalacsonyabb egyenleg a várható bevételekkel · %@"
+          }
+        },
+        "hy": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ամենացածր կանխատեսվող մնացորդը՝ սպասվող մուտքերով · %@"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Perkiraan saldo terendah termasuk pemasukan yang diharapkan · %@"
+          }
+        },
+        "is": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Áætluð lægsta staða með væntanlegum tekjum · %@"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saldo minimo stimato con le entrate previste · %@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "入金予定を含めた予想最低残高 · %@"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "예정된 수입을 포함한 예상 최저 잔액 · %@"
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mažiausias prognozuojamas likutis su numatomomis pajamomis · %@"
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mazākais prognozētais atlikums ar gaidāmajiem ienākumiem · %@"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anggaran baki terendah termasuk pendapatan yang dijangka · %@"
+          }
+        },
+        "my": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "မျှော်မှန်းဝင်ငွေပါဝင်သည့် ခန့်မှန်းအနည်းဆုံးလက်ကျန်ငွေ · %@"
+          }
+        },
+        "nb": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Laveste beregnede saldo med forventede inntekter · %@"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Laagste geschatte saldo met verwachte inkomsten · %@"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Najniższe prognozowane saldo z oczekiwanymi wpływami · %@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saldo mínimo previsto com as entradas esperadas · %@"
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cel mai mic sold estimat cu veniturile așteptate · %@"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Минимальный прогнозируемый остаток с учётом ожидаемых поступлений · %@"
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Najnižší odhadovaný zostatok s očakávanými príjmami · %@"
+          }
+        },
+        "sq": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gjendja më e ulët e parashikuar me të ardhurat e pritshme · %@"
+          }
+        },
+        "sr-Latn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Najniže procenjeno stanje sa očekivanim prihodima · %@"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lägsta beräknade saldo med förväntade inkomster · %@"
+          }
+        },
+        "sw": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Salio la chini zaidi linalokadiriwa pamoja na mapato yanayotarajiwa · %@"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ยอดคงเหลือต่ำสุดที่คาดไว้เมื่อรวมรายรับที่คาดว่าจะได้รับ · %@"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Beklenen gelir dâhil tahmini en düşük bakiye · %@"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Найнижчий прогнозований залишок з урахуванням очікуваних надходжень · %@"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Số dư thấp nhất dự kiến khi tính cả thu nhập dự kiến · %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "计入预期收入后的预计最低余额 · %@"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "計入預期收入後的預估最低餘額 · %@"
+          }
+        }
+      }
+    },
+    "Covered by rent": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "مغطى بالإيجار"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ভাড়া দিয়ে মেটানো"
+          }
+        },
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pokriveno najamninom"
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pokryto nájmem"
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dækket af husleje"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Durch Miete gedeckt"
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Καλύπτεται από ενοίκιο"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Covered by rent"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cubierto por el alquiler"
+          }
+        },
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "پوشش‌یافته با اجاره"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vuokralla katettu"
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sakop ng upa"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couvert par le loyer"
+          }
+        },
+        "ga": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clúdaithe ag cíos"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "מכוסה על ידי שכירות"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "किराए से पूरा"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pokriveno najamninom"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bérleti díjból fedezve"
+          }
+        },
+        "hy": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ծածկված է վարձավճարով"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ditutup oleh sewa"
+          }
+        },
+        "is": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Greitt af leigutekjum"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Coperto dall’affitto"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "家賃で充当済み"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "임대료로 충당"
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Padengta nuomos pajamomis"
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Segts no īres ienākumiem"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ditampung oleh sewa"
+          }
+        },
+        "my": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "အိမ်ငှားခဖြင့် ကာမိသည်"
+          }
+        },
+        "nb": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dekket av husleie"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gedekt door huur"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pokryte najmem"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Coberto pelo aluguel"
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Acoperit din chirie"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Покрыто арендой"
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pokryté nájomným"
+          }
+        },
+        "sq": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mbuluar nga qiraja"
+          }
+        },
+        "sr-Latn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pokriveno zakupninom"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Täckt av hyra"
+          }
+        },
+        "sw": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Imelipiwa kwa kodi"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ครอบคลุมด้วยค่าเช่า"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kirayla karşılanan"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Покрито орендою"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Được tiền thuê bù đắp"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "租金已抵付"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已由租金支付"
+          }
+        }
+      }
+    },
+    "Everyday spending within budget": {
+      "localizations": {
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "المصروفات اليومية ضمن الميزانية"
+          }
+        },
+        "bn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "বাজেটের মধ্যে দৈনন্দিন খরচ"
+          }
+        },
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Svakodnevni troškovi u okviru budžeta"
+          }
+        },
+        "cs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Běžné výdaje v rámci rozpočtu"
+          }
+        },
+        "da": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Daglige udgifter inden for budgettet"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alltagsausgaben im Rahmen des Budgets"
+          }
+        },
+        "el": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Καθημερινά έξοδα εντός προϋπολογισμού"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Everyday spending within budget"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gastos diarios dentro del presupuesto"
+          }
+        },
+        "fa": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "هزینه‌های روزمره در محدودهٔ بودجه"
+          }
+        },
+        "fi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arjen menot budjetin rajoissa"
+          }
+        },
+        "fil": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pang-araw-araw na gastos na pasok sa badyet"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dépenses courantes dans les limites du budget"
+          }
+        },
+        "ga": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Caiteachas laethúil laistigh den bhuiséad"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "הוצאות יומיומיות במסגרת התקציב"
+          }
+        },
+        "hi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "बजट के भीतर रोज़मर्रा के खर्च"
+          }
+        },
+        "hr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Svakodnevni troškovi unutar proračuna"
+          }
+        },
+        "hu": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mindennapi kiadások a költségkereten belül"
+          }
+        },
+        "hy": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Առօրյա ծախսերը բյուջեի սահմաններում"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pengeluaran harian sesuai anggaran"
+          }
+        },
+        "is": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dagleg útgjöld innan áætlunar"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Spese quotidiane entro il budget"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "予算内の日常支出"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "예산 내 일상 지출"
+          }
+        },
+        "lt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kasdienės išlaidos neviršijant biudžeto"
+          }
+        },
+        "lv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ikdienas izdevumi budžeta ietvaros"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Perbelanjaan harian dalam bajet"
+          }
+        },
+        "my": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ဘတ်ဂျက်အတွင်း နေ့စဉ်အသုံးစရိတ်"
+          }
+        },
+        "nb": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Daglige utgifter innenfor budsjettet"
+          }
+        },
+        "nl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dagelijkse uitgaven binnen het budget"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Codzienne wydatki w ramach budżetu"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Despesas diárias dentro do orçamento"
+          }
+        },
+        "ro": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cheltuieli zilnice în limita bugetului"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Повседневные расходы в пределах бюджета"
+          }
+        },
+        "sk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bežné výdavky v rámci rozpočtu"
+          }
+        },
+        "sq": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shpenzimet e përditshme brenda buxhetit"
+          }
+        },
+        "sr-Latn": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Svakodnevni troškovi u okviru budžeta"
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vardagsutgifter inom budgeten"
+          }
+        },
+        "sw": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Matumizi ya kila siku ndani ya bajeti"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "รายจ่ายประจำวันภายในงบ"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bütçe dâhilindeki günlük harcamalar"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Щоденні витрати в межах бюджету"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chi tiêu hằng ngày trong ngân sách"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "预算内的日常支出"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "預算內的日常支出"
           }
         }
       }
