@@ -330,6 +330,83 @@ final class BudgetMappingTests: XCTestCase {
         }
     }
 
+    func testTheSavingsRunwayKeepsHestiasFigures() throws {
+        XCTAssertEqual(try runway(), .init(
+            status: .available, months: 3, savings: 15_000, balanceDate: BudgetWire.day("2026-11-20"),
+            monthlySpending: 5_000, from: BudgetWire.day("2026-08-01"), to: BudgetWire.day("2026-10-01")
+        ))
+        XCTAssertEqual(try runway(["status": "partial"])?.status, .partial)
+    }
+
+    /// What isn't known stays unknown. It is never a zero.
+    func testSavingsWithoutAnEstimateSayWhy() throws {
+        let noBalance = try XCTUnwrap(runway([
+            "status": "no_balance", "savings": NSNull(), "balance_date": NSNull(), "months": NSNull(),
+        ]))
+        XCTAssertEqual(noBalance.status, .noBalance)
+        XCTAssertNil(noBalance.savings)
+        XCTAssertNil(noBalance.balanceDate)
+        XCTAssertNil(noBalance.formattedMonths(locale: Locale(identifier: "en")))
+        XCTAssertEqual(noBalance.monthlySpending, 5_000)
+
+        let noHistory = try XCTUnwrap(runway([
+            "status": "no_history", "monthly_spending": NSNull(), "months": NSNull(),
+        ]))
+        XCTAssertEqual(noHistory.status, .noHistory)
+        XCTAssertEqual(noHistory.savings, 15_000)
+        XCTAssertNil(noHistory.monthlySpending)
+        XCTAssertNil(noHistory.months)
+
+        let noSpending = try XCTUnwrap(runway([
+            "status": "no_spending", "monthly_spending": "0.00", "months": NSNull(),
+        ]))
+        XCTAssertEqual(noSpending.status, .noSpending)
+        XCTAssertEqual(noSpending.monthlySpending, 0)
+        XCTAssertNil(noSpending.months)
+    }
+
+    func testAMonthWithoutASavingsRunway() throws {
+        XCTAssertNil(try month(forecast: nil).savingsRunway, "An older hestia doesn't send the field")
+        XCTAssertNil(try month(forecast: nil) { $0["savings_runway"] = NSNull() }.savingsRunway)
+    }
+
+    func testAnUnknownStatusOfTheRunwayNeedsAnEstimate() throws {
+        XCTAssertEqual(try runway(["status": "something_new"])?.status, .partial)
+        XCTAssertNil(try runway(["status": "something_new", "months": NSNull()]))
+    }
+
+    func testOnlyABadAmountOfTheRunwayIsRefused() throws {
+        for key in ["months", "savings", "monthly_spending"] {
+            for others: [String: Any] in [[:], ["status": "something_new", "months": NSNull()]] {
+                XCTAssertThrowsError(try runway(others.merging([key: "a lot"]) { $1 }), key) {
+                    XCTAssertEqual($0 as? BudgetError, .failed, key)
+                }
+            }
+        }
+        let withoutDates = try XCTUnwrap(runway(["balance_date": "soon", "from": "soon", "to": "soon"]))
+        XCTAssertEqual(withoutDates.months, 3)
+        XCTAssertEqual([withoutDates.balanceDate, withoutDates.from, withoutDates.to], [nil, nil, nil])
+    }
+
+    /// hestia has rounded the number, so it stays as it is.
+    @MainActor func testTheRunwayIsWrittenInTheLanguageOfTheApp() throws {
+        let (polish, english) = (Locale(identifier: "pl"), Locale(identifier: "en"))
+        for (months, inPolish, inEnglish) in [("3.0", "3,0", "3.0"), ("12.5", "12,5", "12.5")] {
+            let runway = try XCTUnwrap(runway(["months": months]))
+            XCTAssertEqual(runway.formattedMonths(locale: polish), inPolish)
+            XCTAssertEqual(runway.formattedMonths(locale: english), inEnglish)
+        }
+        for (from, to, inPolish, inEnglish) in [
+            ("2026-10", "2026-12", ["paź 2026", "gru 2026"], ["Oct 2026", "Dec 2026"]),
+            ("2026-11", "2027-01", ["lis 2026", "sty 2027"], ["Nov 2026", "Jan 2027"]),
+        ] {
+            let runway = try XCTUnwrap(runway(["from": from, "to": to]))
+            let months = [runway.from, runway.to].compactMap { $0 }
+            XCTAssertEqual(months.map { BudgetStore.shortMonthTitle(for: $0, locale: polish) }, inPolish)
+            XCTAssertEqual(months.map { BudgetStore.shortMonthTitle(for: $0, locale: english) }, inEnglish)
+        }
+    }
+
     /// The fixture's month with this value of `forecast`, or without the field.
     private func month(forecast: String?, change: (inout [String: Any]) -> Void = { _ in }) throws -> BudgetMonthly {
         var object = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(Self.monthlyJSON.utf8)) as? [String: Any])
@@ -364,6 +441,15 @@ final class BudgetMappingTests: XCTestCase {
         object["savings"] = savings
         let month = try month(forecast: String(decoding: JSONSerialization.data(withJSONObject: object), as: UTF8.self))
         return try XCTUnwrap(forecast(in: month)?.savings)
+    }
+
+    /// An available estimate as hestia sends it from contract 0.142.0 on, with these values instead.
+    private func runway(_ values: [String: Any] = [:]) throws -> BudgetSavingsRunway? {
+        let available: [String: Any] = [
+            "status": "available", "savings": "15000", "balance_date": "2026-11-20", "monthly_spending": "5000",
+            "months": "3.0", "from": "2026-08", "to": "2026-10",
+        ]
+        return try month(forecast: nil) { $0["savings_runway"] = available.merging(values) { $1 } }.savingsRunway
     }
 
     func testCategoryDisplayedSpendingUsesTheLimitBasisForOneOffAndChildSpending() {

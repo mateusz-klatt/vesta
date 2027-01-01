@@ -114,6 +114,11 @@ final class BudgetStore {
         format(date, .dateTime.month(.wide).year(), locale: locale)
     }
 
+    /// Such as "Dec 2026".
+    static func shortMonthTitle(for date: Date, locale: Locale) -> String {
+        format(date, .dateTime.month(.abbreviated).year(), locale: locale)
+    }
+
     /// A day without its year, such as "31 Dec".
     static func dayTitle(for date: Date, locale: Locale) -> String {
         format(date, .dateTime.day().month(.abbreviated), locale: locale)

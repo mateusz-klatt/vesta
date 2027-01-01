@@ -96,6 +96,7 @@ struct BudgetMonthly: Equatable, Sendable {
     let summary: BudgetSummary?
     let pace: BudgetPace?
     let forecast: BudgetForecast.State
+    let savingsRunway: BudgetSavingsRunway?
     let categories: [BudgetCategory]
 
     var isCurrentMonth: Bool { period == currentMonth }
@@ -114,6 +115,7 @@ struct BudgetMonthly: Equatable, Sendable {
         summary: BudgetSummary?,
         pace: BudgetPace?,
         forecast: BudgetForecast.State = .notOffered,
+        savingsRunway: BudgetSavingsRunway? = nil,
         categories: [BudgetCategory]
     ) {
         self.period = period
@@ -124,6 +126,7 @@ struct BudgetMonthly: Equatable, Sendable {
         self.summary = summary
         self.pace = pace
         self.forecast = forecast
+        self.savingsRunway = savingsRunway
         self.categories = categories
     }
 }
@@ -329,6 +332,7 @@ extension BudgetMonthly {
         summary = try wire.summary.map(BudgetSummary.init(wire:))
         pace = try wire.pace.map(BudgetPace.init(wire:))
         forecast = try BudgetForecast.State(wire: wire)
+        savingsRunway = try wire.savingsRunway.flatMap(BudgetSavingsRunway.init(wire:))
         categories = try wire.categorySpend.map(BudgetCategory.init(wire:))
     }
 }

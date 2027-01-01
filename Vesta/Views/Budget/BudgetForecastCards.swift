@@ -197,6 +197,62 @@ struct BudgetSavingsCard: View {
     }
 }
 
+/// How many months of spending the savings cover, or why nobody can say. It is no alarm, so nothing is red.
+struct BudgetRunwayCard: View {
+    @Environment(\.locale) private var locale
+    let runway: BudgetSavingsRunway
+    let currency: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Savings cover this many months of spending").font(.headline).accessibilityAddTraits(.isHeader)
+            if let reason = runway.status.reason { Text(reason).foregroundStyle(Theme.textSecondary) }
+            if let months = runway.formattedMonths(locale: locale) {
+                Text(verbatim: months).font(.title.weight(.semibold)).foregroundStyle(Theme.textPrimary)
+            }
+            if runway.status == .partial {
+                Text("Incomplete").font(.caption).foregroundStyle(Theme.accentText)
+            }
+            if let savings = runway.savings {
+                Divider()
+                line(Text(verbatim: savingsTitle), savings)
+            }
+            if let spending = runway.monthlySpending, let from = runway.from, let to = runway.to {
+                line(Text("Average monthly spending (\(month(from)) – \(month(to)))"), spending)
+            }
+            if runway.months != nil {
+                Text("No income is counted, so no salary, rent or benefit. Loan instalments count in full.")
+                    .font(.caption)
+                    .foregroundStyle(Theme.textSecondary)
+            }
+        }
+        .font(.subheadline)
+        .labeledContentStyle(BudgetRowStyle())
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .vestaCard()
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("budget.runway")
+    }
+
+    /// With the day of the balance, as in "Savings · 1 Jan".
+    private var savingsTitle: String {
+        [
+            String(localized: LocalizedStringResource("Savings", locale: locale)),
+            runway.balanceDate.map { BudgetStore.dayTitle(for: $0, locale: locale) },
+        ].compactMap { $0 }.joined(separator: " · ")
+    }
+
+    private func line(_ title: Text, _ amount: Decimal) -> some View {
+        LabeledContent {
+            Text(verbatim: amount.formatted(.currency(code: currency).locale(locale))).foregroundStyle(Theme.textPrimary)
+        } label: {
+            title
+        }
+    }
+
+    private func month(_ date: Date) -> String { BudgetStore.shortMonthTitle(for: date, locale: locale) }
+}
+
 /// Whose account it is: joint, a person's name, or nobody's yet.
 struct BudgetHolderName: View {
     let holder: BudgetMoney.Holder?
@@ -247,6 +303,18 @@ private extension BudgetForecast.Status {
     }
 
     var isWarning: Bool { self == .runsOut || self == .alreadyReached }
+}
+
+private extension BudgetSavingsRunway.Status {
+    /// Why there is no estimate.
+    var reason: LocalizedStringResource? {
+        switch self {
+        case .available, .partial: nil
+        case .noBalance: "No balance from the bank"
+        case .noHistory: "Not enough history: three complete months are needed."
+        case .noSpending: "No spending was recorded in these months."
+        }
+    }
 }
 
 private extension BudgetForecast.Step.Kind {
