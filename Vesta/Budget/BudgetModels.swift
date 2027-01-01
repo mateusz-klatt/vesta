@@ -254,6 +254,11 @@ enum BudgetWire {
         return value
     }
 
+    /// The start of a day such as "2026-12-14". Nil if it isn't a date.
+    static func day(_ raw: String) -> Date? {
+        try? Date(raw, strategy: Date.ISO8601FormatStyle(timeZone: BudgetStore.warsawTimeZone).year().month().day())
+    }
+
     static func ratio(_ raw: Components.Schemas.BudgetAnalyticsMonthlyBudgetRatio?) throws -> Decimal? {
         guard let raw else { return nil }
         return try decimal(raw.numerator) / Decimal(raw.denominator)
