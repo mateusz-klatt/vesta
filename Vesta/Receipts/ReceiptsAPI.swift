@@ -38,7 +38,7 @@ protocol ReceiptsAPI: Sendable {
     func parseReceiptText(_ text: String, source: ReceiptSourceKind, scope: ReceiptSessionScope?) async throws -> ReceiptParseResult
     func confirmReceipt(_ request: ReceiptConfirmRequest, scope: ReceiptSessionScope?) async throws -> ReceiptDetail
     /// Discard a draft the user abandoned (otherwise it counts against the
-    /// 20-draft quota until hestia sweeps it after 48 h).
+    /// 20-draft quota until hestia sweeps it).
     func deleteReceipt(id: String, expectedVersion: Int, scope: ReceiptSessionScope?) async throws
 }
 
@@ -133,7 +133,7 @@ enum ReceiptError: LocalizedError, Equatable {
     /// 404 `budget_receipts_disabled` / `budget_disabled`: the owner has not
     /// enabled receipts (or the budget module).
     case disabled
-    /// 404 otherwise: the draft expired (48 h) or was deleted.
+    /// 404 otherwise: the draft expired or was deleted. How long hestia keeps a draft is its own business.
     case notFound
     /// 403: the server denied access to receipts.
     case forbidden
@@ -231,7 +231,7 @@ enum ReceiptError: LocalizedError, Equatable {
         switch self {
         case .photoUnavailable, .noReadableText: "Choose another photo, scan again, or paste the receipt text."
         case .disabled: "The server owner has not enabled receipts yet."
-        case .notFound: "Drafts expire after 48 hours. Scan the receipt again."
+        case .notFound: "Scan the receipt again."
         case .forbidden: APIError.forbidden.message
         case .pairAgain, .expiredDeviceToken, .revokedDeviceToken, .invalidDeviceToken: "Pair this phone with hestia to continue."
         case .ambiguousAuth: "The server received more than one credential. Check your connection and try again."

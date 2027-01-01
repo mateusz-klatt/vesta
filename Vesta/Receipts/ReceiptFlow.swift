@@ -617,7 +617,7 @@ final class ReceiptFlow {
     }
 
     /// Delete the open draft plus any earlier failed deletes. Best effort: a
-    /// draft hestia can't delete now expires after 48 h anyway.
+    /// draft hestia can't delete now expires there later anyway.
     private func deleteCurrentDraft() async {
         let draft = parsed
         parsed = nil
